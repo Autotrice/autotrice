@@ -162,7 +162,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
         spec.reasons.append(QStringLiteral("choosecard:defined"));
     }
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield")) {
+    spec.fromHand = zone == QLatin1String("Hand");
+    if (!spec.fromHand && zone != QLatin1String("Battlefield")) {
         spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
@@ -171,6 +172,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
     } else {
         for (const QString &part : ValidSelector::parse(spec.choices).unsupported) {
             spec.reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    // CHOOSECARD-HAND: only the caster's own hand is offered, so every alternative of the selector has to say the card
+    // is theirs. A choice among another player's revealed or looked-at cards stays manual.
+    if (spec.fromHand && !spec.choices.isEmpty()) {
+        for (const QString &alternative : splitList(spec.choices)) {
+            const QStringList properties =
+                alternative.section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts);
+            if (!properties.contains(QStringLiteral("YouOwn")) && !properties.contains(QStringLiteral("YouCtrl"))) {
+                spec.reasons.append(QStringLiteral("choosecard:other-hand"));
+                break;
+            }
         }
     }
     bool ok = true;
@@ -198,7 +211,7 @@ namespace
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> keys = {"Defined",   "ChoiceZone",     "Choices",       "Amount", "MinAmount",
-                                       "Mandatory", "ChoiceTitle",    "RememberChosen", "ImprintChosen", "AILogic"};
+                                       "Mandatory", "ChoiceTitle",    "RememberChosen", "ImprintChosen", "AILogic", "ChoiceDesc"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     reasons.append(ChooseCardSpec::parse(ability).reasons);
     return reasons;

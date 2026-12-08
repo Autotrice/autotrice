@@ -34,15 +34,16 @@ struct ChooseSpec
 };
 
 /**
- * CHOSEN-STATE: `ChooseCard` of permanents, the caster choosing: "choose a creature you control" (`Defined$ You` or
- * none, `ChoiceZone$ Battlefield` or none, `Choices$ <selector>`, `Amount$` / `MinAmount$` integers, `Mandatory$`).
+ * CHOSEN-STATE: `ChooseCard`, the caster choosing: "choose a creature you control" (`Defined$ You` or
+ * none, `ChoiceZone$ Battlefield` or none, or `Hand` for the caster's own cards (CHOOSECARD-HAND), `Choices$ <selector>`, `Amount$` / `MinAmount$` integers, `Mandatory$`).
  * The chosen cards are what later links read as `Defined$ ChosenCard`; they are also kept on the source permanent
  * for later resolves. `RememberChosen$` adds them to the resolve's remembered cards and `ImprintChosen$` imprints
- * them on the source. Hidden zones, random choices, another player choosing and the rest leave @ref reasons filled.
+ * them on the source. Libraries, another player's hand, random choices, another player choosing and the rest leave @ref reasons filled.
  */
 struct ChooseCardSpec
 {
     QString choices;     ///< the `Choices$` selector
+    bool fromHand = false; ///< `ChoiceZone$ Hand`: the cards come from the caster's hand
     int amount = 1;      ///< most cards chosen
     int minAmount = -1;  ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)
     bool mandatory = false;

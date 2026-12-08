@@ -2805,6 +2805,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    handlerContext.plannedDrawn = &plannedDrawn;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
     const std::function<bool(const PromptSpec &, QStringList &)> askFn = ask;

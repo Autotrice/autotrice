@@ -237,8 +237,9 @@ private:
     QList<Server_Card *> cards;
 };
 
-/// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
-/// matching `Choices$` (nothing is asked when the choice is forced). Later links of the resolve read the cards as
+/// CHOSEN-STATE: ChooseCard (rules::ChooseCardSpec). The caster picks among the battlefield permanents, or the cards of
+/// their own hand (CHOOSECARD-HAND: only they are asked, and no message names a card of the hand), matching `Choices$`
+/// (nothing is asked when the choice is forced). Later links of the resolve read the cards as
 /// `Defined$ ChosenCard`; they are also kept on the source permanent, as are imprinted ones (`ImprintChosen$`).
 class ChooseCardHandler : public EffectHandler
 {
@@ -266,17 +267,33 @@ public:
         if (spec.imprintChosen && !sourceOnTable) {
             return QStringLiteral("the permanent to imprint on is not on the battlefield; choose by hand");
         }
+        if (spec.fromHand && ctx.plannedDrawn && !ctx.plannedDrawn->value(ctx.caster).isEmpty()) {
+            return QStringLiteral("the cards drawn first aren't in the hand yet; choose by hand");
+        }
+        const QString zoneName = spec.fromHand ? ZoneNames::HAND : ZoneNames::TABLE;
+        const QString noun = spec.fromHand ? QStringLiteral("card") : QStringLiteral("permanent");
         QList<Server_Card *> candidates;
         for (Server_Player *player : ctx.players) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (spec.fromHand && player != ctx.caster) {
+                continue;
+            }
+            Server_CardZone *zone = player->getZones().value(zoneName);
+            for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                 if (ctx.isLeaving && ctx.isLeaving(card)) {
                     continue;
                 }
                 const bool attachedTo = source && source->getParentCard() == card;
-                const rules::Match m = selector.matches(serverrules::factsOf(
-                    *ctx.library, card, player == ctx.caster, card == source, attachedTo, source));
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                              card == source, attachedTo, source);
+                if (spec.fromHand) {
+                    facts.ownerKnown = true; // a hand holds its owner's cards
+                    facts.youOwn = true;
+                }
+                const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
+                    if (spec.fromHand) {
+                        return QStringLiteral("can't tell which cards in hand are %1; choose by hand").arg(spec.choices);
+                    }
                     return QStringLiteral("can't tell whether %1 is %2; choose by hand").arg(nameOf(card), spec.choices);
                 }
                 if (m == rules::Match::Yes) {
@@ -296,19 +313,20 @@ public:
         if (chosen.isEmpty() && most > 0) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = ctx.caster->getPlayerId(); // only the chooser sees a hand's cards
             prompt.min = least;
             prompt.max = most;
             const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title
-                          : most == 1   ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
-                                        : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
+                          : most == 1   ? QStringLiteral("Choose a %1 (%2)").arg(noun, spec.choices)
+                                        : QStringLiteral("Choose up to %1 %2s (%3)").arg(most).arg(noun, spec.choices);
             for (const Server_Card *card : candidates) {
                 auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
                 PromptOption o;
                 o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId());
                 o.label = card->getName();
                 o.playerId = holder->getPlayerId();
-                o.zoneName = ZoneNames::TABLE;
+                o.zoneName = zoneName;
                 o.cardId = card->getId();
                 prompt.options.append(o);
             }
@@ -325,14 +343,14 @@ public:
                     }
                 }
                 if (!picked) {
-                    return QStringLiteral("the chosen permanent is no longer there");
+                    return QStringLiteral("the chosen %1 is no longer there").arg(noun);
                 }
                 if (!chosen.contains(picked)) {
                     chosen.append(picked);
                 }
             }
             if (chosen.size() < least || chosen.size() > most) {
-                return QStringLiteral("the wrong number of permanents was chosen");
+                return QStringLiteral("the wrong number of %1s was chosen").arg(noun);
             }
         }
         ctx.remembered->chosen = chosen;

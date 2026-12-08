@@ -145,6 +145,9 @@ struct EffectPlanContext
     /// later in the same resolve sees them. Fewer entries than *tokensPlanned means some tokens (a copy, a played
     /// token) are not modelled, and a board count after them can't be trusted. Null in a valid-target query.
     QList<rules::CardFacts> *plannedTokenFacts = nullptr;
+    /// CHOOSECARD-HAND: the cards earlier Draw links will put into each hand; they aren't there while planning. Null
+    /// in a valid-target query.
+    const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
     /// Counters (Forge type name -> amount) that earlier links of this resolve already plan to put on the source
     /// permanent, so a later `Count$CardCounters.TYPE` amount sees them (an ability that adds a counter and then
     /// adds that many mana). Null when the resolve plans none.
