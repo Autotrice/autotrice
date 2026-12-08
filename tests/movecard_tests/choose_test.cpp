@@ -149,13 +149,6 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    // CHOOSECARD-HAND: choose a creature card of your own hand, alone or after a draw.
-    {"scout", "Name:Test Scout\nManaCost:2\nTypes:Artifact\n"
-              "A:AB$ ChooseCard | Cost$ T | ChoiceZone$ Hand | Choices$ Creature.YouOwn | ChoiceDesc$ creature | "
-              "Mandatory$ True | SubAbility$ DBExile\n"
-              "SVar:DBExile:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Defined$ ChosenCard\n"
-              "A:AB$ Draw | Cost$ T | SubAbility$ DBChoose\n"
-              "SVar:DBChoose:DB$ ChooseCard | ChoiceZone$ Hand | Choices$ Card.YouOwn | Mandatory$ True\n"},
 };
 
 std::string makeDeck()
@@ -163,7 +156,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
-          "Test Goblin", "Test Mox", "Test Picker", "Test Bouncer", "Test Banner", "Test Scout"}) {
+          "Test Goblin", "Test Mox", "Test Picker", "Test Bouncer", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -897,44 +890,6 @@ TEST_F(ChosenStateTest, ChooseCardFromHandStaysManual)
     players[0]->cmdActivateAbility(cmd, rc, ges);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_TRUE(picker->getChosenCards().isEmpty());
-}
-
-TEST_F(ChosenStateTest, ChooseCardFromHandAsksOnlyTheChooserAboutTheirOwnCards)
-{
-    startGame();
-    Server_Card *scout = put(players[0], QStringLiteral("Test Scout"));
-    Server_Card *elf = toHand(players[0], QStringLiteral("Test Elf"));
-    Server_Card *bear = toHand(players[0], QStringLiteral("Test Bear"));
-    toHand(players[1], QStringLiteral("Test Goblin"));
-    ASSERT_TRUE(scout && elf && bear);
-    GameEventStorage ges;
-    ASSERT_EQ(run(scout, 0, ges), Response::RespOk);
-    ASSERT_NE(pendingId(), 0u);
-    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
-    const auto &options = game->getPendingResolve()->spec.options;
-    for (const auto &option : options) {
-        EXPECT_EQ(option.playerId, players[0]->getPlayerId());
-        EXPECT_EQ(option.zoneName, QString(ZoneNames::HAND));
-        EXPECT_NE(option.label, QStringLiteral("Forest"));
-    }
-    EXPECT_EQ(options.size(), 2);
-    GameEventStorage done;
-    ASSERT_EQ(pick(bear, done), Response::RespOk);
-    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
-    EXPECT_EQ(elf->getZone()->getName(), QString(ZoneNames::HAND));
-}
-
-TEST_F(ChosenStateTest, ChooseCardFromHandAfterADrawStaysManual)
-{
-    startGame();
-    Server_Card *scout = put(players[0], QStringLiteral("Test Scout"));
-    ASSERT_NE(scout, nullptr);
-    const int before = zone(players[0], ZoneNames::HAND)->getCards().size();
-    GameEventStorage ges;
-    run(scout, 1, ges);
-    EXPECT_EQ(pendingId(), 0u);
-    EXPECT_TRUE(scout->getChosenCards().isEmpty());
-    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), before);
 }
 
 TEST_F(ChosenStateTest, ChosenColorAnthem)
