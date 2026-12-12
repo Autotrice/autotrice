@@ -13,7 +13,7 @@ TEST(ZoneAllSingleOriginTest, TargetedPlayerBattlefieldWithUseAllOriginZonesIsSu
         "A:SP$ ChangeZoneAll | ValidTgts$ Player | ChangeType$ Artifact.YouCtrl | UseAllOriginZones$ True | "
         "Origin$ Battlefield | Destination$ Hand\n");
     const FaceSupport s = checkSupport(CardScript::parse(text).faces.value(0));
-    for (const AbilitySupport &a : s.abilities) {
-        EXPECT_TRUE(a.reasons.isEmpty()) << a.reasons.join(",").toStdString();
-    }
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].reasons.isEmpty()) << s.abilities[0].reasons.join(",").toStdString();
+    EXPECT_TRUE(s.abilities[0].supported);
 }

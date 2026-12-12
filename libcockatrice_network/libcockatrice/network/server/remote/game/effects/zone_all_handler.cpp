@@ -346,7 +346,13 @@ public:
                                   link.param(QStringLiteral("UseAllOriginZones")).trimmed() == QLatin1String("True") &&
                                   !link.param(QStringLiteral("Origin")).contains(QLatin1Char(','));
         if (link.api != QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("UseAllOriginZones")) || singleOrigin) {
-            return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMoveAll(link, ctx, out); });
+            rules::ScriptAbility stripped = link;
+            if (singleOrigin) {
+                stripped.params.removeIf([](const QPair<QString, QString> &p) {
+                    return p.first == QLatin1String("UseAllOriginZones");
+                });
+            }
+            return effecthandlers::planRecordingExile(stripped, ctx, out, [&] { return planMoveAll(stripped, ctx, out); });
         }
         // UseAllOriginZones$ True (hand + graveyard shuffled into the library): one move per origin zone, each with
         // its own undo step, then each owner shuffles once.
