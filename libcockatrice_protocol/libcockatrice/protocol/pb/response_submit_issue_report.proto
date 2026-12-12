@@ -10,7 +10,7 @@ message Response_SubmitIssueReport {
         OK = 0;
         // The queue is off ([submissions] queue_path was set to empty).
         NOT_CONFIGURED = 1;
-        // The user already sent the daily maximum of reports; retry_after_seconds is set.
+        // No longer sent: reports are not limited. Older servers also set retry_after_seconds.
         RATE_LIMITED = 2;
         // The title or body is missing or too long; message says which.
         INVALID = 3;

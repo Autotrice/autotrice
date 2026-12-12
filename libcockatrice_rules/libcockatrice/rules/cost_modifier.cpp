@@ -233,7 +233,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.amount = value;
         } else if (!parseTally(svars.value(text, text), mod)) {
             const CountExpr expr = CountExpr::parseAmount(text, svars);
-            if (expr.isSupported() && !expr.usesTarget()) {
+            if (expr.isSupported() && !expr.usesTarget() && !expr.usesLibraryCards()) {
                 mod.counted = true;
                 mod.count = expr;
             } else {
@@ -330,7 +330,8 @@ CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const 
         return mod;
     }
     const CountExpr expr = CountExpr::parseAmount(text, svars);
-    if ((!svars.contains(text) && !text.startsWith(QLatin1String("Count$"))) || !expr.isSupported() || expr.usesTarget()) {
+    if ((!svars.contains(text) && !text.startsWith(QLatin1String("Count$"))) || !expr.isSupported() ||
+        expr.usesTarget() || expr.usesLibraryCards()) {
         mod.reasons.append(QStringLiteral("param:ReduceCost"));
         return mod;
     }
@@ -364,7 +365,7 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
     // Affinity counts permanents the caster controls; a `.YouCtrl` the script already wrote isn't doubled.
     const QString valid = type.contains(QLatin1String("YouCtrl")) ? type : type + (type.contains(QLatin1Char('.')) ? QStringLiteral("+YouCtrl") : QStringLiteral(".YouCtrl"));
     mod.count = CountExpr::parseAmount(QStringLiteral("Count$Valid ") + valid, {});
-    if (!mod.count.isSupported() || mod.count.usesTarget()) {
+    if (!mod.count.isSupported() || mod.count.usesTarget() || mod.count.usesLibraryCards()) {
         mod.reasons.append(QStringLiteral("affinity:") + type);
         return mod;
     }

@@ -424,6 +424,9 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, b
         const CountExpr expr = CountExpr::parseAmount(name, svars);
         if (!expr.isSupported()) {
             missing.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);
+        } else if (expr.usesLibraryCards()) {
+            // The board statics are measured on never lists the library (it would leak through public prices).
+            missing.append(QStringLiteral("count:ValidLibrary"));
         } else if (!triggeredPlayerKnown && expr.usesTriggeredPlayer()) {
             // TriggeredPlayer$ hand/life is only filled in for a Phase trigger gate; anywhere else it reads unknown.
             missing.append(QStringLiteral("count:TriggeredPlayer"));

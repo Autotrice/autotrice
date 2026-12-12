@@ -1,8 +1,6 @@
 #ifndef ISSUE_REPORTER_H
 #define ISSUE_REPORTER_H
 
-#include "ratelimiter.h"
-
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -25,7 +23,6 @@ struct IssueReportConfig
     QString repo;  ///< "owner/name"
     QString token; ///< fine-grained token with Issues read/write on the repo
     QStringList labels;
-    int maxPerHour = 5; ///< per user; 0 disables the limit
     int maxTitleLength = 200;
     int maxBodyLength = 20000;
     QString apiBase = QStringLiteral("https://api.github.com");
@@ -68,21 +65,19 @@ struct IssueOutcome
     {
         Filed,
         NotConfigured,
-        RateLimited,
         Invalid,
         Failed
     };
     Status status = Status::Failed;
     QString url;
     int number = 0;
-    int retryAfterSeconds = 0;
     QString message;
 };
 
 /**
  * @brief Files bug reports as GitHub issues through the REST API.
  *
- * submit() is thread safe: validation and the per-user rate limit run on the calling thread, and the
+ * submit() is thread safe: validation runs on the calling thread, and the
  * HTTP call runs in the reporter's own thread through the transport, so it never blocks a socket thread.
  */
 class IssueReporter : public QObject
@@ -106,8 +101,8 @@ public:
      */
     void submit(const IssueReportInput &input, std::function<void(const IssueOutcome &)> done);
 
-    /// Config, length and rate-limit checks. Records an attempt when it returns Filed (meaning "go ahead").
-    IssueOutcome check(const IssueReportInput &input, qint64 nowSeconds);
+    /// Config and length checks. Filed means "go ahead". There is no limit on how many reports a user files.
+    [[nodiscard]] IssueOutcome check(const IssueReportInput &input) const;
 
     /// The request for a checked report: title, body with the reporter footer and game context, labels.
     static IssueRequest buildRequest(const IssueReportConfig &config, const IssueReportInput &input);
@@ -122,7 +117,6 @@ private:
 
     IssueReportConfig cfg;
     Transport transport;
-    RateLimiter limiter;
     QNetworkAccessManager *manager = nullptr;
 };
 

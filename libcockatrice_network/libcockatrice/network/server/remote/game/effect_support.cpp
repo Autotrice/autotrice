@@ -6,6 +6,7 @@
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
@@ -1781,7 +1782,7 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     return created;
 }
 
-void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges)
+void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges, bool keepUse)
 {
     for (const auto &offer : offers) {
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(offer.first));
@@ -1789,6 +1790,18 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
         Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
         if (!card || !card->isOfferedTrigger()) {
             continue; // resolved or declined already
+        }
+        if (!keepUse && card->isActivationCounted()) {
+            // ACTIVATION-LIMIT: an offer that never resolved or was undone did not happen, so its use goes back.
+            Server_Card *source = card->getOfferedTriggerSource();
+            const int key = card->getOfferedTrigger() == rules::kGrantedTriggerOffer
+                                ? grantedActivationKey(card->getName(), card->getOfferedTriggerSvar())
+                                : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+            if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
+                source->addActivation(key, card->getActivationCountedEpoch(), -1);
+            } else if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
+                game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
+            }
         }
         const int offerId = card->getId();
         CardToMove move;

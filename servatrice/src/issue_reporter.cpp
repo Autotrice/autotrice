@@ -1,6 +1,5 @@
 #include "issue_reporter.h"
 
-#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -83,7 +82,6 @@ IssueReportConfig IssueReportConfig::fromSettings(const Getter &get)
             config.labels.append(trimmed);
         }
     }
-    config.maxPerHour = qMax(0, get(QStringLiteral("issues/max_per_hour"), 5).toInt());
     config.maxTitleLength = qBound(1, get(QStringLiteral("issues/max_title_length"), 200).toInt(), 256);
     config.maxBodyLength = qBound(1, get(QStringLiteral("issues/max_body_length"), 20000).toInt(), 60000);
     const QString base = get(QStringLiteral("issues/api_base"), QString()).toString().trimmed();
@@ -98,7 +96,7 @@ IssueReporter::IssueReporter(IssueReportConfig config, Transport customTransport
 {
 }
 
-IssueOutcome IssueReporter::check(const IssueReportInput &input, qint64 nowSeconds)
+IssueOutcome IssueReporter::check(const IssueReportInput &input) const
 {
     if (!cfg.isConfigured()) {
         return refusal(IssueOutcome::Status::NotConfigured, QStringLiteral("Issue filing is not configured on this server."));
@@ -114,13 +112,6 @@ IssueOutcome IssueReporter::check(const IssueReportInput &input, qint64 nowSecon
     if (input.body.size() > cfg.maxBodyLength) {
         return refusal(IssueOutcome::Status::Invalid,
                        QStringLiteral("The report is longer than %1 characters.").arg(cfg.maxBodyLength));
-    }
-    const QString key = QStringLiteral("issue:") + input.userName.toLower();
-    if (limiter.recordAttemptAt(key, cfg.maxPerHour, 3600, nowSeconds)) {
-        IssueOutcome outcome = refusal(IssueOutcome::Status::RateLimited,
-                                       QStringLiteral("You have filed too many reports recently. Try again later."));
-        outcome.retryAfterSeconds = limiter.retryAfterSecondsAt(key, cfg.maxPerHour, 3600, nowSeconds);
-        return outcome;
     }
     IssueOutcome ok;
     ok.status = IssueOutcome::Status::Filed;
@@ -194,7 +185,7 @@ IssueOutcome IssueReporter::parseReply(int httpStatus, const QByteArray &body)
 
 void IssueReporter::submit(const IssueReportInput &input, std::function<void(const IssueOutcome &)> done)
 {
-    const IssueOutcome checked = check(input, QDateTime::currentSecsSinceEpoch());
+    const IssueOutcome checked = check(input);
     if (checked.status != IssueOutcome::Status::Filed) {
         done(checked);
         return;
