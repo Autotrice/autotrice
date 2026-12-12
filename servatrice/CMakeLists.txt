@@ -13,6 +13,7 @@ set(servatrice_SOURCES
     src/private_chat_paging.cpp
     src/account_listing.cpp
     src/ratelimiter.cpp
+    src/resend_activation.cpp
     src/servatrice.cpp
     src/servatrice_connection_pool.cpp
     src/servatrice_database_interface.cpp

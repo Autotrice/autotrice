@@ -213,6 +213,7 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
             case SessionCommand::REGISTER:
             case SessionCommand::ACTIVATE:
             case SessionCommand::FORGOT_PASSWORD_REQUEST:
+            case SessionCommand::RESEND_ACTIVATION:
             case SessionCommand::FORGOT_PASSWORD_RESET:
             case SessionCommand::FORGOT_PASSWORD_CHALLENGE:
             case SessionCommand::REQUEST_PASSWORD_SALT:

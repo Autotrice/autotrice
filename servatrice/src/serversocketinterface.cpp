@@ -37,6 +37,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "main.h"
 #include "metrics_registry.h"
+#include "resend_activation.h"
 #include "servatrice.h"
 #include "server.h"
 #include "server_database_interface.h"
@@ -244,6 +245,7 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_supports_challenge_response(true);
     }
     identEvent.set_supports_card_effect_automation(servatrice->getCardScriptLibrary() != nullptr);
+    identEvent.set_supports_resend_activation(resendActivationEnabled());
     SessionEvent *identSe = prepareSessionEvent(identEvent);
     sendProtocolItem(*identSe);
     delete identSe;
@@ -429,6 +431,9 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             break;
         case SessionCommand::FORGOT_PASSWORD_REQUEST:
             return cmdForgotPasswordRequest(cmd.GetExtension(Command_ForgotPasswordRequest::ext), rc);
+            break;
+        case SessionCommand::RESEND_ACTIVATION:
+            return cmdResendActivation(cmd.GetExtension(Command_ResendActivation::ext), rc);
             break;
         case SessionCommand::FORGOT_PASSWORD_RESET:
             return cmdForgotPasswordReset(cmd.GetExtension(Command_ForgotPasswordReset::ext), rc);
@@ -3588,6 +3593,50 @@ Response::ResponseCode AbstractServerSocketInterface::cmdRegisterAccount(const C
 
         return Response::RespRegistrationFailed;
     }
+}
+
+bool AbstractServerSocketInterface::resendActivationEnabled() const
+{
+    // Not tied to registration/enabled: accounts registered before sign-ups closed still need activating.
+    return servatrice->getAuthenticationMethod() == Servatrice::AuthenticationSql &&
+           settingsCache->value("registration/requireemailactivation", true).toBool();
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdResendActivation(const Command_ResendActivation &cmd,
+                                                                          ResponseContainer &rc)
+{
+    Q_UNUSED(rc);
+    if (!resendActivationEnabled()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString input = nameFromStdString(cmd.user_name_or_email());
+    const QString clientId = nameFromStdString(cmd.clientid()).simplified();
+
+    resendactivation::Limits limits;
+    const int perHour = settingsCache->value("registration/maxactivationresendsperhour", 3).toInt();
+    limits.perAddress = perHour;
+    limits.perAccount = perHour;
+
+    resendactivation::Account account;
+    account.inactiveNamesForEmail = [this](const QString &email) {
+        return databaseInterface->getInactiveUserNamesByEmail(email);
+    };
+    account.inactiveName = [this](const QString &name) { return databaseInterface->getInactiveUserName(name); };
+    account.resend = [this](const QString &name) { return databaseInterface->reissueActivation(name); };
+
+    const resendactivation::Result result = resendactivation::handle(
+        input, getAddress(), *servatrice->getRateLimiter(), limits, account, QDateTime::currentSecsSinceEpoch());
+    if (servatrice->getEnableRegistrationAudit()) {
+        const bool limited = result.outcome == resendactivation::Outcome::AddressLimited;
+        const QString details = limited ? QStringLiteral("Too many requests from this ip address")
+                                        : QStringLiteral("Sent to %1 account(s)").arg(result.sentTo.size());
+        databaseInterface->addAuditRecord(input.simplified(), getAddress(), clientId, "RESEND_ACTIVATION", details,
+                                          !limited);
+    }
+    if (result.outcome == resendactivation::Outcome::AddressLimited) {
+        return Response::RespTooManyRequests;
+    }
+    return Response::RespOk;
 }
 
 bool AbstractServerSocketInterface::tooManyRegistrationAttempts(const QString &ipAddress)

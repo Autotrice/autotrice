@@ -94,6 +94,7 @@ class Command_ClearBlacklistedBanners;
 class Command_ForceActivateUser;
 class Command_ForgotPasswordChallenge;
 class Command_ForgotPasswordRequest;
+class Command_ResendActivation;
 class Command_ForgotPasswordReset;
 class Command_GetAdminNotes;
 class Command_GetBanHistory;
@@ -224,6 +225,8 @@ private:
     Response::ResponseCode cmdReloadConfig(const Command_ReloadConfig & /* cmd */, ResponseContainer & /*rc*/);
     Response::ResponseCode cmdAdjustMod(const Command_AdjustMod &cmd, ResponseContainer & /*rc*/);
     Response::ResponseCode cmdForgotPasswordRequest(const Command_ForgotPasswordRequest &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdResendActivation(const Command_ResendActivation &cmd, ResponseContainer &rc);
+    bool resendActivationEnabled() const;
     Response::ResponseCode continuePasswordRequest(const QString &userName,
                                                    const QString &clientId,
                                                    ResponseContainer &rc,
