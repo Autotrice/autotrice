@@ -136,10 +136,61 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     return reasons;
 }
 
+/// RemoveCounterAll: removes counters from every battlefield permanent matching ValidCards$. Either one fixed kind
+/// (`CounterType$ K`) with `AllCounters$ True` or an integer `CounterNum$`, or every kind (`AllCounterTypes$ True`).
+/// Nothing is targeted; ValidZone$, Defined$ and the remember params keep the link manual.
+QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"ValidCards", "CounterType", "CounterNum", "AllCounters", "AllCounterTypes"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (!ability.has(QStringLiteral("ValidCards"))) {
+        reasons.append(QStringLiteral("valid:RemoveCounterAll.nothing-valid"));
+    } else {
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ValidCards"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    const auto isTrue = [&](const QString &key) {
+        return ability.param(key).trimmed() == QLatin1String("True");
+    };
+    const bool allKinds = isTrue(QStringLiteral("AllCounterTypes"));
+    const bool allOfKind = isTrue(QStringLiteral("AllCounters"));
+    for (const QString &key : {QStringLiteral("AllCounterTypes"), QStringLiteral("AllCounters")}) {
+        if (ability.has(key) && !isTrue(key)) {
+            reasons.append(QStringLiteral("param:RemoveCounterAll.%1").arg(key));
+        }
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("targets:RemoveCounterAll"));
+    }
+    if (allKinds) {
+        if (ability.has(QStringLiteral("CounterType")) || ability.has(QStringLiteral("CounterNum")) || allOfKind) {
+            reasons.append(QStringLiteral("param:RemoveCounterAll.AllCounterTypes"));
+        }
+        return reasons;
+    }
+    const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+    if (kind.isEmpty() || kind.contains(QLatin1Char(',')) || kind == QLatin1String("Any") ||
+        kind == QLatin1String("All") || kind == QLatin1String("ExistingCounter") ||
+        !playerCounterName(kind).isEmpty()) {
+        reasons.append(QStringLiteral("counter:RemoveCounterAll.type"));
+    }
+    bool ok = false;
+    const int number = ability.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+    if (allOfKind == ability.has(QStringLiteral("CounterNum")) || (!allOfKind && (!ok || number < 1))) {
+        reasons.append(QStringLiteral("param:RemoveCounterAll.CounterNum"));
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerCounterDefinedChecks(EffectRegistry &registry)
 {
+    EffectCheck removeAll;
+    removeAll.check = checkRemoveCounterAll;
+    registry.add(QStringLiteral("RemoveCounterAll"), removeAll);
+
     EffectCheck check;
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkCounterDefined(ability, playerChosen, nullptr);

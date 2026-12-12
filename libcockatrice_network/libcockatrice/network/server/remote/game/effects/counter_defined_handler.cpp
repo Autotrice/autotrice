@@ -186,6 +186,72 @@ private:
     QList<int> amounts;
 };
 
+/// RemoveCounterAll: removes counters from every permanent found at plan time. @p _kind empty means every kind;
+/// @p _number < 0 means all counters of the kind. Each change is the resolver's own CardCounter undo step.
+class RemoveCounterAllEffect : public PlannedEffect
+{
+public:
+    struct Entry
+    {
+        Server_Card *card;
+        Server_Player *controller;
+    };
+
+    RemoveCounterAllEffect(QList<Entry> _entries, QString _kind, int _number)
+        : entries(std::move(_entries)), kind(std::move(_kind)), number(_number)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (const Entry &entry : entries) {
+            Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
+            if (!table || table->getCard(entry.card->getId()) != entry.card) {
+                continue;
+            }
+            QList<int> ids;
+            if (kind.isEmpty()) {
+                ids = entry.card->getCounters().keys();
+            } else if (const int id = entry.card->counterIdForType(kind); id >= 0) {
+                ids.append(id);
+            }
+            for (const int counterId : ids) {
+                const int before = entry.card->getCounter(counterId);
+                if (before <= 0) {
+                    continue;
+                }
+                const QString type = entry.card->getCounterType(counterId);
+                Command_SetCardCounter cmd;
+                cmd.set_zone(ZoneNames::TABLE);
+                cmd.set_card_id(entry.card->getId());
+                if (!type.isEmpty()) {
+                    cmd.set_counter_type(type.toStdString());
+                }
+                cmd.set_counter_id(counterId);
+                cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
+                ResponseContainer rc(0);
+                entry.controller->cmdSetCardCounter(cmd, rc, ges);
+                const int delta = entry.card->getCounter(counterId) - before;
+                if (delta != 0) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::CardCounter;
+                    undoStep.playerId = entry.controller->getPlayerId();
+                    undoStep.cardId = entry.card->getId();
+                    undoStep.counterId = counterId;
+                    undoStep.counterType = Server_Card::normalizeCounterType(type);
+                    undoStep.delta = delta;
+                    undoSteps.append(undoStep);
+                }
+            }
+        }
+    }
+
+private:
+    QList<Entry> entries;
+    QString kind;
+    int number;
+};
+
 /// A PutCounter of a player counter kind whose Defined$ is a player form rather than a card form.
 bool putsOnPlayers(const rules::ScriptAbility &link)
 {
@@ -206,12 +272,12 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("PutCounter")};
+        return {QStringLiteral("PutCounter"), QStringLiteral("RemoveCounterAll")};
     }
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
+        return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
@@ -392,8 +458,61 @@ public:
         return QStringLiteral("the server doesn't know what counters that card had; put them on by hand");
     }
 
+    QString planRemoveAll(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (ctx.targeted || !ctx.library) {
+            return QStringLiteral("RemoveCounterAll is not resolved by the server here; remove the counters by hand");
+        }
+        const bool allKinds = link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True");
+        const bool allOfKind = link.param(QStringLiteral("AllCounters")).trimmed() == QLatin1String("True");
+        const QString kind = allKinds ? QString() : link.param(QStringLiteral("CounterType")).trimmed();
+        const int number = (allKinds || allOfKind) ? -1 : link.param(QStringLiteral("CounterNum")).trimmed().toInt();
+        const QString valid = link.param(QStringLiteral("ValidCards"));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!selector.unsupported.isEmpty()) {
+            return QStringLiteral("ValidCards$ %1 is not resolved by the server yet").arg(valid);
+        }
+        QList<RemoveCounterAllEffect::Entry> entries;
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                if (!serverrules::exists(permanent) || permanent->getFaceDown()) {
+                    continue; // phased out, or face down (never matches)
+                }
+                const rules::Match m = selector.matches(serverrules::factsOf(
+                    *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                bool holds = false;
+                for (auto it = permanent->getCounters().cbegin(); it != permanent->getCounters().cend(); ++it) {
+                    holds = holds || (it.value() > 0 && (kind.isEmpty() || permanent->getCounterType(it.key()) ==
+                                                                               Server_Card::normalizeCounterType(kind)));
+                }
+                if (!holds) {
+                    continue;
+                }
+                if (entries.size() >= kMaxChoices * 5) {
+                    return QStringLiteral("too many permanents hold counters; remove them by hand");
+                }
+                entries.append({permanent, p});
+            }
+        }
+        if (!entries.isEmpty()) {
+            out.effects.append(std::make_shared<RemoveCounterAllEffect>(entries, kind, number));
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("RemoveCounterAll")) {
+            return planRemoveAll(link, ctx, out);
+        }
         if (putsOnPlayers(link)) {
             return planPlayers(link, ctx, out);
         }

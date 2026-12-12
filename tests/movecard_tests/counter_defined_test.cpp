@@ -148,6 +148,12 @@ const char *kScripts[][2] = {
     {"rallier", "Name:Test Rallier\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl+tapped\n"},
     {"supporter", "Name:Test Supporter\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Support$ 2\n"},
+    {"sweeper", "Name:Test Sweeper\nManaCost:W\nTypes:Sorcery\n"
+                "A:SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True\n"},
+    {"scrubber", "Name:Test Scrubber\nManaCost:W\nTypes:Sorcery\n"
+                 "A:SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True\n"},
+    {"nibbler", "Name:Test Nibbler\nManaCost:W\nTypes:Sorcery\n"
+                "A:SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"squire", "Name:Test Squire\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:W\nTypes:Creature Wall\nPT:0/4\n"},
 };
@@ -165,7 +171,7 @@ std::string makeDeck(const QStringList &extra = {})
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
-                             "Test Squire", "Test Wall", "Test Kindset", "Test Sharer", "Test Bequeather"}) {
+                             "Test Squire", "Test Wall", "Test Kindset", "Test Sharer", "Test Bequeather", "Test Sweeper", "Test Scrubber", "Test Nibbler"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -432,6 +438,70 @@ protected:
 };
 
 
+
+TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True"),
+              QStringList{});
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+                         "CounterNum$ 1")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | CounterType$ P1P1 | AllCounters$ True").isEmpty());
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllResolves)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(a && b);
+    setCounter(players[0], a, "P1P1", 3);
+    setCounter(players[0], a, "CHARGE", 2);
+    setCounter(players[1], b, "P1P1", 2);
+
+    Server_Card *nibbler = cast(players[0], "Test Nibbler");
+    GameEventStorage nibbleEvents;
+    ASSERT_EQ(resolve(players[0], nibbler, nibbleEvents), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 2);
+    EXPECT_EQ(countOf(b, "P1P1"), 1);
+
+    Server_Card *sweeper = cast(players[0], "Test Sweeper");
+    GameEventStorage sweepEvents;
+    ASSERT_EQ(resolve(players[0], sweeper, sweepEvents), Response::RespOk);
+    EXPECT_TRUE(refusalOf(sweepEvents).isEmpty());
+    EXPECT_EQ(countOf(a, "P1P1"), 0);
+    EXPECT_EQ(countOf(b, "P1P1"), 0);
+    EXPECT_EQ(countOf(a, "CHARGE"), 2); // only the named kind
+
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 2);
+    EXPECT_EQ(countOf(b, "P1P1"), 1);
+
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllEveryKind)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(a && b);
+    setCounter(players[0], a, "P1P1", 2);
+    setCounter(players[0], a, "CHARGE", 2);
+    setCounter(players[1], b, "P1P1", 1);
+    Server_Card *scrubber = cast(players[0], "Test Scrubber");
+    GameEventStorage scrubEvents;
+    ASSERT_EQ(resolve(players[0], scrubber, scrubEvents), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 0);
+    EXPECT_EQ(countOf(a, "CHARGE"), 0);
+    EXPECT_EQ(countOf(b, "P1P1"), 0);
+}
 
 TEST_F(CounterDefinedTest, SupportCheck)
 {
