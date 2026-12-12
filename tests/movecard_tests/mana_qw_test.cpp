@@ -389,15 +389,24 @@ TEST_F(ManaTest, KinnanAddsOneMoreOfTheTypeANonlandPermanentProducedAndUndoResto
 }
 
 /// Two kinds produced at once: the player picks which one the bonus copies, so the tap is left to them.
-TEST_F(ManaTest, KinnanWithTwoKindsProducedLeavesTheTapToThePlayer)
+TEST_F(ManaTest, KinnanWithTwoKindsProducedAsksWhichTypeThenAddsIt)
 {
     startGame();
     put(players[0], "Kinnan, Bonder Prodigy");
     Server_Card *signet = put(players[0], "Test Signet");
     GameEventStorage ges;
-    EXPECT_NE(tap(players[0], signet, ges).code, Response::RespOk);
+    const Tapped asked = tap(players[0], signet, ges);
+    EXPECT_EQ(asked.code, Response::RespOk);
+    EXPECT_TRUE(asked.response.needs_choice());
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(signet->getTapped());
+    // A letter the tap did not produce is refused.
+    EXPECT_NE(tap(players[0], signet, ges, 0, {"G"}).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    // The pick adds one more of that type: W U plus the chosen U.
+    EXPECT_EQ(tap(players[0], signet, ges, 0, {"U"}).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_TRUE(signet->getTapped());
 }
 
 /// Dictate of Karametra: whichever player taps a land adds one more of what it produced, into their own pool.
