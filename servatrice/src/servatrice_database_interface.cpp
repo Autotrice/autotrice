@@ -410,6 +410,12 @@ QString Servatrice_DatabaseInterface::getInactiveUserName(const QString &user)
     return query->value(0).toString();
 }
 
+bool Servatrice_DatabaseInterface::reissueActivation(const QString &userName)
+{
+    // A fresh token first, so the old e-mail stops working, then the mailer picks the row up.
+    return updateUserToken(PasswordHasher::generateActivationToken(), userName) && addActivationEmail(userName);
+}
+
 bool Servatrice_DatabaseInterface::activateUser(const QString &userName, const QString &token)
 {
     if (!checkSql()) {

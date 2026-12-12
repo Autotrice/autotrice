@@ -3622,11 +3622,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdResendActivation(const 
         return databaseInterface->getInactiveUserNamesByEmail(email);
     };
     account.inactiveName = [this](const QString &name) { return databaseInterface->getInactiveUserName(name); };
-    account.resend = [this](const QString &name) {
-        // A fresh token, so a leaked or stale e-mail stops working, then the mailer picks the row up.
-        return databaseInterface->updateUserToken(PasswordHasher::generateActivationToken(), name) &&
-               databaseInterface->addActivationEmail(name);
-    };
+    account.resend = [this](const QString &name) { return databaseInterface->reissueActivation(name); };
 
     const resendactivation::Result result = resendactivation::handle(
         input, getAddress(), *servatrice->getRateLimiter(), limits, account, QDateTime::currentSecsSinceEpoch());
