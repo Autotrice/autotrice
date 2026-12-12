@@ -106,6 +106,12 @@ const char *kScripts[][2] = {
                "SVar:Y:SVar$X/Plus.Result\n"
                "SVar:DBIf:DB$ GainLife | LifeAmount$ 100 | ConditionCheckSVar$ Result | ConditionSVarCompare$ GE6\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"twod6", "Name:Test Two D6\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ RollDice | Amount$ 2 | Sides$ 6 | ResultSVar$ Sum | ResultSubAbilities$ 2-6:DBLow,7-12:DBHigh | "
+              "SubAbility$ DBLife\n"
+              "SVar:DBLow:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"
+              "SVar:DBHigh:DB$ GainLife | LifeAmount$ 5\n"
+              "SVar:DBLife:DB$ GainLife | LifeAmount$ Sum\n"},
 };
 
 std::string makeDeck()
@@ -117,6 +123,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Two D6", "main");
+    deck.addCard("Test Two D6", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -199,11 +207,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -336,6 +349,50 @@ TEST_F(DiceCoinsTest, CoinWinAndLoseAndUndo)
     ASSERT_EQ(resolve(players[1], put(players[1], "Test Coin Spell", ZoneNames::STACK), lost), Response::RespOk);
     EXPECT_EQ(rollsIn(lost), QStringList{"2:2"});
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceCoinsTest, MultiDieRollSumsValuesSelectsBranchPopulatesResultSVarAndUndoes)
+{
+    startGame();
+    auto findRoll = [](const GameEventStorage &ges) -> const Event_RollDie * {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_RollDie::ext)) {
+                return &event.GetExtension(Event_RollDie::ext);
+            }
+        }
+        return nullptr;
+    };
+
+    // 1) Low rolls (1, 1 -> sum 2): selects 2-6 branch (lose 3) and GainLife Sum (+2) => 39, then undo restores 40.
+    testRng.high = false;
+    GameEventStorage lowGes;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two D6", ZoneNames::STACK), lowGes), Response::RespOk);
+    const Event_RollDie *lowRoll = findRoll(lowGes);
+    ASSERT_NE(lowRoll, nullptr);
+    EXPECT_EQ(lowRoll->sides(), 6);
+    EXPECT_EQ(lowRoll->value(), 2);
+    ASSERT_EQ(lowRoll->values_size(), 2);
+    EXPECT_EQ(lowRoll->values(0), 1u);
+    EXPECT_EQ(lowRoll->values(1), 1u);
+    EXPECT_EQ(players[0]->getLifeTotal(), 39);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+
+    // 2) High rolls (6, 6 -> sum 12): selects 7-12 branch (gain 5) and GainLife Sum (+12) => 57, then undo restores 40.
+    testRng.high = true;
+    GameEventStorage highGes;
+    ASSERT_EQ(resolve(players[1], put(players[1], "Test Two D6", ZoneNames::STACK), highGes), Response::RespOk);
+    const Event_RollDie *highRoll = findRoll(highGes);
+    ASSERT_NE(highRoll, nullptr);
+    EXPECT_EQ(highRoll->sides(), 6);
+    EXPECT_EQ(highRoll->value(), 12);
+    ASSERT_EQ(highRoll->values_size(), 2);
+    EXPECT_EQ(highRoll->values(0), 6u);
+    EXPECT_EQ(highRoll->values(1), 6u);
+    EXPECT_EQ(players[1]->getLifeTotal(), 57);
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
