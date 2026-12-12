@@ -160,6 +160,20 @@ bool castFreeThroughStatic(Server_Game *game,
                            int casterId,
                            const Server_Card *spell);
 
+/// MAYPLAY-ALT: what a static permission does to the mana cost of a spell cast from a zone. `free` is
+/// MayPlayWithoutManaCost$ True; `altMana` is the MayPlayAltManaCost$ mana that replaces the cost (empty: none).
+struct CastPrice
+{
+    bool free = false;
+    QString altMana;
+};
+
+/// Like @ref castFreeThroughStatic, but also reports an alternative mana cost; `free` wins over `altMana`.
+CastPrice castPriceThroughStatic(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int casterId,
+                                 const Server_Card *spell);
+
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);
 

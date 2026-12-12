@@ -39,6 +39,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("mayplay:without-mana-cost"));
             }
         } else if (key == QLatin1String("MayPlayAltManaCost") || key == QLatin1String("MayPlayAlternativeCost")) {
+            // MAYPLAY-ALT: plain mana here replaces the card's mana cost (the server parses plain mana costs with
+            // ManaCost::parse); any other price (`PayLife<..>`) is still paid by hand.
             result.altCost = ability.param(key).trimmed();
         } else if (key == QLatin1String("RaiseCost")) {
             result.raiseCost = ability.param(key).trimmed();
