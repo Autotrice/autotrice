@@ -270,6 +270,10 @@ public:
         if (link.has(QStringLiteral("ValidTgts")) && effecthandlers::targetedPlayers(ctx).isEmpty()) {
             return QStringLiteral("there is no targeted player; resolve it by hand");
         }
+        if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController") &&
+            !ctx.targetedController) {
+            return QStringLiteral("there is no single targeted permanent's controller; resolve it by hand");
+        }
         // The revealing players are read like a DefinedPlayer$ (defined_choosers.h): live players, in seat order.
         rules::ScriptAbility who = link;
         if (link.has(QStringLiteral("Defined"))) {

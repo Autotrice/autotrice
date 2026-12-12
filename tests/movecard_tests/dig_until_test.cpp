@@ -117,6 +117,21 @@ const char *kScripts[][2] = {
                "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
     {"digshuf", "Name:Test Dig Shuffle\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ "
                 "Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | Shuffle$ True\n"},
+    {"digctrlorder",
+     "Name:Test Dig Ctrl Order\nManaCost:2 R\nTypes:Instant\n"
+     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBDig\n"
+     "SVar:DBDig:DB$ DigUntil | Defined$ TargetedController | Valid$ Card.Land | FoundDestination$ Hand | "
+     "RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
+    {"digctrlshuffle",
+     "Name:Test Dig Ctrl Shuffle\nManaCost:3 G\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBDig\n"
+     "SVar:DBDig:DB$ DigUntil | Defined$ TargetedController | Valid$ Card.Land | FoundDestination$ Battlefield | "
+     "RevealedDestination$ Library | Shuffle$ True\n"},
+    {"digctrlplayer",
+     "Name:Test Dig Ctrl Player Tgt\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Pump | ValidTgts$ Player | SubAbility$ DBDig\n"
+     "SVar:DBDig:DB$ DigUntil | Defined$ TargetedController | Valid$ Card.Land | FoundDestination$ Hand | "
+     "RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -128,7 +143,9 @@ std::string makeDeck(int unscripted = 0)
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
     for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
-                             "Test Dig Land", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt", "Test Dig Shuffle"}) {
+                             "Test Dig Land", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt",
+                             "Test Dig Shuffle", "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order",
+                             "Test Dig Ctrl Order", "Test Dig Ctrl Shuffle", "Test Dig Ctrl Player Tgt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -245,15 +262,59 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = stack->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
-                return stack->getCards().last();
+                for (Server_Card *moved : stack->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    static Server_Card *putTable(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = table->getCards();
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+                for (Server_Card *moved : table->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void pointArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard)
+    {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(caster->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(targetPlayer->getPlayerId());
+        if (targetCard) {
+            arrow.set_target_zone(ZoneNames::TABLE);
+            arrow.set_target_card_id(targetCard->getId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(caster->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
     }
 
     /// Makes the first Test Forest of the library sit at @p index: forests above it go to the bottom, a forest below
@@ -381,6 +442,130 @@ TEST_F(DigUntilTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Shuffle$ True")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Shuffle$ X"))
                     .contains(QStringLiteral("param:DigUntil.Shuffle")));
+}
+
+TEST_F(DigUntilTest, TargetedControllerRequiresChainedTargetSupport)
+{
+    using rules::CardFace;
+    using rules::checkAbilityLink;
+    using rules::checkSupport;
+    using rules::ScriptAbility;
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Defined$ TargetedController | Valid$ Creature | "
+                                                      "FoundDestination$ Battlefield | RevealedDestination$ Library | "
+                                                      "Shuffle$ True"))
+                    .contains(QStringLiteral("dig:player")));
+
+    CardFace chained;
+    chained.abilities.append(ScriptAbility::parse("SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                  "ValidTgts$ Creature | SubAbility$ DBDig"));
+    chained.svars.insert("DBDig", "DB$ DigUntil | Defined$ TargetedController | Valid$ Creature | "
+                                  "FoundDestination$ Battlefield | RevealedDestination$ Library | Shuffle$ True");
+    const auto chainedSupport = checkSupport(chained);
+    ASSERT_FALSE(chainedSupport.abilities.isEmpty());
+    EXPECT_TRUE(chainedSupport.abilities[0].supported) << chainedSupport.abilities[0].reasons.join(",").toStdString();
+
+    CardFace ownTarget;
+    ownTarget.abilities.append(ScriptAbility::parse("SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | "
+                                                    "ValidTgts$ Creature | SubAbility$ DBDig"));
+    ownTarget.svars.insert("DBDig", "DB$ DigUntil | Defined$ TargetedController | ValidTgts$ Player | "
+                                    "Valid$ Creature | FoundDestination$ Hand | RevealedDestination$ Library");
+    EXPECT_FALSE(checkSupport(ownTarget).abilities[0].supported);
+}
+
+TEST_F(DigUntilTest, TargetedControllerOrderCardsShuffleUndoAndRefusals)
+{
+    startGame();
+    // 1) ORDER_CARDS on TargetedController (players[1]) + undo.
+    Server_Card *target = putTable(players[1], "Test Bear");
+    Server_Card *orderSpell = cast(players[0], "Test Dig Ctrl Order");
+    pointArrow(players[0], orderSpell, players[1], target);
+    forestAt(players[1], 2);
+    const QList<int> beforeOrder = library(players[1]);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], orderSpell, ges), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        EXPECT_EQ(pending->responderId, players[1]->getPlayerId());
+        const Event_PromptRequest order = requestOf(ges);
+        EXPECT_EQ(order.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+        ASSERT_EQ(order.prompt().options_size(), 2);
+        EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0);
+
+        // Wrong responder cannot answer; controller answers clean ORDER_CARDS.
+        GameEventStorage wrong;
+        EXPECT_NE(answer(players[0], order.prompt().prompt_id(), {1, 0}, wrong), Response::RespOk);
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[1], order.prompt().prompt_id(), {1, 0}, done), Response::RespOk);
+    }
+    EXPECT_NE(players[1]->getZones().value(ZoneNames::HAND)->getCard(beforeOrder[2]), nullptr);
+    EXPECT_EQ(library(players[1]).last(), beforeOrder[0]);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[1]), beforeOrder);
+}
+
+TEST_F(DigUntilTest, TargetedControllerShuffleAndRefusals)
+{
+    startGame();
+    // 2) Shuffle$ True on TargetedController cannot be undone.
+    Server_Card *shufTarget = putTable(players[1], "Test Bear");
+    Server_Card *shufSpell = cast(players[0], "Test Dig Ctrl Shuffle");
+    pointArrow(players[0], shufSpell, players[1], shufTarget);
+    forestAt(players[1], 2);
+    const QList<int> beforeShuf = library(players[1]);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], shufSpell, ges), Response::RespOk);
+    }
+    EXPECT_NE(players[1]->getZones().value(ZoneNames::TABLE)->getCard(beforeShuf[2]), nullptr);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError); // Shuffle$ True can't be undone
+
+    // 3) 0 targets / multi-target / player-target / vanished target refuse cleanly without moving library cards.
+    Server_Card *bear1 = putTable(players[1], "Test Bear");
+    Server_Card *bear2 = putTable(players[1], "Test Bear");
+    const QList<int> beforeRefusals = library(players[1]);
+
+    Server_Card *zeroSpell = cast(players[0], "Test Dig Ctrl Order");
+    {
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], zeroSpell, ges), Response::RespOk);
+        EXPECT_EQ(library(players[1]), beforeRefusals);
+    }
+    Server_Card *multiSpell = cast(players[0], "Test Dig Ctrl Order");
+    pointArrow(players[0], multiSpell, players[1], bear1);
+    pointArrow(players[0], multiSpell, players[1], bear2);
+    {
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], multiSpell, ges), Response::RespOk);
+        EXPECT_EQ(library(players[1]), beforeRefusals);
+    }
+    Server_Card *playerSpell = cast(players[0], "Test Dig Ctrl Player Tgt");
+    pointArrow(players[0], playerSpell, players[1], nullptr);
+    {
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], playerSpell, ges), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(library(players[1]), beforeRefusals);
+    }
+    // Vanished single target fizzles before digging.
+    Server_Card *vanishSpell = cast(players[0], "Test Dig Ctrl Order");
+    pointArrow(players[0], vanishSpell, players[1], bear2);
+    {
+        CardToMove move;
+        move.set_card_id(bear2->getId());
+        GameEventStorage g;
+        ASSERT_EQ(players[1]->moveCard(g, players[1]->getZones().value(ZoneNames::TABLE), {&move},
+                                       players[1]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    const int vanishId = vanishSpell->getId();
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], vanishSpell, ges), Response::RespOk);
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCard(vanishId), nullptr);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(library(players[1]), beforeRefusals);
+    }
 }
 
 TEST_F(DigUntilTest, TargetedPlayerDigsTheirOwnLibraryAndUndoRestoresIt)
