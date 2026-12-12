@@ -15,8 +15,8 @@ namespace
 QStringList reasonsOf(const QString &body)
 {
     const rules::CardFace face =
-        rules::CardScript::parse(QStringLiteral("Name:Test Aura\nManaCost:2\nTypes:Enchantment Aura\nK:Enchant:Creature\n") +
-                                 body)
+        rules::CardScript::parse(
+            QStringLiteral("Name:Test Aura\nManaCost:2\nTypes:Enchantment Aura\nK:Enchant:Creature\n") + body)
             .faces.value(0);
     return rules::checkSupport(face).vetoReasons;
 }
@@ -27,16 +27,19 @@ TEST(GoadStaticTest, GoadBesidePtAndKeywordRuns)
     EXPECT_TRUE(reasonsOf(base + QStringLiteral("Goad$ True\n")).isEmpty());
     EXPECT_TRUE(reasonsOf(base + QStringLiteral("AddPower$ 1 | AddToughness$ 1 | Goad$ True\n")).isEmpty());
     EXPECT_TRUE(reasonsOf(base + QStringLiteral("AddKeyword$ Indestructible | Goad$ True\n")).isEmpty());
-    EXPECT_TRUE(reasonsOf(base + QStringLiteral("AddPower$ 1 | AddToughness$ 1 | AddKeyword$ Deathtouch | Goad$ True\n"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(base + QStringLiteral("AddPower$ 1 | AddToughness$ 1 | AddKeyword$ Deathtouch | Goad$ True\n"))
+            .isEmpty());
     // Affected$ alone (all Tribbles), with a P/T bonus.
-    EXPECT_TRUE(reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Tribble | AddPower$ 1 | Goad$ True\n")).isEmpty());
+    EXPECT_TRUE(
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Tribble | AddPower$ 1 | Goad$ True\n")).isEmpty());
 }
 
 TEST(GoadStaticTest, OtherGoadValuesStayManual)
 {
     const QString base = QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | ");
-    EXPECT_TRUE(reasonsOf(base + QStringLiteral("Goad$ False\n")).contains(QStringLiteral("static-param:Continuous.Goad")));
+    EXPECT_TRUE(
+        reasonsOf(base + QStringLiteral("Goad$ False\n")).contains(QStringLiteral("static-param:Continuous.Goad")));
     EXPECT_TRUE(reasonsOf(base + QStringLiteral("AddPower$ 1 | Goad$ Remembered\n"))
                     .contains(QStringLiteral("static-param:Continuous.Goad")));
 }
@@ -45,11 +48,13 @@ TEST(GoadStaticTest, OtherUnsupportedKeysAreNotHidden)
 {
     const QString base = QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | ");
     // A hidden keyword the server does not read.
-    EXPECT_FALSE(reasonsOf(base + QStringLiteral("AddPower$ 3 | Goad$ True | AddHiddenKeyword$ CARDNAME must be blocked if able.\n"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf(base +
+                  QStringLiteral("AddPower$ 3 | Goad$ True | AddHiddenKeyword$ CARDNAME must be blocked if able.\n"))
+            .isEmpty());
     // A selector the server cannot read.
-    EXPECT_FALSE(reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature.powerLTY+OppCtrl | Goad$ True\n"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature.powerLTY+OppCtrl | Goad$ True\n")).isEmpty());
 }
 
 TEST(GoadStaticTest, ParseReadsTheLine)

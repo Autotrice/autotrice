@@ -123,13 +123,11 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"aura",
-     "Name:Test Goad Aura\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-     "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 1 | AddToughness$ 1 | "
-     "Goad$ True\n"},
-    {"odd",
-     "Name:Test Odd Aura\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-     "S:Mode$ Continuous | Affected$ Creature.powerLTY | Goad$ True\n"},
+    {"aura", "Name:Test Goad Aura\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 1 | AddToughness$ 1 | "
+             "Goad$ True\n"},
+    {"odd", "Name:Test Odd Aura\nManaCost:1 R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+            "S:Mode$ Continuous | Affected$ Creature.powerLTY | Goad$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -265,7 +263,6 @@ protected:
         return response;
     }
 };
-
 
 /// Attaches @p aura (on the battlefield) to @p target.
 void attach(Server_Player *player, Server_Card *aura, Server_Card *target)

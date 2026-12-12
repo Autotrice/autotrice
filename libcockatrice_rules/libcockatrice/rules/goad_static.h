@@ -32,8 +32,8 @@ struct GoadStatic
     static GoadStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {})
     {
         GoadStatic result;
-        if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
-            ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("Goad"))) {
+        if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+            !ability.has(QStringLiteral("Goad"))) {
             return result;
         }
         // A static that works on cards in another zone does not change what is on the battlefield.
@@ -46,8 +46,8 @@ struct GoadStatic
             result.unsupported.append(QStringLiteral("static-param:Continuous.Goad"));
         }
         // Only a line hosted on the battlefield (the default) is read.
-        if (ability.has(QStringLiteral("EffectZone")) && ability.param(QStringLiteral("EffectZone")).trimmed() !=
-                                                             QLatin1String("Battlefield")) {
+        if (ability.has(QStringLiteral("EffectZone")) &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
             result.unsupported.append(QStringLiteral("param:EffectZone"));
         }
         result.condition = StaticCondition::parse(ability);
