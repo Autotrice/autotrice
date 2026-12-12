@@ -51,6 +51,9 @@ struct PromptSpec
     int shownHandOf = -1;
     QList<int> shownCardIds; ///< the cards shown; empty is the whole hand
     bool shownToAll = false; ///< revealed to the table; otherwise only the responder looks
+    /// The resolve counted cards inside a library (Count$ValidLibrary), so the numbers and the text may give that
+    /// count away: only the responder gets them (Server_Game::fillPrompt).
+    bool hidesAmounts = false;
     QList<PromptOption> options;
 };
 
@@ -134,6 +137,7 @@ public:
         }
         spec.valid = true;
         spec.step = next;
+        spec.hidesAmounts = spec.hidesAmounts || readLibraryCards;
         needed = spec;
         return false;
     }
@@ -145,6 +149,8 @@ public:
     }
 
     PromptSpec needed;
+    /// Set while planning once an amount counted cards inside a library: later questions hide their amounts.
+    bool readLibraryCards = false;
     QString refusal;
     /// In: stop before the question that reveals cards an earlier Draw link will draw, keeping the links before it.
     bool truncateAtReveal = false;
