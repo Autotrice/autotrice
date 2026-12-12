@@ -14,6 +14,7 @@
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/restricted_mana.h>
 
 using effecthandlers::findLivePlayer;
 
@@ -36,8 +37,12 @@ void addToPool(Server_Player *player, int counterId, int delta, GameEventStorage
 class AddManaEffect : public PlannedEffect
 {
 public:
-    AddManaEffect(Server_Player *_player, QString _letters, QString _restrictedBy = QString())
-        : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy))
+    AddManaEffect(Server_Player *_player,
+                  QString _letters,
+                  QString _restrictedBy = QString(),
+                  QString _restriction = QString())
+        : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
+          restriction(std::move(_restriction))
     {
     }
 
@@ -65,13 +70,19 @@ public:
         step.data.insert(QStringLiteral("pool"), flat);
         undoSteps.append(step);
         if (!restrictedBy.isNull()) {
-            rules::reportGap(QStringLiteral("manual:mana-restriction"), restrictedBy);
+            // The gap detail is the raw restriction; none for a face-down source, so nothing of its face shows.
+            rules::reportGap(QStringLiteral("manual:mana-restriction"), restriction);
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
             notice.set_card_name(restrictedBy.isEmpty() ? std::string("Mana") : restrictedBy.toStdString());
             notice.set_value(1);
-            notice.set_reason("the mana was added, but the server does not track what it may be spent on; "
-                              "spend it only as the card says");
+            const QString spendOnly =
+                restriction.isEmpty() ? QStringLiteral("as the card says")
+                                      : QStringLiteral("on ") + rules::ManaRestriction::parse(restriction).describe();
+            notice.set_reason(
+                QStringLiteral("the mana was added; spend it only %1 (the server does not check this yet)")
+                    .arg(spendOnly)
+                    .toStdString());
             ges.enqueueGameEvent(notice, player->getPlayerId());
         }
     }
@@ -80,6 +91,7 @@ private:
     Server_Player *player;
     QString letters;
     QString restrictedBy; ///< null: unrestricted mana; otherwise the source's name for the restriction notice
+    QString restriction;  ///< the raw `RestrictValid$`; empty when the source is face down
 };
 
 class ManaHandler : public EffectHandler
@@ -194,13 +206,16 @@ public:
                 }
             }
         }
-        QString restrictedBy;
+        QString restrictedBy, restriction;
         if (link.has(QStringLiteral("RestrictValid"))) {
             const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             restrictedBy = source ? effecthandlers::nameOf(source) : QStringLiteral("");
+            if (!source || !source->getFaceDown()) {
+                restriction = link.param(QStringLiteral("RestrictValid")).trimmed();
+            }
         }
         for (Server_Player *receiver : receivers) {
-            out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy));
+            out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction));
         }
         return {};
     }
