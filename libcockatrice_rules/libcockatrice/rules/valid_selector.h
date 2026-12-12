@@ -81,7 +81,7 @@ struct CardFacts
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
     bool evoked = false;
-    /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`: the zone the spell was cast from (`hand`, `command`, ...). castFromKnown
+    /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the zone the spell was cast from (`hand`, `command`, ...). castFromKnown
     /// is false for a card the server did not see cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;

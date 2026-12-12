@@ -2,6 +2,7 @@
 #include "../block_count_grant.h"
 #include "../card_script.h"
 #include "../control_static.h"
+#include "../goad_static.h"
 #include "../keyword_grant.h"
 #include "../mana_ability.h"
 #include "../pt_static.h"
@@ -71,6 +72,16 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // GOAD-STATIC: `Goad$ True` is read by the combat checks; anything else on the line is judged by its own reader.
+    const GoadStatic goad = GoadStatic::parse(ability, face.svars);
+    if (goad.present && !goad.supported()) {
+        for (const QString &why : goad.unsupported) {
+            if (!why.startsWith(QLatin1String("valid:")) &&
+                !reasons.contains(why)) { // the Affected$ loop reports those
+                reasons.append(why);
+            }
+        }
+    }
     // CanBlockAmount$ / CanBlockAny$: the server reads these when blockers are declared.
     const BlockCountGrant block = BlockCountGrant::parse(ability, face.svars);
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
@@ -131,6 +142,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                     key == QLatin1String("CharacteristicDefining")) &&
                    !grant.present && !typeGrant.present && !abilityGrant.present && !block.present) {
             continue; // ColorStatic has read the affected set, the zone and the CDA flag
+        } else if (key == QLatin1String("Goad")) {
+            continue; // judged above
+        } else if (goad.supported() && !pt.defining &&
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
+            continue; // GoadStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
@@ -201,7 +217,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
                    ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) ||
                     (!pt.defining &&
-                     (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
+                     (grantOk || abilityGrantRuns || goad.supported() || (ptOnOthers && pt.condition.isSupported()) ||
                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&

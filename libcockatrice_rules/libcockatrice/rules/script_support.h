@@ -148,6 +148,9 @@ bool isIgnoredParam(const QString &key);
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
 /// ability of this card per turn; `Exhaust$ True` = once per object, ever; `PowerUp$ True` = once per object, ever,
 /// plus a cost reduction by the card's own mana cost while it is summoning sick (entered the battlefield this turn).
+/// `Boast$ True` = only if the source attacked this turn, and once each turn; `GameActivationLimit$ 1` = once per
+/// object, ever (any other count is manual); `ActivationPhases$` = only in the named phases, and with
+/// `ActivationFirstCombat$ True` not once an earlier combat this turn is over.
 /// `reasons` is non-empty when a value cannot be read (the ability stays manual).
 struct ActivationRestriction
 {
@@ -156,7 +159,14 @@ struct ActivationRestriction
     bool exhaust = false;
     bool powerUp = false;
     bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
+    bool boast = false;
+    bool oncePerGame = false;
+    QSet<int> phases; ///< server phase numbers (1 = upkeep .. 10 = end step) it may be activated in; empty = any
+    bool firstCombat = false;
     QStringList reasons;
+    /// The part of `reasons` that only a printed ability gets past: these restrictions were read, but only the
+    /// activation of a printed ability enforces them, so a granted or animated line carrying one stays manual.
+    QStringList printedOnly;
     static ActivationRestriction parse(const ScriptAbility &ability);
 };
 

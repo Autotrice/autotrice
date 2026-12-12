@@ -3,6 +3,7 @@
 # A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block in CMakeLists.txt.
 set(MOVECARD_STANDARD_TESTS
   activate_ability_test
+  activation_once_boast_test
   activation_word_gate_test
   activation_zone_test
   active_face_test
@@ -15,6 +16,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_half_pt_test
   animate_remembered_test
   animate_test
+  animate_parent_target_test
   animate_triggers_test
   animate_abilities_test
   animate_ateot_test
@@ -55,6 +57,7 @@ set(MOVECARD_STANDARD_TESTS
   change_targets_test
   change_zone_forget_test
   changezone_attached_to_test
+  changezone_attacking_return_test
   changezone_attacking_test
   changezone_chooser_test
   changezone_duration_test
@@ -194,6 +197,7 @@ set(MOVECARD_STANDARD_TESTS
   generic_choice_test
   gift_test
   goad_defined_test
+  goad_static_server_test
   grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
