@@ -8,6 +8,7 @@ cockatrice_add_test(NAME trigger_discarded_all_spec_test SOURCES trigger_discard
 cockatrice_add_test(NAME trigger_attacks_test SOURCES trigger_attacks_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_damage_done_test SOURCES trigger_damage_done_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spellcast_test SOURCES trigger_spellcast_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME trigger_spellcast_single_target_test SOURCES trigger_spellcast_single_target_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_test SOURCES cost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attach_spec_test SOURCES attach_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME combat_restriction_test SOURCES combat_restriction_test.cpp LIBS libcockatrice_rules)

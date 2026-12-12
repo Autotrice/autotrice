@@ -704,6 +704,7 @@ void offerTriggers(Server_Game *game,
                     };
                     context.spellTargetEvent = true;
                     context.spellTarget = toFacts(event.target);
+                    context.spellOnlyTarget = event.spellOnlyTarget;
                     context.priorTargets.clear();
                     for (const SpellTargetRecord &prior : event.priorTargets) {
                         context.priorTargets.append(toFacts(prior));

@@ -27,6 +27,7 @@ struct TriggerContext
     QList<SpellFacts> castHistory;          ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent = false;          ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
     SpellTargetFacts spellTarget;           ///< SpellCast target events: that target, as the watcher sees it
+    bool spellOnlyTarget = false;           ///< SpellCast target events: the spell has this target and can have no other
     QList<SpellTargetFacts> priorTargets;   ///< SpellCast target events: the spell's earlier targets
     bool subjectIsController = false;       ///< Drawn / LifeGained events: the player it happened to is the watcher's controller
     int drawNumber = -1;                    ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown

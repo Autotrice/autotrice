@@ -113,6 +113,10 @@ struct CardFace
     bool basePowerToughness(int &power, int &toughness) const;
 };
 
+/// Whether the spell @p face is cast as can have one target at most, so the first target chosen is its only one. False
+/// when it could take more (TargetMax$, a second targeted step, modes) or the script does not settle it.
+bool spellTakesOneTarget(const CardFace &face);
+
 struct CardScript
 {
     QList<CardFace> faces;
