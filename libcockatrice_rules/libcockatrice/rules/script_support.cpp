@@ -86,12 +86,12 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
+        {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
           "PumpZone"}},
-        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice"}},
+        {"PumpAll", {"ValidCards", "ValidTgts", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
@@ -1008,6 +1008,15 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     const bool moves =
         api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") || api == QLatin1String("Pump");
     const bool damages = api == QLatin1String("DealDamage");
+    // W20: "<all> target player controls": ValidTgts$ names a player, and ValidCards$ is limited to that player's
+    // permanents. A card target (Creature.attacking...) keeps the link manual.
+    if ((api == QLatin1String("PumpAll") || api == QLatin1String("PutCounterAll")) &&
+        ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || spec.activeOnly || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:%1").arg(api));
+        }
+    }
     if (isCounterApi(api)) {
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
         if (type.isEmpty() || type == QLatin1String("Any") || type == QLatin1String("All")) {
