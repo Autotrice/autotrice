@@ -112,6 +112,7 @@ struct CountExpr::Node
         Devotion,               ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
                                 ///< mana costs of permanents you control
         HandCards,              ///< Count$ValidHand <sel>: the cards of your hand matching the selector
+        LibraryCards,           ///< Count$ValidLibrary <sel>: the cards of your library matching the selector
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
         PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
@@ -657,6 +658,26 @@ std::optional<int> countHandCards(const Node &node, const BoardView &board)
     return total;
 }
 
+/// CHANGEZONE-NUM: how many cards of the caster's library match the selector; unknown when the server did not list
+/// the library. Only the number leaves this function.
+std::optional<int> countLibraryCards(const Node &node, const BoardView &board)
+{
+    if (!board.yourLibrary) {
+        return std::nullopt;
+    }
+    int total = 0;
+    for (const CardFacts &card : *board.yourLibrary) {
+        CardFacts inLibrary = card;
+        inLibrary.offBattlefield = true;
+        const Match m = node.selector.matches(inLibrary);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        total += m == Match::Yes ? 1 : 0;
+    }
+    return total;
+}
+
 /// CHANGEZONE-NUM: the number of opponents who control at least `number` more permanents matching the selector (lands,
 /// creatures) than the caster does.
 std::optional<int> playersWithMoreLands(const Node &node, const BoardView &board)
@@ -1115,6 +1136,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HandCards:
             value = countHandCards(node, board);
+            break;
+        case Node::LibraryCards:
+            value = countLibraryCards(node, board);
             break;
         case Node::PlayersMoreLands:
             value = playersWithMoreLands(node, board);
@@ -2293,6 +2317,19 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = QStringLiteral("CardsInLibrary");
         return node;
     }
+    // CHANGEZONE-NUM: any other selector looks inside the caster's own library, which the server lists for the caster
+    // only when an expression needs it.
+    if (keyword == QLatin1String("ValidLibrary")) {
+        if (!arg.isEmpty() && !arg.contains(QLatin1String("OppCtrl")) && !arg.contains(QLatin1String("OppOwn")) &&
+            parseCountSelector(arg, true, *node, reasons)) {
+            node->kind = Node::LibraryCards;
+            return node;
+        }
+        if (reasons.isEmpty()) {
+            reasons.append(QStringLiteral("count:ValidLibrary"));
+        }
+        return nullptr;
+    }
     static const QRegularExpression monarchForm{QStringLiteral("^Monarch\\.(\\d+)\\.(\\d+)$")};
     if (const auto crown = monarchForm.match(keyword); crown.hasMatch() && arg.isEmpty()) {
         node->kind = Node::Monarch;
@@ -2937,6 +2974,11 @@ bool CountExpr::usesTriggeredPlayer() const
                       node.kind == Node::HighestNonTriggered ||
                       (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
            });
+}
+
+bool CountExpr::usesLibraryCards() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::LibraryCards; });
 }
 
 bool CountExpr::usesTriggeredSpell() const
