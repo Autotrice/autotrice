@@ -203,6 +203,7 @@ set(MOVECARD_STANDARD_TESTS
   library_look_test
   library_search_test
   life_end_test
+  link_turn_mana_gate_test
   lki_paid_test
   lock_token_script_test
   loselife_targeted_test

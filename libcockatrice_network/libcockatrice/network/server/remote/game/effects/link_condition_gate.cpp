@@ -101,6 +101,33 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
     }
 }
 
+/// The mana spent to cast the card the effect belongs to, by colour (WUBRGC); false when it isn't known: a manual
+/// payment, a copied spell, a card that has left, or an activated ability's own cost.
+bool manaSpentOf(const EffectPlanContext &ctx, QList<int> &out)
+{
+    const Server_Card *card = ctx.spell;
+    if (card && card->isOfferedTrigger()) {
+        if (card->isOfferedAbility()) {
+            return false; // the mana paid for an ability isn't recorded
+        }
+        card = ctx.sourcePermanent; // a trigger reads the permanent's own cast
+    }
+    if (!card || !card->getZone()) {
+        return false;
+    }
+    const QString &zone = card->getZone()->getName();
+    if (!card->getManaSpent().isEmpty() &&
+        (zone == QLatin1String(ZoneNames::STACK) || zone == QLatin1String(ZoneNames::TABLE))) {
+        out = card->getManaSpent();
+        return true;
+    }
+    if (zone == QLatin1String(ZoneNames::TABLE) && card->getEnteredCastFrom().isEmpty()) {
+        out = QList<int>(6, 0); // a permanent that was not cast: no mana was spent
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 const QString &skip()
@@ -137,6 +164,25 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     }
     if (!gate.isSupported() || !ctx.library || !ctx.caster) {
         return manual;
+    }
+    if (gate.turn) {
+        if (!ctx.game) {
+            return manual;
+        }
+        if ((ctx.game->getActivePlayer() == ctx.caster->getPlayerId()) != gate.turnWanted) {
+            return skip();
+        }
+    }
+    if (!gate.manaNeeded.isEmpty()) {
+        QList<int> spent;
+        if (!manaSpentOf(ctx, spent)) {
+            return manual;
+        }
+        for (int i = 0; i < gate.manaNeeded.size(); ++i) {
+            if (gate.manaNeeded.at(i) > (i < spent.size() ? spent.at(i) : 0)) {
+                return skip();
+            }
+        }
     }
     if (gate.blessing) {
         bool hasBlessing = ctx.plannedAscend || (ctx.game && ctx.game->hasCitysBlessing(ctx.caster->getPlayerId()));
@@ -189,6 +235,9 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         if (!gate.hasPresence) {
             return {};
         }
+    }
+    if (!gate.hasPresence && !gate.blessing) {
+        return {}; // only a turn or mana-spent gate, and it holds
     }
     if (((gate.onBattlefield || gate.controlDependent) && boardChangedEarlier) ||
         (gate.stateDependent && effectEarlier) ||
