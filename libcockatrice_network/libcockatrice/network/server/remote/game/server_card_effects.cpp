@@ -1846,7 +1846,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // holds.
             for (const rules::ScriptAbility &earlier : chain) {
                 if (earlier.api != QLatin1String("TargetOnly") && earlier.api != QLatin1String("ChoosePlayer") &&
-                    earlier.api != QLatin1String("Cleanup") && earlier.api != QLatin1String("DamageResolve")) {
+                    earlier.api != QLatin1String("Cleanup") && earlier.api != QLatin1String("DamageResolve") &&
+                    earlier.api != QLatin1String("Nothing")) {
                     halted = true;
                     prompts.refusal =
                         QStringLiteral(
@@ -2455,7 +2456,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
-            if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve")) {
+            if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve") &&
+                link.api != QLatin1String("Nothing")) {
                 skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
                 if (!linkReasons.isEmpty()) {
                     gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
@@ -3291,6 +3293,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        if (api == QLatin1String("Nothing")) {
+            choiceResolvedToNoOp = true;
+            continue; // an explicit no-op link
+        }
         if (api == QLatin1String("DamageResolve")) {
             continue; // DAMAGE-MAP: damage was already dealt link by link inside this resolve
         }
