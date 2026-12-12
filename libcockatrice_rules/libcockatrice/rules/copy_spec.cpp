@@ -84,7 +84,7 @@ struct Parser
         static const QSet<QString> clone = {"Choices",         "CloneTarget",    "Duration",     "AddTypes",
                                             "SetPower",        "SetToughness",   "AddKeywords",  "NonLegendary",
                                             "SetColor",        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-                                            "IntoPlayTapped"};
+                                            "IntoPlayTapped", "ChoiceZone"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -296,6 +296,12 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("ChoiceZone")) {
+            if (value == QLatin1String("Graveyard")) {
+                spec.choiceZone = value;
+            } else if (value != QLatin1String("Battlefield")) {
+                refuse(QStringLiteral("value:%1.ChoiceZone").arg(api));
+            }
         } else if (key == QLatin1String("IntoPlayTapped")) {
             boolFlag(key, value, spec.intoPlayTapped);
         } else if (key == QLatin1String("TokenTapped")) {
@@ -480,7 +486,7 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
                                         "StackDescription", "ChoiceTitle", "AddTypes",
                                         "AddKeywords",      "SetPower",    "SetToughness", "NonLegendary",
                                         "SetColor",         "SetCreatureTypes", "RemoveCardTypes",
-                                        "RemoveSubTypes",   "IntoPlayTapped"};
+                                        "RemoveSubTypes",   "IntoPlayTapped", "ChoiceZone"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);
