@@ -55,7 +55,8 @@ CardFacts libraryCard(const QStringList &types, const QString &name = {})
 std::optional<int> libraryAmount(const QString &text, const BoardView &board, bool expectSupported = true)
 {
     const CountExpr expr = CountExpr::parseAmount(text, {});
-    EXPECT_EQ(expr.isSupported(), expectSupported) << text.toStdString() << ": " << expr.unsupported.join(';').toStdString();
+    EXPECT_EQ(expr.isSupported(), expectSupported)
+        << text.toStdString() << ": " << expr.unsupported.join(';').toStdString();
     return expr.isSupported() ? expr.evaluate(board) : std::nullopt;
 }
 

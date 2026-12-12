@@ -194,8 +194,8 @@ struct BoardView
     /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
     /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
-    /// The caster's own library cards, for `Count$ValidLibrary <selector>`; unset unless the server listed them (it does
-    /// so only for an expression that needs them), so such an amount stays manual. Only the count ever leaves.
+    /// The caster's own library cards, for `Count$ValidLibrary <selector>`; unset unless the server listed them (it
+    /// does so only for an expression that needs them), so such an amount stays manual. Only the count ever leaves.
     std::optional<QList<CardFacts>> yourLibrary;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
@@ -266,7 +266,8 @@ public:
     [[nodiscard]] bool usesTriggeredPlayer() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
-    /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`), so the board needs it listed.
+    /// The expression looks inside the caster's library (`Count$ValidLibrary <selector>`), so the board needs it
+    /// listed.
     [[nodiscard]] bool usesLibraryCards() const;
 
     [[nodiscard]] bool isSupported() const
