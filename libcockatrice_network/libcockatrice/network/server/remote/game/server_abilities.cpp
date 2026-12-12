@@ -161,6 +161,7 @@ namespace rules
 namespace statics
 {
 bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons);
+} // namespace statics
 } // namespace rules
 
 QString crewCandidates(Server_Player *player,
