@@ -184,7 +184,7 @@ static bool isPrintedTriggerOffer(int trigger)
 }
 
 /// What a count can see from the caster's side, when the effect resolves. Face-down permanents carry no types.
-static rules::BoardView boardFor(const EffectPlanContext &ctx)
+static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
 {
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
@@ -272,6 +272,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 handFacts.append(facts);
             }
             board.yourHand = handFacts;
+            if (listLibrary) {
+                // CHANGEZONE-NUM: only the caster's own library, and only for an amount that looks inside it.
+                const Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+                QList<rules::CardFacts> libraryFacts;
+                for (const Server_Card *card : deck ? deck->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    libraryFacts.append(facts);
+                }
+                board.yourLibrary = libraryFacts;
+            }
         } else {
             board.oppHandSizes.append(handSize);
         }
@@ -556,7 +568,7 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
         }
         return false;
     }
-    const std::optional<int> computed = expr.evaluate(boardFor(ctx));
+    const std::optional<int> computed = expr.evaluate(boardFor(ctx, expr.usesLibraryCards()));
     if (!computed) {
         if (!gaplog::QuietProbe::active()) {
             rules::reportGap(QStringLiteral("amount:uncomputable"), text); // GAP-LOG-2

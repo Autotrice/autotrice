@@ -1427,7 +1427,8 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
     noX.manaSpent = QList<int>({1, 0, 2, 0, 0, 3}); // white, black and colourless
     EXPECT_EQ(converge.evaluate(noX), 2);
     EXPECT_EQ(total.evaluate(noX), 6);
-    EXPECT_FALSE(CountExpr::parseAmount("L", svars).isSupported());     // library contents are hidden
+    EXPECT_TRUE(CountExpr::parseAmount("L", svars).isSupported());
+    EXPECT_FALSE(CountExpr::parseAmount("L", svars).evaluate(noX).has_value()); // unknown until the library is listed
     EXPECT_TRUE(CountExpr::parseAmount("Count$ValidLibrary Card.YouOwn", svars).isSupported()); // only its size
     EXPECT_FALSE(CountExpr::parseAmount("Missing", svars).isSupported());
 }
