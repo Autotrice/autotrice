@@ -203,6 +203,7 @@ set(MOVECARD_STANDARD_TESTS
   kicker_test
   leave_mana_flip_trigger_test
   library_look_test
+  library_position_n_test
   library_search_test
   life_end_test
   link_turn_mana_gate_test
