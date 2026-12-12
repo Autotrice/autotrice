@@ -94,6 +94,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
+        // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
+        {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
         {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).

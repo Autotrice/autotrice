@@ -3291,6 +3291,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        if (api == QLatin1String("Nothing")) {
+            continue; // an explicit no-op link
+        }
         if (api == QLatin1String("DamageResolve")) {
             continue; // DAMAGE-MAP: damage was already dealt link by link inside this resolve
         }
