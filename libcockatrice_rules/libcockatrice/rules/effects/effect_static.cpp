@@ -12,6 +12,7 @@
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
 #include "../effect_registry.h"
+#include "../hand_size_static.h"
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
 #include "../life_static.h"
@@ -704,6 +705,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (LandPlayStatic::parse(ability).isSupported()) {
             usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays
+        }
+        const HandSizeStatic handSize = HandSizeStatic::parse(ability);
+        if (handSize.isSupported()) {
+            usable = true; // maximum hand size: read by Server_Game::runCleanupHooks
+        } else if (ability.has(QStringLiteral("SetMaxHandSize")) || ability.has(QStringLiteral("RaiseMaxHandSize"))) {
+            spec.reasons.append(QStringLiteral("static:handsize")); // some part of it isn't handled: all stays manual
+            anyReason = true;
         }
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);

@@ -112,7 +112,7 @@ const char *kScripts[][2] = {
     {"charter", "Name:Test Charter\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ "
                 "Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ "
-             "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
+             "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top\n"},
     // FX-S3: an Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
     {"vow", "Name:Test Vow\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Upkeep | Duration$ EOT\n"
             "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
@@ -379,7 +379,7 @@ TEST_F(EffectStaticTest, SupportCheck)
     using rules::EffectStaticSpec;
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
-        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
+        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
     };
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump"), svars).supported());
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ EOT"), svars).supported());
@@ -469,7 +469,7 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Wings", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample"},
-        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
+        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
         {"Cost", "Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Amount$ 1"},
         {"Void", "Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled"},
         {"Self", "Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exiled"},
@@ -600,7 +600,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     using rules::EffectStaticSpec;
     const QMap<QString, QString> svars = {
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
-        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
+        {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | MayLookAt$ Top"},
         {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
         {"Bad", "Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
         {"Elsewhere", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ Heal"},
