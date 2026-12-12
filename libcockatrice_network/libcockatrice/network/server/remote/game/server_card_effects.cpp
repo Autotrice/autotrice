@@ -1966,6 +1966,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             charmContext.library = &library;
             charmContext.spell = card;
             charmContext.svars = &face.svars;
+            charmContext.readLibraryCards = &prompts.readLibraryCards;
             charmContext.sourcePermanent = sourcePermanent;
             charmContext.players = players;
             int most = 1;
@@ -2335,6 +2336,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     unlessContext.library = &library;
                     unlessContext.spell = card;
                     unlessContext.svars = &face.svars;
+                    unlessContext.readLibraryCards = &prompts.readLibraryCards;
                     unlessContext.sourcePermanent = sourcePermanent;
                     unlessContext.triggeredCard =
                         card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
@@ -2609,6 +2611,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rangeContext.library = &library;
                     rangeContext.spell = card;
                     rangeContext.svars = &face.svars;
+                    rangeContext.readLibraryCards = &prompts.readLibraryCards;
                     rangeContext.sourcePermanent = sourcePermanent;
                     rangeContext.players = players;
                     rangeContext.plannedAscend = spellAscends;
@@ -2632,6 +2635,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 xCtx.library = &library;
                 xCtx.spell = card;
                 xCtx.svars = &face.svars;
+                xCtx.readLibraryCards = &prompts.readLibraryCards;
                 xCtx.sourcePermanent = sourcePermanent;
                 xCtx.players = players;
                 xCtx.plannedAscend = spellAscends;
@@ -2892,6 +2896,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.library = &library;
             unlessContext.spell = card;
             unlessContext.svars = &face.svars;
+            unlessContext.readLibraryCards = &prompts.readLibraryCards;
             unlessContext.sourcePermanent = sourcePermanent;
             unlessContext.triggeredCard =
                 card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
@@ -3202,6 +3207,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     handlerContext.library = &library;
     handlerContext.spell = card;
     handlerContext.svars = &face.svars;
+    handlerContext.readLibraryCards = &prompts.readLibraryCards;
     handlerContext.sourcePermanent = sourcePermanent;
     handlerContext.plannedAscend = spellAscends;
     handlerContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;

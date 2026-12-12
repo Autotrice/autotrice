@@ -178,6 +178,8 @@ struct EffectPlanContext
     /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing
     /// during planning before the resolve grants it.
     bool plannedAscend = false;
+    /// Set to true when an amount counts cards inside a library (PromptCursor::readLibraryCards); may be null.
+    bool *readLibraryCards = nullptr;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
