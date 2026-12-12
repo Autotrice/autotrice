@@ -726,6 +726,9 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
             for (const QString &word : evasion) {
                 if (keyword == word || keyword.startsWith(word + QLatin1Char(':')) ||
                     keyword.startsWith(word + QLatin1Char(' '))) {
+                    if (word == QLatin1String("Landwalk") && landwalkIgnored(game, library, keyword)) {
+                        break; // IgnoreLandWalk: blockable as though it didn't have the landwalk
+                    }
                     issues.append({attack.attackerPlayerId, attack.attackerCardId,
                                    QStringLiteral("%1 has %2; whether it can be blocked is not checked")
                                        .arg(nameOf(card), keyword)});
