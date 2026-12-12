@@ -42,11 +42,11 @@ TEST(ContinuousEffectZone, OtherZonesStayManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.EffectZone")));
 }
 
-TEST(ContinuousEffectZone, GoadStaysManual)
+TEST(ContinuousEffectZone, GoadIsRead)
 {
     const QStringList reasons =
         reasonsFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | Goad$ True"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.Goad")));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(ContinuousEffectZone, RuntimeParsersAcceptBattlefield)

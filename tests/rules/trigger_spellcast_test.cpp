@@ -168,8 +168,9 @@ TEST(TriggerSpellCast, ActivatorThisTurnCastParsesAndMatches)
 
 TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
 {
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported,
-              (QStringList{"trigger-valid:Card.wasCastFromExile"}));
+    EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.notARealProperty | Execute$ X").unsupported,
+              (QStringList{"trigger-valid:Card.notARealProperty"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported,
               (QStringList{"trigger-zone:TriggerZones.Exile"}));
     EXPECT_TRUE(

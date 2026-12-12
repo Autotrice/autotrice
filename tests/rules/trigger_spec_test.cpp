@@ -340,7 +340,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "RolledDie",
                                     "Exploited",
                                     "Always",
-                                    "CounterPlayerAddedAll"}));
+                                    "CounterPlayerAddedAll",
+                                    "CounterRemovedOnce",
+                                    "CounterRemoved"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone",
                                    "Phase",
                                    "Attacks",
@@ -384,7 +386,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "RolledDie",
                                    "Exploited",
                                    "Always",
-                                   "CounterPlayerAddedAll"}));
+                                   "CounterPlayerAddedAll",
+                                   "CounterRemovedOnce",
+                                   "CounterRemoved"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Clashed), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::RolledDie), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);

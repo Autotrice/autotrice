@@ -230,19 +230,22 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
     EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_abilities.cpp"), QStringLiteral("refused:activate")));
     EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_mana.cpp"), QStringLiteral("refused:mana")));
     EXPECT_TRUE(contains(guard::kRulesDir + QStringLiteral("/valid_selector.cpp"), QStringLiteral("valid:unknown")));
+    EXPECT_TRUE(
+        contains(guard::kRulesDir + QStringLiteral("/restricted_mana.cpp"), QStringLiteral("mana-restriction:unknown")));
 }
 
 // A producer of Match::Unknown outside the selector's central exit must report it itself.
 TEST(GapGuardTest, MatchUnknownProducersReport)
 {
     const QMap<QString, QString> allowed = {
-        // none: valid_selector.cpp is the central exit (checked above); everything else reports before returning
+        // none: valid_selector.cpp and restricted_mana.cpp each report at one central exit (checked above);
+        // everything else reports before returning
     };
     QStringList bad;
     for (const QString &dir : {guard::kRulesDir, guard::kGameDir}) {
         for (const QString &path : guard::sourcesUnder(dir)) {
             const QString name = QFileInfo(path).fileName();
-            if (name == QLatin1String("valid_selector.cpp")) {
+            if (name == QLatin1String("valid_selector.cpp") || name == QLatin1String("restricted_mana.cpp")) {
                 continue;
             }
             const QStringList lines = guard::linesOf(path);
