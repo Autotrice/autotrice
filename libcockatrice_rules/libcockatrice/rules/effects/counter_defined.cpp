@@ -11,6 +11,8 @@
 //  - `CounterType$ EachFromSource | EachFromSource$ <card>`: as many counters of each kind as that card has (its last
 //    known counters once it has left).
 //  - `ChoiceTitle$`: the text of the Choices$ question.
+//  - `RememberCards$ True | RememberPut$ True`: the permanents the counters go on are remembered for the later links of
+//    the resolve (`Defined$ Remembered`); RememberPut$ only those that actually got counters.
 // The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
 // Anything else says why it stays manual.
 
@@ -34,7 +36,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
 {
     static const QSet<QString> allowed = {"CounterType",  "CounterNum",     "Defined",     "ValidTgts", "TargetMin",
                                           "TargetMax",    "Adapt",          "Monstrosity", "Choices",   "Bolster",
-                                          "CounterTypes", "EachFromSource", "ChoiceTitle"};
+                                          "CounterTypes", "EachFromSource", "ChoiceTitle", "RememberCards",
+                                          "RememberPut"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -104,6 +107,20 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     if (onPlayers && (adapt || monstrosity || bolster || ability.has(QStringLiteral("Choices")))) {
         reasons.append(QStringLiteral("param:PutCounter.player-counter-with-permanent-form"));
     }
+    for (const QString &key : {QStringLiteral("RememberCards"), QStringLiteral("RememberPut")}) {
+        if (!ability.has(key)) {
+            continue;
+        }
+        if (ability.param(key).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:PutCounter.%1").arg(key));
+        } else if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            // A declined optional link is skipped, so it would never become the remembered list's producer.
+            reasons.append(QStringLiteral("param:PutCounter.%1-with-Optional").arg(key));
+        } else if (onPlayers || adapt || monstrosity) {
+            // The remembered list holds permanents; Adapt/Monstrosity may skip a permanent when they resolve.
+            reasons.append(QStringLiteral("param:PutCounter.%1-with-form").arg(key));
+        }
+    }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
@@ -119,10 +136,62 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     return reasons;
 }
 
+/// RemoveCounterAll: removes counters from every battlefield permanent matching ValidCards$. Either one fixed kind
+/// (`CounterType$ K`) with `AllCounters$ True` or an integer `CounterNum$`, or every kind (`AllCounterTypes$ True`).
+/// Nothing is targeted; ValidZone$, Defined$ and the remember params keep the link manual.
+QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"ValidCards", "CounterType", "CounterNum", "AllCounters", "AllCounterTypes"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (!ability.has(QStringLiteral("ValidCards"))) {
+        reasons.append(QStringLiteral("valid:RemoveCounterAll.nothing-valid"));
+    } else {
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("ValidCards"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    const auto isTrue = [&](const QString &key) {
+        return ability.param(key).trimmed() == QLatin1String("True");
+    };
+    const bool allKinds = isTrue(QStringLiteral("AllCounterTypes"));
+    const bool allOfKind = isTrue(QStringLiteral("AllCounters"));
+    for (const QString &key : {QStringLiteral("AllCounterTypes"), QStringLiteral("AllCounters")}) {
+        if (ability.has(key) && !isTrue(key)) {
+            reasons.append(QStringLiteral("param:RemoveCounterAll.%1").arg(key));
+        }
+    }
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("targets:RemoveCounterAll"));
+    }
+    if (allKinds) {
+        if (ability.has(QStringLiteral("CounterType")) || ability.has(QStringLiteral("CounterNum")) || allOfKind) {
+            reasons.append(QStringLiteral("param:RemoveCounterAll.AllCounterTypes"));
+        }
+        return reasons;
+    }
+    const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+    if (kind.isEmpty() || kind.contains(QLatin1Char(',')) || kind == QLatin1String("Any") ||
+        kind == QLatin1String("All") || kind == QLatin1String("ExistingCounter") ||
+        kind == QLatin1String("ChosenFromList") || kind == QLatin1String("EachFromSource") ||
+        kind == QLatin1String("EachNotOn") || !playerCounterName(kind).isEmpty()) {
+        reasons.append(QStringLiteral("counter:RemoveCounterAll.type"));
+    }
+    bool ok = false;
+    const int number = ability.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+    if (allOfKind == ability.has(QStringLiteral("CounterNum")) || (!allOfKind && (!ok || number < 1))) {
+        reasons.append(QStringLiteral("param:RemoveCounterAll.CounterNum"));
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerCounterDefinedChecks(EffectRegistry &registry)
 {
+    EffectCheck removeAll;
+    removeAll.check = checkRemoveCounterAll;
+    registry.add(QStringLiteral("RemoveCounterAll"), removeAll);
+
     EffectCheck check;
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkCounterDefined(ability, playerChosen, nullptr);
@@ -132,6 +201,7 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
         return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
                ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
                ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
+               ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                isListOfKinds(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);

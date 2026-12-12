@@ -49,6 +49,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool cda = pt.kind == PtStatic::Cda;
     // SET-PT-STATION: a static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
+    // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
+    const ColorStatic color = ColorStatic::parse(ability, face.svars);
+    const bool colorOk = color.supported();
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
@@ -92,7 +95,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     bool genericAffectedDefined = false;
     bool genericAddKeyword = false;
     bool genericAddType = false;
-    const TypeGrant typeGrant = TypeGrant::parse(ability);
+    TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    // CONT-GRANTS: `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
+    // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
+    const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
+                                  typeGrant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"));
+    if (removesLandTypes) {
+        typeGrant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
@@ -110,6 +120,16 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (key == QLatin1String("SetColor")) {
+            if (!colorOk) {
+                reasons.append(color.unsupported);
+            }
+            continue;
+        } else if (colorOk && pt.kind == PtStatic::None &&
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
+                    key == QLatin1String("CharacteristicDefining")) &&
+                   !grant.present && !typeGrant.present && !abilityGrant.present && !block.present) {
+            continue; // ColorStatic has read the affected set, the zone and the CDA flag
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
@@ -151,9 +171,6 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 }
                 genericAddType = !named;
             }
-        } else if (key == QLatin1String("Condition") && !pt.defining &&
-                   (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()))) {
-            continue; // a named condition the server measures from the board (StaticCondition)
         } else if (abilityGrantRuns && (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
                                         key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar"))) {
             continue; // AbilityGrant has checked these
@@ -180,13 +197,17 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // PtStatic has parsed the amounts (layer 7b)
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
-        } else if ((key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
-                    key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-                    key == QLatin1String("PresentZone") || key == QLatin1String("Station")) &&
-                   !pt.defining &&
-                   (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
-                    (key == QLatin1String("Station") && typeGrant.supported() && pt.kind == PtStatic::None))) {
+        } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
+                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) ||
+                    (!pt.defining &&
+                     (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
+                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
+        } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&
+                   !pt.defining) {
+            continue; // TypeGrant has read it with AddType$ (grantedTypesOf)
+        } else if (key == QLatin1String("EffectZone") && value.trimmed() == QLatin1String("Battlefield")) {
+            continue; // the default zone: the server already evaluates a Continuous static on the battlefield
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

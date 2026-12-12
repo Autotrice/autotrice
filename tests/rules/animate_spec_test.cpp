@@ -105,12 +105,17 @@ TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
     EXPECT_TRUE(granted.isSupported()) << granted.unsupported.join(",").toStdString();
     EXPECT_EQ(granted.triggers, QStringList{"TrigDmg"});
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ StBuff | Types$ Creature").unsupported.contains("grants:staticAbilities"));
+    // A "when this dies" trigger of the permanent itself is granted; others dying stay manual.
+    const AnimateSpec dies = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    EXPECT_TRUE(dies.isSupported()) << dies.unsupported.join(",").toStdString();
+    const AnimateSpec others = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    EXPECT_TRUE(others.unsupported.contains("grants:Triggers.leaves"));
 }
 
 TEST(AnimateSpec, UnsupportedShapes)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature").unsupported.contains("duration:Perpetual"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Remembered | Types$ Creature").unsupported.contains("defined:Remembered"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").unsupported.contains("defined:Imprinted"));
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").unsupported.contains("colors:ChosenColor"));

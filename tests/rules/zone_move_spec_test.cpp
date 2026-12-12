@@ -87,7 +87,8 @@ TEST(ZoneMoveSpec, MultipleOriginsHiddenDefinedPosition)
 
 TEST(ZoneMoveSpec, AnyOriginAndUnsupported)
 {
-    const auto s = parseLine("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
+    const auto s =
+        parseLine("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
     EXPECT_TRUE(s.unsupported.isEmpty());
     EXPECT_EQ(s.origins, QList<Zone>{Zone::Any});
 
@@ -116,4 +117,58 @@ TEST(ZoneMoveSpec, TransformedIsNotReadForChangeZoneAll)
                              "Transformed$ True");
     EXPECT_FALSE(s.transformed);
     EXPECT_TRUE(s.unsupported.contains(QStringLiteral("zone-param:Transformed")));
+}
+
+// Ashcloud Phoenix: "Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | Destination$ Battlefield |
+// FaceDown$ True | GainControl$ True".
+TEST(ZoneMoveSpec, FaceDownFromGraveyard)
+{
+    const auto s = parseLine("DB$ ChangeZone | Defined$ TriggeredNewCardLKICopy | Origin$ Graveyard | "
+                             "Destination$ Battlefield | FaceDown$ True | GainControl$ True");
+    EXPECT_TRUE(s.unsupported.isEmpty());
+    EXPECT_TRUE(s.faceDown);
+    EXPECT_TRUE(s.gainControl);
+    EXPECT_FALSE(s.hasFaceDownPower);
+    EXPECT_FALSE(s.hasFaceDownToughness);
+}
+
+// Magar of the Magic Strings / Yarus, Roar of the Old Gods: a custom face-down P/T.
+TEST(ZoneMoveSpec, FaceDownWithCustomPT)
+{
+    const auto s = parseLine("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+                             "FaceDown$ True | FaceDownPower$ 4 | FaceDownToughness$ 4");
+    EXPECT_TRUE(s.unsupported.isEmpty());
+    EXPECT_TRUE(s.faceDown);
+    EXPECT_TRUE(s.hasFaceDownPower);
+    EXPECT_EQ(s.faceDownPower, 4);
+    EXPECT_TRUE(s.hasFaceDownToughness);
+    EXPECT_EQ(s.faceDownToughness, 4);
+}
+
+TEST(ZoneMoveSpec, FaceDownPowerAndToughnessMustBeGivenTogether)
+{
+    const auto missingToughness =
+        parseLine("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+                  "FaceDown$ True | FaceDownPower$ 4");
+    EXPECT_TRUE(missingToughness.unsupported.contains(QStringLiteral("param:ChangeZone.FaceDownPower")));
+
+    const auto missingPower =
+        parseLine("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+                  "FaceDown$ True | FaceDownToughness$ 4");
+    EXPECT_TRUE(missingPower.unsupported.contains(QStringLiteral("param:ChangeZone.FaceDownPower")));
+}
+
+TEST(ZoneMoveSpec, FaceDownSetTypeWithoutCreatureStaysManual)
+{
+    const auto s = parseLine("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
+                             "FaceDown$ True | FaceDownSetType$ Dragon");
+    EXPECT_TRUE(s.unsupported.contains(QStringLiteral("param:ChangeZone.FaceDownSetType")));
+}
+
+TEST(ZoneMoveSpec, FaceDownIsNotReadForChangeZoneAll)
+{
+    const auto s = parseLine("DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Battlefield | "
+                             "FaceDown$ True");
+    EXPECT_FALSE(s.faceDown);
+    EXPECT_TRUE(s.unsupported.contains(QStringLiteral("zone-param:FaceDown")));
 }

@@ -65,6 +65,15 @@ struct ScriptAbility
     }
 };
 
+/// KW-OVERLOAD (CR 702.96): the SVar CardScript::parse stores the overloaded form of the spell in.
+inline const QString kOverloadSpellSVar = QStringLiteral("OverloadSpell");
+
+/// KW-OVERLOAD: @p spell (the face's one `SP$` line) with "target" changed to "each": `Destroy` becomes `DestroyAll`,
+/// `ChangeZone` from the battlefield `ChangeZoneAll` and so on, `ValidTgts$` becoming the cards it acts on. Returns an
+/// invalid ability and sets @p reason when the line has no such form (a player target, an API with no `All` form, or
+/// a sub-ability that reads the target).
+ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QString> &svars, QString &reason);
+
 /// Parses a `PT:` value such as `2/3` or `-1/3`. False when it is not two plain integers (`*/2`, empty,
 /// a single number).
 bool parsePT(const QString &pt, int &power, int &toughness);

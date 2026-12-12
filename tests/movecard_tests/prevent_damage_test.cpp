@@ -22,6 +22,8 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
@@ -101,6 +103,11 @@ const char *kScripts[][2] = {
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"anybolt", "Name:Test Any Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"anyward", "Name:Test Any Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Any | Amount$ 2\n"},
+    {"youward", "Name:Test You Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | Defined$ You | Amount$ 2\n"},
+    {"enchantward", "Name:Test Enchant Ward\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant creature\n"
+                    "A:AB$ PreventDamage | Cost$ 0 | Defined$ Enchanted | Amount$ 2\n"},
+    {"equipward", "Name:Test Equip Ward\nManaCost:2\nTypes:Artifact Equipment\n"
+                  "A:AB$ PreventDamage | Cost$ 0 | Defined$ Equipped | Amount$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -116,6 +123,9 @@ std::string makeDeck()
         deck.addCard("Test Wall", "main");
         deck.addCard("Test Any Bolt", "main");
         deck.addCard("Test Any Ward", "main");
+        deck.addCard("Test You Ward", "main");
+        deck.addCard("Test Enchant Ward", "main");
+        deck.addCard("Test Equip Ward", "main");
         deck.addCard("Hold at Bay", "main");
         deck.addCard("Mending Hands", "main");
     }
@@ -424,6 +434,89 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
     EXPECT_EQ(wall->getDamage(), 0);
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
+}
+
+TEST_F(PreventDamageTest, DefinedYouShieldsTheCaster)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ You | Amount$ 2")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Enchanted | Amount$ 2")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Equipped | Amount$ 2")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ You | Amount$ 1 | CombatDamage$ True"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
+    startGame();
+    Server_Card *ward = put(players[0], "Test You Ward", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->preventShieldOf(0, -1), 2);
+    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+}
+
+TEST_F(PreventDamageTest, DefinedEnchantedAndEquippedShieldAttachedHostAndRefuseUnattached)
+{
+    startGame();
+    Server_Card *oppBear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ownBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Enchant Ward", ZoneNames::TABLE);
+    Server_Card *equip = put(players[0], "Test Equip Ward", ZoneNames::TABLE);
+
+    const auto activateAndResolve = [&](Server_Card *source, GameEventStorage &ges) {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+        return resolve(players[0], token, ges);
+    };
+
+    // Unattached aura refuses.
+    GameEventStorage unattached;
+    EXPECT_NE(activateAndResolve(aura, unattached), Response::RespOk);
+    EXPECT_FALSE(refusalOf(unattached).isEmpty());
+
+    // Attached to opponent's creature: shields opponent's bear and undo removes it.
+    {
+        Command_AttachCard attach;
+        attach.set_start_zone(ZoneNames::TABLE);
+        attach.set_card_id(aura->getId());
+        attach.set_target_player_id(players[1]->getPlayerId());
+        attach.set_target_zone(ZoneNames::TABLE);
+        attach.set_target_card_id(oppBear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+    }
+    GameEventStorage enchGes;
+    ASSERT_EQ(activateAndResolve(aura, enchGes), Response::RespOk) << refusalOf(enchGes).toStdString();
+    EXPECT_EQ(game->preventShieldOf(1, oppBear->getId()), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->preventShieldOf(1, oppBear->getId()), 0);
+
+    // Unattached equipment refuses, attached shields own bear and undo removes it.
+    GameEventStorage unattachedEquip;
+    EXPECT_NE(activateAndResolve(equip, unattachedEquip), Response::RespOk);
+    {
+        Command_AttachCard attach;
+        attach.set_start_zone(ZoneNames::TABLE);
+        attach.set_card_id(equip->getId());
+        attach.set_target_player_id(players[0]->getPlayerId());
+        attach.set_target_zone(ZoneNames::TABLE);
+        attach.set_target_card_id(ownBear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+    }
+    GameEventStorage eqGes;
+    ASSERT_EQ(activateAndResolve(equip, eqGes), Response::RespOk) << refusalOf(eqGes).toStdString();
+    EXPECT_EQ(game->preventShieldOf(0, ownBear->getId()), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->preventShieldOf(0, ownBear->getId()), 0);
 }
 
 TEST_F(PreventDamageTest, PlayerShieldStopsPartOfABoltThenIsGoneAndUndoRestores)

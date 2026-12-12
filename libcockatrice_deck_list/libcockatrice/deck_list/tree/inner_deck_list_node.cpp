@@ -164,6 +164,30 @@ bool InnerDecklistNode::compareName(AbstractDecklistNode *other) const
     }
 }
 
+/**
+ * DECK-FOIL: the finish named by a card's `foil` attribute. A plain flag ("1", "true") is traditional foil; a finish
+ * name is kept as lowercase letters only (at most 32), so a client can't send arbitrary text to every player.
+ */
+static QString foilFinishFromAttribute(const QString &raw)
+{
+    const QString value = raw.trimmed().toLower();
+    if (value.isEmpty() || value == QLatin1String("0") || value == QLatin1String("false")) {
+        return {};
+    }
+    if (value == QLatin1String("1") || value == QLatin1String("true")) {
+        return QStringLiteral("traditional");
+    }
+    if (value.size() > 32) {
+        return {};
+    }
+    for (const QChar c : value) {
+        if (c < QLatin1Char('a') || c > QLatin1Char('z')) {
+            return {};
+        }
+    }
+    return value;
+}
+
 int InnerDecklistNode::readCardElement(QXmlStreamReader *xml, int remainingBudget, bool forceCommander)
 {
     const int amount = qMin(xml->attributes().value("number").toString().toInt(), remainingBudget);
@@ -173,6 +197,7 @@ int InnerDecklistNode::readCardElement(QXmlStreamReader *xml, int remainingBudge
     auto *node = new DecklistCardNode(xml->attributes().value("name").toString(), amount, this, -1, printing);
     const QString commanderAttr = xml->attributes().value("commander").toString().trimmed().toLower();
     node->setCommander(forceCommander || commanderAttr == "1" || commanderAttr == "true");
+    node->setFoil(foilFinishFromAttribute(xml->attributes().value("foil").toString()));
     return amount;
 }
 

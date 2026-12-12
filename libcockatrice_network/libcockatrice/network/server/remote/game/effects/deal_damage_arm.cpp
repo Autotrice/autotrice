@@ -4,6 +4,7 @@
 // and the turn's end, or the card leaving the battlefield, drops it). effectsupport::moveVerdict reads it for every
 // later death. Deaths inside this same resolve are planned before the buff exists, so planDyingExile also remembers the
 // creatures in PlanArmContext::dyingExile and the lethal-damage pass sends those to exile through leaveOrExile.
+#include "../defined_resolver.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -13,10 +14,30 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 namespace resolvearms
 {
+
+bool resolveDamageDefinedCards(const PlanArmContext &arm,
+                               const QString &defined,
+                               QList<EffectTarget> &out,
+                               QString &reason)
+{
+    // DAMAGE-DEFINED: the card-valued Defined$ forms (DEFINED-S1) DealDamage reads besides Targeted and
+    // TriggeredTarget, which the resolver keeps handling itself (allTargets / triggeredTargetPermanent).
+    // script_support.cpp keeps the chain manual for every other DefinedSpec::Kind, so false here always means "ask
+    // damagePlayers instead".
+    const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
+    using Kind = rules::DefinedSpec::Kind;
+    if (spec.kind != Kind::Self && spec.kind != Kind::Enchanted && spec.kind != Kind::Equipped &&
+        spec.kind != Kind::Remembered && spec.kind != Kind::Triggered && spec.kind != Kind::TriggeredAttacker) {
+        return false;
+    }
+    reason = definedresolver::resolveCards(spec, arm.handlerContext, ZoneNames::TABLE, out);
+    return true;
+}
 
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
 {

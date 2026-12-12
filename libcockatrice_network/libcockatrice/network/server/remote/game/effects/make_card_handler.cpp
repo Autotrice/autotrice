@@ -1,7 +1,7 @@
 // MakeCard: the resolve side. The support side is libcockatrice/rules/effects/make_card.cpp.
 // A conjured card is a real card (not a token) that the card database knows: the server takes the name from the card
 // script library, as the Token handler reads its token scripts, and refuses a name it has no script for. It is made in
-// the caster's hand (the others see a card they can't read, like one drawn), graveyard or exile. The undo step deletes
+// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The undo step deletes
 // the cards.
 
 #include "../../server_response_containers.h"
@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -31,8 +32,8 @@ const QString kFamily = QStringLiteral("MakeCard");
 class MakeCardEffect : public PlannedEffect
 {
 public:
-    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount)
-        : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount)
+    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount, int _gridRow)
+        : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount), gridRow(_gridRow)
     {
     }
 
@@ -46,8 +47,11 @@ public:
         QVariantList created;
         for (int i = 0; i < amount; ++i) {
             // A card made in the hand is created face down so only its owner is told the name, then turned up again.
-            Server_Card *card = player->createTokenCard(zone, {name, QString()}, int(zone->getCards().size()), 0,
-                                                        QString(), false, ges, hidden);
+            const bool onTable = zoneName == QLatin1String(ZoneNames::TABLE);
+            const int x = onTable ? qMax(0, zone->getFreeGridColumn(-1, gridRow, name, false))
+                                     : int(zone->getCards().size());
+            Server_Card *card =
+                player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(), false, ges, hidden);
             if (hidden) {
                 card->setFaceDown(false);
                 Event_SetCardAttr event;
@@ -76,6 +80,7 @@ private:
     QString name;
     QString zoneName;
     int amount;
+    int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
 };
 
 class MakeCardHandler : public EffectHandler
@@ -119,7 +124,12 @@ public:
         if (!ctx.caster->getZones().value(zoneName)) {
             return QStringLiteral("the zone is unavailable");
         }
-        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount));
+        const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+        const int gridRow =
+            found.script->faces.isEmpty()
+                ? 0
+                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
+        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow));
         return {};
     }
 

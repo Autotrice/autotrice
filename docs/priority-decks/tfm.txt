@@ -1,0 +1,96 @@
+# name: TFM
+# commander: Toph, the First Metalbender
+# issue: submission:deck-20261211T213846Z-c34be912
+1 All Will Be One
+1 All-Fates Scroll
+1 Annie Joins Up
+1 Arcane Signet
+1 Arcbound Ravager
+1 Ashaya, Soul of the Wild
+1 Avenger of Zendikar
+1 Battlefield Forge
+1 Beast Within
+1 Boompile
+1 Bootleggers' Stash
+1 Boros Garrison
+1 Brushland
+1 Bumi, Eclectic Earthbender
+1 Bumi, Unleashed
+1 Canopy Vista
+1 Cataclysmic Gearhulk
+1 Chaos Warp
+1 Chromatic Lantern
+1 Clifftop Retreat
+1 Command Tower
+1 Constant Mists
+1 Crop Rotation
+1 Dryad of the Ilysian Grove
+1 Dune Chanter
+1 Earthshape
+1 Elvish Reclaimer
+1 Energy Refractor
+1 Evolution Sage
+1 Experimental Synthesizer
+1 Field of the Dead
+1 Fire-Lit Thicket
+5 Forest
+1 Generous Gift
+1 Gogo, Mysterious Mime
+1 Gruul Signet
+1 Gruul Turf
+1 Haru, Hidden Talent
+1 Heaped Harvest
+1 Hew the Entwood
+1 Hour of Revelation
+1 Ichor Wellspring
+1 Instant Ramen
+1 Jungle Shrine
+1 Kamahl's Will
+1 Karplusan Forest
+1 Krosan Verge
+1 Lembas
+1 Lightning Greaves
+1 Liquimetal Torque
+1 Lotus Field
+1 Marketback Walker
+1 Mishra's Bauble
+1 Mossfire Valley
+2 Mountain
+1 Mycosynth Wellspring
+1 Myriad Landscape
+1 Overgrown Farmland
+1 Path to Exile
+1 Patrolling Peacemaker
+3 Plains
+1 Planar Cleansing
+1 Prismatic Omen
+1 Prized Statue
+1 Redirect Lightning
+1 Resourceful Defense
+1 Rishkar's Expertise
+1 Rockfall Vale
+1 Rootbound Crag
+1 Sacred Foundry
+1 Selesnya Sanctuary
+1 Selesnya Signet
+1 Sleeper Dart
+1 Sol Ring
+1 Stomping Ground
+1 Stroke of Midnight
+1 Sundering Eruption
+1 Sunpetal Grove
+1 Survey Mechan
+1 Swords to Plowshares
+1 Sylvan Safekeeper
+1 Tannuk, Memorial Ensign
+1 Temple Garden
+1 Terra Eternal
+1 The Ozolith
+1 The Stasis Coffin
+1 Titania, Protector of Argoth
+1 Tomik, Distinguished Advokist
+1 Toph, Greatest Earthbender
+1 Urborg, Tomb of Yawgmoth
+1 Wrenn and Realmbreaker
+1 Yavimaya, Cradle of Growth
+1 Toph, the First Metalbender

@@ -177,17 +177,38 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted) {
-            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
-        }
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }
         const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
                                                                       : QStringLiteral("Self");
         QList<EffectTarget> named;
-        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
-            !reason.isEmpty()) {
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
+            if (!ctx.targeted) {
+                return {};
+            }
+            if (ctx.targets.isEmpty()) {
+                if (!ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+                    return QStringLiteral("Explore needs a creature as its target");
+                }
+                EffectTarget one;
+                one.card = ctx.targetCard;
+                one.controller = ctx.targetController;
+                named.append(one);
+            } else {
+                for (const EffectTarget &each : ctx.targets) {
+                    if (!each.card) {
+                        return QStringLiteral("Explore needs a creature as its target");
+                    }
+                    named.append(each);
+                }
+            }
+        } else if (ctx.targeted) {
+            return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        } else if (const QString reason =
+                       definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
+                   !reason.isEmpty()) {
             return reason;
         }
         if (named.isEmpty()) {

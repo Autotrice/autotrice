@@ -44,6 +44,15 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+QStringList splitList(const QString &text)
+{
+    QStringList out;
+    for (const QString &part : text.split(QRegularExpression(QStringLiteral("[&,]")), Qt::SkipEmptyParts)) {
+        out.append(part.trimmed());
+    }
+    return out;
+}
+
 QStringList splitAmp(const QString &text)
 {
     QStringList out;
@@ -71,9 +80,11 @@ struct Parser
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
             "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
-            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller"};
-        static const QSet<QString> clone = {"Choices",  "CloneTarget",  "Duration",   "AddTypes",
-                                            "SetPower", "SetToughness", "AddKeywords"};
+            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "DefinedName", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes"};
+        static const QSet<QString> clone = {"Choices",         "CloneTarget",    "Duration",     "AddTypes",
+                                            "SetPower",        "SetToughness",   "AddKeywords",  "NonLegendary",
+                                            "SetColor",        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+                                            "IntoPlayTapped", "ChoiceZone"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -102,12 +113,27 @@ struct Parser
     {
         spec.defined = value;
         static const QSet<QString> permanent = {"Self", "Targeted", "TriggeredCard", "TriggeredCardLKICopy",
-                                                  "TriggeredCards"};
+                                                  "TriggeredCards", "Remembered"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value) : permanent.contains(value);
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
+    }
+
+    /// `DefinedName$ <card name>`: a token copy of the named card. The same key also takes a Defined$-style word
+    /// (`Targeted`, `ChosenCard`, ...), which names a card of the game rather than a card name: those stay manual.
+    void definedName(const QString &value)
+    {
+        static const QStringList words = {"Targeted",      "Remembered", "Imprinted", "ChosenCard", "ChosenName",
+                                          "ThisTargetedCard", "Self",     "Enchanted", "Exiled",     "Revealed"};
+        const bool word = value.isEmpty() || words.contains(value) || value.startsWith(QLatin1String("Triggered")) ||
+                          value.startsWith(QLatin1String("Valid")) || value.contains(QLatin1Char('$'));
+        if (word || !spec.defined.isEmpty()) {
+            refuse(QStringLiteral("defined:%1.%2").arg(api, value));
+            return;
+        }
+        spec.definedName = value;
     }
 
     void count(const QString &key, const QString &value)
@@ -205,12 +231,17 @@ struct Parser
             refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
+        if (spec.defined == QLatin1String("Remembered") && who != QLatin1String("You")) {
+            // one token per remembered card, each possibly copying a different controller's card
+            refuse(QStringLiteral("param:%1.Controller").arg(api));
+            return;
+        }
         bool ok = who == QLatin1String("You") || who == QLatin1String("Opponent");
         if (who == QLatin1String("TriggeredCardController")) {
             ok = spec.defined.startsWith(QLatin1String("TriggeredCard")); // so the trigger is known to have a card
         } else if (spec.targetsController()) {
             ok = (spec.validTgts == QLatin1String("Player") || spec.validTgts == QLatin1String("Opponent")) &&
-                 !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted");
+                 (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) && spec.defined != QLatin1String("Targeted");
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -238,6 +269,8 @@ struct Parser
             }
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
+        } else if (key == QLatin1String("DefinedName")) {
+            definedName(value);
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
@@ -263,6 +296,14 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("ChoiceZone")) {
+            if (value == QLatin1String("Graveyard")) {
+                spec.choiceZone = value;
+            } else if (value != QLatin1String("Battlefield")) {
+                refuse(QStringLiteral("value:%1.ChoiceZone").arg(api));
+            }
+        } else if (key == QLatin1String("IntoPlayTapped")) {
+            boolFlag(key, value, spec.intoPlayTapped);
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {
@@ -292,6 +333,41 @@ struct Parser
                     break;
                 }
             }
+        } else if (key == QLatin1String("SetColor")) {
+            // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
+            static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
+            spec.setsColor = true;
+            for (const QString &name : splitList(value)) { // `Blue & Black` and `Black,Green`
+                if (!names.contains(name)) {
+                    refuse(QStringLiteral("value:%1.SetColor").arg(api));
+                    break;
+                }
+                if (name != QLatin1String("Colorless") && !spec.setColors.contains(name)) {
+                    spec.setColors.append(name);
+                }
+            }
+            if (splitList(value).isEmpty()) {
+                refuse(QStringLiteral("value:%1.SetColor").arg(api));
+            }
+        } else if (key == QLatin1String("SetCreatureTypes")) {
+            // Literal creature type words only (`Zombie`, `Zombie & Horror`); a chosen or computed type stays manual.
+            static const QRegularExpression word(QStringLiteral("^[A-Z][A-Za-z'-]*$"));
+            static const QRegularExpression computed(QStringLiteral("^(Chosen|Imprinted|Remembered|Targeted|Triggered|Count|Defined)"));
+            spec.setsCreatureTypes = true;
+            spec.setCreatureTypes = splitList(value);
+            for (const QString &t : spec.setCreatureTypes) {
+                if (!word.match(t).hasMatch() || computed.match(t).hasMatch()) {
+                    refuse(QStringLiteral("value:%1.SetCreatureTypes").arg(api));
+                    break;
+                }
+            }
+            if (spec.setCreatureTypes.isEmpty()) {
+                refuse(QStringLiteral("value:%1.SetCreatureTypes").arg(api));
+            }
+        } else if (key == QLatin1String("RemoveCardTypes")) {
+            boolFlag(key, value, spec.removeCardTypes);
+        } else if (key == QLatin1String("RemoveSubTypes")) {
+            boolFlag(key, value, spec.removeSubTypes);
         } else if (key == QLatin1String("SetPower")) {
             power(key, value, spec.setsPower, spec.setPower);
         } else if (key == QLatin1String("SetToughness")) {
@@ -346,9 +422,14 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     p.targets();
     p.controller();
+    if (!out.definedName.isEmpty() &&
+        (!out.defined.isEmpty() || out.populate || (!out.validTgts.isEmpty() && !out.targetsController()))) {
+        p.refuse(QStringLiteral("defined:%1.%2").arg(p.api, out.definedName));
+    }
     // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
     // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
-    if (out.defined.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() && !out.populate) {
+    if (out.defined.isEmpty() && out.definedName.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() &&
+        !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }
     return true;
@@ -403,7 +484,9 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     }
     static const QSet<QString> plain = {"Choices",          "Optional",    "SpellDescription",
                                         "StackDescription", "ChoiceTitle", "AddTypes",
-                                        "AddKeywords",      "SetPower",    "SetToughness"};
+                                        "AddKeywords",      "SetPower",    "SetToughness", "NonLegendary",
+                                        "SetColor",         "SetCreatureTypes", "RemoveCardTypes",
+                                        "RemoveSubTypes",   "IntoPlayTapped", "ChoiceZone"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);

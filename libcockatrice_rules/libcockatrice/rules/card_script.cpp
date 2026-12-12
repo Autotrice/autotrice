@@ -41,9 +41,9 @@ namespace
 /// Bolster$, Adapt$ and similar) keep their own refusal reasons.
 void addImplicitSelfZone(ScriptAbility &ability)
 {
-    // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield or a
-    // graveyard. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another way, and
-    // the self exile that is followed by a return of the remembered card keeps its own reading.
+    // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield, a
+    // graveyard or exile. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another
+    // way, and the self exile that is followed by a return of the remembered card keeps its own reading.
     static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden",    "Choices",  "DefinedPlayer",
                                       "Chooser",   "Tgt",     "AllDefined", "ChangeNum", "Mandatory"};
     QString origin;
@@ -61,7 +61,8 @@ void addImplicitSelfZone(ScriptAbility &ability)
             remember = pair.second.trimmed() == QLatin1String("True");
         }
     }
-    if (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) {
+    if (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
+        origin != QLatin1String("Exile")) {
         return;
     }
     if (origin == QLatin1String("Battlefield") && destination == QLatin1String("Exile") && remember) {
@@ -126,12 +127,13 @@ bool ScriptAbility::isSpellSelfExile() const
         param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
         return false;
     }
-    for (const QString &key : {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("ChangeType")}) {
+    for (const QString &key : {QStringLiteral("ValidTgts"), QStringLiteral("ChangeType")}) {
         if (has(key)) {
             return false;
         }
     }
-    return true;
+    // An explicit `Defined$ Self` names the same spell as the bare form.
+    return !has(QStringLiteral("Defined")) || param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
 }
 
 ScriptAbility ScriptAbility::parse(const QString &text)
@@ -279,6 +281,62 @@ QString expandEarthbend(CardFace &face, const ScriptAbility &line, const QString
 
 } // namespace
 
+ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QString> &svars, QString &reason)
+{
+    // API -> its "each" form and the key that names the cards it acts on.
+    static const QMap<QString, QPair<QString, QString>> kAllForms = {
+        {QStringLiteral("Destroy"), {QStringLiteral("DestroyAll"), QStringLiteral("ValidCards")}},
+        {QStringLiteral("DealDamage"), {QStringLiteral("DamageAll"), QStringLiteral("ValidCards")}},
+        {QStringLiteral("Tap"), {QStringLiteral("TapAll"), QStringLiteral("ValidCards")}},
+        {QStringLiteral("Untap"), {QStringLiteral("UntapAll"), QStringLiteral("ValidCards")}},
+        {QStringLiteral("Pump"), {QStringLiteral("PumpAll"), QStringLiteral("ValidCards")}},
+        {QStringLiteral("PutCounter"), {QStringLiteral("PutCounterAll"), QStringLiteral("ValidCards")}},
+        {QStringLiteral("ChangeZone"), {QStringLiteral("ChangeZoneAll"), QStringLiteral("ChangeType")}},
+    };
+    static const QStringList kTargetKeys = {QStringLiteral("ValidTgts"), QStringLiteral("TgtPrompt"),
+                                            QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+                                            QStringLiteral("TargetUnique"), QStringLiteral("TargetType")};
+    ScriptAbility out;
+    if (!spell.isValid() || spell.kind != QLatin1String("SP")) {
+        reason = QStringLiteral("spell");
+        return out;
+    }
+    const auto form = kAllForms.constFind(spell.api);
+    if (form == kAllForms.constEnd()) {
+        reason = QStringLiteral("api:") + spell.api;
+        return out;
+    }
+    const QString valid = spell.param(QStringLiteral("ValidTgts")).trimmed();
+    if (valid.isEmpty() || valid.contains(QLatin1String("Player")) || valid.startsWith(QLatin1String("Any"))) {
+        reason = QStringLiteral("validtgts");
+        return out;
+    }
+    if (spell.api == QLatin1String("ChangeZone") &&
+        spell.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield")) {
+        reason = QStringLiteral("origin");
+        return out;
+    }
+    // A later link that names the target ("Defined$ Targeted") has nothing to read once there is no target.
+    QString sub = spell.param(QStringLiteral("SubAbility")).trimmed();
+    for (int guard = 0; !sub.isEmpty() && guard < 16; ++guard) {
+        const QString line = svars.value(sub);
+        if (line.contains(QLatin1String("Targeted"))) {
+            reason = QStringLiteral("sub-targeted");
+            return out;
+        }
+        sub = ScriptAbility::parse(line).param(QStringLiteral("SubAbility")).trimmed();
+    }
+    out.kind = spell.kind;
+    out.api = form->first;
+    out.params.append({form->second, valid});
+    for (const auto &pair : spell.params) {
+        if (!kTargetKeys.contains(pair.first)) {
+            out.params.append(pair);
+        }
+    }
+    return out;
+}
+
 CardScript CardScript::parse(const QString &text)
 {
     CardScript script;
@@ -391,6 +449,54 @@ CardScript CardScript::parse(const QString &text)
             face.svars.insert(QStringLiteral("EvokeSac"), QStringLiteral("DB$ Sacrifice | Condition$ Evoked"));
             break;
         }
+    }
+    // KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
+    // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
+    // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in
+    // place of the `SP$` line. A spell with no such form gets neither, so it is cast only the normal way.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Overload:"))) {
+                continue;
+            }
+            const ScriptAbility *spell = nullptr;
+            int spells = 0;
+            for (const ScriptAbility &a : std::as_const(face.abilities)) {
+                if (a.kind == QLatin1String("SP")) {
+                    spell = &a;
+                    ++spells;
+                }
+            }
+            QString reason;
+            const ScriptAbility each =
+                spells == 1 ? overloadedSpell(*spell, face.svars, reason) : ScriptAbility();
+            if (!each.isValid()) {
+                break;
+            }
+            QStringList text{QStringLiteral("%1$ %2").arg(each.kind, each.api)};
+            for (const auto &pair : each.params) {
+                text << QStringLiteral("%1$ %2").arg(pair.first, pair.second);
+            }
+            face.svars.insert(kOverloadSpellSVar, text.join(QStringLiteral(" | ")));
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Overload$ True")
+                    .arg(keyword.mid(9).trimmed())));
+            break;
+        }
+    }
+    // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
+    // so the server notes it for Mode$ Exploited triggers.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Exploit"))) {
+            continue;
+        }
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                           "Execute$ ExploitSac | TriggerDescription$ Exploit (When this creature enters, you may "
+                           "sacrifice a creature.)")));
+        face.svars.insert(QStringLiteral("ExploitSac"),
+                          QStringLiteral("DB$ Sacrifice | SacValid$ Creature | Optional$ True | Exploit$ True"));
     }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written

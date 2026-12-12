@@ -10,6 +10,7 @@
 #include <QString>
 
 class Server_Game;
+class Server_Card;
 class GameEventStorage;
 class GameCommand;
 class ServerInfo_PlayState;
@@ -52,10 +53,11 @@ struct PlayPermission
     int sourceCardId = -1; ///< -1: no source card
     QString sourceZone;    ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
     PlayDuration duration = PlayDuration::WhileSource;
-    int epoch = 0;          ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
-    bool started = false;   ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
-    int limitGroup = 0;     ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
-    QPointer<QObject> card; ///< the granted Server_Card, set with limitGroup to see where it went
+    int epoch = 0;                ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
+    bool started = false;         ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
+    int limitGroup = 0;           ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
+    QPointer<QObject> card;       ///< the granted Server_Card, set with limitGroup to see where it went
+    bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
@@ -134,9 +136,9 @@ private:
     int lastLimitGroup = 0;
     QList<CastKeyword> castKeywords;
     int lastCastKeyword = 0;
-    QHash<int, QByteArray> sent; ///< last state broadcast per player; delivery dedupe only
-    QHash<QString, int> liveGroups;  ///< LIVE-LIMIT: key -> group id, for this turn only
-    QSet<int> spentLiveGroups;       ///< LIVE-LIMIT: group ids whose one play is already spent this turn
+    QHash<int, QByteArray> sent;    ///< last state broadcast per player; delivery dedupe only
+    QHash<QString, int> liveGroups; ///< LIVE-LIMIT: key -> group id, for this turn only
+    QSet<int> spentLiveGroups;      ///< LIVE-LIMIT: group ids whose one play is already spent this turn
 };
 
 /// Lands a player may play with an "any number of lands" static in play (sent as -1 in max_land_plays).
@@ -149,6 +151,28 @@ int maxLandPlays(Server_Game *game, int playerId);
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
 /// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.
 QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId);
+
+/// MAYPLAY-FREE: true when @p spell, now on the stack after being cast from its @ref Server_Card::getCastFromZone,
+/// was playable by @p casterId through a permanent static with `MayPlayWithoutManaCost$ True` (the card is read as
+/// the caster's own; an unlimited, unconditional-or-holding static only). Always false with automation off.
+bool castFreeThroughStatic(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell);
+
+/// MAYPLAY-ALT: what a static permission does to the mana cost of a spell cast from a zone. `free` is
+/// MayPlayWithoutManaCost$ True; `altMana` is the MayPlayAltManaCost$ mana that replaces the cost (empty: none).
+struct CastPrice
+{
+    bool free = false;
+    QString altMana;
+};
+
+/// Like @ref castFreeThroughStatic, but also reports an alternative mana cost; `free` wins over `altMana`.
+CastPrice castPriceThroughStatic(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int casterId,
+                                 const Server_Card *spell);
 
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);

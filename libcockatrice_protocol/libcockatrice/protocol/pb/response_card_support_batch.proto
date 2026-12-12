@@ -1,0 +1,18 @@
+syntax = "proto2";
+import "response.proto";
+import "response_card_support.proto";
+
+// Answer to Command_QueryCardSupportBatch: one entry per distinct name asked, in the order asked.
+message Response_CardSupportBatch {
+    extend Response {
+        optional Response_CardSupportBatch ext = 1313;
+    }
+    message Entry {
+        optional string card_name = 1;
+        // As Response_CardSupport: the least automated face of a multi-face card; NO_SCRIPT for an unknown name.
+        optional Response_CardSupport.SupportStatus status = 2 [default = NO_SCRIPT];
+        optional string summary = 3;
+        repeated string reasons = 4;
+    }
+    repeated Entry entries = 1;
+}

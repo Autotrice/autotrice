@@ -110,4 +110,8 @@ message ServerInfo_Card {
     // TRIGGER-MODES-4: the names of a Room permanent's unlocked doors (its halves; the others are locked); omitted
     // while none is unlocked and off the battlefield. Reported even when card effects are not automated.
     repeated string unlocked_doors = 45;
+
+    // DECK-FOIL: the finish of a foil card ("traditional", "galaxy", "etched", ...), from its deck entry; omitted for a
+    // non-foil card and whenever the card's name is hidden.
+    optional string foil = 46;
 }

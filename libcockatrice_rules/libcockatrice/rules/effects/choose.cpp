@@ -3,10 +3,11 @@
 // source permanent (ServerInfo_Card.chosen), where statics read it as `ChosenType`. Random choices, secret choices, a
 // choice made by another player and types read from a zone stay manual.
 //
-// ChooseDirection: a different, game-wide pick (keep or reverse turn order); its resolve side is the
+// ChooseDirection: a different pick (left or right, for a later link of the same resolve); its resolve side is the
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../choose_spec.h"
+#include "../repeat_each.h"
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 
@@ -171,12 +172,33 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
 {
     ChooseCardSpec spec;
     const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    if (defined != QLatin1String("You")) {
+    if (isRememberedPlayer(defined)) {
+        spec.chooserId = rememberedPlayerId(defined);
+    } else if (defined != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("choosecard:defined"));
     }
+    const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
+    spec.ofRememberedPlayer = isRememberedPlayer(of);
+    spec.controllerId = rememberedPlayerId(of);
+    const QString controlledBy = link.param(QStringLiteral("ControlledByPlayer")).trimmed();
+    if (link.has(QStringLiteral("ControlledByPlayer"))) {
+        // "a permanent the chooser controls"; Left, Right, Remembered and several choosers stay by hand
+        const bool chooser = controlledBy == QLatin1String("Chooser");
+        const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0;
+        if ((!chooser && !you) || !of.isEmpty()) {
+            spec.reasons.append(QStringLiteral("choosecard:controlledby"));
+        }
+        spec.chooserCards = chooser || you;
+    }
+    spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
     spec.exile = zone == QLatin1String("Exile");
-    if (!spec.exile && zone != QLatin1String("Battlefield")) {
+    spec.graveyard = (spec.ofRememberedPlayer || spec.chooserCards) && zone == QLatin1String("Graveyard");
+    spec.hand = zone == QLatin1String("Hand");
+    if (spec.hand && !of.isEmpty()) {
+        // another player's hand is hidden from the chooser
+        spec.reasons.append(QStringLiteral("choosecard:zone.Hand"));
+    } else if (!spec.exile && !spec.graveyard && !spec.hand && zone != QLatin1String("Battlefield")) {
         spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
@@ -196,6 +218,19 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
         }
         if (!spec.fromRemembered) {
             spec.reasons.append(QStringLiteral("choosecard:zone.Exile"));
+        }
+    }
+    if (link.has(QStringLiteral("ChooseEach"))) {
+        for (const QString &part :
+             link.param(QStringLiteral("ChooseEach")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            spec.each.append(part.trimmed());
+            for (const QString &bad : ValidSelector::parse(part.trimmed()).unsupported) {
+                spec.reasons.append(QStringLiteral("valid:") + bad);
+            }
+        }
+        if (spec.each.isEmpty() || link.has(QStringLiteral("Amount")) || link.has(QStringLiteral("MinAmount")) ||
+            !spec.greatest.isEmpty()) {
+            spec.reasons.append(QStringLiteral("choosecard:each"));
         }
     }
     spec.forgetOthers = link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
@@ -223,19 +258,19 @@ namespace
 
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> keys = {"Defined",
-                                       "ChoiceZone",
-                                       "Choices",
-                                       "Amount",
-                                       "MinAmount",
-                                       "Mandatory",
-                                       "ChoiceTitle",
-                                       "RememberChosen",
-                                       "ImprintChosen",
-                                       "AILogic",
-                                       "ForgetOtherRemembered"};
+    static const QSet<QString> keys = {
+        "Defined",          "ChoiceZone",           "Choices",    "Amount",         "MinAmount",
+        "Mandatory",        "ChoiceTitle",          "ChooseEach", "RememberChosen", "ImprintChosen",
+        "Reveal",           // every zone read here is public
+        "ChoiceController", // written by RepeatEachPlan
+        "ChoiceGreatest",   // written by RepeatEachPlan
+        "AILogic",          "ForgetOtherRemembered", "ControlledByPlayer"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
-    reasons.append(ChooseCardSpec::parse(ability).reasons);
+    const ChooseCardSpec spec = ChooseCardSpec::parse(ability);
+    reasons.append(spec.reasons);
+    if (spec.hand && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-hand choice emits no reveal
+    }
     return reasons;
 }
 
@@ -254,11 +289,21 @@ ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
 namespace
 {
 
-QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen)
+QStringList
+checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> keys = {"Defined"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     reasons.append(ChooseDirectionSpec::parse(ability).reasons);
+    // The direction is only kept for the rest of this resolve, so the next link must be one that reads it. A choice
+    // something else reads later (an attack restriction, another resolve) stays manual.
+    const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
+    const bool read =
+        !sub.isEmpty() && (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
+                                         QLatin1String("NextPlayerInChosenDirection"));
+    if (!read) {
+        reasons.append(QStringLiteral("choosedirection:unused"));
+    }
     return reasons;
 }
 
@@ -274,7 +319,10 @@ void registerChooseChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("ChooseType"), check);
     registry.add(QStringLiteral("ChooseColor"), check);
     EffectCheck direction;
-    direction.check = checkChooseDirection;
+    direction.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseDirection(ability, playerChosen, nullptr);
+    };
+    direction.checkWithSvars = checkChooseDirection;
     registry.add(QStringLiteral("ChooseDirection"), direction);
 }
 

@@ -118,7 +118,7 @@ public:
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Plague Sliver", "Energy Flux", "Retaliation", "Test Rock"}) {
+    for (const char *name : {"Plague Sliver", "Energy Flux", "Retaliation", "Test Rock", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -152,6 +152,11 @@ protected:
             server.library.addScript(file, QString::fromUtf8(f.readAll()));
         }
         server.library.addScript("rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n");
+        server.library.addScript("banner",
+                                 "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddTrigger$ T | AddSVar$ A\n"
+                                 "SVar:T:Mode$ Taps | ValidCard$ Card.Self | Execute$ A | ActivationLimit$ 1\n"
+                                 "SVar:A:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -285,6 +290,18 @@ protected:
         return result;
     }
 
+    Response::ResponseCode setTapped(Server_Player *player, const Server_Card *card, bool tapped)
+    {
+        GameCommand command;
+        auto *attr = command.MutableExtension(Command_SetCardAttr::ext);
+        attr->set_zone(ZoneNames::TABLE);
+        attr->set_card_id(card->getId());
+        attr->set_attribute(AttrTapped);
+        attr->set_attr_value(tapped ? "1" : "0");
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
     int noticeCount(Event_GameLogNotice::NoticeType type) const
     {
         return int(uis[0]->notices.count(int(type)));
@@ -363,6 +380,36 @@ TEST_F(ContAddTriggerTest, NonMatchingPermanentsGetNothing)
     startGame();
     put(players[0], "Energy Flux"); // no artifact on the board
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(ContAddTriggerTest, GrantedActivationLimitStopsASecondOfferThatTurn)
+{
+    startGame();
+    Server_Card *rock = put(players[0], "Test Rock");
+    put(players[0], "Test Banner");
+    ASSERT_EQ(setTapped(players[0], rock, true), Response::RespOk);
+    QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+
+    // Declining the offer gives the use back.
+    CardToMove move;
+    move.set_card_id(tokens[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(setTapped(players[0], rock, false), Response::RespOk);
+    ASSERT_EQ(setTapped(players[0], rock, true), Response::RespOk);
+    tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 1);
+
+    Command_ResolveCard cmd;
+    cmd.set_card_id(tokens[0]->getId());
+    GameEventStorage g2;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, g2), Response::RespOk);
+    ASSERT_EQ(setTapped(players[0], rock, false), Response::RespOk);
+    ASSERT_EQ(setTapped(players[0], rock, true), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 

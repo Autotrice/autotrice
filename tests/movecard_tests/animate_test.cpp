@@ -120,6 +120,18 @@ const char *kScripts[][2] = {
                 "ValidTgts$ Enchantment.nonAura+YouCtrl | Power$ X | Toughness$ X | Types$ Creature | Duration$ "
                 "Permanent\nSVar:X:Targeted$CardManaCost\n"},
     {"shrine", "Name:Test Shrine\nManaCost:3 W\nTypes:Enchantment\n"},
+    {"colorpair", "Name:Test Color Pair\nManaCost:1\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature | SetColor$ Blue & Red\n"},
+    {"colorbleach", "Name:Test Color Bleach\nManaCost:1\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | SetColor$ Colorless\n"},
+    {"colorchosen", "Name:Test Color Chosen\nManaCost:2\nTypes:Artifact Creature\nPT:2/2\n"
+                    "S:Mode$ Continuous | AffectedDefined$ Self | SetColor$ ChosenColor\n"},
+    {"colorcda", "Name:Test Color CDA\nManaCost:2\nTypes:Creature\nPT:2/2\n"
+                 "S:Mode$ Continuous | CharacteristicDefining$ True | SetColor$ All\n"},
+    {"colorgated", "Name:Test Color Gated\nManaCost:1\nTypes:Artifact\n"
+                   "S:Mode$ Continuous | Affected$ Creature | SetColor$ White | IsPresent$ Enchantment.YouCtrl\n"},
+    {"coloranim", "Name:Test Color Anim\nManaCost:1 R\nTypes:Instant\n"
+                  "A:SP$ Animate | ValidTgts$ Creature | Colors$ Red | OverwriteColors$ True\n"},
 };
 
 /// The real script of @p file ("a/azorius_keyrune.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
@@ -141,7 +153,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly",
           "Test Stay", "Test Forest", "Test Terra", "Test Terra", "Test Prism", "Test Prism", "Test Mimic",
-          "Azorius Keyrune", "Amoeboid Changeling", "Test Schemer", "Test Shrine"}) {
+          "Azorius Keyrune", "Amoeboid Changeling", "Test Schemer", "Test Shrine", "Test Color Pair",
+          "Test Color Bleach", "Test Color Chosen", "Test Color CDA", "Test Color Gated", "Test Color Anim"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -795,4 +808,57 @@ TEST_F(AnimateTest, ApplyTypeChangeKeepsSupertypesAndDropsSubtypesOfRemovedTypes
     types = {"Creature", "Elf", "Land", "Forest"};
     rules::applyTypeChange(types, false, true, false, {});
     EXPECT_EQ(types, (QStringList{"Creature", "Land"}));
+}
+
+TEST_F(AnimateTest, StaticSetColorAppliesInFactsOf)
+{
+    startGame();
+    const QStringList allFive{QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
+                              QStringLiteral("Red"), QStringLiteral("Green")};
+
+    // CharacteristicDefining$ True | EffectZone$ All applies in Hand, Stack (spellFactsOf), and Battlefield.
+    Server_Card *cda = put(players[0], "Test Color CDA", ZoneNames::HAND);
+    EXPECT_EQ(serverrules::factsOf(server.library, cda, true).colors, allFive);
+    EXPECT_EQ(serverrules::spellFactsOf(server.library, cda, true).colors, allFive);
+    CardToMove toStack;
+    toStack.set_card_id(cda->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::HAND), {&toStack},
+                                   players[0]->getZones().value(ZoneNames::STACK), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(serverrules::spellFactsOf(server.library, cda, true).colors, allFive);
+    EXPECT_EQ(serverrules::factsOf(server.library, cda, true).colors, allFive);
+    CardToMove toTable;
+    toTable.set_card_id(cda->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::STACK), {&toTable},
+                                   players[0]->getZones().value(ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, cda, true).colors, allFive);
+
+    // Gated SetColor$ applies only once its IsPresent$ condition is met.
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *gated = put(players[0], "Test Color Gated", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).colors, QStringList{QStringLiteral("Green")});
+
+    Server_Card *pair = put(players[0], "Test Color Pair", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).colors,
+              (QStringList{QStringLiteral("Blue"), QStringLiteral("Red")}));
+    Q_UNUSED(gated);
+    Q_UNUSED(pair);
+
+    // Later-timestamp Animate (eotApplyColors) overrides SetColor$ statics.
+    Server_Card *anim = put(players[0], "Test Color Anim", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], anim, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], anim, ges), Response::RespOk);
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).colors, QStringList{QStringLiteral("Red")});
+
+    Server_Card *chosen = put(players[0], "Test Color Chosen", ZoneNames::TABLE);
+    chosen->setChosenColor(QStringLiteral("White"));
+    EXPECT_EQ(serverrules::factsOf(server.library, chosen, true).colors, QStringList{QStringLiteral("White")});
+
+    Server_Card *bleach = put(players[0], "Test Color Bleach", ZoneNames::TABLE);
+    const rules::CardFacts bleached = serverrules::factsOf(server.library, chosen, true);
+    EXPECT_TRUE(bleached.colorsKnown);
+    EXPECT_TRUE(bleached.colors.isEmpty());
+    Q_UNUSED(bleach);
 }

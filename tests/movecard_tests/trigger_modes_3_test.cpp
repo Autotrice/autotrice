@@ -152,6 +152,18 @@ const char *kScripts[][2] = {
      "Name:Test Any Counter\nManaCost:2\nTypes:Enchantment\n"
      "T:Mode$ CounterAddedOnce | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"putter", "Name:Test Putter\nManaCost:2\nTypes:Creature Plant\nPT:1/1\n"
+               "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"you_counter_watcher",
+     "Name:Test You Counter Watcher\nManaCost:2\nTypes:Enchantment\n"
+     "T:Mode$ CounterAddedOnce | ValidCard$ Creature | ValidSource$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"opp_counter_watcher",
+     "Name:Test Opp Counter Watcher\nManaCost:2\nTypes:Enchantment\n"
+     "T:Mode$ CounterAddedOnce | ValidCard$ Creature | ValidSource$ Opponent | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -181,8 +193,9 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Scry Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
-          "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower", "Test Any Counter",
-          "Test Bear", "Flamespeaker Adept", "Dimir Spybug", "Dirtcowl Wurm", "Basking Broodscale"}) {
+          "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower", "Test Putter",
+          "Test Any Counter", "Test You Counter Watcher", "Test Opp Counter Watcher", "Test Bear",
+          "Flamespeaker Adept", "Dimir Spybug", "Dirtcowl Wurm", "Basking Broodscale"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -362,6 +375,17 @@ protected:
         return result;
     }
 
+    static QList<Server_Card *> triggerOffers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
     /// Resolves @p card on the stack and answers an open pick prompt (the scry or surveil) with nothing chosen.
     void resolveAndAnswerLook(Server_Player *player, Server_Card *card)
     {
@@ -406,6 +430,13 @@ protected:
         cmd->set_card_id(card->getId());
         cmd->set_counter_id(counterId);
         cmd->set_counter_value(value);
+        return send(player, command);
+    }
+
+    Response::ResponseCode undoCmd(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
         return send(player, command);
     }
 };
@@ -587,6 +618,38 @@ TEST_F(TriggerModes3Test, RealBaskingBroodscaleSeesItsAdaptCounters)
     activateAndResolve(players[0], scale, 0);
     EXPECT_EQ(scale->getCounter(Server_Card::canonicalCounterId("+1/+1")), 1);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModes3Test, CounterAddedOnceValidSourceYouMatchesPutterAndUndoes)
+{
+    startGame();
+    place(players[0], "Test You Counter Watcher", ZoneNames::TABLE);
+    Server_Card *ownPutter = place(players[0], "Test Putter", ZoneNames::TABLE);
+    Server_Card *oppPutter = place(players[1], "Test Putter", ZoneNames::TABLE);
+
+    activateAndResolve(players[0], ownPutter, 0);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
+
+    activateAndResolve(players[1], oppPutter, 0);
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty()) << "opponent putting counters should not match ValidSource$ You";
+}
+
+TEST_F(TriggerModes3Test, CounterAddedOnceValidSourceOpponentMatchesOpponentPutterAndUndoes)
+{
+    startGame();
+    place(players[0], "Test Opp Counter Watcher", ZoneNames::TABLE);
+    Server_Card *ownPutter = place(players[0], "Test Putter", ZoneNames::TABLE);
+    Server_Card *oppPutter = place(players[1], "Test Putter", ZoneNames::TABLE);
+
+    activateAndResolve(players[0], ownPutter, 0);
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty()) << "controller putting counters should not match ValidSource$ Opponent";
+
+    activateAndResolve(players[1], oppPutter, 0);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(undoCmd(players[1]), Response::RespOk);
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
 }
 
 } // namespace

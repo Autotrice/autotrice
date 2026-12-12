@@ -87,6 +87,8 @@ const char *kScripts[][2] = {
     {"tapall", "Name:Test Tap All\nManaCost:2 U\nTypes:Sorcery\nA:SP$ TapAll | ValidCards$ Creature\n"},
     {"untapall", "Name:Test Untap All\nManaCost:2 U\nTypes:Sorcery\nA:SP$ UntapAll | ValidCards$ Land.YouCtrl\n"},
     {"tapmine", "Name:Test Tap Mine\nManaCost:2 U\nTypes:Sorcery\nA:SP$ TapAll | ValidCards$ Creature.OppCtrl\n"},
+    {"mire", "Name:Test Mire\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
+             "Land | Layer$ CantHappen\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -94,7 +96,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tap All", "Test Untap All", "Test Tap Mine", "Mystery Card"}) {
+    for (const char *name : {"Test Tap All", "Test Untap All", "Test Tap Mine", "Test Mire", "Mystery Card"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 260; ++i) {
@@ -284,6 +286,24 @@ TEST_F(TapUntapAllTest, UntapAllUntapsOnlyTheCastersLands)
     EXPECT_EQ(tappedCount(players[1]), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tappedCount(players[0]), 1);
+}
+
+TEST_F(TapUntapAllTest, UntapAllLeavesPermanentsHeldByABareCantHappenLineTapped)
+{
+    startGame();
+    put(players[1], "Test Mire", ZoneNames::TABLE);
+    put(players[0], "Forest", ZoneNames::TABLE)->setTapped(true);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Untap All", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tappedCount(players[0]), 1);
+}
+
+TEST_F(TapUntapAllTest, APhasedOutHolderDoesNotBlockUntapAll)
+{
+    startGame();
+    put(players[1], "Test Mire", ZoneNames::TABLE)->setPhasedOut(true);
+    put(players[0], "Forest", ZoneNames::TABLE)->setTapped(true);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Untap All", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tappedCount(players[0]), 0);
 }
 
 TEST_F(TapUntapAllTest, FaceDownPermanentsNeverMatch)

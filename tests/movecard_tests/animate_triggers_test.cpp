@@ -380,7 +380,7 @@ TEST_F(AnimateTriggersTest, SupportCheck)
         return lookup && rules::checkSupport(lookup.script->faces[lookup.face]).abilities.value(0).supported;
     };
     EXPECT_TRUE(ok("Test Boon"));
-    EXPECT_FALSE(ok("Test Last Gasp")) << "a trigger that fires as the permanent leaves stays manual";
+    EXPECT_TRUE(ok("Test Last Gasp")) << "a granted Card.Self dies trigger is judged from the buff kept for the move";
 }
 
 TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGranted)
@@ -444,6 +444,40 @@ TEST_F(AnimateTriggersTest, UndoRemovesTheGrantAndTheCardLeavingDropsIt)
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     game->recomputeStatics(ges2);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsOfferedWhenTheCreatureDies)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Last Gasp", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Last Gasp");
+    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty()) << "kept for one command only";
+}
+
+TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsNotOfferedForAnotherCreature)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Last Gasp", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], ogre, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 } // namespace

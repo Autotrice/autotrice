@@ -29,6 +29,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TargetedController;
     } else if (f == QLatin1String("TargetedOwner")) {
         spec.kind = K::TargetedOwner;
+    } else if (f == QLatin1String("Targeted") || f == QLatin1String("TargetedPlayer")) {
+        spec.kind = K::TargetedPlayer;
+    } else if (f == QLatin1String("TargetedOrController")) {
+        spec.kind = K::TargetedOrController;
     } else if (f == QLatin1String("TriggeredPlayer")) {
         spec.kind = K::TriggeredPlayer;
     } else if (f == QLatin1String("TriggeredActivator")) {
@@ -44,7 +48,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredAttackerController;
     } else if (f == QLatin1String("TriggeredTarget")) {
         spec.kind = K::TriggeredTarget;
-    } else if (f == QLatin1String("EnchantedPlayer")) {
+    } else if (f == QLatin1String("EnchantedPlayer") || f == QLatin1String("Player.EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
     } else if (f == QLatin1String("EnchantedController")) {
         spec.kind = K::EnchantedController;

@@ -44,6 +44,7 @@ private:
     // unconcede picks the same counter back up instead of creating a second one.
     QMap<QPair<int, QString>, int> detachedCommanderDamage;
     int poisonCounterId = -1;
+    QStringList completedDungeons;
 
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
@@ -112,6 +113,12 @@ public:
     {
         return poisonCounterId;
     }
+    const QStringList &getCompletedDungeons() const
+    {
+        return completedDungeons;
+    }
+    void addCompletedDungeon(const QString &name);
+    void popCompletedDungeon(const QString &name);
     QString getPlayerName() const;
 
     Response::ResponseCode drawCards(GameEventStorage &ges, int number);

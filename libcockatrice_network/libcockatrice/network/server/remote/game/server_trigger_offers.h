@@ -98,6 +98,9 @@ struct TriggerEvent
     QPointer<QObject> damagedCard;   ///< the damaged Server_Card
     rules::CardFacts damagedFacts;   ///< the damaged card's facts
     bool combatDamage = false;
+    int damageSourceZoneChanges = 0; ///< DamageDone: the source's and damaged card's zone-change counts then
+    int damagedZoneChanges = 0;
+    int counterPutter = -1;  ///< CounterAddedOnce: who put the counters (turn history)
     quintptr subjectKey = 0; ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0;             ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)

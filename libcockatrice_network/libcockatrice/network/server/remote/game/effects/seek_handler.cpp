@@ -96,6 +96,10 @@ public:
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
         step.playerId = player->getPlayerId();
+        // A later link of this resolve may move the found card on out of the hand (`Origin$ Hand | Defined$
+        // Remembered`); the resolver then skips this step's check, as the later undo puts the card back first.
+        step.cardId = moved.first();
+        step.data.insert(QStringLiteral("zone"), QString(ZoneNames::HAND));
         step.data.insert(kIds, toVariants(moved));
         step.data.insert(kPositions, toVariants(positions));
         undoSteps.append(step);

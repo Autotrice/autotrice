@@ -78,6 +78,7 @@ struct TriggerScope
     bool hasTriggeredNewCard =
         false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
     bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
+    bool hasTriggeredSource = false; ///< Defined$ TriggeredSource(LKICopy): the one object that dealt the damage
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredTargetCard = false;         ///< Defined$ TriggeredTarget(LKICopy) as a card: the permanent damaged
@@ -87,8 +88,11 @@ struct TriggerScope
     bool hasTriggeredCardFacts = false;      ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
+    bool hasTriggerAmount = false;           ///< TriggerCount$Amount
     bool hasStormCount = false;              ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
+    bool hasOpponentsAttackedCount =
+        false; ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat: the trigger is an AttackersDeclared one
     bool hasGift = false;                    ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
@@ -138,13 +142,16 @@ bool isIgnoredParam(const QString &key);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
-/// ability of this card per turn; `Exhaust$ True` = once per object, ever. `reasons` is non-empty when a value cannot
-/// be read (the ability stays manual).
+/// ability of this card per turn; `Exhaust$ True` = once per object, ever; `PowerUp$ True` = once per object, ever,
+/// plus a cost reduction by the card's own mana cost while it is summoning sick (entered the battlefield this turn).
+/// `reasons` is non-empty when a value cannot be read (the ability stays manual).
 struct ActivationRestriction
 {
     bool sorcerySpeed = false;
     int limit = 0; ///< 0 = no limit
     bool exhaust = false;
+    bool powerUp = false;
+    bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
     QStringList reasons;
     static ActivationRestriction parse(const ScriptAbility &ability);
 };

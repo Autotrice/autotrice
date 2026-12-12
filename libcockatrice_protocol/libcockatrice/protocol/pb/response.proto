@@ -54,6 +54,7 @@ message Response {
         RespServerFull = 36;           // Server user limit reached
         RespEmailBlackListed = 37;     // Server has blocked the email address provided for registration for some reason
         RespPasswordChangeRequired = 38; // Server requires the user to change their password before proceeding
+        RespAccountDisabled = 39;        // An admin has disabled this account
     }
 
     // Type of response, used to route handling on the client
@@ -92,12 +93,18 @@ message Response {
         SUBMIT_ISSUE_REPORT = 1111;      // Response to an issue report submission
         LIST_SUBMISSIONS = 1114;         // Response listing submissions (moderator)
         ACK_SUBMISSIONS = 1115;          // Response to acknowledging submissions (moderator)
+        PRERELEASE_POOL = 1116;          // Response with a prerelease event pool
+        DECK_VALIDATION = 1117;          // Why a deck was refused (prerelease pool check)
         FETCH_EXTERNAL_DECK = 1120;      // Response with a deck fetched from Archidekt/Moxfield
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules
         VALID_TARGETS = 1300;           // Response with the legal targets of a spell
         CARD_SUPPORT = 1305;            // Response with how far a card is automated
+        CARD_SUPPORT_BATCH = 1313;      // Response with how far each card of a list is automated
+        LIST_ACCOUNTS = 1314;           // Response with a page of registered accounts (admin)
+        ACCOUNT_DETAIL = 1315;          // Response with one account's details and data (admin)
+        ADMIN_LOG = 1316;               // Response with a page of the admin log (admin)
         COMBAT_DAMAGE_PLAN = 1311;      // Response with the combat damage a deal would cause
         PAY_COST = 1312;                // Response with the payment plan for a spell's cost
     }

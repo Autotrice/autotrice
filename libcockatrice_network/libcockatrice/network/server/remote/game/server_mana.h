@@ -56,6 +56,7 @@ struct ManaRecord
     int altLifePlayer = -1;
     int altLifeAmount = 0;
     bool giftRecorded = false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
+    bool overloadRecorded = false; ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
     bool evokeRecorded = false; ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
@@ -84,6 +85,11 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
+    /// held `xBefore`.
+    QString xCounter;
+    int xRemoved = 0;
+    int xBefore = 0;
     /// TapForMana (MANA-SUB): the SVar of the `SubAbility$` rider the mana ability ran with the mana (empty: none) and
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
@@ -292,6 +298,7 @@ struct CostPayResult
     bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool overloadCharged = false; ///< altCharged, and the alternative cost is an Overload cost
     bool evokeCharged = false;  ///< altCharged, and the alternative cost is an Evoke cost
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;    ///< the plan's cost is the spell's alternative cost

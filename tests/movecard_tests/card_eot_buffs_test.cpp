@@ -553,7 +553,7 @@ TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ -1 | NumDef$ -1 | KW$ Flying & Lifelink\n").isEmpty());
     EXPECT_TRUE(reasons("A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 2 | KW$ Trample\n").isEmpty());
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ X\nSVar:X:Count$ChromaInGrave.Black\n")
-                    .contains("expr:Pump.NumAtt"));
+                    .contains("count:ChromaInGrave"));
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n")
                     .contains("param:Pump.Duration"));
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n")

@@ -39,9 +39,19 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("mayplay:without-mana-cost"));
             }
         } else if (key == QLatin1String("MayPlayAltManaCost") || key == QLatin1String("MayPlayAlternativeCost")) {
+            // MAYPLAY-ALT: plain mana here replaces the card's mana cost (the server parses plain mana costs with
+            // ManaCost::parse); any other price (`PayLife<..>`) is still paid by hand.
             result.altCost = ability.param(key).trimmed();
         } else if (key == QLatin1String("RaiseCost")) {
             result.raiseCost = ability.param(key).trimmed();
+        } else if (key == QLatin1String("MayPlayDontGrantZonePermissions")) {
+            // A price-only line ("you may cast X without paying"): it grants no right to play from a zone, so it
+            // adds nothing to the permission list; the price is paid by hand.
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.costOnly = true;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.") + key);
+            }
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
             result.ignoreType = true; // spend mana as though of any type: a payment matter, paid by hand
         } else if (key == QLatin1String("MayPlayIgnoreColor")) {
@@ -85,8 +95,11 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (result.zone == QLatin1String("Exile,Stack")) {
         result.zone = QStringLiteral("Exile");
     }
-    if (result.zone != QLatin1String("Graveyard") && result.zone != QLatin1String("Exile") &&
-        result.zone != QLatin1String("Library")) {
+    // A hand-only line over the player's own cards grants nothing: a card in your own hand is already castable, so
+    // only the price changes (paid by hand). It is judged against the selector below.
+    const bool ownHand = !result.costOnly && result.zone == QLatin1String("Hand");
+    if (!result.costOnly && !ownHand && result.zone != QLatin1String("Graveyard") &&
+        result.zone != QLatin1String("Exile") && result.zone != QLatin1String("Library")) {
         result.reasons.append(QStringLiteral("mayplay:zone.") +
                               (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
     }
@@ -104,6 +117,21 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     // TopLibrary is a position, not a type: every alternative must carry it for the permission to be top-only.
     int withTop = 0;
     QStringList alternatives = selector.split(QLatin1Char(','));
+    if (ownHand) {
+        // Only cards the player owns/controls are in a hand they may already cast from. A selector that can reach
+        // another player's hand (no owner word on some alternative) would be a real permission: stays manual.
+        bool allOwn = true;
+        for (const QString &alt : alternatives) {
+            if (!alt.contains(QLatin1String("YouOwn")) && !alt.contains(QLatin1String("YouCtrl"))) {
+                allOwn = false;
+            }
+        }
+        if (allOwn) {
+            result.costOnly = true;
+        } else {
+            result.reasons.append(QStringLiteral("mayplay:zone.Hand"));
+        }
+    }
     static const QRegularExpression afterDot(QStringLiteral("\\.TopLibrary\\+"));
     static const QRegularExpression plusTop(QStringLiteral("\\+TopLibrary"));
     static const QRegularExpression onlyTop(QStringLiteral("\\.TopLibrary$"));
@@ -119,8 +147,22 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (withTop > 0 && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:top-library-mixed"));
     }
-    if (result.zone == QLatin1String("Library") && !result.topOnly) {
+    if (!result.costOnly && result.zone == QLatin1String("Library") && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:library-not-top"));
+    }
+    // `Card.Permanent+YouOwn`: "permanent card" is a selector base here, not a property of Card; in a hidden or
+    // public non-battlefield zone it means a card with a permanent type. Rewrite to `Permanent.YouOwn`.
+    for (QString &alt : alternatives) {
+        if (!alt.startsWith(QLatin1String("Card."))) {
+            continue;
+        }
+        QStringList words = alt.mid(5).split(QLatin1Char('+'));
+        if (words.removeOne(QStringLiteral("Permanent"))) {
+            alt = QStringLiteral("Permanent");
+            if (!words.isEmpty()) {
+                alt += QLatin1Char('.') + words.join(QLatin1Char('+'));
+            }
+        }
     }
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
     // SVar X when this static belongs to an Effect (effect_static_handler.cpp); unbound everywhere else.

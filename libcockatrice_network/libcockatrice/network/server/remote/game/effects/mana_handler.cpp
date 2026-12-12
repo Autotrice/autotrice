@@ -1,6 +1,7 @@
 // Mana (SP$ Mana / DB$ Mana): the resolve side. The support side is libcockatrice/rules/effects/mana.cpp. The
 // controller's pool gets the mana as plain mana; undo takes it back while it is still in the pool.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -8,7 +9,6 @@
 #include "../server_game.h"
 #include "../server_mana.h"
 #include "../server_player.h"
-#include "../../server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
@@ -116,8 +116,8 @@ public:
                 prompt.min = 1;
                 prompt.max = 1;
                 prompt.text = QStringLiteral("Choose a color of mana to add");
-                const QList<QPair<QString, QString>> colours = {{"W", "White"}, {"U", "Blue"}, {"B", "Black"},
-                                                                {"R", "Red"},   {"G", "Green"}};
+                const QList<QPair<QString, QString>> colours = {
+                    {"W", "White"}, {"U", "Blue"}, {"B", "Black"}, {"R", "Red"}, {"G", "Green"}};
                 for (const auto &c : colours) {
                     PromptOption o;
                     o.key = c.first;
@@ -177,9 +177,21 @@ public:
                 letters += tokens.join(QString());
             }
         }
-        for (const QChar c : letters) {
-            if (ManaTapper::counterIdFor(ctx.caster, c) < 0) {
-                return QStringLiteral("this player has no %1 mana counter").arg(c);
+        QList<Server_Player *> receivers;
+        if (link.has(QStringLiteral("Defined")) &&
+            link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("who gets this mana can't be worked out here; add it by hand");
+            }
+            receivers = ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed());
+        } else {
+            receivers.append(ctx.caster);
+        }
+        for (Server_Player *receiver : receivers) {
+            for (const QChar c : letters) {
+                if (ManaTapper::counterIdFor(receiver, c) < 0) {
+                    return QStringLiteral("this player has no %1 mana counter").arg(c);
+                }
             }
         }
         QString restrictedBy;
@@ -187,7 +199,9 @@ public:
             const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             restrictedBy = source ? effecthandlers::nameOf(source) : QStringLiteral("");
         }
-        out.effects.append(std::make_shared<AddManaEffect>(ctx.caster, letters, restrictedBy));
+        for (Server_Player *receiver : receivers) {
+            out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy));
+        }
         return {};
     }
 

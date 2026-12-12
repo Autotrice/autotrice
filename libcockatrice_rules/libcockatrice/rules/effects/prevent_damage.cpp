@@ -27,7 +27,9 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen)
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:PreventDamage.defined"));
         }
-    } else if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+    } else if (const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+               defined != QLatin1String("Self") && defined != QLatin1String("You") &&
+               defined != QLatin1String("Enchanted") && defined != QLatin1String("Equipped")) {
         reasons.append(QStringLiteral("defined:PreventDamage"));
     }
     return reasons;

@@ -118,7 +118,7 @@ const char *kScripts[][2] = {
     {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
              "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
     {"twin_ctrl", "Name:Test Twin Ctrl\nManaCost:U U\nTypes:Instant\n"
-                  "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ You\n"},
+                  "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ NextOpponentToYourLeft\n"},
     {"echo", "Name:Test Echo\nManaCost:2 U\nTypes:Enchantment\n"
              "T:Mode$ SpellCast | ValidCard$ Instant,Sorcery | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
              "Execute$ TrigCopy\n"

@@ -20,6 +20,7 @@ struct PromptOption
     int cardId = -1;  ///< PickCards: the card
     int suggested = 0; ///< Divide / PickAmounts: default amount offered for this option
     int max = 0;       ///< PickAmounts: upper bound for this option's amount
+    QString group = QString();
 };
 
 /// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).

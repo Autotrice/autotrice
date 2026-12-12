@@ -1,4 +1,6 @@
 #include "server_player.h"
+
+#include "server_prerelease_deck_validation.h"
 #include "server_gap_recorder.h"
 
 #include "../server.h"
@@ -42,6 +44,8 @@
 #include <QtGlobal>
 #include <algorithm>
 #include <google/protobuf/stubs/port.h>
+#include <libcockatrice/deck_list/tree/deck_list_card_node.h>
+#include <libcockatrice/deck_list/tree/inner_deck_list_node.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
@@ -156,6 +160,7 @@ void Server_Player::setupZones()
     addCounter(new Server_Counter(6, "x", makeColor(255, 255, 255), 20, 0));
     addCounter(new Server_Counter(7, "storm", makeColor(255, 150, 30), 20, 0));
     poisonCounterId = -1;
+    completedDungeons.clear();
     if (game->getCommanderRules()) {
         poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
     }
@@ -166,7 +171,9 @@ void Server_Player::setupZones()
     auto insertCardsIntoZone = [this](auto cards, auto *zone) {
         for (auto card : cards) {
             for (int k = 0; k < card->getNumber(); ++k) {
-                zone->insertCard(new Server_Card(card->toCardRef(), nextCardId++, 0, 0, zone), -1, 0);
+                auto *gameCard = new Server_Card(card->toCardRef(), nextCardId++, 0, 0, zone);
+                gameCard->setFoil(card->getFoil());
+                zone->insertCard(gameCard, -1, 0);
             }
         }
     };
@@ -557,6 +564,7 @@ void Server_Player::clearZones()
     commanderDamageCounters.clear();
     detachedCommanderDamage.clear();
     poisonCounterId = -1;
+    completedDungeons.clear();
     for (Server_Counter *counter : counters) {
         delete counter;
     }
@@ -843,6 +851,11 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (!newDeck) {
         return Response::RespInternalError;
     }
+    const Response::ResponseCode verdict = game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+    if (verdict != Response::RespOk) {
+        delete newDeck;
+        return verdict;
+    }
 
     // Card art rules apply to playmats as well: never broadcast a DENY-listed
     // printing as a playmat. Stripping keeps the deck selectable while hiding
@@ -904,8 +917,19 @@ Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideb
     }
 
     QList<MoveCard_ToZone> sideboardPlan;
+    int mainAfterPlan = 0;
+    for (const DecklistCardNode *node : deck->getCardNodes({DECK_ZONE_MAIN})) {
+        mainAfterPlan += node->getNumber();
+    }
     for (int i = 0; i < cmd.move_list_size(); ++i) {
-        sideboardPlan.append(cmd.move_list(i));
+        const MoveCard_ToZone &move = cmd.move_list(i);
+        sideboardPlan.append(move);
+        mainAfterPlan += (move.target_zone() == DECK_ZONE_MAIN) - (move.start_zone() == DECK_ZONE_MAIN);
+    }
+    // Sideboarding keeps a prerelease deck inside its pool, but not necessarily at 40 cards.
+    if (dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) &&
+        mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
+        return Response::RespContextError;
     }
     deck->setCurrentSideboardPlan(sideboardPlan);
 
@@ -1211,6 +1235,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     if (poisonCounterId == counterId) {
         poisonCounterId = -1;
+    completedDungeons.clear();
     }
 
     Event_DelCounter event;
@@ -1262,7 +1287,11 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
                                                         ResponseContainer & /*rc*/,
                                                         GameEventStorage &ges)
 {
-    if (!game->getCommanderRules()) {
+    if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
+        if (!game->getCommanderRules() && !game->getAutomateCardEffects()) {
+            return Response::RespFunctionNotAllowed;
+        }
+    } else if (!game->getCommanderRules()) {
         return Response::RespFunctionNotAllowed;
     }
     if (!game->getGameStarted()) {
@@ -1280,6 +1309,14 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
         if (!targetPlayer || targetPlayer->getConceded()) {
             return Response::RespNameNotFound;
         }
+    }
+    if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
+        if (target == -1) {
+            game->clearAllCitysBlessing(ges);
+        } else {
+            game->setCitysBlessing(target, !cmd.clear(), ges);
+        }
+        return Response::RespOk;
     }
     game->setDesignationHolder(cmd.designation(), target, ges);
     return Response::RespOk;
@@ -1528,9 +1565,10 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
-    // KW-MADNESS: a madness question the resolve itself opened (a discard) stays open; the answered prompt is closed.
+    // Only the answered prompt is closed: a question the resolve itself opened (madness, a shock land that entered)
+    // stays open.
     const PendingResolve *opened = game->getPendingResolve();
-    if (!(opened && opened->madness && opened->promptId != promptBefore)) {
+    if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     }
     if (cursor.needed.valid) {
@@ -1549,6 +1587,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         return Response::RespOk;
     }
     game->pushResolveRecord(record);
+    game->openDeferredEnterPrompt(ges); // a shock land the resolve itself put onto the battlefield
     if (!partialWarning.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         event.set_reason(partialWarning.toStdString());
@@ -2810,6 +2849,13 @@ void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
     if (game->getCommanderRules()) {
         result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
         result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+        result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
+        for (const QString &name : completedDungeons) {
+            result.add_completed_dungeons(name.toStdString());
+        }
+    }
+    if (game->getCommanderRules() || game->getAutomateCardEffects()) {
+        result.set_citys_blessing(game->hasCitysBlessing(playerId));
     }
     serverrules::fillPlayState(game, playerId, result);
 }
@@ -2896,5 +2942,22 @@ void Server_Player::getInfo(ServerInfo_Player *info,
 
     for (Server_Counter *counter : counters) {
         counter->getInfo(info->add_counter_list());
+    }
+}
+
+void Server_Player::addCompletedDungeon(const QString &name)
+{
+    if (!name.isEmpty()) {
+        completedDungeons.append(name);
+    }
+}
+
+void Server_Player::popCompletedDungeon(const QString &name)
+{
+    for (int i = int(completedDungeons.size()) - 1; i >= 0; --i) {
+        if (completedDungeons.at(i) == name) {
+            completedDungeons.removeAt(i);
+            return;
+        }
     }
 }

@@ -1,21 +1,23 @@
-// RemoveCounter (CounterType$ Any) and MoveCounter: the resolve side. The support side is
+// RemoveCounter (CounterType$ Any, or CounterNum$ All/Any) and MoveCounter: the resolve side. The support side is
 // libcockatrice/rules/effects/counter_pick.cpp. The caster picks which kind of counter goes, one counter at a time,
 // through a PickMode prompt listing the kinds actually on the card; a kind with only one choice, or a count that
 // takes every counter, asks nothing. Only named counters are offered (an old client's plain counter has no kind).
 // A source that lacks the counters refuses the whole resolve. Generic over every card: it never reads a card name.
 // Undo is the resolver's own CardCounter step, so one undo reverses both ends of a move.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
-
 #include "server_response_containers.h"
 
 #include <QMap>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -122,23 +124,38 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter")};
+        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter"),
+                QStringLiteral("AddOrRemoveCounter")};
+    }
+
+    bool multipleTargets() const override
+    {
+        return true;
     }
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return link.api == QLatin1String("MoveCounter") ||
-               link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any");
+        const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
+        return link.api == QLatin1String("MoveCounter") || link.api == QLatin1String("AddOrRemoveCounter") ||
+               link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
+               num == QLatin1String("All") || num == QLatin1String("Any") ||
+               (link.api == QLatin1String("RemoveCounter") &&
+                link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True"));
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const bool move = link.api == QLatin1String("MoveCounter");
-        const bool anyNum = move && link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any");
+        const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
+        const bool anyNum = num == QLatin1String("Any");
+        const bool allNum = !move && num == QLatin1String("All");
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
-        const bool rememberPut = move && link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
+        // RememberPut$ on a move, RememberRemoved$ on a removal: the count taken off is remembered (Remembered$Amount).
+        const bool rememberPut =
+            move ? link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True")
+                 : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
         int count = 0;
-        if (!anyNum &&
+        if (!anyNum && !allNum &&
             (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
              count <= 0)) {
             return QStringLiteral("this effect has no counter amount the server can read");
@@ -151,7 +168,21 @@ public:
             self.controller = ctx.sourcePermanent->getZone()->getPlayer();
         }
         Permanent target;
-        if (ctx.targeted) {
+        Permanent secondTarget;
+        if (ctx.targeted && ctx.targets.size() > 1) {
+            // Two targets (TargetMin$ 2): the first permanent gives, the second gets.
+            if (!move || ctx.targets.size() != 2 || link.has(QStringLiteral("Source")) ||
+                link.has(QStringLiteral("Defined")) || ctx.targetZone != ZoneNames::TABLE) {
+                return QStringLiteral("this effect has more targets than the server can use; do it by hand");
+            }
+            for (const EffectTarget &t : ctx.targets) {
+                if (!t.card || !t.controller) {
+                    return QStringLiteral("this move needs two permanents on the battlefield as its targets");
+                }
+            }
+            target = {ctx.targets[0].card, ctx.targets[0].controller};
+            secondTarget = {ctx.targets[1].card, ctx.targets[1].controller};
+        } else if (ctx.targeted) {
             if (!ctx.targetCard || !ctx.targetController || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
@@ -161,15 +192,39 @@ public:
         Permanent to;
         if (move) {
             const bool sourceSelf = link.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
-            if (!target.card || !self.card) {
-                return QStringLiteral("this move needs its own permanent on the battlefield and one target; do it by hand");
+            if (secondTarget.card) {
+                from = target;
+                to = secondTarget;
+            } else if (!target.card || !self.card) {
+                return QStringLiteral(
+                    "this move needs its own permanent on the battlefield and one target; do it by hand");
             }
-            from = sourceSelf ? self : target;
-            to = sourceSelf ? target : self;
+            if (!secondTarget.card) {
+                from = sourceSelf ? self : target;
+                to = sourceSelf ? target : self;
+            }
             if (from.card == to.card) {
                 return QStringLiteral("%1 can't move counters onto itself").arg(nameOf(from.card));
             }
         } else {
+            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            if (!target.card && !defined.isEmpty() && defined != QLatin1String("Self")) {
+                // A card the script names (Targeted, Enchanted, Remembered, ...): one permanent only.
+                QList<EffectTarget> subjects;
+                if (const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                      ZoneNames::TABLE, subjects);
+                    !why.isEmpty()) {
+                    return why;
+                }
+                if (subjects.size() != 1) {
+                    return QStringLiteral("this effect takes counters from one permanent; do it by hand");
+                }
+                target = {subjects.first().card, subjects.first().controller};
+                self = {};
+            }
+            if (link.api == QLatin1String("AddOrRemoveCounter") && !target.card && link.has(QStringLiteral("ValidTgts"))) {
+                return {}; // TargetMin$ 0 chosen with no targets: nothing happens (do not fall back to self)
+            }
             from = target.card ? target : self;
             if (!from.card) {
                 return QStringLiteral("the permanent to take counters from is not on the battlefield; do it by hand");
@@ -184,9 +239,100 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
-        if (anyNum) {
+        if (link.api == QLatin1String("AddOrRemoveCounter")) {
+            // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
+            QString kind;
+            if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {
+                kind = Server_Card::normalizeCounterType(wanted);
+            } else if (available.isEmpty()) {
+                return {}; // no counter to choose: nothing happens
+            } else if (available.size() == 1) {
+                kind = available.firstKey();
+            } else {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.min = 1;
+                spec.max = 1;
+                spec.text = QStringLiteral("Choose a kind of counter on %1").arg(nameOf(from.card));
+                for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                    PromptOption option;
+                    option.key = it.key();
+                    option.label = QStringLiteral("%1 (%2)").arg(it.key()).arg(it.value());
+                    spec.options.append(option);
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(spec, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                kind = keys.value(0);
+            }
+            if (from.card->counterIdForType(kind) < 0) {
+                return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
+                    .arg(nameOf(from.card), kind);
+            }
+            bool remove = false;
+            if (available.value(kind) >= count) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.min = 1;
+                spec.max = 1;
+                spec.text = QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?")
+                                .arg(count)
+                                .arg(kind, nameOf(from.card));
+                PromptOption add;
+                add.key = QStringLiteral("add");
+                add.label = QStringLiteral("Put on");
+                PromptOption take;
+                take.key = QStringLiteral("remove");
+                take.label = QStringLiteral("Remove");
+                spec.options = {add, take};
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(spec, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                remove = keys.value(0) == QLatin1String("remove");
+            }
+            int delta = remove ? count : -count;
+            if (!remove && ctx.library) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, from.card)) {
+                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                }
+                const int landing = effectsupport::replacedCounterCount(
+                    *ctx.library, ctx.players, from.card,
+                    qobject_cast<const Server_Player *>(from.controller), kind, count, ctx.caster);
+                if (landing <= 0) {
+                    return {};
+                }
+                delta = -landing;
+            }
+            out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
+                                                                   QMap<QString, int>{{kind, delta}}));
+            return {};
+        }
+        if (!move && rememberPut && !anyNum && !allNum) {
+            // A remembered fixed removal takes up to the amount (Forge removes what is there) and remembers the real
+            // count; with nothing there it resolves cleanly with 0 remembered.
+            int have = 0;
+            if (wanted == QLatin1String("Any") || wanted == QLatin1String("All")) {
+                for (int n : available) {
+                    have += n;
+                }
+            } else {
+                have = available.value(Server_Card::normalizeCounterType(wanted));
+            }
+            count = qMin(count, have);
+            if (count == 0) {
+                if (ctx.remembered) {
+                    ctx.remembered->amount = 0;
+                    ctx.remembered->produced = true;
+                }
+                return {};
+            }
+        }
+        if (anyNum || allNum) {
             QMap<QString, int> candidates;
-            if (wanted == QLatin1String("Any")) {
+            if (wanted == QLatin1String("Any") || wanted == QLatin1String("All")) {
                 candidates = available;
             } else {
                 const QString type = Server_Card::normalizeCounterType(wanted);
@@ -207,7 +353,9 @@ public:
                 }
                 return {};
             }
-            if (candidates.size() == 1 && minTotal == totalAvailable) {
+            if (allNum) {
+                kinds = candidates;
+            } else if (candidates.size() == 1 && minTotal == totalAvailable) {
                 // Only one legal choice (e.g. NonZero with a single counter total): move it without prompting.
                 kinds[candidates.firstKey()] = totalAvailable;
             } else {
@@ -215,11 +363,13 @@ public:
                 spec.kind = PromptSpec::PickAmounts;
                 spec.min = minTotal;
                 spec.max = totalAvailable;
-                spec.text = nonZero
-                                ? QStringLiteral("Choose one or more counters to move from %1 onto %2")
-                                      .arg(nameOf(from.card), nameOf(to.card))
-                                : QStringLiteral("Choose how many counters to move from %1 onto %2")
-                                      .arg(nameOf(from.card), nameOf(to.card));
+                if (!move) {
+                    spec.text = QStringLiteral("Choose how many counters to remove from %1").arg(nameOf(from.card));
+                } else {
+                    spec.text = (nonZero ? QStringLiteral("Choose one or more counters to move from %1 onto %2")
+                                         : QStringLiteral("Choose how many counters to move from %1 onto %2"))
+                                    .arg(nameOf(from.card), nameOf(to.card));
+                }
                 bool first = true;
                 for (auto it = candidates.cbegin(); it != candidates.cend(); ++it) {
                     PromptOption option;
@@ -279,11 +429,11 @@ public:
                     spec.kind = PromptSpec::PickMode;
                     spec.min = 1;
                     spec.max = 1;
-                    spec.text = QStringLiteral("Choose a kind of counter to %1 %2 (%3 of %4)")
-                                    .arg(move ? QStringLiteral("move from") : QStringLiteral("remove from"),
-                                         nameOf(from.card))
-                                    .arg(taken + 1)
-                                    .arg(count);
+                    spec.text =
+                        QStringLiteral("Choose a kind of counter to %1 %2 (%3 of %4)")
+                            .arg(move ? QStringLiteral("move from") : QStringLiteral("remove from"), nameOf(from.card))
+                            .arg(taken + 1)
+                            .arg(count);
                     for (auto it = available.cbegin(); it != available.cend(); ++it) {
                         PromptOption option;
                         option.key = it.key();

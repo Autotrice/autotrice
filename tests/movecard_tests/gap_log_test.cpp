@@ -426,4 +426,58 @@ TEST_F(GapLogTest, LiveGameFlushesOnShutdown)
               QStringLiteral("shutdown"));
 }
 
+TEST(GapRecorderTest, LiveFlushDeduplicatesAcrossBatchesAndResetsOnEnded)
+{
+    struct RecordingSink : gaplog::GapSink
+    {
+        QList<gaplog::GapReport> reports;
+        void submit(const gaplog::GapReport &report) override
+        {
+            reports.append(report);
+        }
+    };
+    RecordingSink sink;
+    gaplog::GapRecorder recorder;
+
+    gaplog::GapRecord a;
+    a.code = QStringLiteral("expr:Draw.NumCards");
+    a.card = QStringLiteral("Card A");
+    a.ability = QStringLiteral("A:0");
+    recorder.record(a);
+    recorder.record(a);
+    EXPECT_TRUE(recorder.flush(&sink, QStringLiteral("live")));
+    EXPECT_TRUE(recorder.empty());
+
+    // Repeat of already-flushed gap still increments total() without queuing another item.
+    recorder.record(a);
+    EXPECT_EQ(recorder.total(), 3);
+    EXPECT_TRUE(recorder.empty());
+    EXPECT_FALSE(recorder.flush(&sink, QStringLiteral("live")));
+
+    // New distinct gap during the same game emits on the next live flush.
+    gaplog::GapRecord b;
+    b.code = QStringLiteral("targets:many");
+    b.card = QStringLiteral("Card B");
+    b.ability = QStringLiteral("SP");
+    recorder.record(b);
+    EXPECT_TRUE(recorder.flush(&sink, QStringLiteral("live")));
+
+    // Ending the game with no pending records emits nothing, and resets flushedIds for a rematch.
+    EXPECT_FALSE(recorder.flush(&sink, QStringLiteral("ended")));
+    recorder.record(a);
+    EXPECT_FALSE(recorder.empty());
+    EXPECT_TRUE(recorder.flush(&sink, QStringLiteral("ended")));
+
+    ASSERT_EQ(sink.reports.size(), 3);
+    EXPECT_EQ(sink.reports[0].endReason, QStringLiteral("live"));
+    ASSERT_EQ(sink.reports[0].gaps.size(), 1);
+    EXPECT_EQ(sink.reports[0].gaps[0].count, 2);
+    EXPECT_EQ(sink.reports[1].endReason, QStringLiteral("live"));
+    ASSERT_EQ(sink.reports[1].gaps.size(), 1);
+    EXPECT_EQ(sink.reports[1].gaps[0].card, QStringLiteral("Card B"));
+    EXPECT_EQ(sink.reports[2].endReason, QStringLiteral("ended"));
+    ASSERT_EQ(sink.reports[2].gaps.size(), 1);
+    EXPECT_EQ(sink.reports[2].gaps[0].card, QStringLiteral("Card A"));
+}
+
 } // namespace

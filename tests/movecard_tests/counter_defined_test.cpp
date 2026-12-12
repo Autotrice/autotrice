@@ -148,8 +148,15 @@ const char *kScripts[][2] = {
     {"rallier", "Name:Test Rallier\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl+tapped\n"},
     {"supporter", "Name:Test Supporter\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Support$ 2\n"},
+    {"sweeper", "Name:Test Sweeper\nManaCost:W\nTypes:Sorcery\n"
+                "A:SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True\n"},
+    {"scrubber", "Name:Test Scrubber\nManaCost:W\nTypes:Sorcery\n"
+                 "A:SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True\n"},
+    {"nibbler", "Name:Test Nibbler\nManaCost:W\nTypes:Sorcery\n"
+                "A:SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"squire", "Name:Test Squire\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:W\nTypes:Creature Wall\nPT:0/4\n"},
+    {"idol", "Name:Test Idol\nManaCost:2\nTypes:Artifact\n"},
 };
 
 std::string makeDeck(const QStringList &extra = {})
@@ -165,7 +172,9 @@ std::string makeDeck(const QStringList &extra = {})
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
-                             "Test Squire", "Test Wall", "Test Kindset", "Test Sharer", "Test Bequeather"}) {
+                             "Test Squire", "Test Wall", "Test Idol", "Test Kindset", "Test Sharer", "Test Bequeather",
+                             "Test Sweeper", "Test Sweeper", "Test Scrubber", "Test Scrubber", "Test Nibbler",
+                             "Test Nibbler"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -277,11 +286,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = stack->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
-                return stack->getCards().last();
+                for (Server_Card *card : stack->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -432,6 +446,125 @@ protected:
 };
 
 
+
+TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True"),
+              QStringList{});
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
+    EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
+                         "CounterNum$ 1")
+                     .isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | CounterType$ P1P1 | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterType$ P1P1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ True | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounters$ False | CounterType$ P1P1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | AllCounterTypes$ False | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1,M1M1 | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ ChosenFromList | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ EachFromSource | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ EachNotOn | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ ENERGY | AllCounters$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | AllCounters$ True | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 0").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ -1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ X").isEmpty());
+    EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ All").isEmpty());
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllResolves)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *phased = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *faceDown = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
+    ASSERT_TRUE(a && b && phased && faceDown && idol);
+    setCounter(players[0], a, "P1P1", 3);
+    setCounter(players[0], a, "CHARGE", 2);
+    setCounter(players[1], b, "P1P1", 2);
+    setCounter(players[0], phased, "P1P1", 2);
+    setCounter(players[1], faceDown, "P1P1", 2);
+    setCounter(players[0], idol, "P1P1", 4);
+    phased->setPhasedOut(true);
+    faceDown->setFaceDown(true);
+
+    Server_Card *nibbler = cast(players[0], "Test Nibbler");
+    GameEventStorage nibbleEvents;
+    ASSERT_EQ(resolve(players[0], nibbler, nibbleEvents), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 2);
+    EXPECT_EQ(countOf(b, "P1P1"), 1);
+    EXPECT_EQ(countOf(phased, "P1P1"), 2);   // phased-out creature skipped
+    EXPECT_EQ(countOf(faceDown, "P1P1"), 1); // face-down 2/2 creature matched
+    EXPECT_EQ(countOf(idol, "P1P1"), 4);     // non-creature untouched
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 3);
+    EXPECT_EQ(countOf(b, "P1P1"), 2);
+    EXPECT_EQ(countOf(faceDown, "P1P1"), 2);
+
+    Server_Card *sweeper = cast(players[0], "Test Sweeper");
+    GameEventStorage sweepEvents;
+    ASSERT_EQ(resolve(players[0], sweeper, sweepEvents), Response::RespOk);
+    EXPECT_TRUE(refusalOf(sweepEvents).isEmpty());
+    EXPECT_EQ(countOf(a, "P1P1"), 0);
+    EXPECT_EQ(countOf(b, "P1P1"), 0);
+    EXPECT_EQ(countOf(a, "CHARGE"), 2); // only the named kind
+    EXPECT_EQ(countOf(phased, "P1P1"), 2);
+    EXPECT_EQ(countOf(faceDown, "P1P1"), 0);
+    EXPECT_EQ(countOf(idol, "P1P1"), 4);
+
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 3);
+    EXPECT_EQ(countOf(b, "P1P1"), 2);
+    EXPECT_EQ(countOf(faceDown, "P1P1"), 2);
+}
+
+TEST_F(CounterDefinedTest, RemoveCounterAllEveryKindAndMultipleDynamicUndo)
+{
+    startGame();
+    // Clean no-op when nothing on the battlefield holds matching counters.
+    Server_Card *emptyScrub = cast(players[0], "Test Scrubber");
+    GameEventStorage emptyEvents;
+    ASSERT_EQ(resolve(players[0], emptyScrub, emptyEvents), Response::RespOk);
+    EXPECT_TRUE(refusalOf(emptyEvents).isEmpty());
+
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
+    ASSERT_TRUE(a && b && idol);
+    setCounter(players[0], a, "P1P1", 2);
+    setCounter(players[0], a, "age", 2);
+    setCounter(players[0], a, "verse", 5);
+    setCounter(players[1], b, "P1P1", 1);
+    setCounter(players[0], idol, "age", 3);
+
+    Server_Card *scrubber = cast(players[0], "Test Scrubber");
+    GameEventStorage scrubEvents;
+    ASSERT_EQ(resolve(players[0], scrubber, scrubEvents), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 0);
+    EXPECT_EQ(countOf(a, "age"), 0);
+    EXPECT_EQ(countOf(a, "verse"), 0);
+    EXPECT_EQ(countOf(b, "P1P1"), 0);
+    EXPECT_EQ(countOf(idol, "age"), 3); // non-creature untouched
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(a, "P1P1"), 2);
+    EXPECT_EQ(countOf(a, "age"), 2);
+    EXPECT_EQ(countOf(a, "verse"), 5);
+    EXPECT_EQ(countOf(b, "P1P1"), 1);
+    EXPECT_EQ(countOf(idol, "age"), 3);
+}
 
 TEST_F(CounterDefinedTest, SupportCheck)
 {

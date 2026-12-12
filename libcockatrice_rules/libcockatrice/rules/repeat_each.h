@@ -33,7 +33,9 @@ int rememberedPlayerId(const QString &defined);
  * effect planner reads it through its player lookup. `PlayerCountRemembered$LifeTotal | CardsInHand |
  * CardsInLibrary | CardsInGraveyard` (optionally `/HalfUp` or `/HalfDown`) amounts become literals read when the
  * iteration is planned, and only in the first link of the chain (the planner reads every player's state before
- * anything runs, so a later link would see stale numbers). Everything else stays unsupported with a reason.
+ * anything runs, so a later link would see stale numbers). A `ChooseCard` link may restrict its candidates to the
+ * iteration player's cards through `Choices$` or `ControlledByPlayer$ Remembered`. Everything else stays unsupported
+ * with a reason.
  *
  * REPEAT-CARDS: `RepeatCards$ <valid>` (with `Zone$ Battlefield | Graveyard | Hand`, default Battlefield) and
  * `DefinedCards$ Self` run the chain once for each card, in the listed order or, with `ChooseOrder$ True`, in the order
@@ -56,6 +58,9 @@ struct RepeatEachPlan
         QString key;
         QString stat;  ///< `LifeTotal`, `CardsInHand`, `CardsInLibrary` or `CardsInGraveyard`
         QString round; ///< empty, `HalfUp` or `HalfDown`
+        /// The amount reads the card the iteration is on (`Remembered$CardPower | CardToughness | CardManaCost` in a
+        /// LoseLife LifeAmount$ or DealDamage NumDmg$); stat then names that card stat.
+        bool card = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS): players, the cards `RepeatCards$` matches, or `DefinedCards$ Self`.
@@ -70,6 +75,9 @@ struct RepeatEachPlan
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
     QString zone;       ///< `Zone$` as a server zone name (`table`, `grave`, `hand`), Over::Cards
+    /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
+    /// order. Empty when the script doesn't say.
+    QString startingWith;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
     /// A link says `DamageSource$ Remembered`: the card the iteration is on deals the damage. The parameter is dropped
     /// from the chain; the server refuses an iteration whose card has a keyword that changes damage.
@@ -88,7 +96,9 @@ struct RepeatEachPlan
     [[nodiscard]] QList<ScriptAbility> instantiate(int playerId, const std::function<int(const QString &stat)> &stat) const;
     /// The chain for one iteration over cards: `Defined$ RememberedController` names @p controllerId (-1 for the
     /// support check).
-    [[nodiscard]] QList<ScriptAbility> instantiateCard(int controllerId) const;
+    /// @p cardStat reads `CardPower`, `CardToughness` or `CardManaCost` of the iteration's card (null: 1, for the check).
+    [[nodiscard]] QList<ScriptAbility> instantiateCard(int controllerId,
+                                                       const std::function<int(const QString &stat)> &cardStat = {}) const;
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };

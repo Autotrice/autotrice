@@ -90,8 +90,15 @@ public:
                 card = ctx.targetCard;
                 controller = ctx.targetController;
             }
+        } else if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You")) {
+            // Defined$ You: a shield on the caster, keyed to the player with card id -1.
+            card = nullptr;
+            controller = ctx.caster;
         } else {
-            card = ctx.sourcePermanent;
+            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            card = defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")
+                       ? (ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr)
+                       : ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
                 return QStringLiteral("the permanent to protect is not on the battlefield; prevent the damage by hand");
             }

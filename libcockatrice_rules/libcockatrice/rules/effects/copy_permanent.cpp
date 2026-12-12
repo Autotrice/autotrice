@@ -5,13 +5,15 @@
 // trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), or of each card
 // in a `Mode$ ChangesZoneAll` trigger's own batch (`Defined$ TriggeredCards`: one token copy per matching card,
 // controlled by the caster; `Controller$` is not supported with it), making a
-// plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
+// `Defined$ Remembered` (one token copy of each card an earlier link of the chain remembered, from the battlefield, a
+// graveyard or exile; `Controller$` only `You`; the chain must have a remembering link), making a
+// `DefinedName$ <card name>` (a token copy of that card, with no exceptions), a plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
-// `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. A CopyPermanent's exceptions (`NonLegendary$`,
+// `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`,
 // `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
 // Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who
-// creates the tokens. `PumpKeywords$`, attacking tokens, other
+// creates the tokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without it, other
 // durations), computed counts, `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
 // sources that are face down, tokens, copies or not on the battlefield.
 
@@ -33,7 +35,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     QStringList reasons = spec.unsupported;
     const bool targeted = !spec.validTgts.isEmpty();
-    if (spec.duration != CopySpec::Duration::Permanent) {
+    // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
+    // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
+    const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+                                ((spec.atEot != TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
+    if (spec.duration != CopySpec::Duration::Permanent &&
+        !(pumpAsKeywords && spec.duration == CopySpec::Duration::EndOfTurn)) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
@@ -45,26 +52,39 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
-        } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
-                   !spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
+        } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate && spec.definedName.isEmpty() &&
+                   !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
+                   spec.defined != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         if (spec.numCopiesIsExpr || spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
         }
-        if (spec.attacking) {
+        // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
+        // player-targeted forms stay manual.
+        if (spec.attacking && (spec.populate || !spec.definedName.isEmpty() || spec.defined == QLatin1String("TriggeredCards") ||
+                               spec.defined == QLatin1String("Remembered") || spec.targetsController() ||
+                               (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
-        // PumpKeywords$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with exceptions are
+        // PumpKeywords$ without AtEOT$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with exceptions are
         // left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
-                                spec.setsPower || spec.setsToughness;
-        if (!spec.pumpKeywords.isEmpty() || spec.setsPower != spec.setsToughness || (spec.populate && exceptions)) {
+                                spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
+                                spec.removeCardTypes || spec.removeSubTypes;
+        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions) ||
+            (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
     } else {
         if (!spec.cloneTarget.isEmpty()) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
+        }
+        if (spec.intoPlayTapped) {
+            reasons.append(QStringLiteral("param:Clone.IntoPlayTapped"));
+        }
+        if (!spec.choiceZone.isEmpty()) {
+            reasons.append(QStringLiteral("param:Clone.ChoiceZone"));
         }
         if (!targeted && spec.choices.isEmpty()) {
             reasons.append(QStringLiteral("source:Clone"));

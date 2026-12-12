@@ -48,29 +48,33 @@ TEST(PhaseGateMeasure, TriggeredPlayerCountsParseAndReadTheBoard)
 
 TEST(PhaseGateMeasure, PhaseGateOnTheTurnPlayersHandIsAutomated)
 {
-    const QStringList reasons = reasonsFor(phaseCard(
-        QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ Go | "
-                       "CheckSVar$ X | SVarCompare$ GE1"),
-        QStringLiteral("TriggeredPlayer$CardsInHand")));
+    const QStringList reasons = reasonsFor(
+        phaseCard(QStringLiteral(
+                      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ Go | "
+                      "CheckSVar$ X | SVarCompare$ GE1"),
+                  QStringLiteral("TriggeredPlayer$CardsInHand")));
     EXPECT_FALSE(reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) << reasons.join(",").toStdString();
 }
 
 TEST(PhaseGateMeasure, OtherEventsKeepTheTriggeredPlayerGateManual)
 {
-    const QStringList reasons = reasonsFor(phaseCard(
-        QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
-                       "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ X | SVarCompare$ GE1"),
-        QStringLiteral("TriggeredPlayer$CardsInHand")));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar"))) << reasons.join(",").toStdString();
+    const QStringList reasons = reasonsFor(
+        phaseCard(QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                                 "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ X | SVarCompare$ GE1"),
+                  QStringLiteral("TriggeredPlayer$CardsInHand")));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar")))
+        << reasons.join(",").toStdString();
 }
 
 TEST(PhaseGateMeasure, TriggeredPlayerInSecondSVarOrOperandFollowsTheEvent)
 {
-    const QString phase = QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
-                                         "Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE3");
-    const QString zone = QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
-                                        "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | "
-                                        "CheckSecondSVar$ X | SecondSVarCompare$ LE3");
+    const QString phase =
+        QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
+                       "Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE3");
+    const QString zone =
+        QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                       "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | "
+                       "CheckSecondSVar$ X | SecondSVarCompare$ LE3");
     const QString extra = QStringLiteral("\nSVar:Z:Count$Valid Creature.YouCtrl");
     EXPECT_FALSE(reasonsFor(phaseCard(phase, QStringLiteral("TriggeredPlayer$LifeTotal")) + extra)
                      .contains(QStringLiteral("trigger-param:Phase.CheckSVar")));
@@ -91,12 +95,44 @@ TEST(PhaseGateMeasure, UnmeasurableRejectsTriggeredPlayerOutsideAPhaseGate)
     EXPECT_TRUE(gate.unmeasurable(svars, true).isEmpty());
 }
 
-TEST(PhaseGateMeasure, TriggeredPlayerEffectAmountStaysManual)
+TEST(PhaseGateMeasure, TriggeredPlayerEffectAmountIsAutomatedOnAPhaseTrigger)
 {
-    // Black Vise shape: the gate path fills the turn player's hand, the resolving effect's board does not.
+    // Phase offers carry the turn player, and the resolving effect's board measures that player's hand.
     const QStringList reasons = reasonsFor(QStringLiteral(
         "Name:T\nManaCost:1\nTypes:Artifact\n"
         "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ Go\n"
         "SVar:Go:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\nSVar:X:TriggeredPlayer$CardsInHand\n"));
-    EXPECT_FALSE(reasons.isEmpty()) << "an effect amount reading TriggeredPlayer$ must not count as automated";
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+}
+
+TEST(PhaseGateMeasure, TurnPlayersHandPresenceIsReadAsItsHandSize)
+{
+    const TriggerSpec spec = TriggerSpec::parse(
+        CardScript::parse(phaseCard(QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | "
+                                                   "TriggerZones$ Battlefield | Execute$ Go | "
+                                                   "IsPresent$ Card.ControlledBy TriggeredPlayer | "
+                                                   "PresentZone$ Hand | PresentCompare$ GE5"),
+                                    QStringLiteral("Number$0")))
+            .faces.first()
+            .triggers.first());
+    ASSERT_TRUE(spec.supported()) << spec.unsupported.join(",").toStdString();
+    BoardView board;
+    board.triggeredPlayerHand = 5;
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::Yes);
+    board.triggeredPlayerHand = 4;
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::No);
+}
+
+TEST(PhaseGateMeasure, LibraryPresenceAndLifeAliasesAreAutomated)
+{
+    const QString head = QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
+                                        "TriggerZones$ Battlefield | Execute$ Go | ");
+    EXPECT_TRUE(reasonsFor(phaseCard(head + QStringLiteral("IsPresent$ Card.YouCtrl | PresentZone$ Library | "
+                                                           "PresentCompare$ GE200"),
+                                     QStringLiteral("Number$0")))
+                    .isEmpty());
+    for (const char *expr : {"PlayerCountPropertyYou$LifeLostThisTurn", "Count$LifeYourTeamGainedThisTurn"}) {
+        EXPECT_TRUE(reasonsFor(phaseCard(head + QStringLiteral("CheckSVar$ X"), QString::fromLatin1(expr))).isEmpty())
+            << expr;
+    }
 }

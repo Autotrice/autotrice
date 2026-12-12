@@ -74,7 +74,6 @@ public:
     }
 };
 
-
 class ScriptedServer : public FakeServer
 {
 public:
@@ -91,21 +90,27 @@ const char *kScripts[][2] = {
     // TOKEN-AMOUNT-EXPR: Num$ is a computed amount (here, one Clue per opponent).
     {"investigateopps", "Name:Test Investigate Opponents\nManaCost:2 U\nTypes:Sorcery\n"
                         "A:SP$ Investigate | Num$ X\nSVar:X:PlayerCountOpponents$Amount\n"},
-    // One resolve, three links: a Token link then two Investigate links. 60 + 20 + 20 = 100 is allowed; 60 + 21 + 20 is not.
+    // One resolve, three links: a Token link then two Investigate links. 60 + 20 + 20 = 100 is allowed; 60 + 21 + 20 is
+    // not.
     {"chainunder", "Name:Test Chain Under\nManaCost:2 U\nTypes:Sorcery\n"
                    "A:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 60 | SubAbility$ DBOne\n"
                    "SVar:DBOne:DB$ Investigate | Num$ 20 | SubAbility$ DBTwo\nSVar:DBTwo:DB$ Investigate | Num$ 20\n"},
     {"chainover", "Name:Test Chain Over\nManaCost:2 U\nTypes:Sorcery\n"
                   "A:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 60 | SubAbility$ DBOne\n"
                   "SVar:DBOne:DB$ Investigate | Num$ 21 | SubAbility$ DBTwo\nSVar:DBTwo:DB$ Investigate | Num$ 20\n"},
+    {"investigatecasts", "Name:Test Investigate Casts\nManaCost:2 U\nTypes:Sorcery\n"
+                         "A:SP$ Investigate | Num$ X\nSVar:X:Count$TotalCommanderCastFromCommandZone\n"},
+    {"investigategrave", "Name:Test Investigate Grave\nManaCost:2 U\nTypes:Sorcery\n"
+                         "A:SP$ Investigate | Num$ X\nSVar:X:Count$wasCastFromGraveyard.3.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Investigate", "Test Investigate Three", "Test Investigate Many",
-                             "Test Investigate Opponents", "Test Chain Under", "Test Chain Over"}) {
+    for (const char *name :
+         {"Test Investigate", "Test Investigate Three", "Test Investigate Many", "Test Investigate Opponents",
+          "Test Chain Under", "Test Chain Over", "Test Investigate Casts", "Test Investigate Grave"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -129,11 +134,11 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        withClueScript = std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()).find("Missing") == std::string::npos;
+        withClueScript = std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()).find("Missing") ==
+                         std::string::npos;
         if (withClueScript) {
-            server.library.addTokenScript("c_a_clue_draw",
-                                          "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
-                                          "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
+            server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                           "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         }
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
@@ -156,23 +161,26 @@ protected:
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
+        GameConfig config{
+            .creatorInfo = users[0],
+            .gameId = 1,
+            .description = QString(),
+            .password = QString(),
+            .maxPlayers = 3,
+            .gameTypes = QList<int>(),
+            .onlyBuddies = false,
+            .onlyRegistered = false,
+            .spectatorsAllowed = false,
+            .spectatorsNeedPassword = false,
+            .spectatorsCanTalk = false,
+            .spectatorsSeeEverything = false,
+            .startingLifeTotal = 40,
+            .shareDecklistsOnLoad = false,
+            .shufflePlayers = false,
+            .commanderRules =
+                std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()).find("Commander") !=
+                std::string::npos,
+            .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (auto *ui : uis) {
@@ -244,17 +252,18 @@ TEST_F(FixedTokensTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ 2 | Defined$ You")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X")).isEmpty()); // no SVar to read X from
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X")).isEmpty()); // no SVar to read X from
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ 0")).isEmpty());
     // TOKEN-AMOUNT-EXPR: a computed Num$ stands when the board can work the SVar out, as for Token's TokenAmount$.
     const QMap<QString, QString> opponentCount{{"X", "PlayerCountOpponents$Amount"}};
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &opponentCount), QStringList{});
     const QMap<QString, QString> unreadable{{"X", "Count$Colors"}};
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &unreadable).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &unreadable).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Defined$ Player")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | RememberInvestigatingPlayers$ True")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | RememberInvestigatingPlayers$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Investigate")), nullptr);
 }
 
@@ -291,6 +300,41 @@ TEST_F(FixedTokensTest, ComputedNumMakesOneCluePerOpponent)
     EXPECT_EQ(tokenCount(players[0]), 0);
 }
 
+/// Moves @p card from its zone to @p player's stack, as casting it does.
+void castFrom(Server_Player *player, Server_Card *card, const char *zone)
+{
+    Server_CardZone *from = player->getZones().value(zone);
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage ges;
+    EXPECT_EQ(player->moveCard(ges, from, {&move}, player->getZones().value(ZoneNames::STACK), 0, 0), Response::RespOk);
+}
+
+TEST_F(FixedTokensTest, CommanderCastCountReadsTheTax)
+{
+    startGame();
+    Server_Card *commander = put(players[0], "Test Bear", ZoneNames::COMMAND);
+    ASSERT_TRUE(commander->isCommander()); // entering your own command zone designates it
+    castFrom(players[0], commander, ZoneNames::COMMAND);
+    put(players[0], "Test Investigate Casts", ZoneNames::STACK);
+    Server_Card *spell = nullptr; // the stack inserts at the front, so find the sorcery by name
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        spell = card->getName() == QLatin1String("Test Investigate Casts") ? card : spell;
+    }
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 1);
+}
+
+TEST_F(FixedTokensTest, CastFromGraveyardPicksTheBiggerAmount)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Investigate Grave", ZoneNames::GRAVE);
+    castFrom(players[0], spell, ZoneNames::GRAVE);
+    ASSERT_EQ(resolve(players[0], players[0]->getZones().value(ZoneNames::STACK)->getCards().last()), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 3);
+}
+
 TEST_F(FixedTokensTest, AMissingTokenScriptRefusesWithTheTokenReason)
 {
 
@@ -302,7 +346,8 @@ TEST_F(FixedTokensTest, AMissingTokenScriptRefusesWithTheTokenReason)
 TEST_F(FixedTokensTest, MoreThanTheTokenCapRefuses)
 {
     startGame();
-    EXPECT_EQ(resolve(players[0], put(players[0], "Test Investigate Many", ZoneNames::STACK)), Response::RespContextError);
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Investigate Many", ZoneNames::STACK)),
+              Response::RespContextError);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
 }
 

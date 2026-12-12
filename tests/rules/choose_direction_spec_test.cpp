@@ -37,7 +37,7 @@ TEST(ChooseDirectionSpecParse, AnotherPlayerChoosingStaysManual)
 
 TEST(ChooseDirectionSpecParse, SupportCheckDispatchesByTheRegisteredApi)
 {
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection | SubAbility$ DBControl")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection | Defined$ TriggeredPlayer")).isEmpty());
 }
 

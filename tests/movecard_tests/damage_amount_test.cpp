@@ -105,6 +105,7 @@ const std::pair<const char *, const char *> kRealCards[] = {
     {"f/furnace_of_rath.txt", "furnaceofrath"},
     {"c/charging_tuskodon.txt", "chargingtuskodon"},
     {"g/guardian_seraph.txt", "guardianseraph"},
+    {"a/anthem_of_rakdos.txt", "anthemofrakdos"},
 };
 
 std::string makeDeck()
@@ -116,6 +117,7 @@ std::string makeDeck()
         deck.addCard("Furnace of Rath", "main");
         deck.addCard("Charging Tuskodon", "main");
         deck.addCard("Guardian Seraph", "main");
+        deck.addCard("Anthem of Rakdos", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -417,4 +419,33 @@ TEST_F(DamageAmountTest, TheLineStillBlocksCallersThatDontApplyIt)
     EXPECT_EQ(effectsupport::blockingReplacer(library, all, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true), furnace);
     EXPECT_EQ(effectsupport::blockingReplacer(library, all, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true),
               nullptr);
+}
+
+TEST_F(DamageAmountTest, HellbentAnthemDoublesOnlyWhileItsControllersHandIsEmpty)
+{
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Anthem of Rakdos", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::HAND); // a card in hand: the Hellbent line is off
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 37);
+
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    while (!hand->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(hand->getCards().first()->getId());
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[0]->moveCard(moveGes, hand, {&move}, grave, 0, 0), Response::RespOk);
+    }
+    Server_Card *second = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], second, players[1]), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[1]), 31); // 3 doubled
 }

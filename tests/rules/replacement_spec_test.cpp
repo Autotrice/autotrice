@@ -216,6 +216,13 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_FALSE(ReplacementSpec::parse(CardFace(), ScriptAbility()).redirect.present);
 }
 
+TEST(ReplacementUntap, AddSVarIsIgnored)
+{
+    const ReplacementSpec s = parse(face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
+                                         "ValidStepTurnToController$ You | Layer$ CantHappen | AddSVar$ Hint"));
+    EXPECT_EQ(s.kind, ReplacementSpec::UntapPrevention);
+}
+
 TEST(ReplacementRedirect, ExistingFieldsUnchanged)
 {
     const CardFace f = face("Event$ Moved | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ Redir",
@@ -527,7 +534,6 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
          {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ False",
           "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ "
           "Artifact.Creature+YouCtrl+attacking",
-          "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self",
           "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
         const ReplacementSpec s = parse(face(line));
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
@@ -546,16 +552,86 @@ TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
     EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
     EXPECT_FALSE(s.redirect.selfOnly);
 
-    // "Another creature" needs to know which permanent holds the line: stays manual.
+    // "Another creature" is the global line minus its holder (REPLACE-MOVED-EXILE): the server skips the holder.
     const CardFace other =
         face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
              "ValidLKI$ Creature.Other | ReplaceWith$ Redir",
              exile);
-    EXPECT_EQ(parse(other).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(other).kind, ReplacementSpec::GraveyardRedirect);
+    EXPECT_TRUE(parse(other).redirect.excludeHolder);
 
     // ValidCard$ and ValidLKI$ together are ambiguous.
     const CardFace both = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card | ValidLKI$ Card.Black | "
                                "ReplaceWith$ Redir",
                                exile);
     EXPECT_EQ(parse(both).kind, ReplacementSpec::Unsupported);
+}
+
+TEST(ReplacementUntapPrevent, ConditionalUntapAndRelationalSourceFilters)
+{
+    const QString untap = "Event$ Untap | ValidCard$ Creature.EnchantedBy | ValidStepTurnToController$ You | "
+                          "Layer$ CantHappen | IsPresent$ Reflection.YouCtrl";
+    const ReplacementSpec held = parse(face(untap + " | PresentCompare$ GE2"));
+    EXPECT_EQ(held.kind, ReplacementSpec::UntapPrevention);
+    EXPECT_TRUE(held.untapBlock.hasPresent);
+    EXPECT_EQ(held.untapBlock.presentN, 2);
+    EXPECT_EQ(parse(face(untap + " | PresentCompare$ GEX")).kind, ReplacementSpec::Unsupported);
+
+    const QString prevent = "Event$ DamageDone | Prevent$ True | ValidSource$ ";
+    const ReplacementSpec wall = parse(face(prevent + "Creature.blockedBySource | ValidTarget$ Creature.Self"));
+    EXPECT_EQ(wall.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(wall.prevention.blockedByHolder);
+    EXPECT_FALSE(wall.prevention.supported()); // an Effect has no holder to be in combat
+    EXPECT_TRUE(parse(face(prevent + "Card.YouDontCtrl,Emblem.YouDontCtrl")).prevention.supported());
+    EXPECT_FALSE(parse(face(prevent + "You")).prevention.supported());
+}
+
+TEST(ReplacementEnterTapped, LiteralEntryCounters)
+{
+    const char *line = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir";
+    CardFace f = face(line, "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ Put");
+    f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ 2");
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(s.enterTapped.counterType, "CHARGE");
+    EXPECT_EQ(s.enterTapped.counterCount, 2);
+
+    // Stun counters and computed amounts stay manual.
+    f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ STUN | CounterNum$ 2");
+    expectStillManual(parse(f));
+    f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ X");
+    expectStillManual(parse(f));
+}
+
+namespace
+{
+ReplacementSpec doubler(const QString &line)
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(line + " | ReplaceWith$ DmgTwice"));
+    f.svars.insert("DmgTwice", "DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X");
+    f.svars.insert("X", "ReplaceCount$DamageAmount/Twice");
+    return parse(f);
+}
+} // namespace
+
+TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
+{
+    const ReplacementSpec anthem = doubler("Event$ DamageDone | ActiveZones$ Battlefield | "
+                                           "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | "
+                                           "Hellbent$ True");
+    EXPECT_EQ(anthem.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(anthem.damageAmount.filter.hellbent);
+    EXPECT_EQ(anthem.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
+    const ReplacementSpec bad = doubler("Event$ DamageDone | ActiveZones$ Battlefield | Hellbent$ False");
+    EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
+}
+
+TEST(ReplacementDamageDoublers, ChosenPlayerAndEnchantedPlayerLinesStayManual)
+{
+    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
+              ReplacementSpec::DamageAmountLine);
+    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")
+                  .kind,
+              ReplacementSpec::DamageAmountLine);
 }

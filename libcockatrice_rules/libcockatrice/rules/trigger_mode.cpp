@@ -34,6 +34,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTurnFaceUpTrigger(*this);
     registerUnlockDoorTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
+    registerAlwaysTrigger(*this);
     registerLibraryLookTriggers(*this);
     registerLandPlayedTrigger(*this);
     registerCounterAddedOnceTrigger(*this);
@@ -41,6 +42,8 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTransformedTrigger(*this);
     registerCounterAddedTrigger(*this);
     registerClashedTrigger(*this);
+    registerRolledDieTrigger(*this);
+    registerExploitedTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

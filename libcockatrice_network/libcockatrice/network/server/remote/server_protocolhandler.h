@@ -28,6 +28,10 @@ class Command_Ping;
 class Command_Login;
 class Command_Message;
 class Command_ListUsers;
+class Command_PrereleasePoolSubmit;
+class Command_PrereleasePoolGet;
+class Command_QueryCardSupportBatch;
+class Command_PrereleasePoolClear;
 class Command_GetGamesOfUser;
 class Command_GetUserInfo;
 class Command_ListRooms;
@@ -37,6 +41,8 @@ class Command_RoomSay;
 class Command_RoomChannelSay;
 class Command_CreateGame;
 class Command_JoinGame;
+class Command_PrereleaseNextRound;
+class Command_PrereleaseSetResult;
 
 class Server_ProtocolHandler : public QObject, public Server_AbstractUserInterface
 {
@@ -92,12 +98,20 @@ private:
     Response::ResponseCode cmdListRooms(const Command_ListRooms &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdJoinRoom(const Command_JoinRoom &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdListUsers(const Command_ListUsers &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdPrereleasePoolSubmit(const Command_PrereleasePoolSubmit &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdPrereleasePoolGet(const Command_PrereleasePoolGet &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdPrereleasePoolClear(const Command_PrereleasePoolClear &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdQueryCardSupportBatch(const Command_QueryCardSupportBatch &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdLeaveRoom(const Command_LeaveRoom &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdRoomSay(const Command_RoomSay &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode
     cmdRoomChannelSay(const Command_RoomChannelSay &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdCreateGame(const Command_CreateGame &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdJoinGame(const Command_JoinGame &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode
+    cmdPrereleaseNextRound(const Command_PrereleaseNextRound &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode
+    cmdPrereleaseSetResult(const Command_PrereleaseSetResult &cmd, Server_Room *room, ResponseContainer &rc);
 
     Response::ResponseCode processSessionCommandContainer(const CommandContainer &cont, ResponseContainer &rc);
     virtual Response::ResponseCode

@@ -6,4 +6,6 @@ message Event_SetActivePlayer {
         optional Event_SetActivePlayer ext = 2016;
     }
     optional sint32 active_player_id = 1;
+    // TURN-NUMBER: the turn now starting, counting from 1 (extra turns count too).
+    optional uint32 turn_number = 2;
 }

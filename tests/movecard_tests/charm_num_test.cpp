@@ -107,6 +107,17 @@ const char *kScripts[][2] = {
              "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ 4 | SpellDescription$ Gain 4 life.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"noopcharm", "Name:Test NoOp Charm\nManaCost:U\nTypes:Instant\n"
+                  "A:SP$ Charm | Choices$ DBNothing,DBDraw | CharmNum$ 1\n"
+                  "SVar:DBNothing:DB$ Nothing | SpellDescription$ Do nothing.\n"
+                  "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"noopbranch", "Name:Test NoOp Branch\nManaCost:1 G\nTypes:Sorcery\n"
+                   "A:SP$ Nothing | SubAbility$ DBCheck\n"
+                   "SVar:DBCheck:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+                   "TrueSubAbility$ DBGain | FalseSubAbility$ DBLose\n"
+                   "SVar:X:Count$Valid Creature.YouCtrl\n"
+                   "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"
+                   "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -118,6 +129,8 @@ std::string makeDeck()
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test NoOp Charm", "main");
+    deck.addCard("Test NoOp Branch", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -402,7 +415,7 @@ TEST_F(CharmNumTest, SupportCheckAcceptsComputedCharmCounts)
     const QMap<QString, QString> svars{{"X", "Count$Kicked.0.1"}, {"DBA", "DB$ GainLife | LifeAmount$ 1"}};
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Charm | MinCharmNum$ X | CharmNum$ 3 | Choices$ DBA"), false, &svars), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Charm | CharmNum$ Count$Bogus | Choices$ DBA"), false, &svars)
-                    .contains("expr:Charm.CharmNum"));
+                    .contains("count:Bogus"));
 }
 
 TEST_F(CharmNumTest, UpToCountComesFromTheBoardAndAllowsNone)
@@ -514,4 +527,43 @@ TEST_F(CharmNumTest, RealKickerEscalationOffersAnyNumberWhenKicked)
     EXPECT_EQ(countOf(bear, "P1P1"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "P1P1"), 0);
+}
+
+TEST_F(CharmNumTest, ChoosingNothingModeResolvesToNoOpAndUndoes)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test NoOp Charm", ZoneNames::STACK);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    EXPECT_EQ(ask.prompt().options_size(), 2);
+
+    GameEventStorage ges2;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(CharmNumTest, NothingBeforeBranchExecutesAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test NoOp Branch", ZoneNames::STACK);
+    const int lifeBefore = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore + 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }

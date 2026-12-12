@@ -8,6 +8,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"
+#include "server_prerelease_event.h"
 #include "server_protocolhandler.h"
 #include "server_response_containers.h"
 #include "serverinfo_user_container.h"
@@ -535,6 +536,16 @@ void Server_Room::removeGame(Server_Game *game)
 
     games.remove(game->getGameId());
 
+    // Closing an event lobby ends the event. Its match games keep running.
+    QSharedPointer<Server_PrereleaseEvent> endedEvent;
+    {
+        QMutexLocker prereleaseLocker(&prereleaseLock);
+        endedEvent = prereleaseEvents.take(game->getGameId());
+    }
+    if (endedEvent) {
+        getServer()->getPrereleasePools().unregisterEvent(game->getGameId());
+    }
+
     ServerInfo_Room roomInfo;
     roomInfo.set_room_id(id);
     roomInfo.set_game_count(games.size() + externalGames.size());
@@ -577,4 +588,20 @@ QList<ServerInfo_Game> Server_Room::getGamesOfUser(const QString &userName) cons
         }
     }
     return result;
+}
+
+void Server_Room::addPrereleaseEvent(int lobbyGameId, const QString &hostName)
+{
+    {
+        QMutexLocker prereleaseLocker(&prereleaseLock);
+        prereleaseEvents.insert(lobbyGameId,
+                                QSharedPointer<Server_PrereleaseEvent>::create(this, lobbyGameId, hostName));
+    }
+    getServer()->getPrereleasePools().registerEvent(lobbyGameId, hostName);
+}
+
+QSharedPointer<Server_PrereleaseEvent> Server_Room::getPrereleaseEvent(int lobbyGameId) const
+{
+    QMutexLocker prereleaseLocker(&prereleaseLock);
+    return prereleaseEvents.value(lobbyGameId);
 }

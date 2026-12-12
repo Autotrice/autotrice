@@ -104,7 +104,7 @@ const char *kScripts[][2] = {
     {"taxer", "Name:Test Taxer\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 1\n"},
     {"grump", "Name:Test Grump\nManaCost:2\nTypes:Artifact\n"
-              "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1 | Condition$ Blessing\n"},
+              "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1 | Condition$ TestNeverSupported\n"},
     {"cheapie", "Name:Test Cheapie\nManaCost:2 U\nTypes:Sorcery\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All\n"
                 "A:SP$ Draw | NumCards$ 1\n"},

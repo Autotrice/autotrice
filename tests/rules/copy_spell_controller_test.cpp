@@ -1,0 +1,51 @@
+// CopySpellAbility Controller$ / RememberNewCard$ support judgement (effects/copy_spell.cpp). Made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+FaceSupport judge(const QString &line)
+{
+    const CardFace face = CardScript::parse("Name:T\nManaCost:U\nTypes:Instant\nA:" + line + "\n").faces.value(0);
+    return checkSupport(face);
+}
+
+bool mentions(const FaceSupport &s, const QString &needle)
+{
+    for (const QString &r : s.abilities.value(0).reasons) {
+        if (r.contains(needle)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+TEST(CopySpellController, YouIsSupported)
+{
+    const FaceSupport s = judge("SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | Controller$ You");
+    EXPECT_FALSE(mentions(s, "CopySpellAbility.Controller")) << s.abilities.value(0).reasons.join(",").toStdString();
+}
+
+TEST(CopySpellController, TriggeredCardControllerNeedsATriggeredSpell)
+{
+    const FaceSupport ok = judge("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ TriggeredCardController");
+    EXPECT_FALSE(mentions(ok, "CopySpellAbility.Controller")) << ok.abilities.value(0).reasons.join(",").toStdString();
+    const FaceSupport targeted =
+        judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | Controller$ TriggeredCardController");
+    EXPECT_TRUE(mentions(targeted, "CopySpellAbility.Controller"));
+}
+
+TEST(CopySpellController, OtherControllersAndRememberStayManual)
+{
+    for (const char *who : {"Opponent", "TargetedController", "NonTriggeredCardController", "NextOpponentToYourLeft"}) {
+        const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
+        EXPECT_TRUE(mentions(s, "CopySpellAbility.Controller")) << who;
+    }
+    const FaceSupport r = judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | RememberNewCard$ True");
+    EXPECT_TRUE(mentions(r, "CopySpellAbility.RememberNewCard")) << r.abilities.value(0).reasons.join(",").toStdString();
+}

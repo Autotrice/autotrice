@@ -13,6 +13,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_effect_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -398,7 +399,8 @@ TEST_F(ApiSmall1Test, SupportCheck)
     EXPECT_FALSE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ Permanent"));
     EXPECT_TRUE(supported("SP$ Fog"));
     EXPECT_TRUE(supported("DB$ Goad | ValidTgts$ Creature.OppCtrl"));
-    EXPECT_FALSE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
+    EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
+    EXPECT_FALSE(supported("DB$ Goad | Defined$ Targeted | Duration$ UntilEndOfCombat"));
 }
 
 TEST_F(ApiSmall1Test, TapOrUntapAsksThenTapsOrUntapsAndUndoes)
@@ -519,6 +521,60 @@ TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
     ASSERT_EQ(undo(), Response::RespOk); // the combat damage deal
     ASSERT_EQ(undo(), Response::RespOk); // the Fog
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(ApiSmall1Test, FogIsListedAmongTheEffectsASnapshotCarries)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *mist = place(players[0], "Test Mist", ZoneNames::STACK);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mist->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    const QStringList lines = serverrules::effectDescriptions(game, server.library);
+    ASSERT_EQ(lines.size(), 1);
+    EXPECT_TRUE(lines.first().contains(QLatin1String("Test Mist")));
+    EXPECT_TRUE(lines.first().contains(QLatin1String("combat damage")));
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(serverrules::effectDescriptions(game, server.library).isEmpty());
+}
+
+TEST_F(ApiSmall1Test, GoadIsListedInEffectDescriptionsAcrossTurnAndClearsOnUndoOrGoaderTurn)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Goad", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+
+    auto checkGoad = [&]() {
+        const QStringList lines = serverrules::effectDescriptions(game, server.library);
+        ASSERT_EQ(lines.size(), 1);
+        EXPECT_TRUE(lines.first().contains(QLatin1String("Test Bear")));
+        EXPECT_TRUE(lines.first().contains(QLatin1String("goaded")));
+    };
+    checkGoad();
+
+    // Passing to opponent's turn preserves goad; returning to goader's turn clears it.
+    game->setActivePlayer(1);
+    checkGoad();
+    game->setActivePlayer(0);
+    EXPECT_TRUE(serverrules::effectDescriptions(game, server.library).isEmpty());
+
+    // Undo also clears goad from effectDescriptions.
+    Server_Card *spell2 = place(players[0], "Test Goad", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell2, bear), Response::RespOk);
+    cmd.set_card_id(spell2->getId());
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges2), Response::RespOk);
+    checkGoad();
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(serverrules::effectDescriptions(game, server.library).isEmpty());
 }
 
 TEST_F(ApiSmall1Test, FogEndsWithTheTurn)

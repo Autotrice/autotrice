@@ -269,7 +269,7 @@ public:
             }
         }
         if (arrows == 0) {
-            if (spec.singleTarget) {
+            if (spec.singleTarget || spec.hasTargeting()) {
                 return QStringLiteral("%1 has no target to change").arg(nameOf(spell));
             }
             return {}; // nothing to choose new targets for
@@ -281,6 +281,25 @@ public:
 
         if (!ctx.library) {
             return QStringLiteral("no card scripts; change the target by hand");
+        }
+        if (spec.hasTargeting()) {
+            // TargetValidTargeting$: the spell's target must be one the filter names.
+            bool matches = false;
+            if (current.cardId < 0) {
+                matches = rules::ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers,
+                                                                   current.playerId == ctx.caster->getPlayerId());
+            } else if (auto *targetCard = qobject_cast<Server_Card *>(targetOf(ctx.game, current))) {
+                const bool youControl = current.playerId == ctx.caster->getPlayerId();
+                const rules::Match m = spec.targeting.matches(serverrules::factsOf(*ctx.library, targetCard, youControl));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("whether %1 is a valid target is not known; change the target by hand")
+                        .arg(nameOf(spell));
+                }
+                matches = m == rules::Match::Yes;
+            }
+            if (!matches) {
+                return QStringLiteral("%1 doesn't target %2").arg(nameOf(spell), spec.targetingText);
+            }
         }
         Response_ValidTargets legal;
         CardEffectResolver(ctx.game, controller, *ctx.library).validTargets(spell, legal);
@@ -296,6 +315,13 @@ public:
             candidates.append({card.player_id(), QString::fromStdString(card.zone()), card.card_id()});
         }
         for (int i = candidates.size() - 1; i >= 0; --i) {
+            // TargetRestriction$ of player words: the new target must be such a player.
+            if (!spec.restrictPlayers.isEmpty() &&
+                (candidates[i].cardId >= 0 || !rules::ChangeTargetsSpec::playerAdmitted(
+                                                  spec.restrictPlayers, candidates[i].playerId == ctx.caster->getPlayerId()))) {
+                candidates.removeAt(i);
+                continue;
+            }
             if (candidates[i] == current || candidates[i].playerId < 0 || labelOf(ctx.game, candidates[i]).isEmpty() ||
                 (candidates[i].cardId >= 0 && candidates[i].cardId == spell->getId() &&
                  candidates[i].playerId == controller->getPlayerId())) {

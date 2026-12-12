@@ -61,7 +61,10 @@ struct DefinedSpec
         /// went to
         TriggeredTarget,
         /// EXILED-WITH: the cards the source's own abilities exiled that are still in exile (ChangeZone only)
-        ExiledWith
+        ExiledWith,
+        /// TriggeredSource / TriggeredSourceLKICopy: the object that dealt the damage of a DamageDone trigger. Only
+        /// PutCounter reads it, gated by the trigger's scope in script_support; isSupported() keeps it from the rest.
+        TriggeredSource
     };
 
     Kind kind = Unsupported;
@@ -87,7 +90,7 @@ struct DefinedSpec
     /// Whether the server can read the form (a ValidCards selector must be fully understood).
     [[nodiscard]] bool isSupported() const
     {
-        return kind != Unsupported && (kind != ValidCards || selectorErrors.isEmpty());
+        return kind != Unsupported && kind != TriggeredSource && (kind != ValidCards || selectorErrors.isEmpty());
     }
     /// Reads the chain's one target, so an earlier link must have drawn an arrow.
     [[nodiscard]] bool needsTarget() const

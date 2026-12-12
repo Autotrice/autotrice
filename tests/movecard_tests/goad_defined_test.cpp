@@ -124,6 +124,9 @@ public:
 
 const char *kScripts[][2] = {
     {"horn", "Name:Test Horn\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | Defined$ Valid Creature.OppCtrl\n"},
+    {"horn_perm",
+     "Name:Test Permanent Horn\nManaCost:1 R\nTypes:Instant\n"
+     "A:SP$ Goad | Defined$ Valid Creature.OppCtrl | Duration$ Permanent\n"},
     {"taunt",
      "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\n"
      "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBGoad\nSVar:DBGoad:DB$ Goad | Defined$ Targeted\n"},
@@ -134,7 +137,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Horn", "Test Taunt", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Horn", "Test Permanent Horn", "Test Taunt", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -287,7 +290,9 @@ TEST(GoadDefinedSupport, DefinedForms)
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Valid Creature.OppCtrl"));
     EXPECT_FALSE(supported("DB$ Goad | Defined$ TriggeredObjectLKICopy"));
-    EXPECT_FALSE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
+    EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
+    EXPECT_FALSE(supported("DB$ Goad | Defined$ Remembered | Duration$ AsLongAsInPlay"));
+    EXPECT_FALSE(supported("DB$ Goad | Defined$ Self | Duration$ AsLongAsControl"));
     EXPECT_FALSE(supported("DB$ Goad"));
 }
 
@@ -304,6 +309,21 @@ TEST_F(GoadDefinedTest, GoadsEveryOpposingCreatureAndUndoes)
         EXPECT_EQ(buff.goadedBy, 0);
         EXPECT_NE(buff.targetPlayerId, mine->getZone()->getPlayer()->getPlayerId());
     }
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(GoadDefinedTest, PermanentDurationOutlastsGoadersNextTurnAndUndoes)
+{
+    startGame();
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Permanent Horn", ZoneNames::STACK);
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    const EndOfTurnBuff buff = game->getEotBuffs().first();
+    EXPECT_EQ(buff.goadedBy, 0);
+    EXPECT_TRUE(buff.permanent);
+    EXPECT_EQ(buff.untilControllerId, -1);
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

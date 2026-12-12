@@ -6,10 +6,13 @@ set(MOVECARD_STANDARD_TESTS
   activation_zone_test
   active_face_test
   add_phase_test
+  affected_x_test
   alt_cost_test
   alter_attribute_test
   alter_repeat_test
   amass_protect_test
+  animate_half_pt_test
+  animate_remembered_test
   animate_test
   animate_triggers_test
   animate_abilities_test
@@ -17,42 +20,66 @@ set(MOVECARD_STANDARD_TESTS
   api_small_2_test
   api_small_3_test
   api_small_4_test
+  ascend_blessing_test
+  at_random_test
   attach_effect_test
   attach_nonspell_test
+  attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
+  attached_damage_source_test
+  attack_restrict_test
   attackers_declared_aura_test
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
   behold_exile_test
+  blessing_gates_server_test
   blocking_selector_test
   branch_test
+  cant_block_by_shapes_test
   cant_change_life_test
   cant_target_test
   card_effects_test
   card_eot_buffs_test
+  card_trigger_amount_test
   cascade_test
+  cast_caster_qualifier_test
   cast_modes_test
+  cast_phase_restrict_test
   cast_restrict_test
+  cda_condition_test
   change_targets_test
+  change_zone_forget_test
+  changezone_attached_to_test
   changezone_attacking_test
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
+  changezone_facedown_test
+  changezone_gain_control_test
+  changezone_leave_exile_test
+  changezone_remember_pick_test
   changezone_reorder_test
+  changezone_self_default_test
   changezone_static_test
+  changezone_transformed_return_test
+  changezone_trigger_controller_test
+  changezone_triggered_counters_test
   changezone_v4_test
   changezone_v6_test
   charm_num_test
   charm_repeat_test
   charm_restriction_test
+  choose_controlledby_test
   choose_direction_test
   choose_test
   class_test
   block_count_test
+  combat_assign_unblocked_test
   combat_damage_test
   combat_damage_toughness_test
+  combat_no_damage_test
   combat_restrictions_test
   combat_test
   combat_triggers_test
@@ -66,34 +93,52 @@ set(MOVECARD_STANDARD_TESTS
   cont_grants3_test
   convoke_test
   copy_ateot_test
+  copy_attacking_test
   copy_controller_test
+  copy_definedname_test
   copy_lki_test
   copy_permanent_test
+  copy_pump_haste_test
+  copy_setcolor_test
+  copy_spell_controller_test
   copy_spell_test
   copy_triggeredcards_test
+  copy_types_test
   cost_change_test
+  cost_leave_exile_test
   cost_paid_lki_test
+  count_resolved_amount_test
   counter_defined_test
   counter_pick_test
+  counter_remove_all_test
+  counter_targeting_test
   crew_test
   cumulative_upkeep_test
   cycling_test
   damage_amount_test
   damage_amount_trigger_test
+  damage_counter_history_counts_test
   damage_plus_replacement_test
   damage_dealt_once_test
   damage_done_offers_test
   damage_exile_test
   damage_source_test
+  damage_to_counters_test
   damaged_by_trigger_test
+  deal_damage_defined_test
   defined_resolver_test
+  delayed_targeted_exile_test
   delayed_trigger_test
   destroy_remember_test
   devour_test
   dice_coins_test
   dig_until_test
+  discard_any_number_test
+  discard_defined_targeted_test
+  discard_all_trigger_test
   discard_trigger_test
   discard_unless_type_test
+  disguise_ward_test
   discover_computed_test
   discover_test
   divided_damage_test
@@ -102,13 +147,18 @@ set(MOVECARD_STANDARD_TESTS
   defender_hand_draw_test
   draw_params_test
   draw_then_land_test
+  duration_host_leaves_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test
+  effect_remembered_trigger_test
   effect_static_combat_test
+  effect_static_flash_test
   effect_static_remember_combat_test
+  effect_static_stackable_test
   effect_static_test
   enchanted_player_spec_test
+  enters_tapped_counters_test
   equip_effect_test
   etb_copy_test
   effect_etb_test
@@ -116,6 +166,10 @@ set(MOVECARD_STANDARD_TESTS
   event_triggers_test
   exhaust_test
   evoke_test
+  filter_mana_test
+  noted_play_test
+  overload_test
+  exploit_test
   explore_test
   explore_reveal_test
   expr_count_2_test
@@ -128,6 +182,7 @@ set(MOVECARD_STANDARD_TESTS
   foretell_test
   forget_played_test
   freeform_position_test
+  deck_foil_test
   gain_control_test
   gap_guard_test
   gap_log_test
@@ -136,7 +191,10 @@ set(MOVECARD_STANDARD_TESTS
   goad_defined_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
+  ignore_landwalk_test
   immediate_trigger_play_test
+  immediate_trigger_remember_test
+  initiative_undercity_test
   issue_sweep_test
   keyword_statics_test
   kicker_test
@@ -149,52 +207,79 @@ set(MOVECARD_STANDARD_TESTS
   loselife_targeted_test
   madness_test
   mana_eachcolor_test
+  mana_defined_player_test
   mana_effect_test
   mana_qw_test
   mana_sub_test
+  mana_subability_test
+  mana_subcounter_test
   mana_test
   manifest_test
   manual_token_trigger_test
   may_look_at_test
   may_play_exiled_with_source_test
+  may_play_free_test
   may_play_limit_test
   may_play_live_limit_test
   minigames2_test
   morph_test
   multi_targets_test
   multiply_counter_test
+  must_attack_defender_server_test
   must_block_test
   mutators_test
   ninjutsu_test
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
+  peek_reveal_target_test
   peek_reveal_test
+  phase_count_test
+  phase_enchanted_trigger_test
+  phase_history_counts_test
   phase_present_gate_test
+  phase_revolt_delirium_test
+  phase_triggered_player_gate_test
   phase_triggers_test
   phasing_test
+  pick_shuffle_test
   play_damage_dig_test
   play_exile_test
+  play_pay_cost_test
+  play_replace_graveyard_test
   play_permission_test
+  play_valid_exiled_test
+  player_forms_server_test
   player_order_test
   player_protection_test
   populate_test
+  power_up_test
+  put_counter_remember_test
   prevent_damage_test
+  prevent_damage_token_test
   proliferate_test
   protection_test
   prowess_test
   pump_count_terms_test
   pump_defined_test
+  pump_durations_test
   pump_params_test
+  pump_perpetual_test
   pump_tail_test
   reconnect_test
   reducecost_amount_test
+  reducecost_relative_test
   regenerate_test
+  remember_tokens_test
   remembered_play_test
+  remove_counter_remember_test
+  repeat_choose_card_test
   repeat_each_test
+  repeat_starting_with_test
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_other_redirect_test
   resolved_limit_test
   reveal_look_test
   reveal_random_test
@@ -205,19 +290,26 @@ set(MOVECARD_STANDARD_TESTS
   saddle_test
   saga_chapters_test
   sba_test
+  search_each_test
   seek_make_card_test
+  seek_to_zone_test
   set_pt_test
   set_state_gate_test
   set_state_test
+  shockland_fetch_test
   sick_state_test
   spell_cast_triggers_test
   spellcast_origins_test
   stack_order_test
   staples1_test
+  state_trigger_test
   station_test
+  storage_mana_test
   storm_test
   suspend_prereq_test
   suspend_test
+  tap_anynumber_explore_test
+  tap_remember_tapped_test
   tap_untap_all_test
   tap_untap_chosen_test
   tap_untap_defined_test
@@ -225,6 +317,7 @@ set(MOVECARD_STANDARD_TESTS
   target_keywords_test
   target_only_test
   target_unique_test
+  targeted_player_count_test
   targets_many_test
   tgtzone_stack_test
   this_turn_entered_test
@@ -240,7 +333,9 @@ set(MOVECARD_STANDARD_TESTS
   trigger_modes_3_test
   trigger_modes_4_test
   trigger_modes_5_test
+  trigger_rolled_die_test
   trigger_zones_test
+  triggered_source_counter_test
   turn_history_test
   turn_hooks_test
   undo_fidelity_test
@@ -249,7 +344,11 @@ set(MOVECARD_STANDARD_TESTS
   vote_test
   wheels_test
   x_paid_test
+  zone_all_defined_test
+  zone_all_exile_test
+  zone_all_hand_test
   zone_all_shuffle_test
+  zone_all_tapped_test
   zone_all_test
   zone_effect_test
 )

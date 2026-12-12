@@ -9,6 +9,7 @@
 
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -23,6 +24,13 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
         .arg(svar);
 }
 } // namespace
+
+int grantedActivationKey(const QString &grantorName, const QString &svar)
+{
+    // Above every ability index and every TriggerSpec::activationKey / resolvedKey.
+    constexpr int kBase = 1 << 24;
+    return kBase + static_cast<int>(qHash(grantorName + QChar(0x1f) + svar) % kBase);
+}
 
 QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face)
 {
@@ -84,7 +92,36 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                 continue;
             }
             for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
-                visit({player, source, face, &ability, nullptr});
+                if (rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                    visit({player, source, face, &ability, nullptr});
+                }
+            }
+        }
+    }
+    // EffectZone$ Graveyard / Exile: a card there whose static says it works from that zone. Such a line has no
+    // AffectedZone$, so it changes permanents only.
+    const Server_CardZone *cardZone = card->getZone();
+    if (cardZone && cardZone->getName() == ZoneNames::TABLE) {
+        const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
+                                                             {ZoneNames::EXILE, QStringLiteral("Exile")}};
+        for (const Server_Player *player : players) {
+            for (const auto &[zoneName, zoneWord] : offBoard) {
+                const Server_CardZone *zone = player->getZones().value(zoneName);
+                if (!zone) {
+                    continue;
+                }
+                for (const Server_Card *source : zone->getCards()) {
+                    const rules::CardFace *face =
+                        source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+                    if (!face) {
+                        continue;
+                    }
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                            visit({player, source, face, &ability, nullptr});
+                        }
+                    }
+                }
             }
         }
     }

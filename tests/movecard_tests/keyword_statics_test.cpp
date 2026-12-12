@@ -8,6 +8,7 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_combat.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
@@ -185,7 +186,17 @@ const char *kScripts[][2] = {
         "ManaCost:2 W\n"
         "Types:Enchantment Aura\n"
         "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel\n"},
+    {"nightform", "Name:Test Nightform\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Golem\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"wonder", "Name:Test Wonder\nManaCost:3 U\nTypes:Creature Incarnation\nPT:2/2\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | EffectZone$ Graveyard | AddKeyword$ Flying | "
+               "IsPresent$ Forest.YouCtrl\n"},
+    {"beacon", "Name:Test Beacon\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | EffectZone$ Exile,Graveyard | AddKeyword$ Reach\n"},
+    {"portal", "Name:Test Portal\nTypes:Land\n"
+               "S:Mode$ Continuous | EffectZone$ Graveyard | Affected$ Land.YouCtrl | AddAbility$ AddMana\n"
+               "SVar:AddMana:AB$ Mana | Cost$ T | Produced$ G\n"},
 };
 
 std::string makeDeck()
@@ -193,7 +204,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Riotous", "Test Aura", "Test Aura", "Test Sword",
                              "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
-                             "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo"}) {
+                             "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo",
+                             "Test Wonder", "Test Beacon", "Test Portal", "Test Nightform"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -573,6 +585,44 @@ TEST_F(KeywordStaticsTest, PresenceGateFollowsTheBoard)
     EXPECT_TRUE(kw(thrall).keywords.isEmpty());
 }
 
+TEST_F(KeywordStaticsTest, GraveyardStaticWorksOnlyFromTheGraveyard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *wonder = put(players[0], "Test Wonder", ZoneNames::TABLE);
+    EXPECT_TRUE(kw(bear).keywords.isEmpty()); // on the battlefield the line does nothing
+    EXPECT_FALSE(kw(bear).unknown);
+    wonder = move(players[0], wonder, ZoneNames::GRAVE);
+    EXPECT_EQ(kw(bear).keywords, (QStringList{"Flying"}));
+    EXPECT_TRUE(kw(theirs).keywords.isEmpty());
+    EXPECT_TRUE(kw(wonder).keywords.isEmpty()); // only permanents are affected
+    move(players[0], wonder, ZoneNames::EXILE);
+    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, ExileAndGraveyardListWorksFromBoth)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *beacon = put(players[0], "Test Beacon", ZoneNames::EXILE);
+    EXPECT_EQ(kw(bear).keywords, (QStringList{"Reach"}));
+    beacon = move(players[0], beacon, ZoneNames::GRAVE);
+    EXPECT_EQ(kw(bear).keywords, (QStringList{"Reach"}));
+    move(players[0], beacon, ZoneNames::TABLE);
+    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+}
+
+TEST_F(KeywordStaticsTest, GraveyardManaGrantReachesYourLands)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest", ZoneNames::TABLE);
+    EXPECT_TRUE(grantedManaOf(game, server.library, forest).lines.isEmpty());
+    put(players[0], "Test Portal", ZoneNames::GRAVE);
+    EXPECT_EQ(grantedManaOf(game, server.library, forest).lines.size(), 1);
+}
+
 TEST_F(KeywordStaticsTest, UnmeasurableGateStaysUnknown)
 {
     startGame();
@@ -644,6 +694,16 @@ TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
     game->setActivePlayer(theirs);
     EXPECT_TRUE(kw(dasher).keywords.isEmpty());
     EXPECT_FALSE(kw(dasher).unknown);
+}
+
+TEST_F(KeywordStaticsTest, TypeGrantFollowsItsGate)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Nightform", ZoneNames::TABLE);
+    game->setActivePlayer(players[0]->getPlayerId());
+    EXPECT_EQ(serverrules::grantedTypesOf(server.library, card), (QStringList{"Creature", "Golem"}));
+    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, card).isEmpty());
 }
 
 TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)

@@ -19,6 +19,8 @@ set(PROTO_FILES
     command_deck_history_list.proto
     command_report_issue.proto
     command_submit_priority_deck.proto
+    command_match_draw.proto
+    command_prerelease_pool.proto
     command_submit_issue_report.proto
     command_list_submissions.proto
     command_ack_submissions.proto
@@ -73,6 +75,7 @@ set(PROTO_FILES
     command_roll_die.proto
     command_set_active_phase.proto
     command_set_card_attr.proto
+    command_set_card_printing.proto
     command_set_card_counter.proto
     command_set_counter.proto
     command_set_designation.proto
@@ -85,6 +88,7 @@ set(PROTO_FILES
     command_set_phase_stops.proto
     command_pay_cost.proto
     command_query_card_support.proto
+    command_query_card_support_batch.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
     command_declare_blocker.proto
@@ -141,6 +145,7 @@ set(PROTO_FILES
     event_prompt_closed.proto
     event_prompt_request.proto
     event_stack_changed.proto
+    event_prerelease.proto
     event_player_properties_changed.proto
     event_remove_from_list.proto
     event_remove_messages.proto
@@ -157,6 +162,7 @@ set(PROTO_FILES
     event_set_active_phase.proto
     event_set_active_player.proto
     event_set_card_attr.proto
+    event_set_card_printing.proto
     event_set_card_counter.proto
     event_set_counter.proto
     event_shuffle.proto
@@ -180,6 +186,8 @@ set(PROTO_FILES
     response_deck_history_list.proto
     response_report_issue.proto
     response_submit_priority_deck.proto
+    response_deck_validation.proto
+    response_prerelease_pool.proto
     response_submit_issue_report.proto
     response_list_submissions.proto
     response_ack_submissions.proto
@@ -196,6 +204,7 @@ set(PROTO_FILES
     response_tap_for_mana.proto
     response_pay_cost.proto
     response_card_support.proto
+    response_card_support_batch.proto
     response_combat_damage_plan.proto
     response_forgotpasswordrequest.proto
     response_get_admin_notes.proto
@@ -217,6 +226,9 @@ set(PROTO_FILES
     response_report_my_list.proto
     response_report_stats.proto
     response_report_user_info.proto
+    response_account_detail.proto
+    response_admin_log.proto
+    response_list_accounts.proto
     response_moderator_last_logins.proto
     response_remove_user_avatar.proto
     response_remove_user_banner.proto
@@ -244,6 +256,7 @@ set(PROTO_FILES
     serverinfo_deckstorage.proto
     serverinfo_game.proto
     serverinfo_gametype.proto
+    serverinfo_account.proto
     serverinfo_moderator_login.proto
     serverinfo_player.proto
     serverinfo_prompt.proto

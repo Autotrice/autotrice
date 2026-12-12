@@ -1,0 +1,19 @@
+syntax = "proto2";
+
+// One registered account, as the admin account list shows it.
+message ServerInfo_Account {
+    enum Status {
+        ACTIVE = 1;             // activated, has an e-mail, not banned
+        PENDING_ACTIVATION = 2; // registered but never activated
+        NO_EMAIL = 3;           // activated, but no e-mail on file
+        BANNED = 4;             // the latest name ban is still in effect
+        DISABLED = 5;           // an admin disabled it; its logins are refused
+    }
+    optional string name = 1;
+    optional string email = 2;
+    optional Status status = 3;
+    optional uint64 registration_date = 4; // unix seconds
+    optional uint64 last_login = 5;        // unix seconds; absent if never recorded
+    optional uint32 deck_count = 6;
+    optional uint32 user_level = 7; // ServerInfo_User::UserLevelFlag bits
+}

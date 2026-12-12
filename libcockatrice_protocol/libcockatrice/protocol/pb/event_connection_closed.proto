@@ -14,6 +14,7 @@ message Event_ConnectionClosed {
         USER_LIMIT_REACHED = 6;
         DEMOTED = 7;
         LOGGEDINELSEWERE = 8;
+        DISABLED = 9;
     }
     optional CloseReason reason = 1;
     optional string reason_str = 2;

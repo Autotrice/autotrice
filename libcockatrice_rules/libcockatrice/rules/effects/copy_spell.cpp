@@ -5,8 +5,11 @@
 // "whenever you cast" trigger is about) or by one target (`ValidTgts$` with `TargetType$ Spell`, `Activated` or
 // `Triggered`, optionally `.YouCtrl`). `Amount$` may be an integer or an amount the server computes. The copies are
 // put on the caster's stack with the original's targets as arrows; with `MayChooseTarget$` the player redraws them by
-// hand (the existing target path). Copies are not cast. Everything else CopySpec refuses (Controller$, NonLegendary$,
-// CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
+// hand (the existing target path). Copies are not cast. `Controller$ You` (the default) and, with
+// `Defined$ TriggeredSpellAbility`, `Controller$ TriggeredCardController` (the copy goes on the stack of whoever
+// controls the copied spell) are read here: CopySpec refuses every Controller$ on this API, so the check drops that one
+// reason for those two values. Everything else CopySpec refuses (other Controller$ values, RememberNewCard$,
+// NonLegendary$, CopyForEachCanTarget$, numTargets type filters, several targets, ...) stays manual.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
@@ -25,6 +28,14 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool, const QMap<QStrin
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.unsupported;
+    const QString controller = ability.param(QStringLiteral("Controller")).trimmed();
+    const bool controllerReadable =
+        controller == QLatin1String("You") ||
+        (controller == QLatin1String("TriggeredCardController") && spec.validTgts.isEmpty() &&
+         spec.defined == QLatin1String("TriggeredSpellAbility"));
+    if (controllerReadable) {
+        reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
+    }
     const bool targeted = !spec.validTgts.isEmpty();
     if (targeted && !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted")) {
         reasons.append(QStringLiteral("defined:CopySpellAbility.%1").arg(spec.defined));

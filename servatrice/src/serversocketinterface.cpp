@@ -20,6 +20,7 @@
 
 #include "serversocketinterface.h"
 
+#include "account_listing.h"
 #include "deck_tag_serialization.h"
 #include "email_parser.h"
 #include "forwarded_address.h"
@@ -61,8 +62,8 @@
 #include <QMetaObject>
 #include <QMetaType>
 #include <QMutexLocker>
-#include <QPointer>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QReadLocker>
 #include <QReadWriteLock>
@@ -76,6 +77,8 @@
 #include <QtGlobal>
 #include <algorithm>
 #include <exception>
+#include <game/server_abstract_participant.h>
+#include <game/server_game.h>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/repeated_ptr_field.h>
 #include <google/protobuf/stubs/common.h>
@@ -84,23 +87,12 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <libcockatrice/protocol/pb/command_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_del.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_del_dir.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_download.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_download_public.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_history_list.pb.h>
-#include <libcockatrice/protocol/pb/command_fetch_external_deck.pb.h>
-#include <libcockatrice/protocol/pb/command_report_issue.pb.h>
-#include <libcockatrice/protocol/pb/response_fetch_external_deck.pb.h>
-#include <libcockatrice/protocol/pb/response_report_issue.pb.h>
-#include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
-#include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
-#include <libcockatrice/protocol/pb/command_submit_issue_report.pb.h>
-#include <libcockatrice/protocol/pb/response_submit_issue_report.pb.h>
-#include <libcockatrice/protocol/pb/command_list_submissions.pb.h>
-#include <libcockatrice/protocol/pb/response_list_submissions.pb.h>
-#include <libcockatrice/protocol/pb/command_ack_submissions.pb.h>
-#include <libcockatrice/protocol/pb/response_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list_other_user.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_new_dir.pb.h>
@@ -112,8 +104,10 @@
 #include <libcockatrice/protocol/pb/command_deck_share_remove.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_sync_check.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_upload.pb.h>
+#include <libcockatrice/protocol/pb/command_fetch_external_deck.pb.h>
 #include <libcockatrice/protocol/pb/command_get_private_chat_history.pb.h>
 #include <libcockatrice/protocol/pb/command_get_server_stats.pb.h>
+#include <libcockatrice/protocol/pb/command_list_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_replay_delete_match.pb.h>
 #include <libcockatrice/protocol/pb/command_replay_download.pb.h>
 #include <libcockatrice/protocol/pb/command_replay_download_by_game_id.pb.h>
@@ -125,12 +119,15 @@
 #include <libcockatrice/protocol/pb/command_report_add_comment.pb.h>
 #include <libcockatrice/protocol/pb/command_report_assign.pb.h>
 #include <libcockatrice/protocol/pb/command_report_details.pb.h>
+#include <libcockatrice/protocol/pb/command_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/command_report_list.pb.h>
 #include <libcockatrice/protocol/pb/command_report_my_list.pb.h>
 #include <libcockatrice/protocol/pb/command_report_reopen.pb.h>
 #include <libcockatrice/protocol/pb/command_report_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_report_stats.pb.h>
 #include <libcockatrice/protocol/pb/command_report_user_info.pb.h>
+#include <libcockatrice/protocol/pb/command_submit_issue_report.pb.h>
+#include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_add_to_list.pb.h>
 #include <libcockatrice/protocol/pb/event_connection_closed.pb.h>
@@ -139,6 +136,9 @@
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
 #include <libcockatrice/protocol/pb/event_server_identification.pb.h>
 #include <libcockatrice/protocol/pb/event_user_message.pb.h>
+#include <libcockatrice/protocol/pb/response_account_detail.pb.h>
+#include <libcockatrice/protocol/pb/response_ack_submissions.pb.h>
+#include <libcockatrice/protocol/pb/response_admin_log.pb.h>
 #include <libcockatrice/protocol/pb/response_ban_history.pb.h>
 #include <libcockatrice/protocol/pb/response_card_art_rule_entry.pb.h>
 #include <libcockatrice/protocol/pb/response_clear_blacklisted_banners.pb.h>
@@ -151,9 +151,12 @@
 #include <libcockatrice/protocol/pb/response_deck_share_list_mine.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_sync_status.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_upload.pb.h>
+#include <libcockatrice/protocol/pb/response_fetch_external_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_forgotpasswordrequest.pb.h>
 #include <libcockatrice/protocol/pb/response_get_admin_notes.pb.h>
 #include <libcockatrice/protocol/pb/response_get_server_stats.pb.h>
+#include <libcockatrice/protocol/pb/response_list_accounts.pb.h>
+#include <libcockatrice/protocol/pb/response_list_submissions.pb.h>
 #include <libcockatrice/protocol/pb/response_moderator_last_logins.pb.h>
 #include <libcockatrice/protocol/pb/response_password_salt.pb.h>
 #include <libcockatrice/protocol/pb/response_private_chat_history.pb.h>
@@ -165,11 +168,14 @@
 #include <libcockatrice/protocol/pb/response_replay_get_code.pb.h>
 #include <libcockatrice/protocol/pb/response_replay_list.pb.h>
 #include <libcockatrice/protocol/pb/response_report_details.pb.h>
+#include <libcockatrice/protocol/pb/response_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/response_report_list.pb.h>
 #include <libcockatrice/protocol/pb/response_report_my_list.pb.h>
 #include <libcockatrice/protocol/pb/response_report_stats.pb.h>
 #include <libcockatrice/protocol/pb/response_report_user_info.pb.h>
 #include <libcockatrice/protocol/pb/response_reset_user_password.pb.h>
+#include <libcockatrice/protocol/pb/response_submit_issue_report.pb.h>
+#include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_user_alts.pb.h>
 #include <libcockatrice/protocol/pb/response_user_sessions.pb.h>
 #include <libcockatrice/protocol/pb/response_viewlog_history.pb.h>
@@ -192,8 +198,6 @@
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <server_response_containers.h>
-#include <game/server_abstract_participant.h>
-#include <game/server_game.h>
 #include <server_room.h>
 #include <stddef.h>
 #include <string>
@@ -548,6 +552,20 @@ AbstractServerSocketInterface::processExtendedAdminCommand(int cmdType, const Ad
             return cmdAdjustMod(cmd.GetExtension(Command_AdjustMod::ext), rc);
         case AdminCommand::RESET_USER_PASSWORD:
             return cmdResetUserPassword(cmd.GetExtension(Command_ResetUserPassword::ext), rc);
+        case AdminCommand::LIST_ACCOUNTS:
+            return cmdListAccounts(cmd.GetExtension(Command_ListAccounts::ext), rc);
+        case AdminCommand::GET_ACCOUNT_DETAIL:
+            return cmdGetAccountDetail(cmd.GetExtension(Command_GetAccountDetail::ext), rc);
+        case AdminCommand::DOWNLOAD_ACCOUNT_DECK:
+            return cmdDownloadAccountDeck(cmd.GetExtension(Command_DownloadAccountDeck::ext), rc);
+        case AdminCommand::RESEND_ACCOUNT_ACTIVATION:
+            return cmdResendAccountActivation(cmd.GetExtension(Command_ResendAccountActivation::ext), rc);
+        case AdminCommand::SET_ACCOUNT_EMAIL:
+            return cmdSetAccountEmail(cmd.GetExtension(Command_SetAccountEmail::ext), rc);
+        case AdminCommand::SET_ACCOUNT_DISABLED:
+            return cmdSetAccountDisabled(cmd.GetExtension(Command_SetAccountDisabled::ext), rc);
+        case AdminCommand::GET_ADMIN_LOG:
+            return cmdGetAdminLog(cmd.GetExtension(Command_GetAdminLog::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -2749,6 +2767,202 @@ Response::ResponseCode AbstractServerSocketInterface::cmdGetModeratorLastLogins(
     return Response::RespOk;
 }
 
+// Admin only: processAdminCommandContainer checks the level before dispatching here.
+Response::ResponseCode AbstractServerSocketInterface::cmdListAccounts(const Command_ListAccounts &cmd,
+                                                                      ResponseContainer &rc)
+{
+    QList<ServerInfo_Account> accounts;
+    quint32 total = 0;
+    if (!databaseInterface->listAccounts(cmd, accounts, total)) {
+        return Response::RespInternalError;
+    }
+
+    logAdminAction(QStringLiteral("LIST_ACCOUNTS"), {},
+                   QStringLiteral("search=\"%1\" status=%2 offset=%3")
+                       .arg(QString::fromStdString(cmd.search()))
+                       .arg(cmd.has_status() ? QString::number(cmd.status()) : QStringLiteral("any"))
+                       .arg(cmd.offset()));
+    auto *re = new Response_ListAccounts;
+    for (const ServerInfo_Account &account : accounts) {
+        re->add_accounts()->CopyFrom(account);
+    }
+    re->set_total(total);
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+// Admin only: processAdminCommandContainer checks the level before dispatching here.
+Response::ResponseCode AbstractServerSocketInterface::cmdGetAccountDetail(const Command_GetAccountDetail &cmd,
+                                                                          ResponseContainer &rc)
+{
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    if (userName.isEmpty()) {
+        return Response::RespContextError;
+    }
+
+    auto *re = new Response_AccountDetail;
+    if (!databaseInterface->getAccountDetail(userName, *re)) {
+        delete re;
+        return Response::RespNameNotFound;
+    }
+    logAdminAction(QStringLiteral("VIEW_ACCOUNT"), userName, {});
+    for (const ServerInfo_UserSession &session :
+         databaseInterface->getUserSessions(userName, accountlisting::clampedSessionLimit(cmd))) {
+        re->add_sessions()->CopyFrom(session);
+    }
+    for (const ServerInfo_Ban &ban : databaseInterface->getUserBanHistory(userName)) {
+        re->add_bans()->CopyFrom(ban);
+    }
+    for (const ServerInfo_Warning &warning : databaseInterface->getUserWarnHistory(userName)) {
+        re->add_warnings()->CopyFrom(warning);
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+// Admin only. Read-only: the admin gets the deck's text, nothing on the account changes.
+Response::ResponseCode AbstractServerSocketInterface::cmdDownloadAccountDeck(const Command_DownloadAccountDeck &cmd,
+                                                                             ResponseContainer &rc)
+{
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    if (userName.isEmpty()) {
+        return Response::RespContextError;
+    }
+    const int userId = databaseInterface->getUserId(userName);
+    if (userId < 0) {
+        return Response::RespNameNotFound;
+    }
+
+    DeckList *deck;
+    try {
+        deck = databaseInterface->getDeckFromDatabase(static_cast<int>(cmd.deck_id()), userId);
+    } catch (Response::ResponseCode &r) {
+        return r;
+    }
+    const QString deckNative = deck->writeToString_Native();
+    delete deck;
+    logAdminAction(QStringLiteral("DOWNLOAD_ACCOUNT_DECK"), userName, QStringLiteral("deck %1").arg(cmd.deck_id()));
+
+    auto *re = new Response_DeckDownload;
+    re->set_deck(deckNative.toStdString());
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+void AbstractServerSocketInterface::logAdminAction(const QString &action,
+                                                   const QString &targetName,
+                                                   const QString &details)
+{
+    const QString adminName = userInfo ? QString::fromStdString(userInfo->name()) : QString();
+    if (!databaseInterface->addAdminLogEntry(adminName, action, targetName, details)) {
+        qCWarning(AbstractServerSocketInterfaceLog)
+            << "Admin log entry not written:" << adminName << action << targetName << details;
+    }
+}
+
+// Admin only: processAdminCommandContainer checks the level before dispatching here.
+Response::ResponseCode
+AbstractServerSocketInterface::cmdResendAccountActivation(const Command_ResendAccountActivation &cmd,
+                                                          ResponseContainer &rc)
+{
+    Q_UNUSED(rc);
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    if (userName.isEmpty()) {
+        return Response::RespContextError;
+    }
+    if (!databaseInterface->userExists(userName)) {
+        return Response::RespNameNotFound;
+    }
+    if (databaseInterface->activeUserExists(userName)) {
+        return Response::RespContextError; // already activated: nothing to resend
+    }
+    if (!databaseInterface->addActivationEmail(userName)) {
+        return Response::RespInternalError;
+    }
+    logAdminAction(QStringLiteral("RESEND_ACTIVATION"), userName, {});
+    return Response::RespOk;
+}
+
+// Admin only.
+Response::ResponseCode AbstractServerSocketInterface::cmdSetAccountEmail(const Command_SetAccountEmail &cmd,
+                                                                         ResponseContainer &rc)
+{
+    Q_UNUSED(rc);
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    const auto parsed = EmailParser::parseEmailAddress(nameFromStdString(cmd.email()));
+    if (userName.isEmpty() || parsed.first.isEmpty() || parsed.second.isEmpty()) {
+        return Response::RespContextError;
+    }
+    if (!databaseInterface->userExists(userName)) {
+        return Response::RespNameNotFound;
+    }
+    const QString email = parsed.first + QLatin1Char('@') + parsed.second;
+    if (!databaseInterface->setAccountEmail(userName, email)) {
+        return Response::RespInternalError;
+    }
+    logAdminAction(QStringLiteral("SET_ACCOUNT_EMAIL"), userName, QStringLiteral("to %1").arg(email));
+    // Not activated yet: the token goes again, to the new address.
+    if (!databaseInterface->activeUserExists(userName)) {
+        databaseInterface->addActivationEmail(userName);
+    }
+    return Response::RespOk;
+}
+
+// Admin only.
+Response::ResponseCode AbstractServerSocketInterface::cmdSetAccountDisabled(const Command_SetAccountDisabled &cmd,
+                                                                            ResponseContainer &rc)
+{
+    Q_UNUSED(rc);
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    if (userName.isEmpty()) {
+        return Response::RespContextError;
+    }
+    if (userName.compare(QString::fromStdString(userInfo->name()), Qt::CaseInsensitive) == 0) {
+        return Response::RespContextError; // an admin can't lock themselves out
+    }
+    int targetAdmin = 0;
+    if (!databaseInterface->getUserAdminFlags(userName, targetAdmin)) {
+        return Response::RespNameNotFound;
+    }
+    if (cmd.disabled() && (targetAdmin & 1)) {
+        return Response::RespAccessDenied; // admins are demoted first, by the server operator
+    }
+    if (!databaseInterface->setAccountDisabled(userName, cmd.disabled())) {
+        return Response::RespInternalError;
+    }
+    const QString reason = nameFromStdString(cmd.reason());
+    logAdminAction(cmd.disabled() ? QStringLiteral("DISABLE_ACCOUNT") : QStringLiteral("ENABLE_ACCOUNT"), userName,
+                   reason);
+
+    if (cmd.disabled()) {
+        servatrice->clientsLock.lockForRead();
+        auto *user = static_cast<AbstractServerSocketInterface *>(server->getUsers().value(userName));
+        if (user) {
+            Event_ConnectionClosed event;
+            event.set_reason(Event_ConnectionClosed::DISABLED);
+            SessionEvent *se = user->prepareSessionEvent(event);
+            user->sendProtocolItem(*se);
+            delete se;
+            QMetaObject::invokeMethod(user, [user] { user->prepareDestroy(); }, Qt::QueuedConnection);
+        }
+        servatrice->clientsLock.unlock();
+    }
+    return Response::RespOk;
+}
+
+// Admin only.
+Response::ResponseCode AbstractServerSocketInterface::cmdGetAdminLog(const Command_GetAdminLog &cmd,
+                                                                     ResponseContainer &rc)
+{
+    auto *re = new Response_AdminLog;
+    if (!databaseInterface->getAdminLog(cmd, *re)) {
+        delete re;
+        return Response::RespInternalError;
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
 Response::ResponseCode AbstractServerSocketInterface::cmdResetUserPassword(const Command_ResetUserPassword &cmd,
                                                                            ResponseContainer &rc)
 {
@@ -4205,6 +4419,9 @@ Response::ResponseCode AbstractServerSocketInterface::cmdForceActivateUser(const
     const auto &msg = QString("Attempt Force Activation by %1").arg(QString::fromStdString(cmd.moderator_name()));
     databaseInterface->addAuditRecord(QString::fromStdString(cmd.username_to_activate()), this->getAddress(), "UNKNOWN",
                                       "ACTIVATE_ACCOUNT", msg, true);
+
+    // The admin log names who really sent it; moderator_name is whatever the client claimed.
+    logAdminAction(QStringLiteral("FORCE_ACTIVATE"), QString::fromStdString(cmd.username_to_activate()), {});
 
     // Build up activation request
     Command_Activate cmdActivate;

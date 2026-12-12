@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "game_event.proto";
+import "serverinfo_card.proto";
 
 // Notifies clients of an event that happened, and which could safely be dropped without affect the game state.
 // This mostly just means events that should cause a message to be logged to chat.
@@ -185,4 +186,7 @@ message Event_GameLogNotice {
     optional string reason = 6;
     // ABILITY_ACTIVATED: the card id of the source permanent (-1 when none); card_id is the ability token
     optional sint32 source_card_id = 7 [default = -1];
+    // DIG_UNTIL (cockatrice-commander#636): the revealed cards, top first, with their ids before they moved, names and
+    // printings, so clients can show them; the found card is the one whose id is card_id. Empty for other notices.
+    repeated ServerInfo_Card revealed_cards = 8;
 }

@@ -112,6 +112,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
         s.loseControl.append(v);
         if (v == QLatin1String("EOT")) {
             s.endOfTurn = true;
+        } else if (v == QLatin1String("UntilTheEndOfYourNextTurn")) {
+            s.untilNextTurnEnd = true;
         } else if (v == QLatin1String("LeavesPlay")) {
             s.leavesPlay = true;
         } else if (v == QLatin1String("LoseControl")) {
@@ -126,6 +128,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
     }
     if (s.endOfTurn) {
         s.duration = ControlSpec::Duration::UntilEndOfTurn;
+    } else if (s.untilNextTurnEnd) {
+        s.duration = ControlSpec::Duration::UntilYourNextTurnEnd;
     } else if (s.leavesPlay || s.loseControlCondition || s.untapCondition || s.staticCommandCheck) {
         s.duration = ControlSpec::Duration::WhileSource;
     }
@@ -201,6 +205,23 @@ ControlSpec parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec
     return s;
 }
 
+/// GAINCONTROL-DIRECTION, GAINCONTROL-OWNER: the mass form. It names no target or Defined$ card and the change is for
+/// good, so every other param keeps the line manual.
+ControlSpec parseGainControlAll(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::GainControlVariant;
+    s.kind = line.kind;
+    flagUnknownParams(line, {QStringLiteral("AllValid"), QStringLiteral("ChangeController")}, s);
+    s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
+    s.toOwner = line.param(QStringLiteral("ChangeController")).trimmed() == QLatin1String("CardOwner");
+    s.allSelector = ValidSelector::parse(s.allValid);
+    for (const QString &u : s.allSelector.unsupported) {
+        addReason(s, QStringLiteral("valid:") + u);
+    }
+    return s;
+}
+
 ControlSpec parseExchangeControl(const ScriptAbility &line)
 {
     ControlSpec s;
@@ -271,8 +292,14 @@ ControlSpec parseStatic(const ScriptAbility &line)
     s.kind = line.kind;
     s.duration = ControlSpec::Duration::WhileSource;
     flagUnknownParams(line,
-                      {QStringLiteral("GainControl"), QStringLiteral("Affected"), QStringLiteral("AffectedDefined")},
+                      {QStringLiteral("GainControl"), QStringLiteral("Affected"), QStringLiteral("AffectedDefined"),
+                       QStringLiteral("EffectZone")},
                       s);
+    // EffectZone$ Battlefield is the default zone; another zone stays manual.
+    if (line.has(QStringLiteral("EffectZone")) &&
+        line.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        addReason(s, QStringLiteral("param:EffectZone"));
+    }
     s.newController = line.param(QStringLiteral("GainControl")).trimmed();
     if (!isPlayerRef(s.newController)) {
         addReason(s, QStringLiteral("newController:") + s.newController);
@@ -314,6 +341,11 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
         return parseGainControl(line, allowX);
     }
     if (line.api == QLatin1String("GainControlVariant")) {
+        const QString change = line.param(QStringLiteral("ChangeController")).trimmed();
+        if (!line.param(QStringLiteral("AllValid")).trimmed().isEmpty() &&
+            (change == QLatin1String("NextPlayerInChosenDirection") || change == QLatin1String("CardOwner"))) {
+            return parseGainControlAll(line);
+        }
         return parseGainControl(line, allowX, ControlSpec::Api::GainControlVariant);
     }
     if (line.api == QLatin1String("ExchangeControl")) {

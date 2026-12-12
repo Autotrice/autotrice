@@ -1,7 +1,7 @@
 /** @file add_phase_spec_test.cpp
  *  @brief Tests for `DB$/SP$ AddPhase` (API-ADD-PHASE) support checks: which `ExtraPhase$`/`AfterPhase$`/
  *         `FollowedBy$` names, `NumPhases$` amounts and `ConditionPlayerTurn$` values are automated, and that
- *         `ExtraPhaseDelayedTrigger$` stays manual.
+ *         `ExtraPhaseDelayedTrigger$` is automated only for a static begin-combat line with a safe Execute chain.
  *  @ingroup Tests
  */
 
@@ -67,4 +67,37 @@ TEST(AddPhaseSpecTest, ExtraPhaseDelayedTriggerStaysManual)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddPhase | ExtraPhase$ Combat | "
                                                         "ExtraPhaseDelayedTrigger$ DBDelTrig"))
                      .isEmpty());
+}
+
+namespace
+{
+const char *const kDelayed = "DB$ AddPhase | ExtraPhase$ Combat | ExtraPhaseDelayedTrigger$ Del | "
+                             "ExtraPhaseDelayedTriggerExecute$ Run";
+const char *const kStaticLine = "Mode$ Phase | Static$ True | Phase$ BeginCombat | TriggerDescription$ x";
+
+QStringList delayedReasons(const QString &trigger, const QString &execute)
+{
+    const QMap<QString, QString> svars{
+        {"Del", trigger}, {"Run", execute}, {"Forbid", "Mode$ CantAttack | ValidCard$ Creature.nonLand"}};
+    return checkAbilityLink(ScriptAbility::parse(kDelayed), false, &svars);
+}
+} // namespace
+
+TEST(AddPhaseSpecTest, StaticBeginCombatDelayedTriggerIsSupported)
+{
+    EXPECT_EQ(delayedReasons(kStaticLine, "DB$ UntapAll | ValidCards$ Creature.YouCtrl"), QStringList{});
+    EXPECT_EQ(delayedReasons(kStaticLine, "DB$ Effect | StaticAbilities$ Forbid"), QStringList{});
+}
+
+TEST(AddPhaseSpecTest, DelayedTriggerThatUsesTheStackStaysManual)
+{
+    EXPECT_TRUE(delayedReasons("Mode$ Phase | Phase$ BeginCombat", "DB$ UntapAll | ValidCards$ Creature.YouCtrl")
+                    .contains("trigger:AddPhase.ExtraPhaseDelayedTrigger.stack"));
+}
+
+TEST(AddPhaseSpecTest, UnsupportedExecuteChainStaysManual)
+{
+    EXPECT_TRUE(delayedReasons(kStaticLine, "DB$ Effect | StaticAbilities$ Forbid | Duration$ UntilLoseControlOfHost")
+                    .contains("duration:UntilLoseControlOfHost"));
+    EXPECT_FALSE(delayedReasons(kStaticLine, "DB$ Draw | NumCards$ 1").isEmpty());
 }

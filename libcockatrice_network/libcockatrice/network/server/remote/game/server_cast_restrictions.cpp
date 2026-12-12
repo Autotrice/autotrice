@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_player.h"
@@ -11,6 +12,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -82,6 +84,21 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
+    // CAST-FLASH-EFFECT: a running `DB$ Effect` hosting the static; its source card may be anywhere.
+    if (kind == rules::CastRestrictionStatic::CastWithFlash) {
+        for (const EffectStaticSource &source : effectStaticSources(game, library)) {
+            if (source.ability.api != QLatin1String("CastWithFlash")) {
+                continue;
+            }
+            rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(source.ability);
+            if (spec.kind != kind || !spec.isSupported() || spec.everyZone) {
+                continue;
+            }
+            if (visit({source.controller, source.card, source.face, spec})) {
+                return true;
+            }
+        }
+    }
     if (subject && subject->getZone() && subject->getZone()->getName() != ZoneNames::TABLE) {
         auto *owner = qobject_cast<Server_Player *>(subject->getZone()->getPlayer());
         if (owner && scan(owner, subject, true)) {
@@ -118,7 +135,8 @@ QString activationRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int activatorId,
                           const Server_Card *source,
-                          const rules::ScriptAbility *ability)
+                          const rules::ScriptAbility *ability,
+                          bool manaAbilityTaps)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -136,11 +154,16 @@ QString activationRefusal(Server_Game *game,
     const bool isMana = !ability || ability->api == QLatin1String("Mana");
     const bool isLoyalty =
         ability && ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
+    // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
+    const bool hasTapCost =
+        ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeActivated, source, [&](const Provider &p) {
-        if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty)) {
+        if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty) ||
+            (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;
         }
         if (!p.spec.affectedZones.contains(zone) || !p.spec.affects(activatorId == p.controller->getPlayerId()) ||
@@ -161,7 +184,7 @@ bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &libra
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
         return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
-               p.spec.affects(activatorId == p.controller->getPlayerId()) &&
+               p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) &&
                cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
@@ -179,10 +202,25 @@ QString castRestriction(Server_Game *game,
     int priorCasts = -1; // unknown until a static needs it
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
-        if (!p.spec.affects(casterId == p.controller->getPlayerId()) ||
+        if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
+        }
+        if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
+            return false;
+        }
+        if (p.spec.sorcerySpeedOnly) {
+            bool otherOnStack = false;
+            for (const StackRef &ref : game->getStackOrder()) {
+                otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+            }
+            const int phase = game->getActivePhase();
+            if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
+                return false;
+            }
+            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spell->getName());
+            return true;
         }
         if (p.spec.numLimit > 0) {
             const auto history = game->getTurnHistory();
@@ -245,7 +283,8 @@ QString castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     const bool flash = eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
         return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell || p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
-               p.spec.affects(casterId == p.controller->getPlayerId()) && cardMatches(library, p, spell, casterId) &&
+               p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
+               cardMatches(library, p, spell, casterId) &&
                conditionHolds(game, library, p);
     });
     if (flash) {

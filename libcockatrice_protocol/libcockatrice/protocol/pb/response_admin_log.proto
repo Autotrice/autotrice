@@ -1,0 +1,18 @@
+syntax = "proto2";
+import "response.proto";
+
+message Response_AdminLog {
+    extend Response {
+        optional Response_AdminLog ext = 1316;
+    }
+    message Entry {
+        optional uint32 id = 1;
+        optional uint64 time = 2; // unix seconds
+        optional string admin_name = 3;
+        optional string action = 4; // e.g. LIST_ACCOUNTS, VIEW_ACCOUNT, SET_ACCOUNT_DISABLED
+        optional string target_name = 5;
+        optional string details = 6;
+    }
+    repeated Entry entries = 1; // newest first
+    optional uint32 total = 2;  // entries matching the filter, ignoring paging
+}

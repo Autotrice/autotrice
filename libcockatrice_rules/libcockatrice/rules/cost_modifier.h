@@ -65,6 +65,7 @@ struct CostModifier
         None,
         CommanderCasts,      ///< `Count$CommanderCastFromCommandZone`: earlier casts of the commander being priced
         TotalCommanderCasts, ///< `Count$TotalCommanderCastFromCommandZone`: casts of all your commanders
+        OpponentsAttacked,   ///< `PlayerCountPropertyYou$OpponentsAttackedThisTurn`: distinct opponents your creatures attacked
         Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
     };
     Tally tally = Tally::None;

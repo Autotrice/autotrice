@@ -2,14 +2,17 @@
 #define SERVER_RULES_SUPPORT_H
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
-#include <memory>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <memory>
 
+class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -71,6 +74,33 @@ std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScr
 /// anyTypeChangingStatic).
 QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// One type grant that applies to a card: its types, and whether it first removes the land subtypes
+/// (`RemoveLandTypes$ True`, Blood Moon, "enchanted land is an Island").
+struct TypeGrantStep
+{
+    QStringList types;
+    bool removesLand = false;
+};
+
+/// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
+/// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads.
+QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Layers @p steps over @p types in order: a removing step clears the land subtypes (also earlier grants') before
+/// adding its own, an additive one just adds. @p losesAbilities is set when a removing step sets a basic land type
+/// (CR 305.7): the land's own rules-text abilities go and the intrinsic ones of the new type stand.
+void applyTypeGrants(QStringList &types, const QList<TypeGrantStep> &steps, bool *losesAbilities = nullptr);
+
+/// True when a removing grant makes @p card a basic land type (it loses its printed abilities and triggers).
+bool losesIntrinsicAbilities(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// A plain type grant, reading `RemoveLandTypes$ True` beside `AddType$` (Blood Moon, Conversion, "enchanted land is
+/// an Island") as part of it: @p removesLandTypes says the land subtypes go before the grant's types are added.
+/// Other Remove keys (RemoveCardTypes, RemoveAllAbilities ...) still leave the grant unsupported.
+rules::TypeGrant typeGrantOf(const rules::ScriptAbility &ability,
+                             const QMap<QString, QString> &svars,
+                             bool *removesLandTypes = nullptr);
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.
@@ -94,6 +124,10 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
 /// Fills every player's public numbers and whether @p controller is the monarch into @p board.
 void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller);
 
+/// The times @p player has cast their commanders from the command zone (each cast adds one step of commander tax);
+/// unset when a tax counter was deleted by hand.
+std::optional<int> commanderCastCount(const Server_Player *player);
+
 /// What counts and conditions can see from @p source's side of the table: the battlefield, graveyards and
 /// hand sizes. Face-down permanents carry no types.
 rules::BoardView buildBoard(const QList<Server_Player *> &players,
@@ -102,8 +136,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const Server_Card *source,
                             bool typesMutable);
 
-/// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's side of the table now. Yes when
-/// the trigger has no gate. Unknown when something it reads can't be known; the caller then still offers or resolves.
+/// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's
+/// side of the table now. Yes when the trigger has no gate. Unknown when something it reads can't be known; the caller
+/// then still offers or resolves.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
@@ -114,6 +149,12 @@ rules::Match phaseGateHolds(Server_Game *game,
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);
+
+/// CR 702.131: number of permanents @p player controls (live battlefield cards excluding phased-out and ability tokens).
+int countControlledPermanents(const Server_Player *player);
+
+/// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend permanent.
+void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
 } // namespace serverrules
 

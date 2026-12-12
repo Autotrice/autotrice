@@ -1,6 +1,7 @@
 // TapAll and UntapAll: the resolve side. The support side is libcockatrice/rules/effects/tap_untap_all.cpp.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include <libcockatrice/rules/gap_report.h>
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -137,6 +138,10 @@ public:
                 }
                 if (m != rules::Match::Yes || permanent->getTapped() == tap) {
                     continue;
+                }
+                if (!tap && effectsupport::untapEffectBlocked(ctx.caster ? ctx.caster->getGame() : nullptr,
+                                                              *ctx.library, permanent, p)) {
+                    continue; // "can't become untapped": it stays tapped
                 }
                 if (entries.size() >= kMaxCards) {
                     ++omitted;

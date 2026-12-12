@@ -2,10 +2,12 @@
 // the network library. GainControlVariant is the same shape under the AbilityKey some cards use when the new
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
-// end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included). Player targets, `Defined$`
-// cards, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
-// GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the source leaves, changes
-// controller or untaps) and a new controller named by an earlier link (`NewController$ ParentTarget`).
+// end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
+// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
+// and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
+// source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
+// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
+// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -27,7 +29,13 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.reasons;
-    if (spec.targetsPlayer) {
+    if (!spec.allValid.isEmpty()) {
+        return reasons; // mass form: no target, Defined$, new controller or duration to check
+    }
+    if (spec.controllerIsTarget) {
+        // PLAYER-TARGET-GAIN: `ValidTgts$ Opponent|Player | Defined$ <card>` hands that card to the targeted player.
+        reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("GainControl"), false));
+    } else if (spec.targetsPlayer) {
         reasons.append(QStringLiteral("valid:Player"));
     } else if (spec.validTgts.isEmpty()) {
         // No ValidTgts$: the card comes from Defined$ (TARGETS-NONE-2); none at all is `shape:noSubject`.
@@ -52,7 +60,7 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     } else if (spec.duration == ControlSpec::Duration::NextTurn) {
         reasons.append(QStringLiteral("duration:GainControl"));
     }
-    if (spec.endOfTurn && spec.loseControl.size() > 1) {
+    if ((spec.endOfTurn || spec.untilNextTurnEnd) && spec.loseControl.size() > 1) {
         reasons.append(QStringLiteral("loseControl:combined"));
     }
     if (!spec.addKeywords.isEmpty() && !spec.endOfTurn) {

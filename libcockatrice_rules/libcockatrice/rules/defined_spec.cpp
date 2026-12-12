@@ -51,6 +51,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = TriggeredAttacker;
     } else if (v == QLatin1String("TriggeredTarget") || v == QLatin1String("TriggeredTargetLKICopy")) {
         spec.kind = TriggeredTarget;
+    } else if (v == QLatin1String("TriggeredSource") || v == QLatin1String("TriggeredSourceLKICopy")) {
+        spec.kind = TriggeredSource;
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
     } else if (v == QLatin1String("ExiledWith")) {
@@ -93,7 +95,8 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
-    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart) {
+    // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.
+    if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     return {};

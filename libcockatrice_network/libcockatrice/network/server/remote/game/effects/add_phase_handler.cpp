@@ -11,10 +11,15 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/add_phase.h>
+#include <libcockatrice/rules/script_support.h>
 
 namespace
 {
@@ -23,18 +28,67 @@ const QString kFamily = QStringLiteral("AddPhase");
 /// More copies than this in one resolve is refused: nobody means a hundred extra phases.
 constexpr int kMaxPhases = 20;
 
+/// `ExtraPhaseDelayedTrigger$` (`Static$ True`): runs the Execute chain without the stack as the extra combat begins.
+/// The source card is held as an object and only used if it is still in a zone. A link that can't be planned stops the
+/// chain and the players do the rest by hand.
+void runDelayedExecute(Server_Game *game,
+                       const rules::CardScriptLibrary *library,
+                       int controllerId,
+                       const Server_Card *sourceObject,
+                       const QMap<QString, QString> &svars,
+                       QString next)
+{
+    auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(controllerId, nullptr));
+    Server_Card *source = serverrules::findCardByObject(game, sourceObject);
+    if (!controller || controller->getConceded() || !source) {
+        return;
+    }
+    GameEventStorage ges;
+    while (!next.isEmpty()) {
+        const rules::ScriptAbility link = rules::ScriptAbility::parse(svars.value(next));
+        const auto handler = EffectHandlerRegistry::instance().find(link.api);
+        if (!handler) {
+            break;
+        }
+        EffectPlanContext ctx;
+        ctx.game = game;
+        ctx.caster = controller;
+        ctx.library = library;
+        ctx.sourcePermanent = source;
+        ctx.svars = &svars;
+        ctx.players = serverrules::livePlayers(game);
+        ctx.definedPlayers = [controller](const QString &) { return QList<Server_Player *>{controller}; };
+        EffectPlan plan;
+        if (!handler->plan(link, ctx, plan).isEmpty()) {
+            break;
+        }
+        QList<ResolveUndoStep> undoSteps; // not kept: AddPhase refuses undo once its phase has started
+        for (const auto &effect : plan.effects) {
+            effect->execute(ges, undoSteps);
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    ges.sendToGame(game);
+}
+
 class AddPhaseEffect : public PlannedEffect
 {
 public:
-    AddPhaseEffect(Server_Game *_game, int _afterPhase, int _startPhase, int _exitPhase, int _followedByPhase, int _count)
+    AddPhaseEffect(Server_Game *_game,
+                   int _afterPhase,
+                   int _startPhase,
+                   int _exitPhase,
+                   int _followedByPhase,
+                   int _count,
+                   std::function<void()> _onStart)
         : game(_game), afterPhase(_afterPhase), startPhase(_startPhase), exitPhase(_exitPhase),
-          followedByPhase(_followedByPhase), count(_count)
+          followedByPhase(_followedByPhase), count(_count), onStart(std::move(_onStart))
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        const int id = game->addExtraPhase(afterPhase, startPhase, exitPhase, followedByPhase, count);
+        const int id = game->addExtraPhase(afterPhase, startPhase, exitPhase, followedByPhase, count, onStart);
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
@@ -49,6 +103,7 @@ private:
     int exitPhase;
     int followedByPhase;
     int count;
+    std::function<void()> onStart;
 };
 
 class AddPhaseHandler : public EffectHandler
@@ -100,8 +155,21 @@ public:
         if (count <= 0) {
             return {};
         }
-        out.effects.append(
-            std::make_shared<AddPhaseEffect>(ctx.game, afterPhase, startPhase, exitPhase, followedByPhase, count));
+        std::function<void()> onStart;
+        if (link.has(QStringLiteral("ExtraPhaseDelayedTrigger"))) {
+            const rules::CardFace *spellFace = ctx.spell ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+            const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+            const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+            if (!svars || !source || !ctx.caster || !rules::checkAbilityLink(link, false, svars).isEmpty()) {
+                return QStringLiteral("%1 has a delayed trigger the server can't run; resolve it by hand").arg(link.api);
+            }
+            onStart = [game = ctx.game, library = ctx.library, controllerId = ctx.caster->getPlayerId(), source,
+                       vars = *svars, next = link.param(QStringLiteral("ExtraPhaseDelayedTriggerExecute")).trimmed()] {
+                runDelayedExecute(game, library, controllerId, source, vars, next);
+            };
+        }
+        out.effects.append(std::make_shared<AddPhaseEffect>(ctx.game, afterPhase, startPhase, exitPhase,
+                                                            followedByPhase, count, std::move(onStart)));
         return {};
     }
 

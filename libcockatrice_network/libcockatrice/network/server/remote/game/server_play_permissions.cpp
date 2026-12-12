@@ -18,6 +18,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -170,6 +171,7 @@ void addStaticPermissions(Server_Game *game,
                         rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
                         facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                         facts.youOwn = yours;
+                        facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                         if (spec.affected.matches(facts) != rules::Match::Yes) {
                             continue;
                         }
@@ -181,6 +183,7 @@ void addStaticPermissions(Server_Game *game,
                         p.sourcePlayerId = host->getPlayerId();
                         p.sourceCardId = source->getId();
                         p.sourceZone = hostZoneName;
+                        p.withoutManaCost = spec.withoutManaCost;
                         if (group > 0) {
                             // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                             // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -391,6 +394,105 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
         result = result.mid(0, kMaxPermissionsPerPlayer);
     }
     return result;
+}
+
+bool castFreeThroughStatic(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell)
+{
+    return castPriceThroughStatic(game, library, casterId, spell).free;
+}
+
+CastPrice castPriceThroughStatic(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int casterId,
+                                 const Server_Card *spell)
+{
+    CastPrice price;
+    if (!game->getAutomateCardEffects() || !spell) {
+        return price;
+    }
+    const QString from = spell->getCastFromZone();
+    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
+        return price;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    Server_Player *host = nullptr;
+    for (Server_Player *p : players) {
+        if (p->getPlayerId() == casterId) {
+            host = p;
+        }
+    }
+    if (!host) {
+        return price;
+    }
+    if (from == ZoneNames::DECK) {
+        const Server_CardZone *fromDeck = host->getZones().value(ZoneNames::DECK, nullptr);
+        if (!fromDeck || !fromDeck->getAlwaysRevealTopCard()) {
+            return price;
+        }
+    }
+    for (const QString &hostZoneName :
+         {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
+        const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
+        if (!hostZone) {
+            continue;
+        }
+        QList<Server_Card *> hosts = hostZone->getCards();
+        if (hostZoneName == ZoneNames::DECK) {
+            if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
+                continue;
+            }
+            hosts = {hosts.first()};
+        }
+        for (const Server_Card *source : hosts) {
+            if (hostZoneName == ZoneNames::TABLE && !exists(source)) {
+                continue;
+            }
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+                if (!spec.isSupported() || (!spec.withoutManaCost && spec.altCost.isEmpty()) || spec.costOnly ||
+                    spec.limit > 0 ||
+                    !hostZoneMatches(spec.effectZone, hostZoneName) || zoneNameFor(spec.zone) != from) {
+                    continue;
+                }
+                const rules::BoardView board =
+                    buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                if (spec.affected.usesX()) {
+                    const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
+                    const std::optional<int> x = expr.isSupported() ? expr.evaluate(board) : std::nullopt;
+                    if (!x) {
+                        continue;
+                    }
+                    spec.affected.bindX(*x);
+                }
+                if (spec.condition.conditional &&
+                    spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                    continue;
+                }
+                rules::CardFacts facts = factsOf(library, spell, true, spell == source, false, source);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                facts.offBattlefield = true;
+                if (spec.affected.matches(facts) == rules::Match::Yes) {
+                    if (spec.withoutManaCost) {
+                        price.free = true;
+                        return price; // free beats any alternative price
+                    }
+                    const rules::ManaCost alt = rules::ManaCost::parse(spec.altCost);
+                    if (price.altMana.isEmpty() && alt.valid && !alt.noCost && !alt.isEmpty() && alt.xCount() == 0) {
+                        price.altMana = spec.altCost; // plain mana only: anything else is paid by hand
+                    }
+                }
+            }
+        }
+    }
+    return price;
 }
 
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props)

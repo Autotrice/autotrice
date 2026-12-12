@@ -245,6 +245,8 @@ public:
     Response::ResponseCode cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
                                                      ResponseContainer &rc,
                                                      GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdSetCardPrinting(const Command_SetCardPrinting &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode
     cmdReadyStart(const Command_ReadyStart &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     virtual Response::ResponseCode

@@ -68,6 +68,13 @@ bool isCardTypeOrSupertype(const QString &name)
 /// duration. The server offers it like a printed trigger of that permanent, so it must be one it can offer and run
 /// from a battlefield watcher: a supported mode, an Execute chain it can run, nothing targeted (the offer has no
 /// target query), nothing remembered, and not a mode that fires as the permanent leaves.
+bool playsNotedCard(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("Play") &&
+           link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
+           link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+}
+
 void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -112,8 +119,16 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         const TriggerSpec parsed = TriggerSpec::parse(trigger);
         const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(parsed.event);
+        // A leaves-the-battlefield trigger of the permanent itself ("when this dies / leaves": Dies or ChangesZone from
+        // the battlefield, ValidCard$ Card.Self) is judged after it left from the buff the game keeps for that command
+        // (Server_Game::departedTriggerBuffs). Any other leaver form (others dying, batches, sacrifices) stays manual.
         if (rule && (rule->watchesLeavers || rule->subjectIsBatch)) {
-            refuse(spec, QStringLiteral("grants:Triggers.leaves"));
+            const bool selfLeaver = !rule->subjectIsBatch && (parsed.event == TriggerSpec::Event::Dies ||
+                                                              parsed.event == TriggerSpec::Event::ZoneChanged) &&
+                                    trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+            if (!selfLeaver) {
+                refuse(spec, QStringLiteral("grants:Triggers.leaves"));
+            }
         }
         // The Execute chain: no target (an offered trigger asks no one), nothing remembered.
         QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
@@ -122,7 +137,7 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
             if (link.contains(QLatin1String("ValidTgts"))) {
                 refuse(spec, QStringLiteral("grants:Triggers.targeted"));
             }
-            if (link.contains(QLatin1String("Remembered"))) {
+            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(ScriptAbility::parse(link))) {
                 refuse(spec, QStringLiteral("trigger:remembered"));
             }
             execute = ScriptAbility::parse(link).param(QStringLiteral("SubAbility")).trimmed();
@@ -162,8 +177,9 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.mana"));
             continue;
         }
+        const ActivationRestriction ar = ActivationRestriction::parse(line);
         if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) ||
-            ActivationRestriction::parse(line).limit != 0) {
+            ar.limit != 0 || !ar.reasons.isEmpty()) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
@@ -301,6 +317,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseTriggers(spec, value, svars);
         } else if (key == QLatin1String("Abilities")) {
             parseAbilities(spec, value, svars);
+        } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
+            spec.noteRemembered = true;
         } else if (grants.contains(key)) {
             // The animation would hand the permanent abilities, triggers or statics; the server has no
             // per-object grants of those yet.
@@ -311,6 +329,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.defineSelf = true;
             } else if (value == QLatin1String("Targeted")) {
                 spec.defineTargeted = true; // a target an earlier link of the chain chose
+            } else if (value == QLatin1String("Remembered")) {
+                spec.defineRemembered = true; // script_support wants an earlier link that remembers
             } else {
                 refuse(spec, QStringLiteral("defined:") + value);
             }
@@ -431,6 +451,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("target:unexpected"));
         }
     } else {
+        // The note goes from this chain's remembering onto the permanents of that same remembering.
+        if (spec.noteRemembered && !spec.defineRemembered) {
+            refuse(spec, QStringLiteral("param:RememberObjects"));
+        }
         if (hasValidCards) {
             refuse(spec, QStringLiteral("param:ValidCards"));
         }

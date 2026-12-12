@@ -121,7 +121,7 @@ TEST(CombatRestriction, CantBlockWithNamedConditionIsSupported)
 
 TEST(CombatRestriction, UnknownConditionStaysUnsupported)
 {
-    const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ Blessing");
+    const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ TestNeverSupported");
     EXPECT_FALSE(r.isSupported());
     EXPECT_TRUE(r.reasons.contains("param:Condition"));
     EXPECT_FALSE(parse("Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature").isSupported());
@@ -366,8 +366,43 @@ TEST(CombatRestriction, CantBlockByPowerLessThanVariableIsSupportedWhenItReadsOw
     EXPECT_TRUE(r.isSupported());
     EXPECT_TRUE(r.blocker.usesX());
     EXPECT_TRUE(r.unreadableX({{"X", "Count$CardPower"}}).isEmpty());
-    EXPECT_FALSE(r.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
+    EXPECT_TRUE(r.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
+    EXPECT_FALSE(r.unreadableX({{"X", "Count$xPaid"}}).isEmpty());
     EXPECT_FALSE(r.unreadableX({}).isEmpty());
+}
+
+TEST(CombatRestriction, CantBlockByValidBlockerPropertiesAndAttackerRelative)
+{
+    const CombatRestriction byBlocker =
+        parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | "
+              "ValidBlocker$ Creature.noName+ControlledBy Player.isMonarch+!ControlledBy EnchantedOwner");
+    EXPECT_TRUE(byBlocker.isSupported()) << byBlocker.reasons.join(",").toStdString();
+    ASSERT_EQ(byBlocker.blockerTests.size(), 3);
+    EXPECT_EQ(byBlocker.blockerTests[0].test, CombatRestriction::CardTest::NoName);
+    EXPECT_FALSE(byBlocker.blockerTests[0].negate);
+    EXPECT_EQ(byBlocker.blockerTests[1].test, CombatRestriction::CardTest::ControllerIsMonarch);
+    EXPECT_FALSE(byBlocker.blockerTests[1].negate);
+    EXPECT_EQ(byBlocker.blockerTests[2].test, CombatRestriction::CardTest::ControlledByEnchantedOwner);
+    EXPECT_TRUE(byBlocker.blockerTests[2].negate);
+
+    const CombatRestriction nonBlocker = parse("Mode$ CantBlock | ValidCard$ Creature.noName");
+    EXPECT_FALSE(nonBlocker.isSupported());
+    EXPECT_TRUE(nonBlocker.cardTests.isEmpty());
+
+    const CombatRestriction rel = parse("Mode$ CantBlockBy | ValidAttackerRelative$ Creature.powerGEX");
+    EXPECT_TRUE(rel.isSupported()) << rel.reasons.join(",").toStdString();
+    EXPECT_EQ(rel.relativeStat, QLatin1String("power"));
+    EXPECT_EQ(rel.relativeOp, QLatin1String("GE"));
+    EXPECT_EQ(rel.relativeVar, QLatin1String("X"));
+    EXPECT_TRUE(rel.unreadableX({{"X", "Count$CardPower"}}).isEmpty());
+    EXPECT_TRUE(rel.unreadableX({{"X", "Count$CardToughness"}}).isEmpty());
+    EXPECT_FALSE(rel.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
+    EXPECT_FALSE(rel.unreadableX({}).isEmpty());
+
+    EXPECT_FALSE(
+        parse("Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidAttackerRelative$ Creature.powerGEX")
+            .isSupported());
+    EXPECT_FALSE(parse("Mode$ CantBlockBy | ValidAttackerRelative$ Card.Self").isSupported());
 }
 
 // COMBAT-STATICS: a Pump grants evasion keywords (Fear, Intimidate, ...); unknown keywords stay unsupported.

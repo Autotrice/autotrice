@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -145,6 +146,10 @@ const char *kScripts[][2] = {
                  "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | DefinedPlayer$ "
                  "Player.Opponent | "
                  "ChangeNum$ 1 | Hidden$ True | Mandatory$ True\n"},
+    {"diffnames", "Name:Test Different Names\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                  "Destination$ Hand | ChangeType$ Artifact | ChangeNum$ 2 | DifferentNames$ True\n"},
+    {"noshuffle", "Name:Test No Shuffle\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                  "Hand | ChangeType$ Creature | NoShuffle$ True | SubAbility$ DBShuffle\nSVar:DBShuffle:DB$ Shuffle\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                "Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
@@ -166,7 +171,8 @@ std::string makeDeck(int unscripted = 0, bool split = false)
     for (const char *name :
          {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor", "Test Path",
           "Test Path", "Test Each Search", "Test Each Hand", "Test Cultivate", "Test Passage", "Test Worldly",
-          "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol"}) {
+          "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol", "Test Different Names",
+          "Test No Shuffle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -910,4 +916,140 @@ TEST_F(LibrarySearchTest, RampSearchSupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False")).isEmpty());
+}
+
+TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Artifact | ChangeNum$ 2 | DifferentNames$ True")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DifferentNames$ Maybe"))
+                    .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
+                    .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
+    // A search of another zone doesn't read DifferentNames or NoShuffle.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")).isEmpty());
+    // A NoShuffle search needs a later link to shuffle; alone or chained with another NoShuffle$ True link it stays manual.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True")).isEmpty());
+    {
+        const QMap<QString, QString> chainNoShuffle = {
+            {QStringLiteral("Next"), QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
+        };
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"), false, &chainNoShuffle)
+                        .contains(QStringLiteral("zone:ChangeZone.NoShuffle")));
+        const QMap<QString, QString> chainShuffle = {
+            {QStringLiteral("Next"), QStringLiteral("DB$ Shuffle")},
+        };
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"), false, &chainShuffle),
+                  QStringList{});
+    }
+    const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(ScriptAbility::parse(
+        "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DifferentNames$ True | NoShuffle$ True"));
+    EXPECT_TRUE(spec.unsupported.isEmpty());
+    EXPECT_TRUE(spec.differentNames);
+    EXPECT_TRUE(spec.noShuffle);
+    EXPECT_FALSE(rules::ZoneMoveSpec::parse(ScriptAbility::parse(
+                     "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DifferentNames$ True"))
+                     .unsupported.isEmpty());
+}
+
+TEST_F(LibrarySearchTest, DifferentNamesRefusesTwoCardsWithTheSameName)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Different Names");
+    const QList<int> before = library(players[0]);
+    // Candidates are offered in library order: find a same-name pair and a different-name pair.
+    QStringList names;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::DECK)->getCards()) {
+        if (card->getName() == QLatin1String("Test Gem") || card->getName() == QLatin1String("Test Idol")) {
+            names.append(card->getName());
+        }
+    }
+    ASSERT_EQ(names.size(), 4);
+    unsigned same0 = 0, same1 = 0, diff0 = 0, diff1 = 0;
+    bool haveSame = false, haveDiff = false;
+    for (int i = 0; i < names.size(); ++i) {
+        for (int j = i + 1; j < names.size(); ++j) {
+            if (names[i] == names[j] && !haveSame) {
+                same0 = unsigned(i), same1 = unsigned(j), haveSame = true;
+            } else if (names[i] != names[j] && !haveDiff) {
+                diff0 = unsigned(i), diff1 = unsigned(j), haveDiff = true;
+            }
+        }
+    }
+    ASSERT_TRUE(haveSame && haveDiff);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_NE(request.prompt().text().find("(different names)"), std::string::npos);
+    ASSERT_EQ(request.prompt().options_size(), 4);
+    EXPECT_EQ(library(players[0]), before); // nothing moves until answered
+    // Two cards of one name: refused cleanly without revealing hidden card names, nothing moves.
+    GameEventStorage refused;
+    EXPECT_NE(answer(players[0], request.prompt().prompt_id(), {same0, same1}, refused), Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), before.size());
+    EXPECT_FALSE(hasShuffle(refused));
+    for (const auto *item : refused.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            EXPECT_EQ(event.GetExtension(Event_GameLogNotice::ext).reason().find("Test Gem"), std::string::npos);
+            EXPECT_EQ(event.GetExtension(Event_GameLogNotice::ext).reason().find("Test Idol"), std::string::npos);
+        }
+    }
+}
+
+TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Different Names");
+    const QList<int> before = library(players[0]);
+    QStringList names;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::DECK)->getCards()) {
+        if (card->getName() == QLatin1String("Test Gem") || card->getName() == QLatin1String("Test Idol")) {
+            names.append(card->getName());
+        }
+    }
+    ASSERT_EQ(names.size(), 4);
+    unsigned a = 0, b = 1;
+    for (unsigned j = 1; j < 4; ++j) {
+        if (names[int(j)] != names[0]) {
+            b = j;
+            break;
+        }
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {a, b}, done), Response::RespOk);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    int gems = 0, idols = 0;
+    for (const Server_Card *card : hand->getCards()) {
+        gems += card->getName() == QLatin1String("Test Gem");
+        idols += card->getName() == QLatin1String("Test Idol");
+    }
+    EXPECT_EQ(gems, 1);
+    EXPECT_EQ(idols, 1);
+    EXPECT_EQ(library(players[0]).size(), before.size() - 2);
+    EXPECT_TRUE(hasShuffle(done));
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // the shuffle can't be taken back
+    EXPECT_EQ(library(players[0]).size(), before.size() - 2);
+}
+
+TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test No Shuffle");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    int shuffles = 0;
+    for (const auto *item : done.getGameEventList()) {
+        shuffles += item->getGameEvent().HasExtension(Event_Shuffle::ext) ? 1 : 0;
+    }
+    EXPECT_EQ(shuffles, 1); // only the DB$ Shuffle link, not the search itself
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() >= 1, true);
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
 }

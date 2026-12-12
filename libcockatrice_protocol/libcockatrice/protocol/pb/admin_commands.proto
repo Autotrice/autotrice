@@ -1,4 +1,5 @@
 syntax = "proto2";
+import "serverinfo_account.proto";
 message AdminCommand {
     enum AdminCommandType {
         UPDATE_SERVER_MESSAGE = 1000;
@@ -6,6 +7,13 @@ message AdminCommand {
         RELOAD_CONFIG = 1002;
         ADJUST_MOD = 1003;
         RESET_USER_PASSWORD = 1016;
+        LIST_ACCOUNTS = 1017;
+        GET_ACCOUNT_DETAIL = 1018;
+        DOWNLOAD_ACCOUNT_DECK = 1019;
+        RESEND_ACCOUNT_ACTIVATION = 1020;
+        SET_ACCOUNT_EMAIL = 1021;
+        SET_ACCOUNT_DISABLED = 1022;
+        GET_ADMIN_LOG = 1023;
     }
     extensions 100 to max;
 }
@@ -45,4 +53,81 @@ message Command_ResetUserPassword {
         optional Command_ResetUserPassword ext = 1016;
     }
     optional string user_name = 1;
+}
+
+// Admin only: a page of registered accounts, for the user-management page.
+message Command_ListAccounts {
+    extend AdminCommand {
+        optional Command_ListAccounts ext = 1017;
+    }
+    enum SortKey {
+        REGISTRATION_DATE = 1;
+        LAST_LOGIN = 2;
+        NAME = 3;
+    }
+    optional string search = 1;                    // substring of the name or e-mail; empty matches all
+    optional ServerInfo_Account.Status status = 2; // only accounts in this state; absent matches all
+    optional uint32 offset = 3;
+    optional uint32 limit = 4 [default = 50]; // at most 200
+    optional SortKey sort = 5 [default = REGISTRATION_DATE];
+    optional bool descending = 6 [default = true];
+}
+
+// Admin only: one account's details and data, for the admin user page.
+// Answered with Response_AccountDetail.
+message Command_GetAccountDetail {
+    extend AdminCommand {
+        optional Command_GetAccountDetail ext = 1018;
+    }
+    optional string user_name = 1;
+    optional uint32 session_limit = 2 [default = 20]; // at most 100
+}
+
+// Admin only: download one of an account's decks, read-only.
+// Answered with Response_DeckDownload (deck only).
+message Command_DownloadAccountDeck {
+    extend AdminCommand {
+        optional Command_DownloadAccountDeck ext = 1019;
+    }
+    optional string user_name = 1;
+    optional uint32 deck_id = 2;
+}
+
+// Admin only: queue the activation e-mail again for an account that isn't activated yet.
+message Command_ResendAccountActivation {
+    extend AdminCommand {
+        optional Command_ResendAccountActivation ext = 1020;
+    }
+    optional string user_name = 1;
+}
+
+// Admin only: change an account's e-mail. An account not yet activated gets its
+// activation e-mail again, at the new address.
+message Command_SetAccountEmail {
+    extend AdminCommand {
+        optional Command_SetAccountEmail ext = 1021;
+    }
+    optional string user_name = 1;
+    optional string email = 2;
+}
+
+// Admin only: disable or re-enable an account. A disabled account's logins are
+// refused (RespAccountDisabled) and a connected session is closed; its data is kept.
+message Command_SetAccountDisabled {
+    extend AdminCommand {
+        optional Command_SetAccountDisabled ext = 1022;
+    }
+    optional string user_name = 1;
+    optional bool disabled = 2;
+    optional string reason = 3; // kept in the admin log
+}
+
+// Admin only: a page of the admin log, newest first. Answered with Response_AdminLog.
+message Command_GetAdminLog {
+    extend AdminCommand {
+        optional Command_GetAdminLog ext = 1023;
+    }
+    optional string target_name = 1; // only entries about this account; empty for all
+    optional uint32 offset = 2;
+    optional uint32 limit = 3 [default = 50]; // at most 200
 }

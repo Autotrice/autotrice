@@ -1,11 +1,14 @@
 #include "server_protocolhandler.h"
 
+#include "server_prerelease_event.h"
+
 // Challenge-response nonces are valid for at most one minute from issuance.
 static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_game.h"
+#include "game/server_rules_capabilities.h"
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
@@ -41,6 +44,10 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/debug_pb_message.h>
 #include <libcockatrice/protocol/featureset.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <QSet>
+#include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support_batch.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_list_rooms.pb.h>
 #include <libcockatrice/protocol/pb/event_notify_user.pb.h>
@@ -54,6 +61,9 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/response_join_room.pb.h>
 #include <libcockatrice/protocol/pb/response_list_users.pb.h>
 #include <libcockatrice/protocol/pb/response_login.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support_batch.pb.h>
+#include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <qlogging.h>
@@ -253,6 +263,18 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
                 case SessionCommand::LIST_USERS:
                     resp = cmdListUsers(sc.GetExtension(Command_ListUsers::ext), rc);
                     break;
+                case SessionCommand::PRERELEASE_POOL_SUBMIT:
+                    resp = cmdPrereleasePoolSubmit(sc.GetExtension(Command_PrereleasePoolSubmit::ext), rc);
+                    break;
+                case SessionCommand::PRERELEASE_POOL_GET:
+                    resp = cmdPrereleasePoolGet(sc.GetExtension(Command_PrereleasePoolGet::ext), rc);
+                    break;
+                case SessionCommand::PRERELEASE_POOL_CLEAR:
+                    resp = cmdPrereleasePoolClear(sc.GetExtension(Command_PrereleasePoolClear::ext), rc);
+                    break;
+                case SessionCommand::QUERY_CARD_SUPPORT_BATCH:
+                    resp = cmdQueryCardSupportBatch(sc.GetExtension(Command_QueryCardSupportBatch::ext), rc);
+                    break;
                 default:
                     resp = processExtendedSessionCommand(num, sc, rc);
             }
@@ -302,6 +324,12 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
                 break;
             case RoomCommand::JOIN_GAME:
                 resp = cmdJoinGame(sc.GetExtension(Command_JoinGame::ext), room, rc);
+                break;
+            case RoomCommand::PRERELEASE_NEXT_ROUND:
+                resp = cmdPrereleaseNextRound(sc.GetExtension(Command_PrereleaseNextRound::ext), room, rc);
+                break;
+            case RoomCommand::PRERELEASE_SET_RESULT:
+                resp = cmdPrereleaseSetResult(sc.GetExtension(Command_PrereleaseSetResult::ext), room, rc);
                 break;
         }
         if (resp != Response::RespOk) {
@@ -740,6 +768,8 @@ Response::ResponseCode Server_ProtocolHandler::cmdLogin(const Command_Login &cmd
         case UserIsInactive:
             server->recordFailedLogin(getAddress(), userName);
             return Response::RespAccountNotActivated;
+        case UserIsDisabled:
+            return Response::RespAccountDisabled;
         case PasswordChangeRequired:
             // The credentials were right, but the account must choose a new password first.
             // Keep the session authenticated just far enough for the client to do that:
@@ -1144,7 +1174,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     }
 
     QString description = nameFromStdString(cmd.description());
-    bool commanderRules = cmd.has_commander_rules() && cmd.commander_rules();
+    const bool prereleaseEvent = cmd.has_prerelease_event() && cmd.prerelease_event();
+    bool commanderRules = !prereleaseEvent && cmd.has_commander_rules() && cmd.commander_rules();
     if (commanderRules && !hasClientFeature(COMMANDER_RULES_CLIENT_FEATURE)) {
         return refuseCommanderRulesClient(rc);
     }
@@ -1152,7 +1183,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     if (automateCardEffects && !server->getCardScriptLibrary()) {
         return Response::RespFunctionNotAllowed; // never silently create a manual game instead
     }
-    int startingLifeTotal = cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20);
+    int startingLifeTotal =
+        prereleaseEvent ? 20 : (cmd.has_starting_life_total() ? cmd.starting_life_total() : (commanderRules ? 40 : 20));
 
     bool shareDecklistsOnLoad = cmd.has_share_decklists_on_load() ? cmd.share_decklists_on_load() : false;
     bool shufflePlayers = cmd.has_shuffle_players() ? cmd.shuffle_players() : false;
@@ -1168,11 +1200,12 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .gameId = gameId,
                       .description = description,
                       .password = QString::fromStdString(cmd.password()),
-                      .maxPlayers = static_cast<int>(cmd.max_players()),
+                      .maxPlayers =
+                          prereleaseEvent ? Server_PrereleaseEvent::kMaxPlayers : static_cast<int>(cmd.max_players()),
                       .gameTypes = gameTypes,
                       .onlyBuddies = cmd.only_buddies(),
                       .onlyRegistered = onlyRegisteredUsers,
-                      .spectatorsAllowed = cmd.spectators_allowed(),
+                      .spectatorsAllowed = prereleaseEvent || cmd.spectators_allowed(),
                       .spectatorsNeedPassword = cmd.spectators_need_password(),
                       .spectatorsCanTalk = cmd.spectators_can_talk(),
                       .spectatorsSeeEverything = cmd.spectators_see_everything(),
@@ -1180,15 +1213,49 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
                       .shareDecklistsOnLoad = shareDecklistsOnLoad,
                       .shufflePlayers = shufflePlayers,
                       .commanderRules = commanderRules,
-                      .automateCardEffects = automateCardEffects};
+                      .automateCardEffects = automateCardEffects,
+                      .prereleaseEvent = prereleaseEvent};
 
     auto *game = new Server_Game(config, room);
 
     GameRoleInfo roleInfo{.isJudge = asJudge, .isSpectator = asSpectator};
     game->addPlayer(this, rc, roleInfo, false);
     room->addGame(game);
+    if (prereleaseEvent) {
+        room->addPrereleaseEvent(gameId, QString::fromStdString(userInfo->name()));
+    }
 
     return Response::RespOk;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseNextRound(const Command_PrereleaseNextRound &cmd,
+                                                                      Server_Room *room,
+                                                                      ResponseContainer & /*rc*/)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(cmd.event_id());
+    if (!event) {
+        return Response::RespNameNotFound;
+    }
+    return event->startNextRound(QString::fromStdString(userInfo->name()));
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseSetResult(const Command_PrereleaseSetResult &cmd,
+                                                                      Server_Room *room,
+                                                                      ResponseContainer & /*rc*/)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(cmd.event_id());
+    if (!event) {
+        return Response::RespNameNotFound;
+    }
+    return event->setResult(QString::fromStdString(userInfo->name()), static_cast<int>(cmd.round()),
+                            static_cast<int>(cmd.table()), static_cast<int>(cmd.wins_a()),
+                            static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw());
 }
 
 Response::ResponseCode
@@ -1205,4 +1272,120 @@ void Server_ProtocolHandler::resetIdleTimer()
 {
     lastActionMs = clock->elapsedMs();
     idleClientWarningSent = false;
+}
+
+namespace
+{
+/** Fills the pool response's status and message and returns the matching response code. */
+Response::ResponseCode
+fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status status, const QString &why)
+{
+    using S = Server_PrereleasePools::Status;
+    switch (status) {
+        case S::Ok:
+            re->set_status(Response_PrereleasePool::OK);
+            return Response::RespOk;
+        case S::NoSuchEvent:
+            re->set_status(Response_PrereleasePool::NO_SUCH_EVENT);
+            re->set_message("There is no prerelease event with that id.");
+            return Response::RespNameNotFound;
+        case S::AlreadySubmitted:
+            re->set_status(Response_PrereleasePool::ALREADY_SUBMITTED);
+            re->set_message("You already submitted a pool for this event. Ask the host to clear it.");
+            return Response::RespContextError;
+        case S::NoPool:
+            re->set_status(Response_PrereleasePool::NO_POOL);
+            re->set_message("No pool was submitted for this event.");
+            return Response::RespNameNotFound;
+        case S::NotHost:
+            re->set_status(Response_PrereleasePool::NOT_HOST);
+            re->set_message("Only the event host can do that.");
+            return Response::RespFunctionNotAllowed;
+        case S::Invalid:
+            re->set_status(Response_PrereleasePool::INVALID);
+            re->set_message(("The pool was refused: " + why + ".").toStdString());
+            return Response::RespContextError;
+    }
+    return Response::RespInternalError;
+}
+} // namespace
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Command_PrereleasePoolSubmit &cmd,
+                                                                       ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
+    QString why;
+    const auto status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(me.toStdString());
+    if (status == Server_PrereleasePools::Status::Ok) {
+        re->mutable_card()->CopyFrom(cmd.card());
+    }
+    const Response::ResponseCode code = fillPoolStatus(re, status, why);
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolGet(const Command_PrereleasePoolGet &cmd,
+                                                                    ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QString who = cmd.user_name().empty() ? me : QString::fromStdString(cmd.user_name());
+    QList<PrereleasePoolCard> cards;
+    const auto status = server->getPrereleasePools().fetch(cmd.event_id(), me, who, cards);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(who.toStdString());
+    for (const PrereleasePoolCard &card : cards) {
+        *re->add_card() = card;
+    }
+    const Response::ResponseCode code = fillPoolStatus(re, status, {});
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdQueryCardSupportBatch(const Command_QueryCardSupportBatch &cmd,
+                                                                        ResponseContainer &rc)
+{
+    constexpr int kMaxNames = 400;
+    if (cmd.card_names_size() > kMaxNames) {
+        return Response::RespInvalidData;
+    }
+    const rules::CardScriptLibrary *library = server->getCardScriptLibrary();
+    auto *re = new Response_CardSupportBatch;
+    QSet<QString> seen;
+    for (const std::string &raw : cmd.card_names()) {
+        const QString name = QString::fromStdString(raw).trimmed();
+        if (name.isEmpty() || raw.size() > size_t(MAX_TEXT_LENGTH) || seen.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        Response_CardSupport verdict;
+        serverrules::describeCardSupport(library, name, QString(), verdict);
+        auto *entry = re->add_entries();
+        entry->set_card_name(name.toStdString());
+        entry->set_status(verdict.status());
+        entry->set_summary(verdict.summary());
+        for (const std::string &reason : verdict.reasons()) {
+            entry->add_reasons(reason);
+        }
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolClear(const Command_PrereleasePoolClear &cmd,
+                                                                      ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QString who = QString::fromStdString(cmd.user_name());
+    const auto status = server->getPrereleasePools().clear(cmd.event_id(), me, who);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(who.toStdString());
+    const Response::ResponseCode code = fillPoolStatus(re, status, {});
+    rc.setResponseExtension(re);
+    return code;
 }

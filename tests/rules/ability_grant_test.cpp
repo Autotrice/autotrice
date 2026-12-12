@@ -226,3 +226,15 @@ TEST(AbilityGrant, AddSvarBesideTheGrantedLinesAndMixedGrantsRun)
     EXPECT_EQ(g.activatedAbilities, QStringList({"Dr"}));
     EXPECT_TRUE(checkStaticLine(mixed, mixed.statics.value(0)).isEmpty());
 }
+
+TEST(AbilityGrant, AddSVarNamesMaySplitOnCommas)
+{
+    const CardFace f = lord("S:Mode$ Continuous | AffectedDefined$ Enchanted | AddTrigger$ T | AddSVar$ A,B\n"
+                            "SVar:T:Mode$ Untaps | ValidCard$ Card.Self | Execute$ A | TriggerZones$ Battlefield\n"
+                            "SVar:A:DB$ GainLife | LifeAmount$ 1 | SubAbility$ B\n"
+                            "SVar:B:DB$ Draw\n");
+    const AbilityGrant g = grantOf(f);
+    EXPECT_EQ(g.addSvars, QStringList({"A", "B"}));
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
+    EXPECT_TRUE(g.triggerOnly);
+}

@@ -59,6 +59,7 @@ struct CopySpec
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
     QString controller;
+    QString definedName;   ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
     /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
     [[nodiscard]] bool targetsController() const
     {
@@ -75,6 +76,12 @@ struct CopySpec
     bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    bool removeCardTypes = false; ///< CopyPermanent `RemoveCardTypes$ True`: the copy has none of the copied card types
+    bool removeSubTypes = false;  ///< CopyPermanent `RemoveSubTypes$ True`: the copy has none of the copied subtypes
+    bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
+    QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
+    bool setsColor = false;    ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
+    QStringList setColors;     ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -91,7 +98,18 @@ struct CopySpec
     QString choices; ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
     ValidSelector choicesSelector;
     QString cloneTarget;   ///< `CloneTarget$`: which card becomes the copy; empty = the source card
+    /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty = battlefield)
+    QString choiceZone;
+    bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false; ///< `Optional$ True`: "you may"
+
+    /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives, so
+    /// "gains haste until end of turn" is the same as the token having haste (the other keywords are not).
+    [[nodiscard]] bool pumpIsHasteUntilEot() const
+    {
+        return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               duration == Duration::EndOfTurn && !populate;
+    }
 
     /// Short reasons for the coverage report, deduplicated, in the order met.
     QStringList unsupported;

@@ -1,0 +1,30 @@
+syntax = "proto2";
+import "response.proto";
+import "command_prerelease_pool.proto";
+
+// Answer to Command_PrereleasePoolSubmit, Command_PrereleasePoolGet and Command_PrereleasePoolClear.
+message Response_PrereleasePool {
+    extend Response {
+        optional Response_PrereleasePool ext = 1116;
+    }
+    enum Status {
+        OK = 0;
+        // No prerelease event with that id (response code RespNameNotFound).
+        NO_SUCH_EVENT = 1;
+        // The player already submitted a pool for this event (RespContextError).
+        ALREADY_SUBMITTED = 2;
+        // The player has no pool for this event (RespNameNotFound).
+        NO_POOL = 3;
+        // Only the event host may fetch or clear another player's pool (RespFunctionNotAllowed).
+        NOT_HOST = 4;
+        // The submitted pool is empty or over the size limit, or a card has no name (RespContextError).
+        INVALID = 5;
+    }
+    optional Status status = 1;
+    optional sint32 event_id = 2;
+    optional string user_name = 3;
+    // The pool, on OK for submit and get.
+    repeated PrereleasePoolCard card = 4;
+    // Short explanation for every status except OK.
+    optional string message = 5;
+}

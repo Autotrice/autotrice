@@ -13,14 +13,28 @@ namespace
 QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     ScriptAbility plain = ability;
-    plain.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("UnlessType"); });
+    plain.params.removeIf([](const QPair<QString, QString> &p) {
+        return p.first == QLatin1String("UnlessType") || p.first == QLatin1String("AnyNumber");
+    });
     QStringList reasons = checkAbilityLink(plain, playerChosen, svars);
-    if (ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+    const bool tgtChoose = ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("TgtChoose");
+    if (ability.has(QStringLiteral("UnlessType")) && !tgtChoose) {
         reasons.append(QStringLiteral("param:Discard.UnlessType"));
     }
-    for (const QString &part :
-         ValidSelector::parse(ability.param(QStringLiteral("UnlessType")).trimmed()).unsupported) {
-        reasons.append(QStringLiteral("valid:") + part);
+    // AnyNumber$ True: the player picks none up to all of the matching cards (TgtChoose only). It replaces NumCards$,
+    // so it can't combine with it, an UnlessType$ alternative or RevealNumber$.
+    if (ability.has(QStringLiteral("AnyNumber"))) {
+        if (ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True") || !tgtChoose ||
+            ability.has(QStringLiteral("NumCards")) || ability.has(QStringLiteral("UnlessType")) ||
+            ability.has(QStringLiteral("RevealNumber"))) {
+            reasons.append(QStringLiteral("param:Discard.AnyNumber"));
+        }
+    }
+    if (ability.has(QStringLiteral("UnlessType"))) {
+        for (const QString &part :
+             ValidSelector::parse(ability.param(QStringLiteral("UnlessType")).trimmed()).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
     }
     return reasons;
 }
@@ -30,7 +44,9 @@ QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, 
 void registerDiscardUnlessChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.applies = [](const ScriptAbility &ability) { return ability.has(QStringLiteral("UnlessType")); };
+    check.applies = [](const ScriptAbility &ability) { 
+        return ability.has(QStringLiteral("UnlessType")) || ability.has(QStringLiteral("AnyNumber"));
+    };
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkDiscardUnless(ability, playerChosen, nullptr);
     };

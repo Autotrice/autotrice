@@ -1,0 +1,14 @@
+syntax = "proto2";
+import "session_commands.proto";
+
+// How far the server automates each card of a list, outside any game (cockatrice-commander#656): the deck screen
+// asks for a whole deck at once. Stateless and read-only, like Command_QueryCardSupport, and answered with
+// Response_CardSupportBatch to the requester only. Needs a logged-in session.
+message Command_QueryCardSupportBatch {
+    extend SessionCommand {
+        optional Command_QueryCardSupportBatch ext = 1045;
+    }
+    // Card names as a deck lists them, each answered as Command_QueryCardSupport would with no face named. At most
+    // 400 names; repeats are answered once.
+    repeated string card_names = 1;
+}

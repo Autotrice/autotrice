@@ -119,6 +119,58 @@ TEST_F(GapQueueTest, LiveGameEnqueuesOnShutdown)
               "shutdown");
 }
 
+TEST_F(GapQueueTest, LiveGameFlushesAfterDebounceAndDeduplicates)
+{
+    SubmissionQueue queue = makeQueue();
+    gaplog::QueueGapSink sink(&queue);
+    server.sink = &sink;
+    Server_Game *game = makeGame(true);
+
+    gaplog::recordGap(game, "expr:Draw.NumCards", "Card A", "A:0");
+    // Tick 1 schedules the deadline at 1 + GAP_LIVE_FLUSH_DELAY_SECONDS; it must not flush during the first 30 ticks.
+    for (int i = 0; i < Server_Game::GAP_LIVE_FLUSH_DELAY_SECONDS; ++i) {
+        ASSERT_TRUE(QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection));
+    }
+    EXPECT_TRUE(queue.list().items.isEmpty());
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection));
+    SubmissionList list = queue.list();
+    ASSERT_EQ(list.items.size(), 1);
+    const QJsonObject first = QJsonDocument::fromJson(list.items[0].payloadJson.toUtf8()).object();
+    EXPECT_EQ(first.value("end_reason").toString(), "live");
+    ASSERT_EQ(first.value("gaps").toArray().size(), 1);
+
+    // Repeating Card A in the same game must not produce a second queued report.
+    gaplog::recordGap(game, "expr:Draw.NumCards", "Card A", "A:0");
+    for (int i = 0; i < Server_Game::GAP_LIVE_FLUSH_DELAY_SECONDS + 5; ++i) {
+        ASSERT_TRUE(QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection));
+    }
+    EXPECT_EQ(queue.list().items.size(), 1);
+
+    // A new gap recorded later still flushes when the game shuts down, containing only the new gap.
+    gaplog::recordGap(game, "targets:many", "Card B", "SP");
+    delete game;
+    list = queue.list();
+    ASSERT_EQ(list.items.size(), 2);
+    QJsonObject liveItem, shutdownItem;
+    for (const SubmissionItem &item : list.items) {
+        const QJsonObject obj = QJsonDocument::fromJson(item.payloadJson.toUtf8()).object();
+        const QString reason = obj.value("end_reason").toString();
+        if (reason == "live") {
+            liveItem = obj;
+        } else if (reason == "shutdown") {
+            shutdownItem = obj;
+        }
+    }
+    ASSERT_FALSE(liveItem.isEmpty());
+    ASSERT_FALSE(shutdownItem.isEmpty());
+    ASSERT_EQ(liveItem.value("gaps").toArray().size(), 1);
+    EXPECT_EQ(liveItem.value("gaps").toArray()[0].toObject().value("card").toString(), "Card A");
+    const QJsonArray secondGaps = shutdownItem.value("gaps").toArray();
+    ASSERT_EQ(secondGaps.size(), 1);
+    EXPECT_EQ(secondGaps[0].toObject().value("card").toString(), "Card B");
+}
+
 TEST_F(GapQueueTest, NothingRecordedEnqueuesNothing)
 {
     SubmissionQueue queue = makeQueue();

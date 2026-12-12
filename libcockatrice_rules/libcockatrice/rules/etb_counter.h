@@ -68,6 +68,30 @@ struct EtbDevour
     static EtbDevour parse(const QString &keyword);
 };
 
+/**
+ * A permanent's "other creatures enter with an extra counter" replacement:
+ * `K:ETBReplacement:Other:<SVar>:Mandatory:Battlefield:<ValidSelector>` where the SVar is
+ * `DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ <T> | CounterNum$ <n>`. The selector is judged
+ * against the entering card with this permanent as the source (`Other`, `YouCtrl`, `ChosenType`). Anything else
+ * is listed in `unsupported` as `keyword:ETBReplacement.*`.
+ */
+struct EtbOtherCounter
+{
+    bool present = false; ///< the line is an `ETBReplacement:Other` with the five-part counter shape
+    QString selector;
+    QString type;
+    int count = 0;
+    QStringList unsupported;
+
+    bool isValid() const
+    {
+        return present && unsupported.isEmpty();
+    }
+
+    /// Parses one `K:` value. `present` is false for any other keyword (and for the plain choose form).
+    static EtbOtherCounter parse(const QString &keyword, const QMap<QString, QString> &svars);
+};
+
 } // namespace rules
 
 #endif

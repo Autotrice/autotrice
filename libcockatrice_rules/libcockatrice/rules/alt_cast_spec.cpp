@@ -305,10 +305,11 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     }
     out.valid = true;
     out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
+    out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
     static const QStringList known = {"Mode",      "ValidSA",   "ValidCard",  "ValidPlayer",   "Cost",
                                       "EffectZone", "Description", "IsPresent", "PresentCompare", "PresentZone",
                                       "Condition", "CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
-                                      "Evoke"};
+                                      "Evoke", "Overload"};
     for (const auto &pair : line.params) {
         if (!known.contains(pair.first)) {
             out.reasons.append(QStringLiteral("param:") + pair.first);

@@ -55,7 +55,8 @@ bool parseParty(const QString &text, DamageParty &out)
             out.anyPlayer = true;
         } else if (term == QLatin1String("You")) {
             out.you = true;
-        } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent")) {
+        } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent") ||
+                   term == QLatin1String("Player.Other")) {
             out.opponent = true;
         } else if (term.startsWith(QLatin1String("Player")) || term.startsWith(QLatin1String("You.")) ||
                    term.startsWith(QLatin1String("Opponent."))) {

@@ -1,6 +1,8 @@
 #ifndef SERVER_ETB_COUNTERS_H
 #define SERVER_ETB_COUNTERS_H
 
+#include <QSet>
+
 class GameEventStorage;
 class Server_Card;
 class Server_Game;
@@ -25,6 +27,7 @@ void applyEtbCounters(Server_Game *game,
                       Server_Player *controller,
                       Server_Card *card,
                       const rules::CardFace &face,
-                      GameEventStorage &ges);
+                      GameEventStorage &ges,
+                      const QSet<const Server_Card *> &enteringSet = {});
 
 #endif

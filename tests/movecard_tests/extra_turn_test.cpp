@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -73,9 +74,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_SetActivePlayer::ext)) {
+                turnNumbers.append(event.GetExtension(Event_SetActivePlayer::ext).turn_number());
+            }
+        }
     }
+    QList<unsigned> turnNumbers; ///< the turn number of each Event_SetActivePlayer received
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -294,6 +301,23 @@ TEST_F(ExtraTurnTest, ExtraTurnComesNextThenSeatOrderResumes)
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
     game->nextTurn();
     EXPECT_EQ(game->getActivePlayer(), (first + 1) % 3); // seat order resumes after the regular turn
+}
+
+TEST_F(ExtraTurnTest, TurnNumberCountsEveryTurnAndReachesClients)
+{
+    // TURN-NUMBER (webatrice#259): the first turn is 1 and every turn after it, an extra turn too, adds one. Clients
+    // get it with each turn change and in every state snapshot, so a reconnect shows the right turn.
+    startGame();
+    EXPECT_EQ(game->getTurnNumber(), 1);
+    const int first = game->getActivePlayer();
+    Server_Player *caster = players[first];
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Temporal Manipulation", ZoneNames::STACK), ges), Response::RespOk);
+    game->nextTurn(); // the extra turn
+    EXPECT_EQ(game->getTurnNumber(), 2);
+    game->nextTurn();
+    EXPECT_EQ(game->getTurnNumber(), 3);
+    EXPECT_EQ(uis[0]->turnNumbers, (QList<unsigned>{1, 2, 3}));
 }
 
 TEST_F(ExtraTurnTest, MostRecentExtraTurnIsTakenFirst)

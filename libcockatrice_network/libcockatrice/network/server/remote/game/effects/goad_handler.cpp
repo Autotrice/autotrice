@@ -31,8 +31,10 @@ public:
                 Server_Card *_card,
                 Server_AbstractPlayer *_controller,
                 int _casterId,
-                const QString &_sourceName)
-        : game(_game), card(_card), controller(_controller), casterId(_casterId), sourceName(_sourceName)
+                const QString &_sourceName,
+                bool _permanent = false)
+        : game(_game), card(_card), controller(_controller), casterId(_casterId), sourceName(_sourceName),
+          permanent(_permanent)
     {
     }
 
@@ -43,7 +45,8 @@ public:
         buff.targetCardId = card->getId();
         buff.sourceName = sourceName;
         buff.goadedBy = casterId;
-        buff.untilControllerId = casterId;
+        buff.permanent = permanent; // Duration$ Permanent: kept past the goader's next turn
+        buff.untilControllerId = permanent ? -1 : casterId;
         game->addEotBuffs({buff});
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -60,6 +63,43 @@ private:
     Server_AbstractPlayer *controller;
     int casterId;
     QString sourceName;
+    bool permanent;
+};
+
+/// Goads a card an earlier link of the same resolve puts onto the battlefield: its controller is only known once it
+/// is there. A card that did not arrive is left alone.
+class GrantArrivingEffect : public PlannedEffect
+{
+public:
+    GrantArrivingEffect(Server_Game *_game,
+                        QList<Server_Player *> _players,
+                        Server_Card *_card,
+                        int _casterId,
+                        const QString &_sourceName,
+                        bool _permanent)
+        : game(_game), players(std::move(_players)), card(_card), casterId(_casterId), sourceName(_sourceName),
+          permanent(_permanent)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Player *player : players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (table && table->getCards().contains(card)) {
+                GrantEffect(game, card, player, casterId, sourceName, permanent).execute(ges, undoSteps);
+                return;
+            }
+        }
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Player *> players;
+    Server_Card *card;
+    int casterId;
+    QString sourceName;
+    bool permanent;
 };
 
 class Handler : public EffectHandler
@@ -83,6 +123,15 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         QList<EffectTarget> subjects;
+        const bool permanent = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent");
+        if (!link.has(QStringLiteral("ValidTgts")) &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && ctx.caster &&
+            ctx.targetCard && (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
+            out.effects.append(std::make_shared<GrantArrivingEffect>(
+                ctx.game, ctx.players, ctx.targetCard, ctx.caster->getPlayerId(),
+                ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString(), permanent));
+            return {};
+        }
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
@@ -108,8 +157,8 @@ public:
             if (ctx.isLeaving && ctx.isLeaving(each.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
             }
-            out.effects.append(
-                std::make_shared<GrantEffect>(ctx.game, each.card, each.controller, ctx.caster->getPlayerId(), source));
+            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
+                                                             ctx.caster->getPlayerId(), source, permanent));
         }
         return {};
     }

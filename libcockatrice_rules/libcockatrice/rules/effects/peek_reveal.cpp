@@ -2,9 +2,11 @@
 // Automated: the caster looks at the top N cards (N a number up to kMaxPeek) of their own library, or of each library
 // `Defined$` names, in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered
 // for the links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True`
-// lets the caster keep their own hidden. Imprinting and targets stay manual and report `param:PeekAndReveal.<key>`.
+// lets the caster keep their own hidden. `ValidTgts$` names one target player and `ImprintRevealed$ True` keeps the
+// revealed cards on the source permanent. Imprinting from a spell (`SP$`) stays manual: `param:PeekAndReveal.<key>`.
 
 #include "../effect_registry.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 
 namespace rules
@@ -19,7 +21,8 @@ constexpr int kMaxPeek = 20;
 QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"PeekAmount",       "NoPeek",  "NoReveal",    "RememberPeeked",
-                                          "RememberRevealed", "Defined", "RevealValid", "RevealOptional"};
+                                          "RememberRevealed", "Defined", "RevealValid", "RevealOptional",
+                                          "ValidTgts",        "ImprintRevealed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("PeekAmount"))) {
         bool ok = false;
@@ -37,10 +40,22 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
         ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
     }
+    // A target is one player (`ValidTgts$ Player` / `Opponent`) whose library is looked at; it replaces Defined$, and
+    // the "may reveal" question is only asked about the caster's own library. Card targets stay manual.
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:%1").arg(ability.api));
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || !spec.isSupported()) {
+            reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
+        }
+        if (ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
+        }
+        if (ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:PeekAndReveal.RevealOptional"));
+        }
     }
-    for (const char *key : {"NoPeek", "NoReveal", "RememberPeeked", "RememberRevealed", "RevealOptional"}) {
+    for (const char *key :
+         {"NoPeek", "NoReveal", "RememberPeeked", "RememberRevealed", "RevealOptional", "ImprintRevealed"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
         if (ability.has(QLatin1String(key)) && v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:PeekAndReveal.%1").arg(QLatin1String(key)));
@@ -51,7 +66,10 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    // Forge's ImprintRevealed falls outside `allowed`, so checkLinkParams reports it.
+    // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so it stays manual.
+    if (ability.kind == QLatin1String("SP") && ability.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:PeekAndReveal.ImprintRevealed"));
+    }
     reasons.removeDuplicates();
     return reasons;
 }

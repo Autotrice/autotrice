@@ -307,7 +307,7 @@ TEST_F(ExploreTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Valid Creature.NoSuchSelector!")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Num$ 2")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | ValidTgts$ Creature.YouCtrl")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | ValidTgts$ Creature.YouCtrl")), QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Explore")), nullptr);
 }
 

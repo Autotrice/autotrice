@@ -8,7 +8,9 @@
 #include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
+#include "libcockatrice/protocol/pb/command_set_card_printing.pb.h"
 #include "libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h"
+#include "libcockatrice/protocol/pb/event_set_card_printing.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_card.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
@@ -21,12 +23,14 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QRegularExpression>
 #include <QList>
 #include <QListIterator>
 #include <QMapIterator>
@@ -77,6 +81,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/dice_limits.h>
@@ -601,10 +606,15 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (card->isActivationCounted() && !card->isResolving() && startzone->getName() == ZoneNames::STACK &&
             targetzone->getName() != ZoneNames::STACK) {
             Server_Card *source = card->getOfferedTriggerSource();
-            const int key = card->isOfferedAbility() ? card->getOfferedAbility()
-                                                     : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+            const int key =
+                card->isOfferedAbility() ? card->getOfferedAbility()
+                : card->getOfferedTrigger() == rules::kGrantedTriggerOffer
+                    ? grantedActivationKey(card->getName(), card->getOfferedTriggerSvar())
+                    : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
+            } else if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
+                game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
             // The token's own flag is cleared with the rest of the zone-change state (Server_Card::resetOnZoneChange).
         }
@@ -625,7 +635,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
         // A card that leaves the battlefield (or goes to another player's) loses its until-end-of-turn buffs
         if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
-            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId());
+            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
         }
         // Delete all arrows from and to the card
         for (auto *player : game->getPlayers().values()) {
@@ -754,6 +764,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             QString privateCardName = card->getName();
             eventPrivate.set_card_name(privateCardName.toStdString());
             eventPrivate.set_new_card_provider_id(card->getProviderId().toStdString());
+            if (!card->getFoil().isEmpty()) {
+                eventPrivate.set_new_card_foil(card->getFoil().toStdString());
+            }
         }
         if (startzone->getType() == ServerInfo_Zone::HiddenZone) {
             eventPrivate.set_position(position);
@@ -784,6 +797,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 QString publicCardName = card->getName();
                 eventOthers.set_card_name(publicCardName.toStdString());
                 eventOthers.set_new_card_provider_id(card->getProviderId().toStdString());
+                if (!card->getFoil().isEmpty()) {
+                    eventOthers.set_new_card_foil(card->getFoil().toStdString());
+                }
             }
             eventOthers.set_new_card_id(card->getId());
         }
@@ -1112,6 +1128,62 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
     return Response::RespOk;
 }
 
+namespace card_printing
+{
+bool isAcceptableProviderId(const QString &providerId)
+{
+    // A Scryfall id or an art-pack uuid: short, no spaces or markup. Empty clears the choice.
+    static const QRegularExpression allowed(QStringLiteral("^[A-Za-z0-9._:-]{0,64}$"));
+    return allowed.match(providerId).hasMatch();
+}
+} // namespace card_printing
+
+Response::ResponseCode Server_AbstractPlayer::cmdSetCardPrinting(const Command_SetCardPrinting &cmd,
+                                                                 ResponseContainer & /*rc*/,
+                                                                 GameEventStorage &ges)
+{
+    // IN-GAME-PRINTING: a display choice for the player's own cards, shown to everyone. Not a game action: no undo,
+    // no priority, and allowed with automation off. A judge can't choose someone else's art.
+    if (ges.getForcedByJudge() != -1) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    const QString providerId = nameFromStdString(cmd.provider_id());
+    if (!card_printing::isAcceptableProviderId(providerId)) {
+        return Response::RespInvalidCommand;
+    }
+    const QString zoneName = nameFromStdString(cmd.zone());
+    Server_CardZone *zone = zones.value(zoneName);
+    if (!zone) {
+        return Response::RespNameNotFound; // only this player's own zones: other players' cards aren't theirs to change
+    }
+    Server_Card *card = zone->getCard(cmd.card_id());
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+    if (card->getFaceDown()) {
+        return Response::RespContextError; // its identity is hidden; so is its art
+    }
+    if (card->getProviderId() == providerId) {
+        return Response::RespOk;
+    }
+    card->setProviderId(providerId);
+
+    Event_SetCardPrinting event;
+    event.set_zone_name(zoneName.toStdString());
+    event.set_card_id(card->getId());
+    event.set_provider_id(providerId.toStdString());
+    if (zone->getType() == ServerInfo_Zone::PublicZone) {
+        ges.enqueueGameEvent(event, playerId);
+    } else {
+        // A hand or library card: only its holder sees it now; the next move that shows it carries the printing.
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+    }
+    return Response::RespOk;
+}
+
 Response::ResponseCode Server_AbstractPlayer::cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield &cmd,
                                                                         ResponseContainer & /*rc*/,
                                                                         GameEventStorage &ges)
@@ -1274,6 +1346,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!faceDown) {
         event.set_card_name(card->getName().toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            event.set_card_foil(card->getFoil().toStdString());
+        }
     }
     event.set_face_down(faceDown);
     ges.enqueueGameEvent(event, playerId);
@@ -1457,6 +1532,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setFaceDown(faceDown);
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     zone->insertCard(card, xCoord, yCoord);
+    game->noteTokenCreated(card, zone->getName(), zone->getPlayer()->getPlayerId());
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
     if (zone->getName() == ZoneNames::TABLE) {
         setCardAttrHelper(ges, zone->getPlayer()->getPlayerId(), zone->getName(), card->getId(), AttrSummoningSick,
@@ -2078,6 +2154,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
         ServerInfo_Card *cardInfo = zoneInfo->add_card_list();
         cardInfo->set_provider_id(card->getProviderId().toStdString());
         cardInfo->set_name(displayedName.toStdString());
+        if (!card->getFaceDown() && !card->getFoil().isEmpty()) {
+            cardInfo->set_foil(card->getFoil().toStdString());
+        }
         if (zone->getType() == ServerInfo_Zone::HiddenZone) {
             cardInfo->set_id(static_cast<int>(findId));
         } else {
@@ -2259,6 +2338,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         cardInfo->set_id(card->getId());
         cardInfo->set_provider_id(card->getProviderId().toStdString());
         cardInfo->set_name(card->getName().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            cardInfo->set_foil(card->getFoil().toStdString());
+        }
         cardInfo->set_x(card->getX());
         cardInfo->set_y(card->getY());
         cardInfo->set_face_down(card->getFaceDown());

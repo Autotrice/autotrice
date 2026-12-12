@@ -1,16 +1,21 @@
 syntax = "proto2";
 import "game_commands.proto";
 
-// Commander rules: hand the monarch or the initiative to a player. Taking it from someone else clears theirs.
+// Commander rules / automation: grant or clear player designations.
+// MONARCH and INITIATIVE are exclusive (taking one from someone else clears theirs).
+// CITYS_BLESSING is non-exclusive per player and persists unless explicitly cleared.
 message Command_SetDesignation {
     enum Designation {
         MONARCH = 1;
         INITIATIVE = 2;
+        CITYS_BLESSING = 3;
     }
     extend GameCommand {
         optional Command_SetDesignation ext = 1300;
     }
     optional Designation designation = 1;
-    // The player who takes the designation; -1 clears it from everyone
+    // The target player; -1 clears the designation from everyone
     optional sint32 player_id = 2 [default = -1];
+    // For non-exclusive designations (CITYS_BLESSING): true clears only player_id without affecting others
+    optional bool clear = 3 [default = false];
 }

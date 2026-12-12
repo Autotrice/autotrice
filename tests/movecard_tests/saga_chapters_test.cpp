@@ -905,14 +905,15 @@ TEST_F(SagaChaptersTest, UndoingTheLastChapterOfADoubleFacedSagaBringsItBackAsAS
     EXPECT_TRUE(offered);
 }
 
-TEST_F(SagaChaptersTest, ALastChapterThatReturnsTheSagaWithoutTransformingItIsRefused)
+TEST_F(SagaChaptersTest, ALastChapterThatReturnsTheSagaWithoutTransformingItStartsItOver)
 {
     startGame();
     SAGA_TO_LAST_CHAPTER("Test Exiling Saga", saga, chapter);
-    EXPECT_NE(resolve(players[0], chapter), Response::RespOk);
-    EXPECT_EQ(noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
-    EXPECT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE)); // nothing moved
-    EXPECT_EQ(lore(saga), 2);
+    EXPECT_EQ(resolve(players[0], chapter), Response::RespOk);
+    EXPECT_EQ(noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    ASSERT_EQ(saga->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(lore(saga), 1); // a new object (CR 400.7): chapter I again
 }
 
 TEST_F(SagaChaptersTest, ALastChapterOfASagaWithNoBackFaceIsRefusedAndMovesNothing)

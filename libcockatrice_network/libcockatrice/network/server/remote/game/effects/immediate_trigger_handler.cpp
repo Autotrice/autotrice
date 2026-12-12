@@ -206,6 +206,27 @@ public:
             }
         }
 
+        const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+        if (rememberObjects == QLatin1String("Remembered") || rememberObjects == QLatin1String("RememberedCard")) {
+            // The reflexive trigger's TriggerRemembered$CardManaCost: the remembered cards' total mana value.
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.library) {
+                return QStringLiteral("this reflexive trigger reads a remembered card from another resolve; "
+                                      "resolve it by hand");
+            }
+            int total = 0;
+            for (const Server_Card *card : ctx.remembered->cards) {
+                if (!card) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false, false);
+                if (!facts.cmcKnown) {
+                    return QStringLiteral("the mana value of %1 isn't known; resolve it by hand").arg(nameOf(card));
+                }
+                total += facts.cmc;
+            }
+            eventCmc = total;
+        }
+
         Server_CardZone *stack = ctx.caster ? ctx.caster->getZones().value(ZoneNames::STACK) : nullptr;
         if (!stack || !ctx.spell) {
             return QStringLiteral("the caster's stack is unavailable");

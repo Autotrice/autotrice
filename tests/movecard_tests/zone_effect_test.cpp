@@ -4,8 +4,8 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/server_arrow.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -23,14 +23,14 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -98,30 +98,36 @@ const char *kReanimate = "Name:Test Reanimate\nManaCost:1 B\nTypes:Sorcery\n"
                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature\n";
 const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card\n";
-const char *kHateZone = "Name:Test Hate Zone\nManaCost:B\nTypes:Instant\n"
-                        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard\n";
-const char *kBounceZone = "Name:Test Bounce Zone\nManaCost:U\nTypes:Instant\n"
-                          "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield\n";
+const char *kHateZone =
+    "Name:Test Hate Zone\nManaCost:B\nTypes:Instant\n"
+    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard\n";
+const char *kBounceZone =
+    "Name:Test Bounce Zone\nManaCost:U\nTypes:Instant\n"
+    "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield\n";
 const char *kBounce = "Name:Test Bounce\nManaCost:U\nTypes:Instant\n"
                       "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature\n";
-const char *kCheat = "Name:Test Cheat\nManaCost:3 R\nTypes:Sorcery\n"
-                     "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
-                     "Optional$ You\n";
-const char *kCheatAny = "Name:Test Cheat Any\nManaCost:3 R\nTypes:Sorcery\n"
-                        "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y\n"
-                        "SVar:Y:Count$ValidHand Creature.YouCtrl\n";
+const char *kCheat =
+    "Name:Test Cheat\nManaCost:3 R\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
+    "Optional$ You\n";
+const char *kCheatAny =
+    "Name:Test Cheat Any\nManaCost:3 R\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y\n"
+    "SVar:Y:Count$ValidHand Creature.YouCtrl\n";
 const char *kTop = "Name:Test Top\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | Mandatory$ True\n";
-const char *kBottom = "Name:Test Bottom\nManaCost:U\nTypes:Sorcery\n"
-                      "A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | Mandatory$ True\n";
+const char *kBottom =
+    "Name:Test Bottom\nManaCost:U\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | Mandatory$ True\n";
 const char *kDrop = "Name:Test Drop\nManaCost:G\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | Tapped$ True | "
                     "Mandatory$ True\n";
-const char *kFlicker = "Name:Test Flicker\nManaCost:2 W\nTypes:Instant\n"
-                       "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True | "
-                       "SubAbility$ DBReturn\n"
-                       "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
-                       "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kFlicker =
+    "Name:Test Flicker\nManaCost:2 W\nTypes:Instant\n"
+    "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True | "
+    "SubAbility$ DBReturn\n"
+    "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+    "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 // W13-COUNTERS: the blink's return link enters with counters (a Restoration Angel-with-counters shape).
 const char *kFlickerCounters = "Name:Test Flicker Counters\nManaCost:2 W\nTypes:Instant\n"
                                "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | "
@@ -135,34 +141,42 @@ const char *kMillExile = "Name:Test Millexile\nManaCost:U\nTypes:Sorcery\n"
                          "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 const char *kOrphan = "Name:Test Orphan\nManaCost:U\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n";
-const char *kGraveTwo = "Name:Test Grave Two\nManaCost:2 B\nTypes:Sorcery\n"
-                        "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
-                        "ChangeNum$ 2 | SelectPrompt$ Choose up to two creature cards\n";
-const char *kGraveForced = "Name:Test Grave Forced\nManaCost:B\nTypes:Sorcery\n"
-                           "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
-                           "Mandatory$ True | RememberChanged$ True\n";
-const char *kGraveX = "Name:Test Grave X\nManaCost:B\nTypes:Sorcery\n"
-                      "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature | "
-                      "ChangeNum$ X | Tapped$ True\nSVar:X:Number$2\n";
-const char *kPickBounce = "Name:Test Pick Bounce\nManaCost:U\nTypes:Sorcery\n"
-                          "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl | "
-                          "SelectPrompt$ Choose a creature you control\n";
-const char *kPickForced = "Name:Test Pick Forced\nManaCost:U\nTypes:Sorcery\n"
-                          "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
-                          "Mandatory$ True\n";
+const char *kGraveTwo =
+    "Name:Test Grave Two\nManaCost:2 B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
+    "ChangeNum$ 2 | SelectPrompt$ Choose up to two creature cards\n";
+const char *kGraveForced =
+    "Name:Test Grave Forced\nManaCost:B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Exile | ChangeType$ Creature | "
+    "Mandatory$ True | RememberChanged$ True\n";
+const char *kGraveX =
+    "Name:Test Grave X\nManaCost:B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature | "
+    "ChangeNum$ X | Tapped$ True\nSVar:X:Number$2\n";
+const char *kPickBounce =
+    "Name:Test Pick Bounce\nManaCost:U\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl | "
+    "SelectPrompt$ Choose a creature you control\n";
+const char *kPickForced =
+    "Name:Test Pick Forced\nManaCost:U\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature.YouCtrl | "
+    "Mandatory$ True\n";
 // BLINK: the shapes of real Forge scripts (Acrobatic Maneuver, Restoration Angel's return link, Ashen Powder).
-const char *kBlink = "Name:Test Blink\nManaCost:2 W\nTypes:Instant\n"
-                     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
-                     "SubAbility$ DBReturn\n"
-                     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield | "
-                     "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
-const char *kSnatch = "Name:Test Snatch\nManaCost:2 U\nTypes:Instant\n"
-                      "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
-                      "SubAbility$ DBReturn\n"
-                      "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
-                      "GainControl$ True | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kBlink =
+    "Name:Test Blink\nManaCost:2 W\nTypes:Instant\n"
+    "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
+    "SubAbility$ DBReturn\n"
+    "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield | "
+    "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+const char *kSnatch =
+    "Name:Test Snatch\nManaCost:2 U\nTypes:Instant\n"
+    "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | "
+    "SubAbility$ DBReturn\n"
+    "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+    "GainControl$ True | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 const char *kSteal = "Name:Test Steal\nManaCost:3 B\nTypes:Sorcery\n"
-                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature.OppCtrl | "
+                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ "
+                     "Creature.OppCtrl | "
                      "TgtPrompt$ x\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n"
@@ -214,14 +228,14 @@ const char *kDeemInferior =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Raise",        "Test Reanimate", "Test Hate",        "Test Hate Zone",   "Test Bounce Zone",
-          "Test Bounce",       "Test Aura",      "Test Slow",        "Test Cheat",       "Test Cheat Any",
-          "Test Flicker",      "Test Flicker Counters", "Test Blink", "Test Snatch",      "Test Steal",       "Test Millexile",
-          "Test Orphan",       "Test Top",       "Test Bottom",      "Test Drop",        "Test Grave Two",
-          "Test Grave Forced", "Test Grave X",   "Test Pick Bounce", "Test Pick Forced", "Test Bear",
-          "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust",      "Arc Blade",
-          "Deem Inferior"}) {
+    for (const char *name : {"Test Raise",       "Test Reanimate",    "Test Hate",    "Test Hate Zone",
+                             "Test Bounce Zone", "Test Bounce",       "Test Aura",    "Test Slow",
+                             "Test Cheat",       "Test Cheat Any",    "Test Flicker", "Test Flicker Counters",
+                             "Test Blink",       "Test Snatch",       "Test Steal",   "Test Millexile",
+                             "Test Orphan",      "Test Top",          "Test Bottom",  "Test Drop",
+                             "Test Grave Two",   "Test Grave Forced", "Test Grave X", "Test Pick Bounce",
+                             "Test Pick Forced", "Test Bear",         "Test Bear",    "Persist",
+                             "Evil Reawakened",  "Aether Gust",       "Arc Blade",    "Deem Inferior"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -375,10 +389,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -449,7 +461,6 @@ protected:
     }
 };
 
-
 static Response::ResponseCode queryTargets(Server_Player *player, const Server_Card *spell, Response_ValidTargets &out)
 {
     Command_QueryValidTargets cmd;
@@ -469,12 +480,20 @@ TEST_F(ZoneEffectTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Creature")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Creature")),
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeNum$ 2 | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Graveyard | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeNum$ 2 | ValidTgts$ Creature"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Graveyard | ValidTgts$ Creature"))
+            .isEmpty());
 }
 
 TEST_F(ZoneEffectTest, RegrowthReturnsAGraveyardCardToHandAndUndoes)
@@ -558,18 +577,24 @@ TEST_F(ZoneEffectTest, TgtZoneMatchingOriginIsAutomated)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield")),
+        QStringList{});
     // I009-STACK: Stack is now supported alongside Battlefield and Graveyard.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")),
               QStringList{});
     // A target in a zone the targeting path doesn't list (exile), or one that differs from the origin, stays manual.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                     "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                     "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard"))
+            .isEmpty());
 }
 
 TEST_F(ZoneEffectTest, TgtZoneGraveyardListsAnyPlayersGraveyardAndExilesTheTarget)
@@ -629,22 +654,42 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | Optional$ You")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
+                                                    "ChangeType$ Creature | ChangeNum$ 1 | Optional$ You")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Tapped$ True | ChangeType$ Land.YouOwn")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Tapped$ True | ChangeType$ Land.YouOwn")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | Mandatory$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | Mandatory$ True")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | "
                                                       "ChangeNum$ 2 | Mandatory$ True | Reorder$ True"))
                     .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
+                    .isEmpty());
     // What stays manual.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Land | Hidden$ True")).isEmpty());
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land")).isEmpty()); // a search (SEARCH-S3)
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | ChangeNum$ 2")).isEmpty()); // ZONE-S3: several cards
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | ChangeType$ Land | Hidden$ True"))
+            .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land"))
+                    .isEmpty()); // a search (SEARCH-S3)
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | ChangeNum$ 2"))
+            .isEmpty()); // ZONE-S3: several cards
 }
 
 TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndUndoes)
@@ -663,7 +708,7 @@ TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndU
     EXPECT_EQ(full.prompt().responder_player_id(), players[0]->getPlayerId());
     EXPECT_EQ(full.prompt().min(), 0u); // "may"
     EXPECT_EQ(full.prompt().max(), 1u);
-    ASSERT_EQ(full.prompt().options_size(), 2); // the forest is not a creature
+    ASSERT_EQ(full.prompt().options_size(), 2);                      // the forest is not a creature
     EXPECT_EQ(full.prompt().options(0).card().id(), bear2->getId()); // put() adds at the front of the hand
     EXPECT_EQ(full.prompt().options(1).card().id(), bear1->getId());
     EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // opponents see no hand card
@@ -690,11 +735,19 @@ TEST_F(ZoneEffectTest, HandAmountCountsMatchingHandCardsPicksAnyNumberAndUndoes)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     // CHANGEZONE-NUM: ChangeNum$ is a Count$ValidHand amount that looks inside the caster's hand.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
-                                 false, nullptr).size() > 0); // no SVars: stays manual
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
+            false, nullptr)
+            .size() > 0); // no SVars: stays manual
     const QMap<QString, QString> svars = {{"Y", "Count$ValidHand Creature.YouCtrl"}};
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
-                                 false, &svars).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ Y"),
+            false, &svars)
+            .isEmpty());
     startGame();
     emptyHand(players[0]);
     Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
@@ -838,18 +891,34 @@ TEST_F(ZoneEffectTest, RememberedSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand")),
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True")),
+              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile")),
               QStringList{});
     // What stays manual: other origins, a pick among the remembered cards, other remembered-reading effects.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Exile")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Enchantment.YouOwn+IsRemembered | Hidden$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | Reveal$ True")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Exile"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Command | Destination$ Hand"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | "
+                                                       "ChangeType$ Enchantment.YouOwn | Hidden$ True"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | Reveal$ True"))
+                     .isEmpty());
 }
 
 // W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a remembered or exiled-with return to the battlefield
@@ -859,35 +928,39 @@ TEST_F(ZoneEffectTest, RememberedWithCountersSupportCheck)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
-                                                     "Destination$ Battlefield | WithCountersType$ FINALITY")),
+                                                    "Destination$ Battlefield | WithCountersType$ FINALITY")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | "
-                                                     "Destination$ Battlefield | WithCountersType$ P1P1 | "
-                                                     "WithCountersAmount$ 2")),
+                                                    "Destination$ Battlefield | WithCountersType$ P1P1 | "
+                                                    "WithCountersAmount$ 2")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
-                                                     "Destination$ Battlefield | Transformed$ True | "
-                                                     "WithCountersType$ FINALITY")),
+                                                    "Destination$ Battlefield | Transformed$ True | "
+                                                    "WithCountersType$ FINALITY")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
-                                                     "Destination$ Battlefield | WithCountersType$ FINALITY")),
+                                                    "Destination$ Battlefield | WithCountersType$ FINALITY")),
               QStringList{});
-    // What stays manual: a comma list, decayed/exalted, a destination other than the battlefield, Origin$ All (the
+    // A comma list of counter types places each one.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                    "Destination$ Battlefield | WithCountersType$ P1P1,FLYING")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                    "Destination$ Battlefield | WithCountersType$ P1P1,DECAYED")),
+              QStringList{"param:ChangeZone.WithCounters"});
+    // What stays manual: decayed/exalted, a destination other than the battlefield, Origin$ All (the
     // per-card origin isn't known until the move resolves) and the hand/graveyard pick shapes (unaffected).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
-                                                     "Destination$ Battlefield | WithCountersType$ P1P1,FLYING")),
-              QStringList{"param:ChangeZone.WithCounters"});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
-                                                     "Destination$ Battlefield | WithCountersType$ Decayed")),
+                                                    "Destination$ Battlefield | WithCountersType$ Decayed")),
               QStringList{"param:ChangeZone.WithCounters"});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
-                                                        "Destination$ Hand | WithCountersType$ P1P1"))
+                                                       "Destination$ Hand | WithCountersType$ P1P1"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ All | "
-                                                        "Destination$ Battlefield | WithCountersType$ P1P1"))
+                                                       "Destination$ Battlefield | WithCountersType$ P1P1"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
-                                                        "Destination$ Graveyard | WithCountersType$ FINALITY"))
+                                                       "Destination$ Graveyard | WithCountersType$ FINALITY"))
                      .isEmpty());
 }
 
@@ -975,25 +1048,40 @@ TEST_F(ZoneEffectTest, HiddenGraveyardPickSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ "
+                                                    "Hand | ChangeType$ Creature | ChangeNum$ 2")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Battlefield | Tapped$ True | Mandatory$ True | ChangeType$ Land")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ "
+                                                    "Battlefield | Tapped$ True | Mandatory$ True | ChangeType$ Land")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Battlefield | ChangeType$ Land | ChangeNum$ 2")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ "
+                                                    "Battlefield | ChangeType$ Land | ChangeNum$ 2")),
               QStringList{});
     QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}};
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeNum$ X"), false, &svars),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+                             "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeNum$ X"),
+                         false, &svars),
+        QStringList{});
     // What stays manual, and why.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeNum$ X"))
-                    .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeNum$ X"))
+            .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
     // CHANGEZONE-V6: a Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
                                                       "Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | Chooser$ Opponent")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Graveyard")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | Chooser$ Opponent"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Graveyard"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"))
+                     .isEmpty());
 }
 
 TEST_F(ZoneEffectTest, HiddenGraveyardPickChoosesUpToTwoAndUndoes)
@@ -1018,7 +1106,7 @@ TEST_F(ZoneEffectTest, HiddenGraveyardPickChoosesUpToTwoAndUndoes)
     ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 2);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 2); // the land and the spell
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // one undo unit
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);                // one undo unit
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 3);
 }
@@ -1059,14 +1147,25 @@ TEST_F(ZoneEffectTest, BattlefieldPickSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl")),
-              QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Exile | Mandatory$ True | ChangeType$ Permanent.Other+YouCtrl")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature.YouCtrl")),
+        QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ "
+                                              "Exile | Mandatory$ True | ChangeType$ Permanent.Other+YouCtrl")),
+        QStringList{});
     // What stays manual: a filter the server can't answer, another chooser, no Hidden$.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature | Chooser$ Opponent")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Battlefield | ChangeType$ Creature")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | "
+                                                       "Destination$ Hand | ChangeType$ Creature | Chooser$ Opponent"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | "
+                                                       "Destination$ Battlefield | ChangeType$ Creature"))
+                     .isEmpty());
 }
 
 TEST_F(ZoneEffectTest, BattlefieldPickChoosesOwnCreatureAndUndoes)
@@ -1116,7 +1215,14 @@ TEST_F(ZoneEffectTest, BattlefieldPickMandatoryForcedAsksNothing)
     put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Pick Forced", ZoneNames::STACK);
     GameEventStorage ges;
-    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk) << [&] { for (const auto *it : ges.getGameEventList()) { if (it->getGameEvent().HasExtension(Event_GameLogNotice::ext)) return it->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason(); } return std::string("none"); }();
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk) << [&] {
+        for (const auto *it : ges.getGameEventList()) {
+            if (it->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+                return it->getGameEvent().GetExtension(Event_GameLogNotice::ext).reason();
+            }
+        }
+        return std::string("none");
+    }();
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
@@ -1136,25 +1242,47 @@ TEST_F(ZoneEffectTest, BlinkSupportCheckOnRealForgeScripts)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     // The link shapes of Acrobatic Maneuver, Restoration Angel and Ashen Powder.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield | SubAbility$ DBDraw")),
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield | SubAbility$ DBDraw")),
+        QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | GainControl$ True")),
+        QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | Origin$ Battlefield | "
+                                              "Destination$ Exile | RememberTargets$ True | SubAbility$ DBReturn")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
+                                                    "GainControl$ True | TgtPrompt$ x | ValidTgts$ Creature.OppCtrl")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | GainControl$ True")),
-              QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ValidTgts$ Creature.YouCtrl | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True | SubAbility$ DBReturn")),
-              QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | TgtPrompt$ x | ValidTgts$ Creature.OppCtrl")),
-              QStringList{});
-    // Still manual: origin All without a remembered card, a gained control that isn't onto the battlefield, a falsy flag.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | GainControl$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | GainControl$ True | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ False")).isEmpty());
+    // Still manual: origin All without a remembered card, a gained control that isn't onto the battlefield, a falsy
+    // flag.
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | GainControl$ True"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | GainControl$ True | ValidTgts$ Creature"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
+                                                       "Destination$ Exile | RememberTargets$ False"))
+                     .isEmpty());
     // The real scripts, when the Forge card folder is available.
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
     if (folder.isEmpty()) {
         return;
     }
-    for (const auto &[file, link] : {std::pair{"a/acrobatic_maneuver.txt", "DBReturn"}, std::pair{"r/restoration_angel.txt", "RestorationReturn"}}) {
+    for (const auto &[file, link] : {std::pair{"a/acrobatic_maneuver.txt", "DBReturn"},
+                                     std::pair{"r/restoration_angel.txt", "RestorationReturn"}}) {
         QFile f(folder + "/" + file);
         ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
         const QString text = QString::fromUtf8(f.readAll());
@@ -1225,8 +1353,7 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
     const QString reanimate = "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | ";
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1,LIFELINK")),
-              QStringList{"param:ChangeZone.WithCounters"}); // a list of counter types
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1,LIFELINK")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Lifelink")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Decayed")),
               QStringList{"param:ChangeZone.WithCounters"}); // the server does not run decayed's rules

@@ -137,6 +137,13 @@ const char *kScripts[][2] = {
      "Card.IsTriggerRemembered+YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | Execute$ "
      "DBDraw | SpellDescription$ When it dies under your control this turn, draw two cards.\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
+    // DELAYED-ORIGIN: the remembered card is watched from a zone other than the battlefield.
+    {"grave mark",
+     "Name:Grave Mark\nManaCost:B\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBDelayedTrigger\n"
+     "SVar:DBDelayedTrigger:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
+     "Card.IsTriggerRemembered | Origin$ Exile | Destination$ Hand | ThisTurn$ True | Execute$ TrigDraw\n"
+     "SVar:TrigDraw:DB$ Draw\n"},
 };
 
 std::string makeDeck()
@@ -144,7 +151,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Tide", "Test Tide", "Test Lull", "Test Later", "Test Doom", "Test Odd", "A Good Day to Die",
-          "A Good Day to Die", "Searing Blood", "Desperate Measures", "Desperate Measures"}) {
+          "A Good Day to Die", "Searing Blood", "Desperate Measures", "Desperate Measures", "Grave Mark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -481,13 +488,44 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
                  "Graveyard | Execute$ Heal"},
         {"FromGrave", "DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
                       "Card.IsTriggerRemembered | Origin$ Graveyard | Destination$ Exile | Execute$ Heal"},
+        {"FromAny", "DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
+                    "Card.IsTriggerRemembered | Origin$ Any | Destination$ Exile | Execute$ Heal"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
     };
     auto parse = [&](const char *name) {
         return DelayedTriggerSpec::parse(ScriptAbility::parse(svars.value(name)), svars);
     };
     EXPECT_TRUE(parse("Self").reasons.contains("delayed:ChangesZone.ValidCard"));
-    EXPECT_TRUE(parse("FromGrave").reasons.contains("delayed:ChangesZone.Origin"));
+    EXPECT_TRUE(parse("FromGrave").supported()) << parse("FromGrave").reasons.join(",").toStdString();
+    EXPECT_TRUE(parse("FromAny").reasons.contains("delayed:ChangesZone.Origin")) << "Any names no zone to compare";
+}
+
+TEST_F(DelayedTriggerTest, ExileOriginWatchesTheRememberedCardLeaveExile)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Grave Mark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
+    bear = players[0]->getZones().value(ZoneNames::EXILE)->getCards().value(0);
+    moveTo(game, players[0], bear, ZoneNames::HAND);
+    ASSERT_EQ(offersOn(players[0]), 1) << "the remembered card left exile";
+}
+
+TEST_F(DelayedTriggerTest, ExileOriginUndoneRegistersNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Grave Mark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(DelayedTriggerTest, AGoodDayToDieDrawsWhenThatCreatureDies)

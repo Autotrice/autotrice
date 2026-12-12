@@ -39,7 +39,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     }
 
     static const QSet<QString> plain = {"Description", "Secondary", "EffectZone", "ValidCard", "ValidSA", "Caster",
-                                        "Activator", "NumLimitEachTurn", "Origin", "AffectedZone", "Mode"};
+                                        "Activator", "NumLimitEachTurn", "Origin", "AffectedZone", "Mode", "Phases",
+                                        "OnlySorcerySpeed"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
                                                 "PresentZone"};
     for (const auto &[key, value] : ability.params) {
@@ -66,7 +67,31 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
 
     const QString playerKey = out.kind == CantBeActivated ? QStringLiteral("Activator") : QStringLiteral("Caster");
     if (ability.has(playerKey)) {
-        out.who = ValidSelector::parsePlayerWord(ability.param(playerKey));
+        // Caster$ may carry player words: `Player.Opponent`, `Player.Other`, `Player.You` and `.Active` / `.!Active`.
+        // Anything else after a dot (EnchantedBy, attackedWith..., withMoreX) is unreadable.
+        const QStringList pieces = ability.param(playerKey).trimmed().split(QLatin1Char('.'));
+        const bool qualified = pieces.size() > 1;
+        if (qualified && out.kind == CantBeActivated) {
+            out.who = ValidSelector::PlayerWord::None;
+        } else {
+            out.who = ValidSelector::parsePlayerWord(pieces.first());
+            for (int i = 1; i < pieces.size() && out.who != ValidSelector::PlayerWord::None; ++i) {
+                const QString &word = pieces[i];
+                if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
+                    out.activeFilter = ActiveFilter::Active;
+                } else if (word == QLatin1String("!Active") && out.activeFilter == ActiveFilter::Any) {
+                    out.activeFilter = ActiveFilter::NotActive;
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Opponent")) {
+                    out.who = ValidSelector::PlayerWord::Opponent;
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Other")) {
+                    out.who = ValidSelector::PlayerWord::Opponent;
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("You")) {
+                    out.who = ValidSelector::PlayerWord::You;
+                } else {
+                    out.who = ValidSelector::PlayerWord::None;
+                }
+            }
+        }
         if (out.who == ValidSelector::PlayerWord::None) {
             out.reasons.append(QStringLiteral("param:") + playerKey);
         }
@@ -82,6 +107,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.sa = SaKind::ActivatedNoMana;
         } else if (sa == QLatin1String("Activated.Loyalty")) {
             out.sa = SaKind::Loyalty;
+        } else if (sa == QLatin1String("Activated.hasTapCost") && out.kind == CantBeActivated) {
+            out.sa = SaKind::ActivatedTapCost;
         } else {
             out.reasons.append(QStringLiteral("valid_sa:") + sa);
         }
@@ -93,6 +120,21 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         if (!ok || out.numLimit < 1 || out.kind != CantBeCast ||
             (ability.has(QStringLiteral("ValidCard")) && ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card"))) {
             out.reasons.append(QStringLiteral("param:NumLimitEachTurn"));
+        }
+    }
+    if (ability.has(QStringLiteral("Phases"))) {
+        // Only the whole-combat window is read; it belongs to CantBeCast (a spell cast during combat).
+        if (out.kind == CantBeCast && ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
+            out.combatOnly = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:Phases"));
+        }
+    }
+    if (ability.has(QStringLiteral("OnlySorcerySpeed"))) {
+        if (out.kind == CantBeCast && ability.param(QStringLiteral("OnlySorcerySpeed")).trimmed() == QLatin1String("True")) {
+            out.sorcerySpeedOnly = true;
+        } else {
+            out.reasons.append(QStringLiteral("param:OnlySorcerySpeed"));
         }
     }
     if (ability.has(QStringLiteral("Origin"))) {

@@ -102,7 +102,14 @@ const char *kScripts[][2] = {
                "Zone$ Hand | Amount$ 2\n"},
     {"mkgrave", "Name:Test Make Grave\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
                 "Zone$ Graveyard\n"},
-    {"mkmissing", "Name:Test Make Missing\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ No Such "
+    {"mkfield", "Name:Test Make Field\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
+                "Zone$ Battlefield | Amount$ 2\n"},
+    {"mkart", "Name:Test Make Artifact\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Trinket | "
+              "Zone$ Battlefield\n"},
+    {"mkland", "Name:Test Make Land\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Forest | "
+               "Zone$ Battlefield\n"},
+    {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
+    {"mkmissing","Name:Test Make Missing\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ No Such "
                   "Card | Zone$ Hand\n"},
     // The link of Preponderant Pearl's conjure trigger, as written in its script, run as a spell.
     {"mkponder",
@@ -129,8 +136,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Seek Land", "Test Seek Bears", "Test Seek None", "Test Make Hand", "Test Make Grave",
-                             "Test Make Missing", "Test Make Ponder"}) {
+    for (const char *name : {"Test Seek Land", "Test Seek Bears", "Test Seek None", "Test Make Hand", "Test Make Grave", "Test Make Field",
+                             "Test Make Artifact", "Test Make Land", "Test Make Missing", "Test Make Ponder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -326,8 +333,11 @@ TEST_F(SeekMakeCardTest, SupportChecks)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | DefinedName$ ChosenCard | Zone$ Hand"))
             .isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Battlefield"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Library"))
             .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Seek")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("MakeCard")), nullptr);
@@ -450,6 +460,50 @@ TEST_F(SeekMakeCardTest, MakeCardIntoTheGraveyard)
     EXPECT_EQ(cheap, 1);
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(int(grave->getCards().size()), before);
+}
+
+TEST_F(SeekMakeCardTest, MakeCardOntoTheBattlefieldAndUndoDeletesThem)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = cast(p, "Test Make Field");
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    const int before = int(table->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_EQ(int(table->getCards().size()), before + 2);
+    for (int i = before; i < before + 2; ++i) {
+        EXPECT_EQ(table->getCards().at(i)->getName(), QString("Test Cheap"));
+        EXPECT_FALSE(table->getCards().at(i)->getDestroyOnZoneChange());
+        EXPECT_EQ(table->getCards().at(i)->getY(), 0); // creature row
+        EXPECT_EQ(table->getCards().at(i)->getX(), i - before);
+    }
+    EXPECT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(int(table->getCards().size()), before);
+}
+
+TEST_F(SeekMakeCardTest, MakeCardOntoTheBattlefieldUsesTheRowOfItsTypes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    const struct
+    {
+        const char *spell;
+        const char *made;
+        int row;
+    } cases[] = {{"Test Make Artifact", "Test Trinket", 1}, {"Test Make Land", "Test Forest", 2}};
+    for (const auto &c : cases) {
+        Server_Card *spell = cast(p, c.spell);
+        const int before = int(table->getCards().size());
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+        ASSERT_EQ(int(table->getCards().size()), before + 1) << c.spell;
+        const Server_Card *card = table->getCards().last();
+        EXPECT_EQ(card->getName(), QString(c.made));
+        EXPECT_EQ(card->getY(), c.row) << c.spell;
+        EXPECT_EQ(card->getX(), 0) << c.spell;
+    }
 }
 
 TEST_F(SeekMakeCardTest, MakeCardOfAnUnknownNameIsRefused)

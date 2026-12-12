@@ -114,6 +114,8 @@ const char *kScripts[][2] = {
     {"recall", "Name:Test Recall\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | DefinedCards$ Remembered | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 1\n"},
     {"nest", "Name:Test Nest\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBInner\nSVar:DBInner:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 1\n"},
     {"power", "Name:Test Power\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X\nSVar:X:Remembered$CardPower\n"},
+    {"mv", "Name:Test Value\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X\nSVar:X:Remembered$CardManaCost\n"},
+    {"both", "Name:Test Both\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBPow\nSVar:DBPow:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ X | SubAbility$ DBMv\nSVar:DBMv:DB$ DealDamage | Defined$ RememberedController | DamageSource$ Remembered | NumDmg$ Y\nSVar:X:Remembered$CardPower\nSVar:Y:Remembered$CardManaCost\n"},
     {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True\n"},
 };
 
@@ -145,7 +147,7 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain", "Test All", "Test Halve", "Test Mill", "Test Late", "Test Cards", "Test Remember", "Test Each", "Test Ordered", "Test Grave", "Test Selfie", "Test Recall", "Test Nest", "Test Power", "Test Leech", "Rakdos Charm", "Sylvan Library"}) {
+    for (const char *name : {"Test Drain", "Test All", "Test Halve", "Test Mill", "Test Late", "Test Cards", "Test Remember", "Test Each", "Test Ordered", "Test Grave", "Test Selfie", "Test Recall", "Test Nest", "Test Power", "Test Value", "Test Both", "Test Leech", "Rakdos Charm", "Sylvan Library"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -534,7 +536,7 @@ TEST_F(RepeatEachTest, CardStateShapesStayManual)
 {
     startGame();
     put(players[0], "Test Bear");
-    for (const char *name : {"Test Recall", "Test Nest", "Test Power"}) {
+    for (const char *name : {"Test Recall", "Test Nest"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         GameEventStorage ges;
@@ -542,6 +544,50 @@ TEST_F(RepeatEachTest, CardStateShapesStayManual)
         EXPECT_EQ(players[0]->getLifeTotal(), 40) << name;
         EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
     }
+}
+
+TEST_F(RepeatEachTest, DamageReadsThePowerOfEachCard)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Power", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "a 2/2 deals its power to its controller";
+    EXPECT_EQ(players[1]->getLifeTotal(), 36) << "once per creature";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(RepeatEachTest, ManaValueAmountHaltsWhenManaValueIsUnknown)
+{
+    startGame();
+    // Manually typed card: types and power are known, its mana value is not.
+    Server_Card *manual = put(players[1], "Test Bear");
+    ASSERT_NE(manual, nullptr);
+    manual->setManualTypes({QStringLiteral("Creature")});
+    manual->setPT(QStringLiteral("2/2"));
+    for (const char *name : {"Test Value", "Test Both"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
+        EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
+    }
+}
+
+TEST_F(RepeatEachTest, ChainReadingPowerAndManaValueUsesBoth)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Both", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 36) << "power 2 + mana value 2";
 }
 
 } // namespace

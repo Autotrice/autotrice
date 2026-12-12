@@ -1,0 +1,380 @@
+/** @file server_prerelease_event_test.cpp
+ *  @brief The prerelease event lobby: host pairs Swiss rounds, each table gets a match game (cockatrice-commander#720).
+ *  @ingroup Tests
+ */
+
+#include "game/server_abstract_participant.h"
+#include "game/server_game.h"
+#include "libcockatrice/protocol/pb/event_prerelease.pb.h"
+#include "libcockatrice/protocol/pb/game_event_container.pb.h"
+#include "libcockatrice/protocol/pb/response.pb.h"
+#include "libcockatrice/protocol/pb/server_message.pb.h"
+#include "libcockatrice/protocol/pb/serverinfo_game.pb.h"
+#include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
+#include "server.h"
+#include "server_prerelease_event.h"
+#include "server_protocolhandler.h"
+#include "server_room.h"
+
+#include <QSet>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/room_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/protocol/pb/session_commands.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <memory>
+#include <vector>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class FakeServer : public Server
+{
+public:
+    explicit FakeServer(Server_DatabaseInterface *db)
+    {
+        setDatabaseInterface(db);
+    }
+    void insertRoom(Server_Room *newRoom)
+    {
+        addRoom(newRoom);
+    }
+};
+
+class EventHandler : public Server_ProtocolHandler
+{
+public:
+    EventHandler(Server *_server, Server_DatabaseInterface *_db) : Server_ProtocolHandler(_server, _db)
+    {
+    }
+    QString getAddress() const override
+    {
+        return {};
+    }
+    QString getConnectionType() const override
+    {
+        return {};
+    }
+
+    Response::ResponseCode lastResponseCode = Response::RespNothing;
+    QList<Event_PrereleasePairings> pairings;
+    QList<Event_PrereleaseStandings> standings;
+
+protected:
+    void transmitProtocolItem(const ServerMessage &item) override
+    {
+        if (item.message_type() == ServerMessage::RESPONSE) {
+            lastResponseCode = item.response().response_code();
+        } else if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
+            for (const GameEvent &event : item.game_event_container().event_list()) {
+                if (event.HasExtension(Event_PrereleasePairings::ext)) {
+                    pairings.append(event.GetExtension(Event_PrereleasePairings::ext));
+                }
+                if (event.HasExtension(Event_PrereleaseStandings::ext)) {
+                    standings.append(event.GetExtension(Event_PrereleaseStandings::ext));
+                }
+            }
+        }
+    }
+};
+
+class PrereleaseEventTest : public ::testing::Test
+{
+protected:
+    Servatrice_InMemoryDatabaseInterface db;
+    FakeServer server{&db};
+    Server_Room *room = nullptr;
+    int nextCmdId = 1;
+    std::vector<std::unique_ptr<EventHandler>> players; // players[0] is the host
+    std::unique_ptr<EventHandler> outsider;
+
+    void SetUp() override
+    {
+        const QStringList names{"host", "p2", "p3", "p4", "p5", "outsider"};
+        for (int i = 0; i < names.size(); ++i) {
+            ServerInfo_User user;
+            user.set_name(names.at(i).toStdString());
+            user.set_user_level(ServerInfo_User::IsUser | ServerInfo_User::IsRegistered);
+            user.set_id(i + 1);
+            db.addUser(user);
+        }
+        db.setAuthenticationResult(PasswordRight);
+        room = new Server_Room(1, 1000, "test room", "", "", "", false, "Welcome", QStringList(), &server);
+        server.insertRoom(room);
+        for (int i = 0; i < 5; ++i) {
+            players.push_back(std::make_unique<EventHandler>(&server, &db));
+            login(*players.back(), names.at(i));
+        }
+        outsider = std::make_unique<EventHandler>(&server, &db);
+        login(*outsider, "outsider");
+    }
+
+    void TearDown() override
+    {
+        delete room; // drop the games while the handlers are alive
+        room = nullptr;
+    }
+
+    Response::ResponseCode send(EventHandler &h, CommandContainer &cont)
+    {
+        cont.set_cmd_id(nextCmdId++);
+        h.processCommandContainer(cont);
+        return h.lastResponseCode;
+    }
+
+    void login(EventHandler &h, const QString &name)
+    {
+        CommandContainer cont;
+        Command_Login cmd;
+        cmd.set_user_name(name.toStdString());
+        cont.add_session_command()->MutableExtension(Command_Login::ext)->CopyFrom(cmd);
+        ASSERT_EQ(send(h, cont), Response::RespOk);
+        CommandContainer joinRoom;
+        Command_JoinRoom jr;
+        jr.set_room_id(1);
+        joinRoom.add_session_command()->MutableExtension(Command_JoinRoom::ext)->CopyFrom(jr);
+        ASSERT_EQ(send(h, joinRoom), Response::RespOk);
+    }
+
+    int createLobby()
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_CreateGame cmd;
+        cmd.set_description("Fracture prerelease");
+        cmd.set_max_players(2);        // ignored: a lobby has no cap
+        cmd.set_commander_rules(true); // ignored: matches are 20-life 1v1
+        cmd.set_prerelease_event(true);
+        cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
+        EXPECT_EQ(send(*players[0], cont), Response::RespOk);
+        return room->getGames().lastKey();
+    }
+
+    Response::ResponseCode join(EventHandler &h, int gameId, bool spectator = false)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_JoinGame cmd;
+        cmd.set_game_id(gameId);
+        cmd.set_spectator(spectator);
+        cont.add_room_command()->MutableExtension(Command_JoinGame::ext)->CopyFrom(cmd);
+        return send(h, cont);
+    }
+
+    Response::ResponseCode nextRound(EventHandler &h, int eventId)
+    {
+        CommandContainer cont;
+        cont.set_room_id(1);
+        Command_PrereleaseNextRound cmd;
+        cmd.set_event_id(eventId);
+        cont.add_room_command()->MutableExtension(Command_PrereleaseNextRound::ext)->CopyFrom(cmd);
+        return send(h, cont);
+    }
+
+    int fullLobby()
+    {
+        const int lobby = createLobby();
+        for (size_t i = 1; i < players.size(); ++i) {
+            EXPECT_EQ(join(*players[i], lobby), Response::RespOk);
+        }
+        return lobby;
+    }
+
+    QStringList seatedIn(int gameId) const
+    {
+        QStringList names;
+        Server_Game *game = room->getGames().value(gameId);
+        if (game) {
+            for (auto *participant : game->getParticipants()) {
+                if (!participant->isSpectator()) {
+                    names.append(QString::fromStdString(participant->getUserInfo()->name()));
+                }
+            }
+        }
+        names.sort();
+        return names;
+    }
+};
+
+TEST_F(PrereleaseEventTest, ALobbyHasNoCapNeverStartsAndAdvertisesItself)
+{
+    const int lobby = fullLobby();
+    Server_Game *game = room->getGames().value(lobby);
+    ASSERT_NE(game, nullptr);
+    EXPECT_TRUE(game->isPrereleaseLobby());
+    EXPECT_EQ(game->getMaxPlayers(), Server_PrereleaseEvent::kMaxPlayers);
+    EXPECT_FALSE(game->getCommanderRules());
+    ServerInfo_Game info;
+    game->getInfo(info);
+    EXPECT_TRUE(info.prerelease_event());
+    EXPECT_EQ(game->getLifecycleStrategy()->onGameStarting(game), Server_GameLifecycleStrategy::StartAction::Handled);
+    EXPECT_FALSE(game->getGameStarted());
+    EXPECT_TRUE(server.getPrereleasePools().hasEvent(lobby));
+}
+
+TEST_F(PrereleaseEventTest, OnlyTheHostPairsAndNeedsTwoPlayers)
+{
+    const int lobby = createLobby();
+    EXPECT_EQ(nextRound(*players[0], lobby), Response::RespContextError); // alone in the lobby
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    EXPECT_EQ(nextRound(*players[1], lobby), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(nextRound(*players[0], lobby + 1000), Response::RespNameNotFound);
+    EXPECT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    EXPECT_EQ(nextRound(*players[0], lobby), Response::RespContextError); // results first
+}
+
+TEST_F(PrereleaseEventTest, EachTableGetsAMatchGameOnlyItsPlayersMaySitIn)
+{
+    const int lobby = fullLobby();
+    ASSERT_EQ(join(*outsider, lobby, true), Response::RespOk); // a spectator isn't paired
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+
+    ASSERT_EQ(players[1]->pairings.size(), 1);
+    const Event_PrereleasePairings &round1 = players[1]->pairings.first();
+    EXPECT_EQ(round1.round(), 1u);
+    EXPECT_EQ(round1.max_rounds(), 3u);
+    ASSERT_EQ(round1.tables_size(), 3);
+    QSet<QString> paired;
+    int byes = 0;
+    for (const auto &table : round1.tables()) {
+        paired << QString::fromStdString(table.player_a());
+        if (table.player_b().empty()) {
+            ++byes;
+            EXPECT_EQ(table.game_id(), -1);
+            continue;
+        }
+        paired << QString::fromStdString(table.player_b());
+        Server_Game *match = room->getGames().value(table.game_id());
+        ASSERT_NE(match, nullptr);
+        QStringList expected{QString::fromStdString(table.player_a()), QString::fromStdString(table.player_b())};
+        expected.sort();
+        EXPECT_EQ(seatedIn(table.game_id()), expected); // both players are seated already
+        EXPECT_EQ(match->getMaxPlayers(), 2);
+        EXPECT_EQ(match->getStartingLifeTotal(), 20);
+        EXPECT_FALSE(match->getCommanderRules());
+        EXPECT_EQ(match->getPrereleaseEventId(), lobby);
+        EXPECT_FALSE(match->isPrereleaseLobby());
+        EXPECT_EQ(join(*outsider, table.game_id()), Response::RespContextError); // reserved seats
+        EXPECT_EQ(join(*outsider, table.game_id(), true), Response::RespOk);     // watching is fine
+    }
+    EXPECT_EQ(byes, 1);
+    EXPECT_EQ(paired.size(), 5);
+    EXPECT_FALSE(paired.contains("outsider"));
+    ASSERT_FALSE(players[1]->standings.isEmpty());
+    EXPECT_EQ(players[1]->standings.last().standings_size(), 5);
+}
+
+TEST_F(PrereleaseEventTest, JoiningAfterTheStartGetsTheCurrentPairingsAndStandings)
+{
+    // Pairings and standings are broadcast only when they change, so a late or reconnecting arrival saw "waiting for
+    // round 1". Joining the lobby now replays the latest of each.
+    const int lobby = fullLobby();
+    ASSERT_EQ(join(*outsider, lobby, true), Response::RespOk);
+    EXPECT_TRUE(outsider->pairings.isEmpty()) << "nothing to replay before round 1";
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    ASSERT_EQ(outsider->pairings.size(), 1);
+
+    // Kept with the other handlers, which outlive the room that still lists it as joined.
+    players.push_back(std::make_unique<EventHandler>(&server, &db));
+    EventHandler &late = *players.back();
+    login(late, QStringLiteral("late"));
+    ASSERT_EQ(join(late, lobby, true), Response::RespOk);
+    ASSERT_EQ(late.pairings.size(), 1);
+    EXPECT_EQ(late.pairings.first().round(), 1u);
+    EXPECT_EQ(late.pairings.first().tables_size(), players[1]->pairings.first().tables_size());
+    ASSERT_EQ(late.standings.size(), 1);
+    EXPECT_EQ(late.standings.first().round(), 1u);
+}
+
+TEST_F(PrereleaseEventTest, FivePlayersPlayThreeRoundsWithStubbedResults)
+{
+    const int lobby = fullLobby();
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_TRUE(event);
+    unsigned state = 7;
+    event->setRandom([&state](int bound) {
+        state = state * 1103515245u + 12345u;
+        return static_cast<int>((state >> 8) % static_cast<unsigned>(bound));
+    });
+
+    QSet<QString> byePlayers;
+    for (int round = 1; round <= 3; ++round) {
+        ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk) << "round " << round;
+        const Event_PrereleasePairings &pairings = players[2]->pairings.last();
+        ASSERT_EQ(static_cast<int>(pairings.round()), round);
+        int tables = 0;
+        for (const auto &table : pairings.tables()) {
+            if (table.player_b().empty()) {
+                EXPECT_FALSE(byePlayers.contains(QString::fromStdString(table.player_a()))) << "second bye";
+                byePlayers << QString::fromStdString(table.player_a());
+                continue;
+            }
+            ++tables;
+            EXPECT_EQ(event->matchGameId(round, static_cast<int>(table.table())), table.game_id());
+            // Stubbed match results until match games report their own (#721).
+            ASSERT_TRUE(event->reportResult({QString::fromStdString(table.player_a()),
+                                             QString::fromStdString(table.player_b()), 2, tables == 1 ? 0 : 1, 0}));
+        }
+        EXPECT_EQ(tables, 2);
+        const Event_PrereleaseStandings &standings = players[3]->standings.last();
+        EXPECT_EQ(static_cast<int>(standings.round()), round);
+        EXPECT_EQ(standings.finished(), round == 3);
+    }
+    EXPECT_TRUE(event->finished());
+    EXPECT_EQ(nextRound(*players[0], lobby), Response::RespContextError);
+
+    const Event_PrereleaseStandings &final = players[4]->standings.last();
+    ASSERT_EQ(final.standings_size(), 5);
+    for (int i = 0; i < final.standings_size(); ++i) {
+        EXPECT_EQ(final.standings(i).rank(), static_cast<unsigned>(i + 1));
+        EXPECT_EQ(final.standings(i).matches_played(), 3u);
+        if (i > 0) {
+            EXPECT_GE(final.standings(i - 1).match_points(), final.standings(i).match_points());
+        }
+    }
+    // 6 decided matches (3 points each) and 3 byes (3 points each).
+    int total = 0;
+    for (const auto &line : final.standings()) {
+        total += static_cast<int>(line.match_points());
+    }
+    EXPECT_EQ(total, 27);
+}
+
+TEST_F(PrereleaseEventTest, LeavingTheLobbyDropsAPlayerFromLaterRounds)
+{
+    const int lobby = fullLobby();
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(lobby);
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    for (const auto &table : players[0]->pairings.last().tables()) {
+        if (!table.player_b().empty()) {
+            ASSERT_TRUE(event->reportResult(
+                {QString::fromStdString(table.player_a()), QString::fromStdString(table.player_b()), 2, 0, 0}));
+        }
+    }
+    Server_Game *game = room->getGames().value(lobby);
+    ASSERT_NE(game, nullptr);
+    for (auto *participant : game->getParticipants()) {
+        if (participant->getUserInfo()->name() == "p5") {
+            game->removeParticipant(participant, Event_Leave::USER_LEFT);
+            break;
+        }
+    }
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    for (const auto &table : players[0]->pairings.last().tables()) {
+        EXPECT_NE(table.player_a(), "p5");
+        EXPECT_NE(table.player_b(), "p5");
+    }
+    bool sawDrop = false;
+    for (const auto &line : players[0]->standings.last().standings()) {
+        if (line.name() == "p5") {
+            sawDrop = line.dropped();
+        }
+    }
+    EXPECT_TRUE(sawDrop);
+}
+
+} // namespace

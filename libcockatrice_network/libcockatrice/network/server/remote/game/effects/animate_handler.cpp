@@ -74,6 +74,69 @@ private:
     Server_Card *chooser;
 };
 
+/// `Defined$ Remembered`: the earlier link that remembered the cards may not have moved them yet while the chain is
+/// planned (a search or a return to the battlefield), so which of them are permanents is read as the effect runs. One
+/// that is not on a battlefield then is left alone. The cards are only compared as pointers until found on a table.
+class AnimateRememberedEffect : public PlannedEffect
+{
+public:
+    AnimateRememberedEffect(Server_Game *_game,
+                            QList<Server_Player *> _players,
+                            QList<Server_Card *> _cards,
+                            EndOfTurnBuff _buff,
+                            Server_Card *_chooser,
+                            bool _note = false)
+        : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)),
+          chooser(_chooser), note(_note)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<EndOfTurnBuff> buffs;
+        QStringList noted; // NOTED-CARD: {name, providerId, ...}
+        for (Server_Card *card : cards) {
+            if (note && card && !noted.contains(card->getName())) {
+                noted << card->getName() << card->getProviderId();
+            }
+        }
+        QVariantList undoNotes;
+        for (Server_Card *card : cards) {
+            for (Server_Player *p : players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                if (table && table->getCards().contains(card)) {
+                    EndOfTurnBuff one = buff;
+                    one.targetPlayerId = p->getPlayerId();
+                    one.targetCardId = card->getId();
+                    buffs.append(one);
+                    if (note) {
+                        undoNotes.append(QVariantMap{{QStringLiteral("player"), p->getPlayerId()},
+                                                     {QStringLiteral("card"), card->getId()},
+                                                     {QStringLiteral("before"), card->getNotedCards()}});
+                        card->setNotedCards(noted);
+                    }
+                    break;
+                }
+            }
+        }
+        if (!buffs.isEmpty()) {
+            const qsizetype before = undoSteps.size();
+            AnimateEffect(game, buffs, chooser).execute(ges, undoSteps);
+            if (!undoNotes.isEmpty() && undoSteps.size() > before) {
+                undoSteps.last().data.insert(QStringLiteral("notes"), undoNotes);
+            }
+        }
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Player *> players;
+    QList<Server_Card *> cards;
+    EndOfTurnBuff buff;
+    Server_Card *chooser;
+    bool note;
+};
+
 constexpr int kMaxAnimated = 200;
 
 class AnimateHandler : public EffectHandler
@@ -97,11 +160,18 @@ public:
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
         if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
-            spec.targetPtUnavailable() || spec.hasPower != spec.hasToughness) {
+            spec.targetPtUnavailable()) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> chosen;
+        // "Put target creature card onto the battlefield. It gains haste": the target is still in a graveyard or exile
+        // while the chain is planned, so like a remembered card it is looked for as the effect runs.
+        QList<Server_Card *> arriving;
+        if (!spec.all && !spec.defineRemembered && !spec.hasTargets && spec.defineTargeted && ctx.targetCard &&
+            (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
+            arriving.append(ctx.targetCard);
+        }
         if (spec.all) {
             if (ctx.targeted || !ctx.library) {
                 return QStringLiteral("this AnimateAll is applied by hand");
@@ -129,6 +199,16 @@ public:
             }
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);
+            }
+        } else if (!arriving.isEmpty()) {
+            // nothing to choose now
+        } else if (spec.defineRemembered) {
+            // Tokens made earlier in this resolve have no card yet, and a remembering from another resolve isn't kept.
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+                return QStringLiteral("the server doesn't know which cards were remembered; animate by hand");
+            }
+            if (ctx.remembered->cards.size() > kMaxAnimated) {
+                return QStringLiteral("more than %1 cards are remembered; animate them by hand").arg(kMaxAnimated);
             }
         } else {
             Server_Card *card = nullptr;
@@ -205,18 +285,46 @@ public:
             buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.grantProviderId = ctx.spell->getProviderId();
         }
-        if (spec.hasPower) {
+        if (spec.hasPower || spec.hasToughness) {
             // Worked out once, as the effect resolves (CR 608.2h), from the board and the link's target.
             int power = spec.power;
             int toughness = spec.toughness;
+            if (spec.hasPower != spec.hasToughness) {
+                // Only one stat is set: the buff sets just that side (layer 7b), so the other stays whatever the printed
+                // number, a copy, a face-down 2/2, a static or another animation makes it. Refuse a permanent with no
+                // plain base to leave it to.
+                if (chosen.size() != 1 || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
+                    return QStringLiteral("this Animate sets only one of power and toughness; apply it by hand");
+                }
+                Server_Card *card = chosen.first().second;
+                int basePower = 0;
+                int baseToughness = 0;
+                bool bothSides = false;
+                const bool eotBase = ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(),
+                                                          basePower, baseToughness, &bothSides) &&
+                                     bothSides;
+                if (!card->getFaceDown() && !eotBase &&
+                    !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
+                    return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
+                        .arg(nameOf(card));
+                }
+            }
             if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
                 (spec.toughnessIsExpr &&
                  !effectsupport::evalAmount(link.param(QStringLiteral("Toughness")), ctx, &toughness))) {
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
             buff.setsPT = true;
+            buff.setsPower = spec.hasPower;
+            buff.setsToughness = spec.hasToughness;
             buff.setPower = power;
             buff.setToughness = toughness;
+        }
+        if (spec.defineRemembered || !arriving.isEmpty()) {
+            out.effects.append(std::make_shared<AnimateRememberedEffect>(
+                ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
+                spec.chosenType ? ctx.sourcePermanent : nullptr, spec.noteRemembered));
+            return {};
         }
         QList<EndOfTurnBuff> buffs;
         for (const auto &entry : chosen) {
@@ -238,6 +346,14 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEotBuffs(step.addedBuffs);
+        for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {
+            const QVariantMap note = entry.toMap();
+            Server_Player *p = effecthandlers::findLivePlayer(game, note.value(QStringLiteral("player")).toInt());
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *card = table ? table->getCard(note.value(QStringLiteral("card")).toInt()) : nullptr) {
+                card->setNotedCards(note.value(QStringLiteral("before")).toStringList());
+            }
+        }
     }
 };
 

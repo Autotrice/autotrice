@@ -1,0 +1,15 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Prerelease match games (cockatrice-commander#721): a player offers a draw, the opponent accepts it.
+message Command_OfferDraw {
+    extend GameCommand {
+        optional Command_OfferDraw ext = 1363;
+    }
+}
+
+message Command_AcceptDraw {
+    extend GameCommand {
+        optional Command_AcceptDraw ext = 1364;
+    }
+}

@@ -249,6 +249,9 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Vigilance\n"},
     {"mood", "Name:Test Mood\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
              "S:Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4\n"},
+    {"uncounted", "Name:Test Uncounted\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
+                  "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
+                  "SVar:X:Count$ValidHand Card.OppCtrl\n"},
     {"swarm", "Name:Test Swarm\nManaCost:3 G\nTypes:Creature Swarm\nPT:*/*\n"
               "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
               "SVar:X:Count$Valid Creature.YouCtrl\n"},
@@ -489,7 +492,7 @@ std::string makeDeck()
                              "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
                              "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
                              "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
-                             "Test Mood", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
+                             "Test Mood", "Test Uncounted", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
                              "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
                              "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
                              "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
@@ -5394,7 +5397,7 @@ TEST_F(PtStaticsTest, CharacteristicDefiningStaticOnlyTouchesItsOwnCard)
     Server_Card *bear = enter(players[0], "Test Bear");
     ASSERT_NE(mood, nullptr);
     EXPECT_EQ(pt(bear), "3/3");
-    EXPECT_EQ(pt(mood), ""); // its own P/T is not computed, so the printed */* stays
+    EXPECT_EQ(pt(mood), "5/5"); // 4/4 from its own CDA (PlayerTurn) + 1/1 from Test Banner
 }
 
 TEST_F(PtStaticsTest, VariableAnthemFollowsItsCount)
@@ -5596,8 +5599,9 @@ TEST_F(PtStaticsTest, DomainCountsDistinctBasicLandTypes)
 TEST_F(PtStaticsTest, CdaWithAnUnsupportedCountShowsItsPrintedPt)
 {
     startGame();
-    Server_Card *mood = enter(players[0], "Test Mood");
-    EXPECT_EQ(pt(mood), "");
+    Server_Card *uncounted = enter(players[0], "Test Uncounted");
+    ASSERT_NE(uncounted, nullptr);
+    EXPECT_EQ(pt(uncounted), "");
 }
 
 TEST_F(PtStaticsTest, CommandThatChangesNothingSendsNoPtEvents)

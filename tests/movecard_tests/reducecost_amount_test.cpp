@@ -22,8 +22,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -117,6 +119,9 @@ const char *kScripts[][2] = {
     {"oiled", "Name:Test Oiled\nManaCost:1\nTypes:Creature Phyrexian\nPT:3/3\n"
               "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ X\n"
               "SVar:X:Count$CardPower\n"},
+    {"fastforward", "Name:Test Fast Forward\nManaCost:3 R\nTypes:Sorcery\n"
+                    "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
+                    "SVar:X:PlayerCountPropertyYou$OpponentsAttackedThisTurn\n"},
 };
 
 std::string makeDeck(bool withBanner)
@@ -127,7 +132,7 @@ std::string makeDeck(bool withBanner)
         deck.addCard("Test Leader", "main");
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Font", "Test Unbound", "Test Husk", "Test Dismissal",
-                             "Test Rock", "Test Oiled"}) {
+                             "Test Rock", "Test Oiled", "Test Fast Forward"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -418,6 +423,39 @@ TEST_F(ReduceCostAmountTest, TheSourcesOwnPowerIsRead)
     Server_Player *p = players[0];
     put(p, "Test Oiled");
     EXPECT_EQ(priced(p, put(p, "Test Charm", ZoneNames::STACK)), "2 W");
+}
+
+TEST_F(ReduceCostAmountTest, OpponentsAttackedCountsDistinctAndSurvivesAttackerLeaving)
+{
+    startGame();
+    Server_Player *p = players[0];
+    EXPECT_EQ(priced(p, put(p, "Test Fast Forward", ZoneNames::STACK)), "3 R");
+
+    Server_Card *bear1 = put(p, "Test Bear");
+    Server_Card *bear2 = put(p, "Test Bear");
+    ASSERT_TRUE(bear1 && bear2);
+    game->setActivePhase(5); // DECLARE_ATTACKERS_PHASE
+    for (Server_Card *attacker : {bear1, bear2}) {
+        Command_DeclareAttacker decl;
+        decl.set_card_id(attacker->getId());
+        decl.set_defender_player_id(players[1]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
+    }
+    {
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    // Two attackers declared against the same opponent -> counts as 1 opponent attacked.
+    EXPECT_EQ(priced(p, put(p, "Test Fast Forward", ZoneNames::STACK)), "2 R");
+
+    // Moving an attacker to the graveyard later in the turn must not veto or erase the reduction.
+    move(p, bear1, ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_EQ(priced(p, put(p, "Test Fast Forward", ZoneNames::STACK)), "2 R");
 }
 
 } // namespace

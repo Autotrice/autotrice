@@ -353,6 +353,10 @@ TEST_F(DiscoverTest, CastTheFoundCardAndTheRestGoToTheBottom)
     Server_Card *spell = cast(players[0], "Test Discover 3");
     arrange(players[0], {"Test Big", "Test Forest", "Test Cheap", "Test Cheap"});
     const QList<int> before = library(players[0]);
+    std::vector<std::string> names; // the top three, as the reveal should list them
+    for (int i = 0; i < 3; ++i) {
+        names.push_back(players[0]->getZones().value(ZoneNames::DECK)->getCard(before[i])->getName().toStdString());
+    }
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest ask = requestOf(ges);
@@ -371,6 +375,13 @@ TEST_F(DiscoverTest, CastTheFoundCardAndTheRestGoToTheBottom)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].value(), 3);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos); // the exile is public
+    // cockatrice-commander#636: the revealed cards themselves, top first, so clients can show them.
+    ASSERT_EQ(notices[0].revealed_cards_size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
+        EXPECT_EQ(notices[0].revealed_cards(i).name(), names[i]);
+    }
+    EXPECT_EQ(notices[0].card_id(), notices[0].revealed_cards(2).id()); // the found card
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCard(before[2]), nullptr);

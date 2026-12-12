@@ -7,6 +7,7 @@
 #include "mana_ability.h"
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -17,8 +18,10 @@ namespace
 
 QStringList namesOf(const ScriptAbility &ability, const QString &key)
 {
+    // Forge writes both `A & B` and `A,B` (the latter for AddSVar$).
+    static const QRegularExpression separator(QStringLiteral("[&,]"));
     QStringList names;
-    for (const QString &raw : ability.param(key).split(QLatin1Char('&'))) {
+    for (const QString &raw : ability.param(key).split(separator)) {
         const QString name = raw.trimmed();
         if (!name.isEmpty()) {
             names.append(name);
@@ -83,8 +86,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             result.unsupported.append(result.condition.unmeasurable(grantorFace.svars));
         }
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!effectZonesWalked(ability)) {
         result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
     const QString selector = continuousAffectedSelector(ability, result.unsupported);
@@ -144,7 +146,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             result.manaAbilities.append(name);
         } else if (line.isValid() && line.kind == QLatin1String("AB") && line.api != QLatin1String("Mana") &&
                    line.api != QLatin1String("ManaReflected") && !line.has(QStringLiteral("ActivationZone")) &&
-                   !line.has(QStringLiteral("Planeswalker")) && ActivationRestriction::parse(line).limit == 0 &&
+                   !line.has(QStringLiteral("Planeswalker")) &&
+                   ActivationRestriction::parse(line).limit == 0 &&
+                   ActivationRestriction::parse(line).reasons.isEmpty() &&
                    grantedCostPayable(line.param(QStringLiteral("Cost")))) {
             result.activatedAbilities.append(name);
         }

@@ -154,6 +154,41 @@ void TurnHistory::addNonCombatDamage(const TurnDamage &damage)
     nonCombatDamage.append(damage);
 }
 
+void TurnHistory::addCounters(const TurnCounters &counters)
+{
+    if (countersAdded.size() >= kMaxEntries) {
+        countersTruncated = true;
+        return;
+    }
+    countersAdded.append(counters);
+}
+
+std::optional<int> TurnHistory::countCounters(const QString &kind,
+                                              bool byViewer,
+                                              const ValidSelector &selector,
+                                              int viewerId,
+                                              const std::optional<QPair<quintptr, int>> &source) const
+{
+    int total = 0;
+    for (const TurnCounters &entry : countersAdded) {
+        if ((byViewer && entry.putterId != viewerId) || (kind != QLatin1String("Any") && entry.kind != kind)) {
+            continue;
+        }
+        CardFacts facts = entry.facts;
+        facts.youControl = entry.controllerId == viewerId;
+        facts.isSource = source && entry.card == *source;
+        const Match m = selector.matches(facts);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        total += m == Match::Yes ? entry.amount : 0;
+    }
+    if (countersTruncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
 std::optional<int> TurnHistory::countNonCombatDamage(const ValidSelector &source, int viewerId) const
 {
     int total = 0;

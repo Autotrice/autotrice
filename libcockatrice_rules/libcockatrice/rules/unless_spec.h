@@ -24,7 +24,8 @@ struct UnlessSpec
     {
         You,       ///< the caster (UnlessPayer$ You, or none given)
         Triggering, ///< the player the trigger event is about (TriggeredCardController, TriggeredPlayer)
-        Targeted    ///< the controller of the link's own target (UnlessPayer$ TargetedController; Counter's default)
+        Targeted,   ///< the controller of the link's own target (UnlessPayer$ TargetedController; Counter's default)
+        Any         ///< UnlessPayer$ Player: any player may pay, asked in turn order; mana costs only
     };
 
     bool present = false;        ///< the link has UnlessCost$

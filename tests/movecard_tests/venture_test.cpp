@@ -417,10 +417,26 @@ TEST_F(VentureTest, CompletedDungeonIsReplacedAndUndoBringsItBack)
     GameEventStorage first;
     ASSERT_EQ(castVenture(a, first), Response::RespOk);
     GameEventStorage entered;
-    pick(a, first, 1, entered); // Test Tomb: one room, so it is completed at once
+    pick(a, first, 1, entered); // Test Tomb: one room, bottom room trigger is on the stack
     ASSERT_NE(dungeonOf(a), nullptr);
     EXPECT_EQ(dungeonOf(a)->getName(), QStringLiteral("Test Tomb"));
 
+    // CR 704.5t: resolving the bottom room ability immediately completes Test Tomb and moves it out of command.
+    GameEventStorage doorRes;
+    ASSERT_EQ(resolve(a, topOfStack(a), doorRes), Response::RespOk);
+    EXPECT_EQ(dungeonOf(a), nullptr);
+    EXPECT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Test Tomb")}));
+
+    // Undoing the bottom room trigger returns Test Tomb to command at room 1.
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    Server_Card *back = dungeonOf(a);
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getName(), QStringLiteral("Test Tomb"));
+    EXPECT_EQ(back->getTokenScript(), QStringLiteral("test_tomb"));
+    EXPECT_EQ(roomOf(back), 1);
+    EXPECT_TRUE(a->getCompletedDungeons().isEmpty());
+
+    // Casting a second venture resolves Door (completing Test Tomb) and enters Test Crypt fresh.
     GameEventStorage second;
     ASSERT_EQ(castVenture(a, second), Response::RespOk);
     GameEventStorage again;
@@ -428,13 +444,7 @@ TEST_F(VentureTest, CompletedDungeonIsReplacedAndUndoBringsItBack)
     ASSERT_NE(dungeonOf(a), nullptr);
     EXPECT_EQ(dungeonOf(a)->getName(), QStringLiteral("Test Crypt"));
     EXPECT_EQ(a->getZones().value(ZoneNames::COMMAND)->getCards().size(), 1);
-
-    ASSERT_EQ(undoResolve(a), Response::RespOk);
-    Server_Card *back = dungeonOf(a);
-    ASSERT_NE(back, nullptr);
-    EXPECT_EQ(back->getName(), QStringLiteral("Test Tomb"));
-    EXPECT_EQ(back->getTokenScript(), QStringLiteral("test_tomb"));
-    EXPECT_EQ(roomOf(back), 1);
+    EXPECT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Test Tomb")}));
 }
 
 TEST_F(VentureTest, NoCommandZoneIsRefused)

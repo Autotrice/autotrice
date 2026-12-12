@@ -1,0 +1,15 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// Change which printing (art) one of your cards shows, for everyone at the table, for this game only.
+// The deck is unchanged. Refused for a card outside your own zones, a face-down card, or for a judge
+// acting for someone else.
+message Command_SetCardPrinting {
+    extend GameCommand {
+        optional Command_SetCardPrinting ext = 1365;
+    }
+    optional string zone = 1;
+    optional sint32 card_id = 2 [default = -1];
+    // A Scryfall printing id or an art-pack uuid. Empty clears the choice: clients draw the card by name.
+    optional string provider_id = 3;
+}

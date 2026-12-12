@@ -97,6 +97,11 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
      "Destination$ Battlefield | StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment | RemoveCardTypes$ True\n"},
+    {"hide", "Name:Test Hide\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
+             "Destination$ Battlefield | FaceDown$ True | FaceDownPower$ 3 | FaceDownToughness$ 3 | "
+             "FaceDownSetType$ Artifact & Creature\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"badraise",
      "Name:Test Bad Raise\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ Hand | "
@@ -107,6 +112,37 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZone | ValidTgts$ Creature | TgtZone$ Exile | Origin$ Exile | Destination$ Battlefield | "
      "StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
+    {"big", "Name:Test Big\n"
+            "ManaCost:1 B\n"
+            "Types:Sorcery\n"
+            "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ "
+            "Battlefield | StaticEffect$ Animate | StaticEffectCheckSVar$ X | StaticEffectSVarCompare$ GE6\n"
+            "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Artifact\n"
+            "SVar:X:Number$7\n"},
+    {"small", "Name:Test Small\n"
+              "ManaCost:1 B\n"
+              "Types:Sorcery\n"
+              "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ "
+              "Battlefield | StaticEffect$ Animate | StaticEffectCheckSVar$ X | StaticEffectSVarCompare$ GE6\n"
+              "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Artifact\n"
+              "SVar:X:Number$5\n"},
+    {"lich", "Name:Test Lich\n"
+             "ManaCost:1 B\n"
+             "Types:Sorcery\n"
+             "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ "
+             "Battlefield | StaticEffect$ Animate\n"
+             "SVar:Animate:Mode$ Continuous | Affected$ Creature.IsRemembered | AddType$ Zombie\n"},
+    {"supper", "Name:Test Supper\n"
+               "ManaCost:1 B\n"
+               "Types:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ "
+               "Battlefield | StaticEffect$ Animate\n"
+               "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Artifact & Food | AddAbility$ "
+               "FoodSac | AddTrigger$ Hit\n"
+               "SVar:FoodSac:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME/this artifact> | Defined$ You | LifeAmount$ 3\n"
+               "SVar:Hit:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+               "Execute$ Gain | TriggerZones$ Battlefield\n"
+               "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 /// The real script, read from the Forge cardsfolder (skipped when FORGE_CARDSFOLDER is not set).
@@ -121,7 +157,8 @@ QString realScript(const QString &relative)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Bad Raise", "Test Bear", "Test Zombie"}) {
+    for (const char *name : {"Test Raise", "Test Bad Raise", "Test Bear", "Test Zombie", "Test Hide", "Test Bolt",
+                             "Test Big", "Test Small", "Test Lich", "Test Supper"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -338,6 +375,24 @@ TEST_F(ChangeZoneStaticTest, SupportCheck)
     }
 }
 
+TEST_F(ChangeZoneStaticTest, TargetedInstantEntersFaceDownWithItsTypesAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::GRAVE);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Hide", bolt), Response::RespOk);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *entered = table->getCards().first();
+    EXPECT_TRUE(entered->getFaceDown());
+    EXPECT_EQ(entered->getPT(), QStringLiteral("3/3"));
+    QStringList types{QStringLiteral("Creature")};
+    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(table->getCards().isEmpty());
+}
+
 TEST_F(ChangeZoneStaticTest, ReturnedCardBecomesAnEnchantmentAndUndoTakesItBack)
 {
     startGame();
@@ -357,4 +412,43 @@ TEST_F(ChangeZoneStaticTest, ReturnedCardBecomesAnEnchantmentAndUndoTakesItBack)
     ASSERT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(ChangeZoneStaticTest, CheckSVarGatesTheStaticEffect)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *first = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    // The graveyard keeps the newest card first, so both go in before anything else does (put() returns the oldest).
+    put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *second = p->getZones().value(ZoneNames::GRAVE)->getCards().first();
+    ASSERT_EQ(castAt(p, QStringLiteral("Test Small"), first), Response::RespOk);
+    ASSERT_EQ(first->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "5 is not 6 or more";
+    ASSERT_EQ(castAt(p, QStringLiteral("Test Big"), second), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{QStringLiteral("Artifact")});
+}
+
+TEST_F(ChangeZoneStaticTest, CreatureIsRememberedAppliesToTheReturnedCreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_EQ(castAt(p, QStringLiteral("Test Lich"), bear), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{QStringLiteral("Zombie")});
+}
+
+TEST_F(ChangeZoneStaticTest, GrantsAbilitiesAndTriggers)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_EQ(castAt(p, QStringLiteral("Test Supper"), bear), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addAbilities, QStringList{QStringLiteral("FoodSac")});
+    EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{QStringLiteral("Hit")});
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

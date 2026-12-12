@@ -145,7 +145,7 @@ const char *kScripts[][2] = {
     {"glimmer", "Name:Test Glimmer\nManaCost:1 W\nTypes:Creature Glimmer\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
-             "AddKeyword$ Flying | Condition$ Blessing\n"},
+             "AddKeyword$ Flying | Condition$ TestNeverSupported\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | "
                "Target$ You | Cost$ 2\n"},
     {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | "
@@ -198,6 +198,8 @@ const char *kScripts[][2] = {
                 "| IsPresent$ Card.YouOwn | PresentZone$ Hand | PresentCompare$ LE0\n"},
     {"gargoyle", "Name:Test Gargoyle\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
                  "UnlessDefender$ HasCardsInGraveyard_Card_GE2\n"},
+    {"selfbite", "Name:Test Self Bite\nManaCost:1 R\nTypes:Creature\nPT:1/1\nS:Mode$ CantAttack | ValidCard$ Card.Self "
+                 "| Target$ Player.attackedBySourceThisTurn\n"},
 };
 
 std::string makeDeck()
@@ -219,7 +221,7 @@ std::string makeDeck()
     }
     for (const char *name :
          {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward", "Test Leash",
-          "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer"}) {
+          "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer", "Test Self Bite"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1069,4 +1071,29 @@ TEST_F(RestrictionTest, DefenderGraveyardSizeLetsTheAttackerThrough)
     put(players[1], "Forest", ZoneNames::GRAVE);
     put(players[1], "Forest", ZoneNames::GRAVE);
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+// ---- W12-CANTATTACK: `Target$ Player.attackedBySourceThisTurn` (Bloodthirster) ----
+
+TEST_F(RestrictionTest, TargetAttackedBySourceThisTurnFlagsOnlyARepeatAttackOnTheSamePlayer)
+{
+    startGame();
+    Server_Card *biter = put(players[0], "Test Self Bite");
+    game->setActivePhase(5);
+    Command_DeclareAttacker declare;
+    declare.set_card_id(biter->getId());
+    declare.set_defender_player_id(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+
+    EXPECT_EQ(issues({attack(biter, 0, 1)}).size(), 1);
+    EXPECT_TRUE(issues({attack(biter, 0, 2)}).isEmpty());
+
+    // Undeclaring stands the "already attacked" memory down for that player.
+    Command_DeclareAttacker remove;
+    remove.set_card_id(biter->getId());
+    remove.set_remove(true);
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(remove, rc, ges), Response::RespOk);
+    EXPECT_TRUE(issues({attack(biter, 0, 1)}).isEmpty());
 }

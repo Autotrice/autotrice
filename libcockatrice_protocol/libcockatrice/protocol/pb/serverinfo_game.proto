@@ -55,6 +55,10 @@ message ServerInfo_Game {
     optional bool commander_rules = 17;
     // Card effects are automated from Forge card scripts (Command_ResolveCard)
     optional bool automate_card_effects = 18;
+    // a prerelease event lobby: players wait here between rounds, it never starts as a game
+    optional bool prerelease_event = 19;
+    // a prerelease match game: the lobby game id of its event
+    optional sint32 prerelease_event_id = 20 [default = -1];
 
     // Bitmask of what this server's rules automation offers (bits in server_rules_capabilities.h:
     // 0 forge_scripts_loaded, 1 active_face, 2 creature_damage, 3 valid_targets, 4 prompt_protocol, 5 combat_model,

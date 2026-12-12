@@ -24,6 +24,10 @@ namespace serverrules
 struct EffectStaticSource;
 }
 
+/// The `Server_Card::addActivation` key for offers of a granted trigger (`ActivationLimit$`): one count per receiving
+/// permanent, grantor name and SVar. Grant list positions shift as grants come and go, so they can't be the key.
+int grantedActivationKey(const QString &grantorName, const QString &svar);
+
 /// STATION-ADDSTATIC: @p source's `S:` lines now: those of @p face plus each static a `Station$ N | AddStaticAbility$`
 /// line grants while the source has N or more charge counters. Read every call, so removing counters ends the grant.
 QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face);

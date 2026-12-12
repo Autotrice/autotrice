@@ -56,6 +56,7 @@ class DecklistCardNode : public AbstractDecklistCardNode
     PrintingRef printing; ///< The card's printing.
     bool formatLegal;     ///< Format legality
     bool commander = false; ///< Marked as a commander (seeds the command zone)
+    QString foil;           ///< DECK-FOIL: the foil finish, empty for non-foil
 
 public:
     /**
@@ -174,6 +175,16 @@ public:
     void setCommander(bool _commander) override
     {
         commander = _commander;
+    }
+
+    [[nodiscard]] QString getFoil() const override
+    {
+        return foil;
+    }
+
+    void setFoil(const QString &_foil) override
+    {
+        foil = _foil;
     }
 
     /** @return Always false; card nodes are not deck headers. */

@@ -13,8 +13,11 @@
 #include "../server_rules_support.h"
 
 #include <QPointer>
+#include <QRegularExpression>
+#include <QVariantMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -93,25 +96,34 @@ public:
     {
     }
 
+    /// NOTED-PLAY: a copy of a noted name; there is no card to look at.
+    PlayCopyEffect(Server_Player *_caster, QString _name, QString _providerId)
+        : caster(_caster), notedName(std::move(_name)), notedProviderId(std::move(_providerId))
+    {
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        if (!caster || !card) {
+        const bool noted = !notedName.isEmpty();
+        if (!caster || (!noted && !card)) {
             return;
         }
-        Server_CardZone *zone = card->getZone();
-        if (!zone || (!allowedZones.isEmpty() && !allowedZones.contains(zone->getName()))) {
-            return;
+        if (!noted) {
+            Server_CardZone *zone = card->getZone();
+            if (!zone || (!allowedZones.isEmpty() && !allowedZones.contains(zone->getName()))) {
+                return;
+            }
         }
         Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
         if (!stack) {
             return;
         }
-        const QString name = card->getName();
+        const QString name = noted ? notedName : card->getName();
         const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
-        Server_Card *copy = caster->createTokenCard(stack, {name, card->getProviderId()}, stack->getCards().size(), 0,
-                                                    annotation, true, ges);
+        Server_Card *copy = caster->createTokenCard(stack, {name, noted ? notedProviderId : card->getProviderId()},
+                                                    stack->getCards().size(), 0, annotation, true, ges);
         copy->setCopyOf(name);
-        if (!card->getActiveFace().isEmpty()) {
+        if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
         }
 
@@ -129,13 +141,21 @@ private:
     Server_Player *caster;
     QPointer<Server_Card> card;
     QStringList allowedZones;
+    QString notedName;
+    QString notedProviderId;
 };
 
 class PlayCardEffect : public PlannedEffect
 {
 public:
-    PlayCardEffect(Server_Player *_caster, Server_Card *_card, QStringList _allowedZones, bool _suspendCast = false)
-        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast)
+    PlayCardEffect(Server_Player *_caster,
+                   Server_Card *_card,
+                   QStringList _allowedZones,
+                   bool _suspendCast = false,
+                   bool _replaceGraveyard = false,
+                   bool _allowOpponentGraveyard = false)
+        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
+          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard)
     {
     }
 
@@ -149,9 +169,11 @@ public:
         if (!from || !stack || from == stack) {
             return;
         }
-        // CAST-OTHERS: another player's card can be cast only out of their exile.
+        // CAST-OTHERS: another player's card can be cast out of their exile (or their graveyard when targeted by Play).
         auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
-        if (!holder || (holder != caster && from->getName() != QLatin1String(ZoneNames::EXILE))) {
+        const bool crossOwnerOk = from->getName() == QLatin1String(ZoneNames::EXILE) ||
+                                  (allowOpponentGraveyard && from->getName() == QLatin1String(ZoneNames::GRAVE));
+        if (!holder || (holder != caster && !crossOwnerOk)) {
             return;
         }
         if (!allowedZones.isEmpty() && !allowedZones.contains(from->getName())) {
@@ -161,6 +183,22 @@ public:
         const int slot = int(from->getCards().indexOf(card));
         const int fromId = card->getId();
         const QString name = card->getName();
+
+        // EXILED-WITH: leaving exile makes pruneEffectStatics drop the record, so keep it to restore on undo.
+        QVariantMap exiledRecord;
+        if (Server_Game *game = caster->getGame()) {
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                    exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
+                    exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
+                    exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
+                    exiledRecord.insert(QStringLiteral("sourceCard"),
+                                        qulonglong(reinterpret_cast<quintptr>(entry.sourceCard)));
+                    exiledRecord.insert(QStringLiteral("permanent"), entry.permanent);
+                    break;
+                }
+            }
+        }
 
         // A library is addressed by position, not by card id.
         CardToMove move;
@@ -175,6 +213,12 @@ public:
             card->setSuspendCastBy(caster->getPlayerId());
         }
 
+        if (replaceGraveyard && card && card->getZone() == stack) {
+            // PLAY-REPLACE-GRAVEYARD: set after the move (a zone change clears it); the resolve exiles the spell
+            // instead of graveyarding it, and the Play undo's move back clears it again.
+            card->setExileInsteadOfGrave(true);
+        }
+
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -187,6 +231,9 @@ public:
         undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::STACK));
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
+        if (!exiledRecord.isEmpty()) {
+            undoStep.data.insert(QStringLiteral("exiledRecord"), exiledRecord);
+        }
         undoSteps.append(undoStep);
     }
 
@@ -195,6 +242,8 @@ private:
     QPointer<Server_Card> card;
     QStringList allowedZones;
     bool suspendCast = false;
+    bool replaceGraveyard = false;
+    bool allowOpponentGraveyard = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -210,8 +259,33 @@ public:
         return {QStringLiteral("Play")};
     }
 
+    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile` arrows a card in that zone (any player's) instead
+    /// of a permanent.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        const QString zone = link.param(QStringLiteral("TgtZone")).trimmed();
+        if (zone == QLatin1String("Graveyard")) {
+            return {QString::fromLatin1(ZoneNames::GRAVE)};
+        }
+        if (zone == QLatin1String("Exile")) {
+            return {QString::fromLatin1(ZoneNames::EXILE)};
+        }
+        return targetZones();
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // PLAY-TARGETED: the card is the link's target, read from the caster's arrow.
+        const bool targetedPlay = link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("TgtZone"));
+        if (targetedPlay) {
+            const QString tgtZone = link.param(QStringLiteral("TgtZone")).trimmed();
+            if (tgtZone != QLatin1String("Graveyard") && tgtZone != QLatin1String("Exile")) {
+                return QStringLiteral("this Play targets a zone that stays resolved by hand");
+            }
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
+                return QStringLiteral("this Play needs a target card; resolve it by hand");
+            }
+        }
         // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
         const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
         // REMEMBERED-PLAY: a Valid$ without IsRemembered picks from the caster's own ValidZone$ (Baral's Expertise:
@@ -223,10 +297,17 @@ public:
         const bool chosenCard = defined == QLatin1String("ChosenCard");
         const bool stored =
             chosenCard || defined == QLatin1String("Imprinted") || defined == QLatin1String("ExiledWith");
-        if (!playSelf && !zonePool && !stored && (!ctx.remembered || !ctx.remembered->produced)) {
+        // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
+        if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
+            return planNoted(link, ctx, out);
+        }
+        if (!playSelf && !zonePool && !stored && !targetedPlay && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+        // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost by hand; a copy is always free.
+        const bool payCost =
+            !copyCard && link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True");
         const bool hasValid = link.has(QStringLiteral("Valid"));
         const rules::ValidSelector validSel =
             hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true) : rules::ValidSelector{};
@@ -253,6 +334,7 @@ public:
         QList<Candidate> candidates;
         QList<Server_Card *> sources;
         std::optional<int> xValue;
+        bool exiledWithPool = false;
         if (playSelf) {
             if (!ctx.sourcePermanent) {
                 return QStringLiteral("the card to cast is no longer there; resolve it by hand");
@@ -289,6 +371,38 @@ public:
                                  << QString::fromLatin1(ZoneNames::HAND);
                 }
             }
+        } else if (targetedPlay) {
+            allowedZones = targetZonesFor(link);
+            for (const EffectTarget &each : ctx.targets) {
+                if (each.card && each.card->getZone() && allowedZones.contains(each.card->getZone()->getName())) {
+                    sources.append(each.card);
+                }
+            }
+        } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource")) &&
+                   (link.param(QStringLiteral("Valid")).contains(QLatin1Char('!')) ||
+                    !QRegularExpression(QStringLiteral("(^|[.+,])ExiledWithSource"))
+                         .match(link.param(QStringLiteral("Valid")))
+                         .hasMatch())) {
+            return QStringLiteral("this Play pool is not automated; resolve it by hand");
+        } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) {
+            // PLAY-EXILED-WITH: the cards the source's exiled-with records name, while they are still in exile.
+            if (allowedZones != QStringList{QString::fromLatin1(ZoneNames::EXILE)}) {
+                return QStringLiteral("this Play pool is not automated; resolve it by hand");
+            }
+            QList<EffectTarget> named;
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("ExiledWith")), ctx,
+                                                  QString::fromLatin1(ZoneNames::EXILE), named);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : named) {
+                if (each.card && each.card->getZone() &&
+                    each.card->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    sources.append(each.card);
+                }
+            }
+            exiledWithPool = true;
         } else if (zonePool) {
             // Only the caster's own zones: Valid$ Card with ValidSA$ ...YouOwn never reaches another player's hand.
             for (const QString &zoneName : allowedZones) {
@@ -332,9 +446,20 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
-            facts.isRemembered = stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
+            facts.rememberedKnown = targetedPlay ? true
+                                    : stored     ? ctx.remembered && ctx.remembered->produced
+                                                 : !zonePool;
+            facts.isRemembered = targetedPlay ? true
+                                 : stored     ? facts.rememberedKnown && ctx.remembered->cards.contains(card)
+                                              : !zonePool;
             facts.xValue = xValue;
+            // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
+            facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
+                                   zone->getName() != QLatin1String(ZoneNames::STACK);
+            if (exiledWithPool) {
+                facts.exiledWithSourceKnown = true;
+                facts.exiledWithSource = true;
+            }
             if (hasValid) {
                 const rules::Match m = validSel.matches(facts);
                 if (m == rules::Match::No) {
@@ -382,10 +507,10 @@ public:
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.text = anyNumber ? QStringLiteral("Choose any number of cards to cast without paying their mana costs")
-                        : amount == 1
-                            ? QStringLiteral("Choose a card to cast without paying its mana cost")
-                            : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
+            const QString free = payCost ? QString() : QStringLiteral(" without paying");
+            spec.text = anyNumber     ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
+                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             spec.min = anyNumber ? 0 : amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
@@ -419,7 +544,9 @@ public:
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
             }
-            spec.text = QStringLiteral("Cast %1 without paying its mana cost?").arg(names.join(QStringLiteral(", ")));
+            spec.text = QStringLiteral("Cast %1%2?")
+                            .arg(names.join(QStringLiteral(", ")),
+                                 payCost ? QString() : QStringLiteral(" without paying its mana cost"));
             spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
                             {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
@@ -431,6 +558,8 @@ public:
             }
         }
         const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
+        const bool replaceGraveyard =
+            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
@@ -443,18 +572,21 @@ public:
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
             }
-            // CAST-OTHERS: another player's card is cast only out of their exile; one still in their library is on its
-            // way there through an earlier link (execute() skips it otherwise).
+            // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play);
+            // one still in their library is on its way there through an earlier link (execute() skips it otherwise).
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
-            if (!copyCard && cand.owner != ctx.caster &&
-                !(at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK))) {
+            const bool crossOwnerOk =
+                at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
+                (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
+            if (!copyCard && cand.owner != ctx.caster && !crossOwnerOk) {
                 return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
             }
             if (copyCard) {
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
-                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast));
+                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
+                                                                    replaceGraveyard, targetedPlay));
             }
             // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
             // remembered. A declined or uncastable card is never chosen and stays.
@@ -462,6 +594,29 @@ public:
                 ctx.remembered->cards.removeAll(cand.card);
             }
         }
+        return {};
+    }
+
+    static QString planNoted(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        const QStringList noted = ctx.sourcePermanent ? ctx.sourcePermanent->getNotedCards() : QStringList();
+        const QString validSA = link.param(QStringLiteral("ValidSA"), QStringLiteral("Spell")).trimmed();
+        if (noted.size() != 2 || !ctx.caster || !ctx.library ||
+            link.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True") ||
+            validSA != QLatin1String("Spell")) {
+            return QStringLiteral("the server doesn't know the one noted card; resolve it by hand");
+        }
+        const auto found = ctx.library->find(noted.first());
+        if (!found || found.script->faces[found.face].types.contains(QStringLiteral("Land"))) {
+            return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(noted.first());
+        }
+        if (ctx.tokensPlanned) {
+            if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this resolve would create too many copies; resolve it by hand");
+            }
+            ++*ctx.tokensPlanned;
+        }
+        out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, noted.first(), noted.last()));
         return {};
     }
 
@@ -510,6 +665,25 @@ public:
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(origZone->getCards().size()));
         const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
+        const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();
+        if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
+            // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                    return;
+                }
+            }
+            EffectStatic entry;
+            entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
+            entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
+            entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
+            entry.sourceCard = reinterpret_cast<const Server_Card *>(
+                quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            entry.exiledWith = true;
+            entry.permanent = record.value(QStringLiteral("permanent")).toBool();
+            entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+            game->addEffectStatic(entry);
+        }
     }
 };
 

@@ -124,7 +124,7 @@ const char *kScripts[][2] = {
              "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ "
              "You | LifeAmount$ 2\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
-            "SVar:Odd:Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
+            "SVar:Odd:Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
             "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     // FX-REPL: an Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
     {"pall", "Name:Test Pall\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
@@ -144,6 +144,9 @@ const char *kScripts[][2] = {
     {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
              "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl | "
              "Description$ Prevent all damage to your creatures.\n"},
+    {"muzzle", "Name:Test Muzzle\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+               "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ Mute\n"
+               "SVar:Mute:Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsRemembered\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     // W13: the targeted player owns the effect, a ThisTargetedCard remember, and a ConditionPresent$ gate.
     {"lend", "Name:Test Lend\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | "
@@ -190,11 +193,11 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
         deck.addCard(forge[1], "main");
     }
-    for (const char *name :
-         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
-          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
-          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Pack",    "Test Pack",
-          "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Roam"}) {
+    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter",
+                             "Test Vow",   "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",
+                             "Test Boon",  "Test Gift",  "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",
+                             "Test Mark",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark", "Test Spark",
+                             "Test Spark", "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -404,7 +407,7 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big").supported());
     // Forms the server can't read name themselves.
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCard | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCard"));
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").reasons.contains("param:Effect.ExileOnMoved.Stack"));
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").reasons.contains("targets:none"));
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
@@ -538,6 +541,25 @@ TEST_F(EffectStaticTest, PreventEffectStopsSpellDamageToMyCreaturesUntilUndone)
     ASSERT_EQ(resolve(players[0], bolt3, ges4), Response::RespOk) << refusalOf(ges4).toStdString();
     EXPECT_EQ(mine->getDamage(), 1);
 }
+TEST_F(EffectStaticTest, PreventEffectCoversOnlyTheRememberedCreature)
+{
+    startGame();
+    Server_Card *chosen = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *muzzle = put(players[0], "Test Muzzle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], muzzle, chosen), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], muzzle, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    for (Server_Card *target : {chosen, other}) {
+        Server_Card *bolt = put(players[0], "Test Spark", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], bolt, target), Response::RespOk);
+        GameEventStorage boltGes;
+        ASSERT_EQ(resolve(players[0], bolt, boltGes), Response::RespOk) << refusalOf(boltGes).toStdString();
+    }
+    EXPECT_EQ(chosen->getDamage(), 0);
+    EXPECT_EQ(other->getDamage(), 1);
+}
+
 TEST_F(EffectStaticTest, TwoStaticsBothApplyAndUndoRemovesBoth)
 {
     startGame();
@@ -580,7 +602,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
         {"Pump", "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1"},
         {"Hand", "Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited"},
         {"Up", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal"},
-        {"Bad", "Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
+        {"Bad", "Mode$ Mutates | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal"},
         {"Elsewhere", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | Execute$ Heal"},
         {"NoChain", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Missing"},
         {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},

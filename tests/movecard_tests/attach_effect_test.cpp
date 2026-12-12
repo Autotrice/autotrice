@@ -258,9 +258,10 @@ TEST_F(AttachEffectTest, RegisteredAndSupported)
 
 TEST_F(AttachEffectTest, ManualCasesStayManualWithAReason)
 {
-    // Curses, attach sub-abilities and a zone other than the battlefield are not automated.
+    // IsCurse$ and a zone other than the battlefield are not automated. A plain player target is since
+    // CURSE-ATTACH (aura_enchant_only_test), so it no longer adds attach:player.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Player | IsCurse$ True")),
-              QStringList{QStringLiteral("attach:player")}.mid(0, 1) + QStringList{QStringLiteral("attach:curse")});
+              QStringList{QStringLiteral("attach:curse")});
     // An activated attach is automated since ATT-S3 (equip_effect_test); a sub-ability since ATTACH-NONSPELL.
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature"))
                     .isEmpty());

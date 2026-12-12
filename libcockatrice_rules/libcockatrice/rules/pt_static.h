@@ -18,6 +18,10 @@ struct PtAmount
     int constant = 0;
     bool negate = false;
     std::optional<CountExpr> expr;
+    /// `AddPower$ AffectedX`: the count is read once per affected card, as if that card were the source (its counters,
+    /// colours, mana symbols, and "Self" / "Other" taken from it), with "You" still meaning the static holder's
+    /// controller. The caller evaluates it against a board built with the static's controller and the affected card.
+    bool perAffected = false;
 
     /// The amount, or nullopt when its count can't be known right now.
     [[nodiscard]] std::optional<int> evaluate(const BoardView &board) const
@@ -59,14 +63,40 @@ struct PtStatic
     bool setsPower = false;     ///< Cda / Set: SetPower$ present
     bool setsToughness = false; ///< Cda / Set: SetToughness$ present
     bool defining = false;      ///< CharacteristicDefining$ True, whatever the kind
-    /// Additive / Set: the `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional when the static is
-    /// unconditional).
+    /// Additive / Set / Cda: the `Condition$` / `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional
+    /// when the static is unconditional; a Cda whose gate fails or is Unknown keeps the printed P/T, below).
     StaticCondition condition;
     /// Why an amount can't be used (`svar-missing:X`, `count:CardCounters`, ...), for the coverage report.
     QStringList reasons;
 
     /// @p svars resolves named amounts (`AddPower$ X` with `SVar:X:Count$Valid ...`).
     static PtStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+};
+
+/**
+ * SET-COLOR-STATIC: the layer 5 half of a Continuous line, `SetColor$ Blue & Red | Colorless | All | ChosenColor`
+ * (the affected cards become exactly those colours). A line with `CharacteristicDefining$ True` defines its own card.
+ * Other keys on the line (P/T, keywords, types) belong to their own readers; this one only judges the colour and the
+ * set of affected cards, and the gate (`Condition$`, `IsPresent$`, ...), which it must be able to measure.
+ */
+struct ColorStatic
+{
+    bool present = false;            ///< `SetColor$` on a Continuous line
+    bool defining = false;           ///< `CharacteristicDefining$ True` (applies in all zones unless EffectZone$ Battlefield)
+    bool cdaBattlefieldOnly = false; ///< defining static restricted to `EffectZone$ Battlefield`
+    bool all = false;                ///< `All`: every colour
+    bool chosen = false;             ///< `ChosenColor`: the colour the source chose
+    QStringList colors;   ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
+    ValidSelector affected;
+    StaticCondition condition;
+    QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty();
+    }
+
+    static ColorStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 } // namespace rules

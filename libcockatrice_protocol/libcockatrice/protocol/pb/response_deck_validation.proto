@@ -1,0 +1,11 @@
+syntax = "proto2";
+import "response.proto";
+
+// Attached to a refused Command_DeckSelect (RespContextError) in a prerelease lobby or match game
+// (cockatrice-commander#722): one readable line per problem, naming the cards.
+message Response_DeckValidation {
+    extend Response {
+        optional Response_DeckValidation ext = 1117;
+    }
+    repeated string problems = 1;
+}

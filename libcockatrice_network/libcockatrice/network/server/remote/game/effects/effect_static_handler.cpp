@@ -102,6 +102,12 @@ public:
     }
 
     /// CAST-AFFINITY: the keywords a spell cast through one of those permissions has.
+    /// `Stackable$ False`: no second identical entry is added.
+    void setStackable(bool _stackable)
+    {
+        stackable = _stackable;
+    }
+
     void setCastKeywords(const QStringList &_castKeywords)
     {
         castKeywords = _castKeywords;
@@ -114,7 +120,7 @@ public:
             if (!zone || (!watchedZone.isEmpty() && zone->getName() != watchedZone)) {
                 continue;
             }
-            entry.remembered.append({card, card->getId(), zone->getName()});
+            entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
         }
         QStringList grantKeys;
         QStringList castIds;
@@ -129,8 +135,26 @@ public:
                 }
             }
         }
+        bool deduped = false;
         if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
-            entry.id = game->addEffectStatic(entry);
+            if (!stackable) {
+                // The same effect is the same script from a card of the same name, held by the same controller.
+                const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+                for (const EffectStatic &existing : game->getEffectStatics()) {
+                    const Server_Card *other = serverrules::effectSourceCard(game, existing);
+                    EffectStatic probe = existing;
+                    probe.id = entry.id;
+                    probe.sourcePlayerId = entry.sourcePlayerId;
+                    probe.sourceCardId = entry.sourceCardId;
+                    if (self && other && other->getName() == self->getName() && probe == entry) {
+                        deduped = true; // Stackable$ False: the same effect is already active
+                        break;
+                    }
+                }
+            }
+            if (!deduped) {
+                entry.id = game->addEffectStatic(entry);
+            }
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -140,7 +164,8 @@ public:
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
         undoStep.data.insert(QStringLiteral("svar"), entry.statics.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
-        undoStep.data.insert(QStringLiteral("effectId"), entry.id);
+        undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
+        undoStep.data.insert(QStringLiteral("deduped"), deduped);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
         undoStep.data.insert(QStringLiteral("untilNextTurn"), entry.untilNextTurn);
@@ -177,6 +202,7 @@ private:
                     serverrules::factsOf(*library, card, owner == entry.controllerId, false, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = owner == entry.controllerId;
+                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                 facts.rememberedKnown = true;
                 facts.isRemembered = true;
                 // ExiledWithSource: this effect is tracking the card because it (or an earlier link of the same
@@ -212,6 +238,7 @@ private:
     const rules::CardScriptLibrary *library = nullptr;
     QList<MayPlayGrant> mayPlay;
     QStringList castKeywords;
+    bool stackable = true;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -238,9 +265,27 @@ public:
         if (!spec.supported()) {
             return QStringLiteral("this effect's static ability is applied by hand");
         }
+        // A host-bound effect of an ability whose source already left would end at once: it does nothing (CR 611.2b). A
+        // resolving instant or sorcery has no host to leave, so there it is a plain end-of-turn effect.
+        const bool fromAbility = !ctx.spell || ctx.spell->isOfferedTrigger();
+        if (spec.untilHostLeaves && fromAbility &&
+            (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
+             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            return {};
+        }
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        // A trigger of an earlier Effect (FX-S3) has no source permanent: its offer token is destroyed as it resolves.
+        // The effect it came from names the card whose script holds the lines, so a chained Effect reads that one.
+        if (ctx.spell && ctx.spell->isOfferedTrigger() && rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+            const int parentId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+            for (const EffectStatic &parent : ctx.game->getEffectStatics()) {
+                if (parent.id == parentId) {
+                    source = serverrules::effectSourceCard(ctx.game, parent);
+                }
+            }
+        }
         if (!source || !source->getZone() || !source->getZone()->getPlayer()) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
@@ -267,6 +312,10 @@ public:
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
+        if (spec.untilHostLeaves && fromAbility) {
+            entry.sourceCard = source;
+            entry.hostZoneChanges = source->getZoneChanges();
+        }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;
         for (const QString &name : spec.statics) {
@@ -298,8 +347,12 @@ public:
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
         entry.permanent = spec.permanent && !permissionsOnly;
         entry.untilNextTurn = spec.untilNextTurn && !permissionsOnly;
+        entry.untilEndOfCombat = spec.untilEndOfCombat;
+        entry.oneOff = spec.oneOff;
         if (spec.rememberObjects.isEmpty()) {
-            out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
+            auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);
+            plain->setStackable(spec.stackable);
+            out.effects.append(plain);
             return {};
         }
         if (spec.remembersPlayer) {
@@ -324,6 +377,13 @@ public:
                 }
                 cards.append(target.card);
             }
+        } else if (spec.remembersTriggered) {
+            // The spell the SpellCast trigger was about, while it is still on the stack.
+            Server_Card *spell = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventSpell() : nullptr;
+            if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                return QStringLiteral("the spell this effect remembers is no longer on the stack; apply it by hand");
+            }
+            cards.append(spell);
         } else if (spec.rememberObjects == QLatin1String("Self")) {
             Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
@@ -339,9 +399,11 @@ public:
             cards = ctx.remembered->cards;
         }
         entry.remembers = true;
-        entry.exileOnMoved = !spec.exileOnMoved.isEmpty();
-        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty();
-        const QString moved = entry.exileOnMoved ? spec.exileOnMoved : spec.forgetOnMoved;
+        // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
+        // pruned; the zone-change count keeps a card that came back from counting.
+        entry.exileOnMoved = !spec.exileOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
+        const QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
         QString zone;
         if (moved == QLatin1String("Battlefield")) {
             zone = ZoneNames::TABLE;
@@ -364,7 +426,9 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEffectStatic(entryOf(step));
+        if (!step.data.value(QStringLiteral("deduped")).toBool()) {
+            game->removeEffectStatic(entryOf(step)); // a deduplicated resolve added nothing to take back
+        }
         const QStringList grants =
             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
         for (const QString &key : grants) {

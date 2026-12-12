@@ -132,16 +132,29 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
-        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason("), QStringLiteral("fizzle / illegal-target notice is a rules outcome")},
+        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
+         QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // Refusals of a player command (cast, pay, undo, unearth...). The activate/resolve wrappers and the cast checks
-        // record the unsupported-shape cases; the rest are rules or permission refusals. GAP-LOG-3 hooked the generic ones with reason codes.
-        {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"), QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
-        {QStringLiteral("server_player.cpp|event.set_reason(check.reason.toStdString());"), QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
-        {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"), QStringLiteral("activate result, recorded by activate wrapper")},
-        {QStringLiteral("server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"), QStringLiteral("player declined to pay; not a gap")},
-        {QStringLiteral("server_player.cpp|event.set_reason(\"choose the crew for the Crew cost first (or cancel the activation)\");"), QStringLiteral("Crew cost still unanswered (#427); the player answers or cancels, not a gap")},
-        {QStringLiteral("attach_handler.cpp|notice.set_reason(QStringLiteral(\"fizzled, its target is illegal: %1\").arg(reason).toStdString());"), QStringLiteral("608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
-        {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"), QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
+        // record the unsupported-shape cases; the rest are rules or permission refusals. GAP-LOG-3 hooked the generic
+        // ones with reason codes.
+        {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"),
+         QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
+        {QStringLiteral("server_player.cpp|event.set_reason(check.reason.toStdString());"),
+         QStringLiteral("checkAbility reason, recorded as code by activate wrapper")},
+        {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"),
+         QStringLiteral("activate result, recorded by activate wrapper")},
+        {QStringLiteral(
+             "server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"),
+         QStringLiteral("player declined to pay; not a gap")},
+        {QStringLiteral("server_player.cpp|event.set_reason(\"choose the crew for the Crew cost first (or cancel the "
+                        "activation)\");"),
+         QStringLiteral("Crew cost still unanswered (#427); the player answers or cancels, not a gap")},
+        {QStringLiteral("attach_handler.cpp|notice.set_reason(QStringLiteral(\"fizzled, its target is illegal: "
+                        "%1\").arg(reason).toStdString());"),
+         QStringLiteral(
+             "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
+        {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"),
+         QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
     };
     QStringList bad;
     for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {

@@ -2,7 +2,10 @@
 // resolver's expand step plans the RepeatSubAbility$ chain MaxRepeat$ times in a row, each pass after the last.
 
 #include "../effect_support.h"
+#include "../server_game.h"
+#include "../server_player.h"
 
+#include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 
 namespace effectsupport
@@ -38,6 +41,33 @@ void repeatPasses(const rules::ScriptAbility &link,
     for (int i = 0; i < times && !*halted; ++i) {
         pass(first);
     }
+}
+
+QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
+                                       const QList<Server_Player *> &each,
+                                       const Server_Player *caster,
+                                       bool afterCaster)
+{
+    QList<int> seats = game->getSeatOrder();
+    for (const Server_Player *p : each) {
+        if (!seats.contains(p->getPlayerId())) {
+            seats.append(p->getPlayerId()); // as nextTurn() does for a player without a seat
+        }
+    }
+    if (game->isTurnOrderReversed()) {
+        std::reverse(seats.begin(), seats.end());
+    }
+    const qsizetype from = qMax(seats.indexOf(caster->getPlayerId()) + (afterCaster ? 1 : 0), qsizetype(0));
+    QList<Server_Player *> ordered;
+    for (qsizetype i = 0; i < seats.size(); ++i) {
+        const int id = seats[(from + i) % seats.size()];
+        for (Server_Player *p : each) {
+            if (p->getPlayerId() == id) {
+                ordered.append(p);
+            }
+        }
+    }
+    return ordered;
 }
 
 } // namespace effectsupport

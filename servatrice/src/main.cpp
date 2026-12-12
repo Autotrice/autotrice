@@ -253,6 +253,9 @@ int main(int argc, char *argv[])
 
     auto *server = new Servatrice();
     QObject::connect(server, SIGNAL(destroyed()), &app, SLOT(quit()), Qt::QueuedConnection);
+    QObject::connect(
+        signalhandler, &SignalHandler::sigShutdownRequested, server,
+        [server]() { server->scheduleShutdown(QStringLiteral("Server shutting down"), 0); }, Qt::QueuedConnection);
     int retval = 0;
     if (server->initServer()) {
         std::cerr << "-------------------------" << std::endl;

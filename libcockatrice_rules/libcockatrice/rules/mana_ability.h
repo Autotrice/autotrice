@@ -10,6 +10,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <memory>
 
 /**
  * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
@@ -31,24 +32,41 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
-    bool restricted = false;        ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
-    int lifeCost = 0;               ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
-    int selfDamage = 0;             ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
-    /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names, when
-    /// the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the mana.
+    bool restricted = false; ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
+    int lifeCost = 0;        ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
+    int selfDamage = 0;      ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
+    /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names,
+    /// when the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the
+    /// mana.
     QString riderSvar;
-    StaticCondition condition;      ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
-    bool taps = true;               ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
-    bool sacrificesSelf = false;    ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
+    StaticCondition condition; ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
+    /// Two exclusive `AB$ Mana` / `DB$ Mana` halves (Gemstone Caverns shape): while @c upgradeWhen holds, the ability
+    /// produces what @c upgraded says instead. Null for every other ability.
+    std::shared_ptr<const ManaAbility> upgraded;
+    StaticCondition upgradeWhen;
+    /// `SubAbility$` `DB$ Sacrifice | SacValid$ Self` gated on the cost's counter running out (depletion lands):
+    /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
+    bool sacrificesWhenEmpty = false;
+    bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
+    bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
     /// MANA-SAC: `Sac<1/Valid>` in the cost: the player sacrifices another permanent they control that matches
     /// sacSelector (picked when they tap: Command_TapForMana::sacrifice_card_id). Empty when the cost has none.
     QString sacValid;
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
-    bool exhaust = false;           ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
-    bool hasManaCost = false;       ///< the cost has a mana part (`1 T`): paid from the pool when it is used
-    Cost manaCost;                  ///< that mana part alone (no `T`, no parts), for planPayment
-    QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
+    bool exhaust = false;   ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
+    /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from
+    /// 1 to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
+    /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
+    /// number (`2`, or `2` then a letter) names X.
+    QString xCounter;
+    /// `SubCounter<N/TYPE>` with a fixed N >= 1 in the cost: the permanent needs N TYPE counters and loses them when
+    /// it is tapped for mana. Empty `counterCostType` when the cost has none.
+    QString counterCostType;
+    int counterCostAmount = 0;
+    bool hasManaCost = false; ///< the cost has a mana part (`1 T`): paid from the pool when it is used
+    Cost manaCost;            ///< that mana part alone (no `T`, no parts), for planPayment
+    QStringList unsupported;  ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)
     /// MANA-S7: `Amount$ X` with a count in the face's SVars. `amount` is then 1 and the server multiplies
     /// (fixed) or picks (choose) `count` mana, read from the board at tap time.
     bool counted = false;
@@ -75,8 +93,8 @@ struct ManaAbility
 /// @p extraTypes are types a static gave the permanent (MANA-S7): a granted basic land type adds its intrinsic ability.
 QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes = {});
 
-/// GRANTED-ABILITIES S2: one `AB$ Mana` line a static grants. @c key is `G:<controllerId>:<grantorCardId>:<SVar>` (stable while the
-/// grant lasts), @c grantor the grantor's face (the line's SVars live there).
+/// GRANTED-ABILITIES S2: one `AB$ Mana` line a static grants. @c key is `G:<controllerId>:<grantorCardId>:<SVar>`
+/// (stable while the grant lasts), @c grantor the grantor's face (the line's SVars live there).
 struct GrantedManaLine
 {
     QString key;
@@ -89,7 +107,8 @@ struct GrantedManaLine
 ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line, const QString &key);
 
 /// The face's abilities as above, then @p granted ones (always last, so printed positions never move).
-QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes, const QList<GrantedManaLine> &granted);
+QList<ManaAbility>
+manaAbilities(const CardFace &face, const QStringList &extraTypes, const QList<GrantedManaLine> &granted);
 
 /// Why ability @p abilityIndex of the face (an `AB$ Mana` or `ManaReflected` line) is not run by the mana path: a
 /// `mana-cost:<part>` naming the cost part it does not pay (`mana-cost:tapXType<1/Creature>`, `mana-cost:X`), else the
@@ -98,36 +117,42 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
 QStringList manaAbilityReasons(const CardFace &face, int abilityIndex);
 
 /// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects. The
-/// grant is plain when it only adds types (no Remove/Set, no condition): `unsupported` lists why it is not.
+/// grant is plain when it only adds types (no Remove): `unsupported` lists why it is not. A grant may be gated
+/// (`condition`); the caller evaluates it.
 struct TypeGrant
 {
     bool present = false; ///< a Continuous static with AddType$
     ValidSelector affected;
-    QStringList types;    ///< each type word added, `AllBasicLandType` expanded
+    QStringList types;       ///< each type word added, `AllBasicLandType` expanded
     bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
     QStringList unsupported;
+
+    /// `RemoveLandTypes$ True` the server runs beside a plain AddType$: not with AddAbility/AddPower/AddToughness,
+    /// whose combination with a type change is not applied end-to-end (those stay manual).
+    [[nodiscard]] static bool removesLandTypesOf(const ScriptAbility &ability);
 
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType);
     }
-    static TypeGrant parse(const ScriptAbility &ability);
+    StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
+    static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 /// A `T:Mode$ TapsForMana` trigger whose effect adds fixed mana (MANA-S7), e.g. "whenever you tap a Swamp for mana,
 /// add an additional {B}". Triggers whose effect is not mana are not listed.
 struct ManaBonus
 {
-    ValidSelector valid;        ///< `ValidCard$`: the permanent tapped
-    bool activatorYou = false;  ///< `Activator$ You`: only when the trigger's controller taps
-    QString fixed;              ///< letters added, already multiplied by Amount$
+    ValidSelector valid;       ///< `ValidCard$`: the permanent tapped
+    bool activatorYou = false; ///< `Activator$ You`: only when the trigger's controller taps
+    QString fixed;             ///< letters added, already multiplied by Amount$
     /// MANA-QW: `DB$ ManaReflected | ReflectProperty$ Produced` (Kinnan, Dictate of Karametra): one more mana of a type
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
-    bool reflectType = false;   ///< `ColorOrType$ Type`: colourless counts (else colours only)
-    QStringList unsupported;    ///< why the server cannot add it
-    int triggerIndex = -1;      ///< index of the T: line in CardFace::triggers
+    bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
+    QStringList unsupported;  ///< why the server cannot add it
+    int triggerIndex = -1;    ///< index of the T: line in CardFace::triggers
 };
 
 QList<ManaBonus> manaBonuses(const CardFace &face);

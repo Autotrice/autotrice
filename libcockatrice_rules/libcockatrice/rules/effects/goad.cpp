@@ -2,8 +2,9 @@
 //
 // "Goad target creature" (CR 701.15): until the goader's next turn the creature attacks each combat if able and
 // attacks a player other than the goader if able. One targeted creature, or the permanents a Defined$ form names
-// (defined_spec.h: Self, Targeted, Remembered, ChosenCard, Imprinted, Valid <selector>...); the default duration only
-// (Duration$ Permanent / AsLongAsInPlay and the like stay manual).
+// (defined_spec.h: Self, Targeted, Remembered, ChosenCard, Imprinted, Valid <selector>...); the default duration, or
+// Duration$ Permanent (the goad lasts while the permanent stays on the battlefield). AsLongAsInPlay,
+// AsLongAsControl and the like stay manual.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -19,8 +20,14 @@ QStringList checkGoad(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
     ScriptAbility rest = ability;
-    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
+    rest.params.removeIf([](const QPair<QString, QString> &pair) {
+        return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Duration");
+    });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.has(QStringLiteral("Duration")) &&
+        ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
+        reasons.append(QStringLiteral("param:Goad.Duration"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:Goad.defined"));

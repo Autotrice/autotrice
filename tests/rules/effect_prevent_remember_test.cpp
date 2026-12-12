@@ -1,0 +1,44 @@
+/** @file effect_prevent_remember_test.cpp
+ *  @brief `DB$ Effect` whose damage prevention line names the remembered cards. Made-up lines.
+ *  @ingroup Tests
+ */
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+
+using namespace rules;
+
+namespace
+{
+const QMap<QString, QString> kSvars{
+    {"By", "Event$ DamageDone | Prevent$ True | IsCombat$ True | ValidSource$ Card.IsRemembered"},
+    {"To", "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.IsRemembered+YouCtrl"},
+    {"Mixed", "Event$ DamageDone | Prevent$ True | ValidTarget$ You,Card.IsRemembered"},
+    {"Who", "Event$ DamageDone | Prevent$ True | ValidTarget$ Player.IsRemembered"},
+    {"Stuck", "Event$ Untap | Layer$ CantHappen | ValidCard$ Card.IsRemembered"},
+};
+
+EffectStaticSpec parse(const QString &replacement, const QString &remember = "RememberObjects$ Targeted | ")
+{
+    return EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | ValidTgts$ Creature | " + remember + "ReplacementEffects$ " + replacement),
+        kSvars);
+}
+} // namespace
+
+TEST(EffectPreventRememberTest, RememberedSourceOrTargetIsSupported)
+{
+    EXPECT_EQ(parse("By,To").reasons, QStringList{});
+    const EffectReplacementLine to = effectReplacementLine(kSvars.value("To"));
+    EXPECT_TRUE(to.targetRemembered);
+    EXPECT_FALSE(to.sourceRemembered);
+    EXPECT_EQ(to.line.param("ValidTarget"), QString("Creature.YouCtrl"));
+}
+
+TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
+{
+    for (const char *name : {"Mixed", "Who", "Stuck"}) {
+        EXPECT_TRUE(parse(name).reasons.contains("replacement:remembered")) << name;
+    }
+    EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
+}

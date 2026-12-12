@@ -73,9 +73,9 @@ QString planPumpArm(PlanArmContext &arm,
         }
     }
     // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
-    // power (toughness) as the pump resolves, worked out per card below. Pump only; PumpAll stays manual.
-    const bool doubleAtt = api == QLatin1String("Pump") && link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
-    const bool doubleDef = api == QLatin1String("Pump") && link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
+    // power (toughness) as the pump resolves, worked out per card below (Pump and PumpAll).
+    const bool doubleAtt = link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
+    const bool doubleDef = link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
     if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                                 QStringLiteral("0"))) ||
         (!doubleDef && !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
@@ -119,17 +119,49 @@ QString planPumpArm(PlanArmContext &arm,
     const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
     bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
     proto.sourceName = nameOf(card);
+    bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
         // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
         // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
-        if (duration == QLatin1String("Permanent")) {
+        if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
             proto.permanent = true;
-        } else if (duration == QLatin1String("UntilYourNextTurn")) {
+        } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
+            // W24: lapses at end of turn (not permanent), or sooner when the source leaves the battlefield.
+            if (!sourcePermanent || !handlerContext.game) {
+                return QStringLiteral("this pump lasts only while its source does; apply it by hand");
+            }
+            proto.whileSource = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.whileSourceZoneChanges = sourcePermanent->getZoneChanges();
+            durationOver = !handlerContext.game->buffSourceHolds(proto);
+        } else if (duration == QLatin1String("UntilYourNextTurn") || duration == QLatin1String("UntilYourNextUpkeep")) {
+            // UntilYourNextUpkeep ends at the untap step, which only precedes the upkeep (no priority between).
             if (!caster) {
                 return QStringLiteral("nobody controls this pump; apply it by hand");
             }
             proto.untilControllerId = caster->getPlayerId();
+        } else if (duration == QLatin1String("UntilEndOfCombat")) {
+            proto.untilEndOfCombat = true;
+        } else if (duration == QLatin1String("UntilUntaps") || duration == QLatin1String("AsLongAsControl") ||
+                   duration == QLatin1String("AsLongAsInPlay")) {
+            // PUMP-DURATIONS: tied to the source permanent. CR 611.2b: if the condition is already false as the
+            // ability resolves, the effect does nothing.
+            if (!sourcePermanent || !caster || !handlerContext.game) {
+                return QStringLiteral("this pump lasts only while its source does; apply it by hand");
+            }
+            proto.permanent = true;
+            proto.whileSource = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.whileSourceZoneChanges = sourcePermanent->getZoneChanges();
+            proto.whileSourceTapped = duration == QLatin1String("UntilUntaps");
+            if (duration == QLatin1String("AsLongAsControl")) {
+                proto.whileSourceController = caster->getPlayerId();
+            }
+            durationOver = !handlerContext.game->buffSourceHolds(proto);
+            if (durationOver) {
+                // Said out loud: a tap cost paid late by hand would otherwise look like a lost pump.
+                arm.skippedWarnings.append(
+                    QStringLiteral("Pump: %1 no longer meets the duration, so nothing is given").arg(proto.sourceName));
+            }
         }
     }
     // PUMP-TAIL: `AtEOT$` exiles, sacrifices or destroys the pumped permanents at the beginning of the next end step.
@@ -146,6 +178,34 @@ QString planPumpArm(PlanArmContext &arm,
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
         }
     }
+    // PUMP-PERPETUAL: the buff is tied to the card object, so PumpZone$ may name cards off the battlefield.
+    const bool perpetual = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Perpetual");
+    QStringList pumpZones;
+    for (const QString &name : link.param(QStringLiteral("PumpZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = name.trimmed();
+        if (zone == QLatin1String("Battlefield")) {
+            pumpZones.append(QLatin1String(ZoneNames::TABLE));
+        } else if (perpetual && zone == QLatin1String("Hand")) {
+            pumpZones.append(QLatin1String(ZoneNames::HAND));
+        } else if (perpetual && zone == QLatin1String("Graveyard")) {
+            pumpZones.append(QLatin1String(ZoneNames::GRAVE));
+        } else if (perpetual && zone == QLatin1String("Exile")) {
+            pumpZones.append(QLatin1String(ZoneNames::EXILE));
+        } else {
+            return QStringLiteral("this pump works in a zone the server does not pump; apply it by hand");
+        }
+    }
+    if (pumpZones.isEmpty()) {
+        pumpZones.append(QLatin1String(ZoneNames::TABLE));
+    }
+    // Points the buff at @p subject, held by @p holder.
+    auto aim = [&](Server_Card *subject, Server_Player *holder) {
+        proto.targetPlayerId = holder->getPlayerId();
+        const Server_CardZone *zone = subject->getZone();
+        const bool offTable = perpetual && zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
+        proto.targetCardId = offTable ? EndOfTurnBuff::kOffBattlefield : subject->getId();
+        proto.perpetualCard = perpetual ? subject : nullptr;
+    };
     Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
@@ -174,13 +234,35 @@ QString planPumpArm(PlanArmContext &arm,
             }
             hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
         }
-        if (hasBuff) {
+        if (hasBuff && !durationOver) {
             step.buffs.append(proto);
         }
         if (noUntap) {
             step.noUntap.append({proto.targetPlayerId, proto.targetCardId});
         }
     };
+    const bool readsTokens =
+        api == QLatin1String("PumpAll")
+            ? link.param(QStringLiteral("ValidCards")).endsWith(QLatin1String(".IsRemembered"))
+            : !targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
+    if (readsTokens && !arm.remembered.pendingTokenGroups.isEmpty()) {
+        // W16-REMEMBER-TOKENS: the tokens don't exist yet, so each group gets a step with a template buff that the
+        // execution copies onto every token the group made.
+        if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef) {
+            return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
+        }
+        if (hasBuff && !durationOver) {
+            for (int group : arm.remembered.pendingTokenGroups) {
+                Step grant{Step::Pump, {}, 0};
+                grant.tokenGroup = group;
+                grant.buffs.append(proto);
+                steps.append(grant);
+            }
+        }
+        ++supportedEffects;
+        outcome = ArmOutcome::Continue;
+        return {};
+    }
     if (api == QLatin1String("Pump") && !targeted && rules::isPlayerProtectionPump(link)) {
         // PLAYER-PROTECTION: `Defined$ You | KW$ Protection from everything`. The buff sits on the player (card id -1)
         // until the duration ends; damage to that player is prevented (effectPreventsDamage).
@@ -203,15 +285,29 @@ QString planPumpArm(PlanArmContext &arm,
             arm.skippedWarnings.append(
                 QStringLiteral("Hexproof or Shroud for the player part of %1").arg(definedSpec.form));
         }
-        if (const QString reason = definedresolver::resolveCards(
-                definedSpec, handlerContext,
-                ZoneNames::TABLE, subjects);
-            !reason.isEmpty()) {
-            return reason;
+        // A card is in one zone: the value is read in each pumped zone, and fails only if it fails in all of them.
+        QString failure;
+        bool resolved = false;
+        for (const QString &zoneName : pumpZones) {
+            QList<EffectTarget> found;
+            const QString reason = definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
+            if (!reason.isEmpty()) {
+                failure = reason;
+                continue;
+            }
+            resolved = true;
+            for (const EffectTarget &each : found) {
+                if (std::none_of(subjects.cbegin(), subjects.cend(),
+                                 [&](const EffectTarget &have) { return have.card == each.card; })) {
+                    subjects.append(each);
+                }
+            }
+        }
+        if (!resolved) {
+            return failure;
         }
         for (const EffectTarget &each : subjects) {
-            proto.targetPlayerId = each.controller->getPlayerId();
-            proto.targetCardId = each.card->getId();
+            aim(each.card, each.controller);
             addSubject();
         }
     } else if (api == QLatin1String("Pump")) {
@@ -222,27 +318,34 @@ QString planPumpArm(PlanArmContext &arm,
             if (!each.card || !each.controller) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            proto.targetPlayerId = each.controller->getPlayerId();
-            proto.targetCardId = each.card->getId();
+            aim(each.card, each.controller);
             addSubject();
         }
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         for (Server_Player *p : players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::Match m = selector.matches(
-                    factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent,
-                        sourcePermanent && sourcePermanent->getParentCard() == permanent));
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                        .arg(nameOf(permanent), valid);
-                }
-                if (m == rules::Match::Yes) {
-                    proto.targetPlayerId = p->getPlayerId();
-                    proto.targetCardId = permanent->getId();
-                    addSubject();
+            for (const QString &zoneName : pumpZones) {
+                Server_CardZone *zone = p->getZones().value(zoneName);
+                for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts =
+                        factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
+                                sourcePermanent && sourcePermanent->getParentCard() == each);
+                    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+                        facts.ownerKnown = true; // a hand, graveyard or exile card is in its owner's zone
+                        facts.youOwn = p == caster;
+                    }
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        // A card in a hand is hidden information: the message doesn't name it.
+                        const QString who =
+                            zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("a card") : nameOf(each);
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(who, valid);
+                    }
+                    if (m == rules::Match::Yes) {
+                        aim(each, p);
+                        addSubject();
+                    }
                 }
             }
         }

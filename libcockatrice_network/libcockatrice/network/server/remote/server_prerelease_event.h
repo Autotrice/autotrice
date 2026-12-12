@@ -1,0 +1,152 @@
+/** @file server_prerelease_event.h
+ *  @brief A prerelease event run from a lobby game: Swiss rounds, one match game per table (cockatrice-commander#720).
+ *  @ingroup Server
+ */
+#ifndef SERVER_PRERELEASE_EVENT_H
+#define SERVER_PRERELEASE_EVENT_H
+
+#include "game/server_game_lifecycle_strategy.h"
+#include "game/server_match_game_factory.h"
+#include "game/server_match_result_strategy.h"
+#include "server_swiss.h"
+
+#include <QList>
+#include <QMutex>
+#include <QSharedPointer>
+#include <QString>
+#include <libcockatrice/protocol/pb/event_prerelease.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+
+class Server_Room;
+namespace google::protobuf
+{
+class Message;
+}
+
+/** The event lobby never starts as a game: players wait in it between rounds. */
+class Server_PrereleaseLobbyLifecycle : public Server_GameLifecycleStrategy
+{
+public:
+    StartAction onGameStarting(Server_Game *) override
+    {
+        return StartAction::Handled;
+    }
+};
+
+/**
+ * One prerelease event, owned by its room and keyed by the lobby game's id. The host pairs each round with
+ * Command_PrereleaseNextRound: round 1 registers everyone seated in the lobby, later rounds drop players who left it.
+ * Every non-bye table becomes a 2-player match game (20 life, no commander rules, card automation when the server has
+ * card scripts) that only the two paired players may sit in. Pairings and standings go to the lobby as game events.
+ */
+class Server_PrereleaseEvent : public Server_MatchGameFactory, public QEnableSharedFromThis<Server_PrereleaseEvent>
+{
+public:
+    /// A lobby holds at most this many players.
+    static constexpr int kMaxPlayers = 128;
+
+    Server_PrereleaseEvent(Server_Room *room, int lobbyGameId, const QString &hostName);
+
+    int getLobbyGameId() const
+    {
+        return lobbyGameId;
+    }
+    const QString &getHostName() const
+    {
+        return hostName;
+    }
+    Server_Room *getRoom() const
+    {
+        return room;
+    }
+
+    /** Pairs the next round for @p requester (must be the host) and creates its match games. Takes no lock the
+     *  caller may hold except Server::roomsLock (read). */
+    Response::ResponseCode startNextRound(const QString &requester);
+
+    /** Records a finished match of the current round; sends the standings once the round's last result is in. */
+    bool reportResult(const swiss::MatchResult &result);
+    /** Replaces a recorded result of the current round and sends the standings again. */
+    bool correctResult(const swiss::MatchResult &result);
+    /** Host command: records or corrects @p table (1-based) of the current @p round and sends the standings. */
+    Response::ResponseCode
+    setResult(const QString &requester, int round, int table, int winsA, int winsB, int draws, bool agreedDraw);
+
+    /** The match game of @p table (1-based) in @p round, or -1. */
+    int matchGameId(int round, int table) const;
+    int roundNumber() const;
+    /** The pairings and standings last sent to the lobby, for a player who joins or reconnects after the event
+     *  started; false before round 1. Takes only a leaf lock, so it's safe under the lobby's game mutex. */
+    bool lastSent(Event_PrereleasePairings &pairings, Event_PrereleaseStandings &standings) const;
+    bool finished() const;
+    QList<swiss::Standing> standings() const;
+    /** Test hook: a deterministic shuffle. */
+    void setRandom(swiss::RandBelow randBelow);
+
+    // Server_MatchGameFactory
+    Server_Game *createMatchGame(const GameConfig &config, int &outGameId) override;
+    Server_AbstractUserInterface *getUserInterface(const QString &playerName) override;
+    void addGameToRoom(Server_Game *game) override;
+
+private:
+    Server_Room *room;
+    const int lobbyGameId;
+    const QString hostName;
+    swiss::Event event;
+    swiss::RandBelow randBelow;
+    QList<QList<int>> roundGameIds; ///< per round, the match game id of each table (-1 for a bye)
+    mutable QMutex mutex;
+    mutable QMutex sentMutex; ///< guards the three below only; never held while taking another lock
+    mutable Event_PrereleasePairings sentPairings;
+    mutable Event_PrereleaseStandings sentStandings;
+    mutable bool hasSent = false;
+
+    /** The lobby's seated players and its config template; false when the lobby is gone. */
+    bool readLobby(QStringList &players, GameConfig &matchConfig) const;
+    void sendToLobby(const ::google::protobuf::Message &gameEvent) const;
+    void sendPairings() const;
+    void sendStandings() const;
+};
+
+/**
+ * The result keeper of one prerelease match game (cockatrice-commander#721): counts game wins, and the match is over
+ * at 2 wins, after 3 games (the leader wins, level is a draw), or on an agreed draw. The result goes to the event
+ * through a queued call on the room, since a game ends inside a game command with the room's game locks held.
+ */
+class Server_PrereleaseMatchResult : public Server_MatchResultStrategy
+{
+public:
+    static constexpr int kWinsNeeded = 2;
+    static constexpr int kMaxGames = 3;
+
+    Server_PrereleaseMatchResult(QWeakPointer<Server_PrereleaseEvent> event,
+                                 const QString &playerA,
+                                 const QString &playerB);
+
+    bool onGameFinished(Server_Game *game, int playing, Server_AbstractPlayer *lastPlayer) override;
+    /** Ends the match as an agreed draw (game mutex held). */
+    void agreeDraw(Server_Game *game);
+    bool isDecided() const
+    {
+        return decided;
+    }
+    swiss::MatchResult result() const
+    {
+        return {playerA, playerB, winsA, winsB, draws, agreed};
+    }
+
+private:
+    QWeakPointer<Server_PrereleaseEvent> event;
+    const QString playerA;
+    const QString playerB;
+    int winsA = 0;
+    int winsB = 0;
+    int draws = 0;
+    bool decided = false;
+    bool agreed = false;
+
+    void sendScore(Server_Game *game) const;
+    void deliver() const;
+};
+
+#endif

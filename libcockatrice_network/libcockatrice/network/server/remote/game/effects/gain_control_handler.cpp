@@ -22,8 +22,13 @@
 // GainControlVariant reads and resolves identically (rules::ControlSpec tells the two apis apart only to keep the
 // one the script was written with); cards use it for a NewController$ other than You.
 //
+// GAINCONTROL-DIRECTION: `AllValid$ | ChangeController$ NextPlayerInChosenDirection` (after a ChooseDirection link)
+// hands every matching permanent to the previous player in that direction, for good (planAll).
+//
+// GAINCONTROL-OWNER: `AllValid$ | ChangeController$ CardOwner` gives every matching permanent back to its owner.
+//
 // Generic over every card: it reads the script's GainControl link and never a card name. Anything the spec does not
-// model (player targets, Defined$ cards, other durations, exchanges, control statics) stays manual.
+// model (other player-target shapes, other durations, exchanges, control statics) stays manual.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -35,20 +40,25 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "gain_control_duration.h"
+#include "server_response_containers.h"
 
+#include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/control_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <algorithm>
 #include <optional>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::findOwner;
 using effectsupport::moveCards;
 
 namespace
@@ -65,6 +75,12 @@ struct ReturnEntry
     int returnTo = -1; ///< whom it goes back to
     /// True: due back when the turn ends. False: due back when the source ends the effect (below).
     bool untilEndOfTurn = true;
+    /// GAINCONTROL-NEXTTURN, for untilEndOfTurn == true: the turn hook runs as a turn changes, with the incoming player
+    /// active. The entry is armed when this player's next turn begins (a turn number past `afterTurn`, so the turn the
+    /// effect began in does not count) and due back at the following change, the end of that turn. -1: any turn end.
+    int endTurnPlayer = -1;
+    int afterTurn = 0;
+    bool armed = false;
     // GAINCONTROL-DURATION, for untilEndOfTurn == false. The source is compared by address only (never dereferenced
     // unless a live battlefield lists that address) and told apart from a new object by its zone-change count.
     quintptr source = 0;
@@ -85,6 +101,9 @@ QVariantMap entryToMap(const ReturnEntry &e)
                        {QStringLiteral("card"), e.cardId},
                        {QStringLiteral("to"), e.returnTo},
                        {QStringLiteral("eot"), e.untilEndOfTurn},
+                       {QStringLiteral("etp"), e.endTurnPlayer},
+                       {QStringLiteral("aft"), e.afterTurn},
+                       {QStringLiteral("arm"), e.armed},
                        {QStringLiteral("src"), static_cast<qulonglong>(e.source)},
                        {QStringLiteral("srcZc"), e.sourceZoneChanges},
                        {QStringLiteral("srcCtl"), e.sourceController},
@@ -102,6 +121,9 @@ ReturnEntry mapToEntry(const QVariantMap &m)
     e.cardId = m.value(QStringLiteral("card")).toInt();
     e.returnTo = m.value(QStringLiteral("to")).toInt();
     e.untilEndOfTurn = m.value(QStringLiteral("eot"), true).toBool();
+    e.endTurnPlayer = m.value(QStringLiteral("etp"), -1).toInt();
+    e.afterTurn = m.value(QStringLiteral("aft")).toInt();
+    e.armed = m.value(QStringLiteral("arm")).toBool();
     e.source = static_cast<quintptr>(m.value(QStringLiteral("src")).toULongLong());
     e.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
     e.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
@@ -154,10 +176,17 @@ int takeReturn(Server_Game *game, int holderId, int cardId)
 }
 
 /// Whether the card has an entry, and whether that entry is an until-source one.
-bool hasEntry(const Server_Game *game, int holderId, int cardId, bool *whileSource = nullptr)
+bool hasEntry(const Server_Game *game,
+              int holderId,
+              int cardId,
+              bool *whileSource = nullptr,
+              bool *turnBound = nullptr)
 {
     for (const ReturnEntry &e : loadReturns(game)) {
         if (e.holderId == holderId && e.cardId == cardId) {
+            if (turnBound) {
+                *turnBound = e.endTurnPlayer >= 0;
+            }
             if (whileSource) {
                 *whileSource = !e.untilEndOfTurn;
             }
@@ -214,6 +243,81 @@ Server_CardZone *tableOf(Server_Player *player)
     return player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
 }
 
+/// The permanent at @p address on a live battlefield, and whose it is (a stored address is never read on its own).
+Server_Card *onBattlefield(const Server_Game *game, quintptr address, Server_Player **controller = nullptr)
+{
+    for (const int playerId : game->getPlayers().keys()) {
+        Server_Player *player = findLivePlayer(const_cast<Server_Game *>(game), playerId);
+        Server_CardZone *zone = tableOf(player);
+        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            if (reinterpret_cast<quintptr>(card) == address) {
+                if (controller) {
+                    *controller = player;
+                }
+                return card;
+            }
+        }
+    }
+    return nullptr;
+}
+
+/// Attaches @p childAddress to @p hostAddress, or detaches it when @p attach is false.
+void setAttached(Server_Game *game, GameEventStorage &ges, quintptr childAddress, quintptr hostAddress, bool attach)
+{
+    Server_Player *childController = nullptr;
+    Server_Player *hostController = nullptr;
+    Server_Card *child = onBattlefield(game, childAddress, &childController);
+    const Server_Card *host = onBattlefield(game, hostAddress, &hostController);
+    if (!child || !host) {
+        return;
+    }
+    if (!attach) {
+        if (child->getParentCard() == host) {
+            childController->unattachCard(ges, child);
+        }
+        return;
+    }
+    Command_AttachCard cmd;
+    cmd.set_start_zone(ZoneNames::TABLE);
+    cmd.set_card_id(child->getId());
+    cmd.set_target_player_id(hostController->getPlayerId());
+    cmd.set_target_zone(ZoneNames::TABLE);
+    cmd.set_target_card_id(host->getId());
+    ResponseContainer rc(0);
+    childController->cmdAttachCard(cmd, rc, ges);
+}
+
+/// GAINCONTROL-DIRECTION: an attached Aura or Equipment cannot be moved between battlefields while attached, yet it
+/// stays attached when its controller changes (CR 303.4, 301.5). One of these detaches it before the control moves and
+/// a second puts it back after; each records the opposite as its undo.
+class ReattachEffect : public PlannedEffect
+{
+public:
+    ReattachEffect(Server_Game *_game, Server_Card *child, Server_Card *host, bool _attach)
+        : game(_game), childAddress(reinterpret_cast<quintptr>(child)),
+          hostAddress(reinterpret_cast<quintptr>(host)), attach(_attach)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        setAttached(game, ges, childAddress, hostAddress, attach);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.data.insert(QStringLiteral("child"), static_cast<qulonglong>(childAddress));
+        step.data.insert(QStringLiteral("host"), static_cast<qulonglong>(hostAddress));
+        step.data.insert(QStringLiteral("attached"), attach);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    quintptr childAddress;
+    quintptr hostAddress;
+    bool attach;
+};
+
 /// Moves @p card from @p holder's battlefield to @p to's. Returns whether it arrived (its id changed on the way).
 bool giveCard(GameEventStorage &ges, Server_Player *holder, Server_Player *to, Server_Card *card)
 {
@@ -224,6 +328,33 @@ bool giveCard(GameEventStorage &ges, Server_Player *holder, Server_Player *to, S
     }
     moveCards(ges, holder, from, {card}, target, 0);
     return target->getCards().contains(card);
+}
+
+/// Like giveCard, but temporarily detaches @p card from any host/children across the zone move and reattaches them.
+bool giveCardPreservingAttachments(Server_Game &game,
+                                   GameEventStorage &ges,
+                                   Server_Player *holder,
+                                   Server_Player *to,
+                                   Server_Card *card)
+{
+    Server_Card *host = card->getParentCard();
+    const QList<Server_Card *> children = card->getAttachedCards();
+    for (Server_Card *child : children) {
+        setAttached(&game, ges, reinterpret_cast<quintptr>(child), reinterpret_cast<quintptr>(card), false);
+    }
+    if (host) {
+        setAttached(&game, ges, reinterpret_cast<quintptr>(card), reinterpret_cast<quintptr>(host), false);
+    }
+    const bool moved = giveCard(ges, holder, to, card);
+    if (host && onBattlefield(&game, reinterpret_cast<quintptr>(host))) {
+        setAttached(&game, ges, reinterpret_cast<quintptr>(card), reinterpret_cast<quintptr>(host), true);
+    }
+    for (Server_Card *child : children) {
+        if (onBattlefield(&game, reinterpret_cast<quintptr>(child))) {
+            setAttached(&game, ges, reinterpret_cast<quintptr>(child), reinterpret_cast<quintptr>(card), true);
+        }
+    }
+    return moved;
 }
 
 class GainControlEffect : public PlannedEffect
@@ -269,6 +400,8 @@ public:
         step.cardId = card->getId();
         step.data.insert(QStringLiteral("from"), holderId);
         step.data.insert(QStringLiteral("moved"), moves);
+        step.data.insert(QStringLiteral("reattached"), reattached);
+        step.data.insert(QStringLiteral("reattachedChildren"), reattachedChildren);
         step.data.insert(QStringLiteral("dueBack"), dueBack);
         if (prior && !prior->untilEndOfTurn) {
             // An until-source effect this one replaced (a later permanent gain wins, CR 613.7): undo puts it back.
@@ -281,7 +414,12 @@ public:
         }
         if (untilEndOfTurn) {
             if (moves) {
-                addReturn(game, {takerId, card->getId(), dueBack >= 0 ? dueBack : holderId});
+                ReturnEntry back{takerId, card->getId(), dueBack >= 0 ? dueBack : holderId};
+                if (endsAtPlayerTurn >= 0) {
+                    back.endTurnPlayer = endsAtPlayerTurn;
+                    back.afterTurn = game->getTurnNumber();
+                }
+                addReturn(game, back);
             }
             if (!keywords.isEmpty()) {
                 EndOfTurnBuff buff;
@@ -333,12 +471,29 @@ public:
         bool endOnControlChange = false;
         bool endOnUntap = false;
     };
+    /// The card is detached around the move and attached again after it (ReattachEffect).
+    void setReattached()
+    {
+        reattached = true;
+    }
+    void addReattachedChild(quintptr childAddress)
+    {
+        reattachedChildren.append(static_cast<qulonglong>(childAddress));
+    }
+    /// GAINCONTROL-NEXTTURN: due back at the end of @p playerId's next turn rather than this turn.
+    void setEndsAtTurnOf(int playerId)
+    {
+        endsAtPlayerTurn = playerId;
+    }
     void setWhileSource(const WhileSource &value)
     {
         whileSource = value;
     }
 
 private:
+    bool reattached = false;
+    QVariantList reattachedChildren;
+    int endsAtPlayerTurn = -1;
     std::optional<WhileSource> whileSource;
     Server_Game *game;
     Server_Player *taker;
@@ -437,6 +592,90 @@ public:
         return {};
     }
 
+    /// GAINCONTROL-DIRECTION: every matching permanent goes to the player whose next player (in the chosen direction)
+    /// controls it. GAINCONTROL-OWNER: it goes to its owner. All of them are picked from the board as it is now, so
+    /// the changes happen as one. Seats go left in player id order (the unreversed turn order).
+    QString planAll(const rules::ControlSpec &spec, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (!ctx.library || !ctx.caster) {
+            return QStringLiteral("this change of control is done by hand");
+        }
+        if (!spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
+            return QStringLiteral("no direction was chosen here; change control by hand");
+        }
+        QList<Server_Player *> seats = ctx.players;
+        std::sort(seats.begin(), seats.end(),
+                  [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
+        const int towardTaker = !spec.toOwner && *ctx.remembered->chosenRight ? 1 : int(seats.size()) - 1;
+        const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
+        QList<std::shared_ptr<PlannedEffect>> detach, gain, attach;
+        QSet<const Server_Card *> moving;
+        QList<std::shared_ptr<GainControlEffect>> changes;
+        QList<const Server_Card *> changed;
+        for (int i = 0; i < seats.size() && seats.size() > 1; ++i) {
+            Server_Player *holder = seats[i];
+            Server_CardZone *table = tableOf(holder);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card->isOfferedTrigger() || !serverrules::exists(card) || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    continue;
+                }
+                const Server_Card *source = ctx.sourcePermanent;
+                const bool attachedTo = source && source->getParentCard() == card;
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster,
+                                                                    card == source, attachedTo, source);
+                const rules::Match match = spec.allSelector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; change control by hand")
+                        .arg(nameOf(card), spec.allValid);
+                }
+                if (match != rules::Match::Yes) {
+                    continue;
+                }
+                Server_Player *taker = seats[(i + towardTaker) % seats.size()];
+                if (spec.toOwner) {
+                    // findOwner also objects to attachments, which are handled below, so only the player is read.
+                    findOwner(ctx.game, card, holder, taker);
+                    if (!taker || taker->getConceded()) {
+                        return QStringLiteral("the owner of %1 is not in the game; change control by hand")
+                            .arg(nameOf(card));
+                    }
+                    if (taker == holder) {
+                        continue;
+                    }
+                }
+                auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, false, false,
+                                                                  QStringList(), sourceName);
+                moving.insert(card);
+                changes.append(effect);
+                changed.append(card);
+            }
+        }
+        // Whatever is attached to or by a moving permanent stays attached (the move itself would unattach it).
+        for (Server_Player *seat : seats) {
+            Server_CardZone *table = tableOf(seat);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                Server_Card *host = card->getParentCard();
+                if (host && (moving.contains(card) || moving.contains(host))) {
+                    detach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, false));
+                    attach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, true));
+                }
+            }
+        }
+        for (int i = 0; i < changes.size(); ++i) {
+            if (changed[i]->getParentCard()) {
+                changes[i]->setReattached();
+            }
+            for (Server_Card *child : changed[i]->getAttachedCards()) {
+                changes[i]->addReattachedChild(reinterpret_cast<quintptr>(child));
+            }
+            gain.append(changes[i]);
+        }
+        for (const auto &effect : detach + gain + attach) {
+            out.effects.append(effect);
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("ExchangeControl")) {
@@ -452,12 +691,24 @@ public:
             return QStringLiteral("this change of control is done by hand");
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
+        if (!spec.allValid.isEmpty()) {
+            return planAll(spec, ctx, out);
+        }
         QString why;
-        Server_Player *taker = newControllerOf(spec, ctx, why);
+        // PLAYER-TARGET-GAIN: the targeted player is the new controller; the card is the Defined$ one.
+        if (spec.controllerIsTarget && ctx.targets.isEmpty() && spec.targetMin == 0) {
+            return {}; // "up to one" with none chosen
+        }
+        Server_Player *taker =
+            spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr) : newControllerOf(spec, ctx, why);
+        if (spec.controllerIsTarget && (!taker || taker->getConceded())) {
+            return QStringLiteral("this effect needs a player as its target");
+        }
         if (!taker) {
             return why;
         }
-        const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
+        const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;
+        const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn || untilNextTurnEnd;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
         Server_Card *source = ctx.sourcePermanent;
         if (whileSource) {
@@ -482,7 +733,7 @@ public:
             }
         }
         QList<EffectTarget> subjects;
-        if (spec.validTgts.isEmpty()) {
+        if (spec.validTgts.isEmpty() || spec.controllerIsTarget) {
             // TARGETS-NONE-2: Defined$ Self / Targeted / Enchanted / Equipped / Remembered.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
@@ -495,21 +746,25 @@ public:
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         }
-        QList<std::shared_ptr<PlannedEffect>> planned;
+        QList<std::shared_ptr<PlannedEffect>> planned, detach, reattach;
+        QSet<QPair<Server_Card *, Server_Card *>> reattachEdges;
         for (const EffectTarget &subject : subjects) {
             Server_Card *card = subject.card;
             if (!ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; take it by hand").arg(nameOf(card));
             }
-            if (card->getParentCard() || card->isOfferedTrigger()) {
-                return QStringLiteral("%1 is attached to another permanent; take it by hand").arg(nameOf(card));
+            if (card->isOfferedTrigger()) {
+                return QStringLiteral("%1 is waiting for a trigger; take it by hand").arg(nameOf(card));
             }
             // Until-source effects layer (CR 613.7, the newest live one decides); mixing one with a timed effect on the
             // same permanent stays manual.
             bool entryIsWhileSource = false;
+            bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
-                hasEntry(ctx.game, subject.controller->getPlayerId(), card->getId(), &entryIsWhileSource) &&
-                (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource))) {
+                hasEntry(ctx.game, subject.controller->getPlayerId(), card->getId(), &entryIsWhileSource,
+                         &entryTurnBound) &&
+                (entryTurnBound || untilNextTurnEnd ||
+                 (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
             }
@@ -519,6 +774,12 @@ public:
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
                                                               untilEndOfTurn, spec.addKeywords,
                                                               ctx.spell ? ctx.spell->getName() : QString());
+            if (untilNextTurnEnd) {
+                if (!ctx.caster) {
+                    return QStringLiteral("the player whose turn ends this is not known here; change control by hand");
+                }
+                effect->setEndsAtTurnOf(ctx.caster->getPlayerId());
+            }
             if (whileSource) {
                 GainControlEffect::WhileSource duration;
                 duration.source = source;
@@ -529,9 +790,31 @@ public:
                 duration.endOnUntap = spec.untapCondition;
                 effect->setWhileSource(duration);
             }
+            if (subject.controller != taker) {
+                // An attached Aura/Equipment being taken, or whatever is attached to the taken permanent, stays
+                // attached across the move (CR 303.4, 301.5): detach first, attach again afterwards.
+                if (Server_Card *host = card->getParentCard()) {
+                    const QPair<Server_Card *, Server_Card *> edge{card, host};
+                    if (!reattachEdges.contains(edge)) {
+                        reattachEdges.insert(edge);
+                        detach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, false));
+                        reattach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, true));
+                    }
+                    effect->setReattached();
+                }
+                for (Server_Card *child : card->getAttachedCards()) {
+                    const QPair<Server_Card *, Server_Card *> edge{child, card};
+                    if (!reattachEdges.contains(edge)) {
+                        reattachEdges.insert(edge);
+                        detach.append(std::make_shared<ReattachEffect>(ctx.game, child, card, false));
+                        reattach.append(std::make_shared<ReattachEffect>(ctx.game, child, card, true));
+                    }
+                    effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+                }
+            }
             planned.append(effect);
         }
-        for (const auto &effect : planned) {
+        for (const auto &effect : detach + planned + reattach) {
             out.effects.append(effect);
         }
         return {};
@@ -539,6 +822,16 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("child"))) {
+            const Server_Card *child =
+                onBattlefield(game, step.data.value(QStringLiteral("child")).toULongLong());
+            const Server_Card *host = onBattlefield(game, step.data.value(QStringLiteral("host")).toULongLong());
+            if (step.data.value(QStringLiteral("attached")).toBool() &&
+                (!child || !host || child->getParentCard() != host)) {
+                return QStringLiteral("an attachment has changed since the resolve");
+            }
+            return {};
+        }
         Server_Player *taker = findLivePlayer(game, step.playerId);
         const Server_Card *card = tableOf(taker) ? tableOf(taker)->getCard(step.cardId) : nullptr;
         if (!card) {
@@ -548,8 +841,15 @@ public:
             if (!findLivePlayer(game, step.data.value(QStringLiteral("from")).toInt())) {
                 return QStringLiteral("the player %1 was taken from has left the game").arg(nameOf(card));
             }
-            if (card->getParentCard()) {
+            if (card->getParentCard() && !step.data.value(QStringLiteral("reattached")).toBool()) {
                 return QStringLiteral("%1 has been attached since the resolve").arg(nameOf(card));
+            }
+            const QVariantList knownChildren = step.data.value(QStringLiteral("reattachedChildren")).toList();
+            for (const Server_Card *child : card->getAttachedCards()) {
+                const qulonglong childAddr = static_cast<qulonglong>(reinterpret_cast<quintptr>(child));
+                if (!knownChildren.contains(childAddr)) {
+                    return QStringLiteral("another permanent has been attached to %1 since the resolve").arg(nameOf(card));
+                }
             }
         }
         return {};
@@ -557,6 +857,12 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
+        if (step.data.contains(QStringLiteral("child"))) {
+            setAttached(game, ges, step.data.value(QStringLiteral("child")).toULongLong(),
+                        step.data.value(QStringLiteral("host")).toULongLong(),
+                        !step.data.value(QStringLiteral("attached")).toBool());
+            return;
+        }
         Server_Player *taker = findLivePlayer(game, step.playerId);
         Server_Card *card = tableOf(taker)->getCard(step.cardId);
         const QStringList keywords = step.data.value(QStringLiteral("keywords")).toStringList();
@@ -603,13 +909,18 @@ void effecthandlers::returnGainedControl(Server_Game &game)
 {
     QList<ReturnEntry> due;
     QList<ReturnEntry> kept; // until-source entries wait for their source, not the turn
-    for (const ReturnEntry &entry : loadReturns(&game)) {
-        (entry.untilEndOfTurn ? due : kept).append(entry);
+    for (ReturnEntry entry : loadReturns(&game)) {
+        bool turnDue = entry.untilEndOfTurn && (entry.endTurnPlayer < 0 || entry.armed);
+        if (entry.untilEndOfTurn && !turnDue && game.getActivePlayer() == entry.endTurnPlayer &&
+            game.getTurnNumber() > entry.afterTurn) {
+            entry.armed = true; // their next turn has begun: the end of it is the next change
+        }
+        (turnDue ? due : kept).append(entry);
     }
+    saveReturns(&game, kept); // also keeps entries armed above
     if (due.isEmpty()) {
         return;
     }
-    saveReturns(&game, kept);
     if (!game.getAutomateCardEffects()) {
         return;
     }
@@ -623,7 +934,7 @@ void effecthandlers::returnGainedControl(Server_Game &game)
         if (!card || !to || holder == to) {
             continue; // it left, moved again by hand, or nobody is left to give it to
         }
-        if (giveCard(ges, holder, to, card)) {
+        if (giveCardPreservingAttachments(game, ges, holder, to, card)) {
             noteControl(ges, card, entry.returnTo, "returned");
             moved = true;
         }
@@ -707,7 +1018,7 @@ void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventSto
         if (!to || to == holder) {
             continue;
         }
-        if (giveCard(ges, holder, to, card)) {
+        if (giveCardPreservingAttachments(game, ges, holder, to, card)) {
             noteControl(ges, card, dest, "returned");
             if (!live.isEmpty()) {
                 // The newest layer under it takes over from here.

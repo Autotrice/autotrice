@@ -204,9 +204,14 @@ bool FlowSpec::parse(const CardFace &face, const ScriptAbility &line, FlowSpec &
                           QStringLiteral("AmountFromVotes"), QStringLiteral("NextTurnForEachPlayer"),
                           QStringLiteral("RepeatOptionalForEachPlayer"), QStringLiteral("RepeatOptionalMessage"),
                           QStringLiteral("ChooseOrder"), QStringLiteral("RepeatTargeted"),
-                          QStringLiteral("StartingWith"), QStringLiteral("UseImprinted"),
+                          QStringLiteral("UseImprinted"),
                           QStringLiteral("ClearRememberedBeforeLoop"), QStringLiteral("XMax")},
                          line.api, r);
+            const QString first = p(line, "StartingWith");
+            if (!first.isEmpty() && (out.repeatPlayers.isEmpty() ||
+                                     (first != QLatin1String("You") && first != QLatin1String("Opponent")))) {
+                r << QStringLiteral("param:RepeatEach.StartingWith:%1").arg(first);
+            }
             break;
         }
         case Kind::Branch: {

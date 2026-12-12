@@ -8,6 +8,8 @@
 #include <iostream>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/static_condition.h>
 
 using namespace rules;
@@ -140,7 +142,7 @@ TEST(StaticCondition, BothPartsMustHold)
 
 TEST(StaticCondition, NamedConditionIsUnsupportedAndUnknown)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Blessing");
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
     EXPECT_TRUE(c.conditional);
     EXPECT_FALSE(c.isSupported());
     EXPECT_TRUE(c.reasons.contains("param:Condition"));
@@ -284,8 +286,8 @@ TEST(StaticCondition, MissingSVarIsUnmeasurable)
 
 TEST(StaticCondition, UnknownNamedConditionNamesItself)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Blessing");
-    EXPECT_TRUE(c.reasons.contains("condition:Blessing"));
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
+    EXPECT_TRUE(c.reasons.contains("condition:TestNeverSupported"));
 }
 
 TEST(StaticCondition, PlayerTurnAndNotPlayerTurn)
@@ -353,4 +355,39 @@ TEST(StaticCondition, PresentPlayerHandAndSecondPresence)
     EXPECT_EQ(hand.evaluate(hand.measure(board, {})), Match::Yes);
     board.yourHandSize = 1;
     EXPECT_EQ(hand.evaluate(hand.measure(board, {})), Match::No);
+}
+
+TEST(StaticCondition, MonarchAndFatefulHourReadTheBoard)
+{
+    const StaticCondition monarch = parse("Mode$ Continuous | Condition$ Monarch");
+    ASSERT_TRUE(monarch.isSupported());
+    BoardView board;
+    EXPECT_EQ(monarch.evaluate(monarch.measure(board, {})), Match::Unknown);
+    board.youAreMonarch = true;
+    EXPECT_EQ(monarch.evaluate(monarch.measure(board, {})), Match::Yes);
+
+    const StaticCondition fateful = parse("Mode$ Continuous | Condition$ FatefulHour");
+    ASSERT_TRUE(fateful.isSupported());
+    EXPECT_EQ(fateful.evaluate(fateful.measure(board, {})), Match::Unknown);
+    board.yourLife = 5;
+    EXPECT_EQ(fateful.evaluate(fateful.measure(board, {})), Match::Yes);
+    board.yourLife = 6;
+    EXPECT_EQ(fateful.evaluate(fateful.measure(board, {})), Match::No);
+}
+
+TEST(StaticCondition, TypeGrantsAndPtStaticsShareTheGate)
+{
+    const TypeGrant types = TypeGrant::parse(ScriptAbility::parse(
+        QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature")));
+    EXPECT_TRUE(types.supported());
+    EXPECT_EQ(types.condition.named, "PlayerTurn");
+    EXPECT_FALSE(TypeGrant::parse(ScriptAbility::parse(QStringLiteral(
+                                      "Mode$ Continuous | AffectedDefined$ Self | CheckSVar$ X | AddType$ Angel")))
+                     .supported()); // no SVar to measure
+    const PtStatic pt =
+        PtStatic::parse(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | "
+                                                            "IsPresent$ Creature | PresentPlayer$ Opponent")),
+                        {});
+    EXPECT_EQ(pt.kind, PtStatic::Additive);
+    EXPECT_EQ(pt.condition.presentPlayer, "Opponent");
 }

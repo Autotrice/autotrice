@@ -1,0 +1,11 @@
+syntax = "proto2";
+import "response.proto";
+import "serverinfo_account.proto";
+
+message Response_ListAccounts {
+    extend Response {
+        optional Response_ListAccounts ext = 1314;
+    }
+    repeated ServerInfo_Account accounts = 1;
+    optional uint32 total = 2; // accounts matching the search and filter, ignoring paging
+}

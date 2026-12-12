@@ -3,8 +3,10 @@
 
 #include <QList>
 #include <QMap>
+#include <QMutex>
 #include <QObject>
 #include <QReadWriteLock>
+#include <QSharedPointer>
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -31,6 +33,8 @@ class Message;
 } // namespace protobuf
 } // namespace google
 
+class Server_PrereleaseEvent;
+
 class Server_Room : public QObject
 {
     Q_OBJECT
@@ -54,6 +58,9 @@ private:
     QMap<QString, Server_ProtocolHandler *> users;
     QMap<QString, ServerInfo_User_Container> externalUsers;
     QMap<QString, QList<ServerInfo_ChatMessage>> channelChatHistory;
+    /// Prerelease events by lobby game id. Shared so a command in flight keeps its event alive if the lobby closes.
+    QMap<int, QSharedPointer<Server_PrereleaseEvent>> prereleaseEvents;
+    mutable QMutex prereleaseLock; ///< guards prereleaseEvents only; never held while taking another lock
 private slots:
     void broadcastGameListUpdate(const ServerInfo_Game &gameInfo, bool sendToIsl = true);
 
@@ -175,6 +182,16 @@ public:
 
     void addGame(Server_Game *game);
     void removeGame(Server_Game *game);
+
+    /** @brief The connected user @p name in this room, or null. Hold usersLock (read). */
+    Server_ProtocolHandler *getUser(const QString &name) const
+    {
+        return users.value(name);
+    }
+    /** @brief Starts a prerelease event for lobby game @p lobbyGameId hosted by @p hostName. */
+    void addPrereleaseEvent(int lobbyGameId, const QString &hostName);
+    /** @brief The prerelease event run from lobby game @p lobbyGameId, or null. */
+    QSharedPointer<Server_PrereleaseEvent> getPrereleaseEvent(int lobbyGameId) const;
 
     void sendRoomEvent(RoomEvent *event,
                        bool sendToIsl = true,

@@ -25,7 +25,9 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     if (spec.targetPtUnavailable()) {
         reasons.append(QStringLiteral("animate:target-count"));
     }
-    if (spec.hasPower != spec.hasToughness) {
+    // One stat alone leaves the other as it is, read per card as the effect resolves: that needs exactly one
+    // permanent (not AnimateAll, not remembered cards).
+    if (spec.hasPower != spec.hasToughness && (spec.all || spec.defineRemembered)) {
         reasons.append(QStringLiteral("animate:half-pt"));
     }
     reasons.removeDuplicates();

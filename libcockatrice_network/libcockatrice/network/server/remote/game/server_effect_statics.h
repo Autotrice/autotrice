@@ -23,7 +23,7 @@ struct RememberedObject
 {
     const Server_Card *card = nullptr;
     int cardId = -1;
-    QString zone; ///< ZoneNames of the zone it is watched in
+    QString zone;         ///< ZoneNames of the zone it is watched in
     int zoneChanges = -1; ///< DELAYED-TRIGGER: the card's zone-change count when remembered (-1: not recorded)
 };
 
@@ -35,15 +35,16 @@ struct RememberedObject
  */
 struct EffectStatic
 {
-    int controllerId = -1;   ///< who the static's "You" is: the player who resolved the Effect
-    int sourcePlayerId = -1; ///< whose card made it (the spell's owner, or the trigger source's controller)
-    int sourceCardId = -1;   ///< that card, wherever it is now (the graveyard once a spell has resolved)
-    QStringList statics;     ///< the SVars of the source's script that hold the static lines; empty for triggers only
+    int controllerId = -1;    ///< who the static's "You" is: the player who resolved the Effect
+    int sourcePlayerId = -1;  ///< whose card made it (the spell's owner, or the trigger source's controller)
+    int sourceCardId = -1;    ///< that card, wherever it is now (the graveyard once a spell has resolved)
+    QStringList statics;      ///< the SVars of the source's script that hold the static lines; empty for triggers only
     QStringList replacements; ///< FX-REPL: the SVars of the source's script that hold the effect's replacement lines
-    int id = -1;             ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
-    QStringList triggers;    ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
-    bool untilNextTurn = false; ///< DURATIONS: `UntilYourNextTurn`; dropped when its controller's next turn begins
-    bool permanent = false;  ///< FX-S3: an emblem; kept past the end of the turn
+    int id = -1;          ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
+    QStringList triggers; ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
+    bool untilNextTurn = false;    ///< DURATIONS: `UntilYourNextTurn`; dropped when its controller's next turn begins
+    bool permanent = false;        ///< FX-S3: an emblem; kept past the end of the turn
+    bool untilEndOfCombat = false; ///< `UntilEndOfCombat`: see serverrules::expireEndOfCombatEffects
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
@@ -53,31 +54,46 @@ struct EffectStatic
     bool remembersPlayer = false;
     QList<int> rememberedPlayers; ///< FX-S4-PLAYER: the player ids @ref remembersPlayer remembered
     // DELAY-S1: a delayed trigger. Its one trigger is offered once, at the named moment, and the entry then waits for
-    // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless found).
+    // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
+    // found).
     bool delayed = false;
-    bool thisTurn = false;  ///< lapses at the end of the turn it was made in
-    bool armed = true;      ///< false until the end of the turn it was made in (NextTurn$)
-    bool fired = false;     ///< its offer was made; it offers nothing more
+    bool thisTurn = false; ///< lapses at the end of the turn it was made in
+    bool armed = true;     ///< false until the end of the turn it was made in (NextTurn$)
+    bool fired = false;    ///< its offer was made; it offers nothing more
+    bool oneOff = false;   ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
     const Server_Card *sourceCard = nullptr;
-    /// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay`. sourceCard is the host (an object, never dereferenced unless
-    /// found on a battlefield), remembered[0] the exiled card. Returned by exilelinks::returnOrphaned once the host has
-    /// left every battlefield, and dropped when the exiled card leaves exile by any other means.
+    /// `UntilHostLeavesPlayOrEOT`: sourceCard's zone-change count when the effect was made (-1: not tied to its host).
+    /// The effect then ends as soon as that object is no longer on a battlefield, and at end of turn anyway.
+    int hostZoneChanges = -1;
+    /// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay`. sourceCard is the host (an object, never dereferenced
+    /// unless found on a battlefield), remembered[0] the exiled card. Returned by exilelinks::returnOrphaned once the
+    /// host has left every battlefield, and dropped when the exiled card leaves exile by any other means.
     bool exileLink = false;
-    /// EXILED-WITH: a record that sourceCard's ability exiled remembered[0] (`Defined$ ExiledWith`). sourceCardId is the
-    /// host's id then, which tells a host that left and came back (a new object) from the one that exiled the card. Kept
-    /// while the card stays in exile.
+    /// EXILED-WITH: a record that sourceCard's ability exiled remembered[0] (`Defined$ ExiledWith`). sourceCardId is
+    /// the host's id then, which tells a host that left and came back (a new object) from the one that exiled the card.
+    /// Kept while the card stays in exile.
     bool exiledWith = false;
 
     bool operator==(const EffectStatic &o) const
     {
-        return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId &&
-               sourceCardId == o.sourceCardId && statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
+        return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId && sourceCardId == o.sourceCardId &&
+               statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
                permanent == o.permanent && untilNextTurn == o.untilNextTurn;
     }
 };
 
 namespace serverrules
 {
+
+/// Drops the `UntilEndOfCombat` effects when a change from @p fromPhase to @p toPhase ends a combat phase: the game
+/// leaves begin of combat..end of combat, or goes back from end of combat into another combat. Call before anything
+/// of @p toPhase happens, so an effect made as the next combat begins is kept.
+void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
+
+/// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its
+/// source object anywhere, a host-bound effect only while that object stays on a battlefield (under anyone's control),
+/// and any other effect looks the card up by id.
+Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
 
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource
@@ -87,9 +103,10 @@ struct EffectStaticSource
     const rules::CardFace *face = nullptr; ///< its face
     rules::ScriptAbility ability;          ///< the static line, parsed (an effect naming several has one source each)
     QString description;                   ///< "Card name: what it does", for the game state
-    bool remembers = false;                     ///< FX-S4: the static reads `IsRemembered` from @ref remembered
+    bool remembers = false;                ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
-    bool remembersPlayer = false;    ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
+    bool remembersPlayer =
+        false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
 };
 
@@ -99,7 +116,8 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
 /// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property
 /// unanswerable when the effect remembers nothing.
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card);
-/// DELAYED-TRIGGER: marks @p facts for the delayed trigger @p effectId judging a card that just left @p originZone:
+/// DELAYED-TRIGGER: marks @p facts for the effect trigger @p effectId judging a card that just left @p originZone
+/// (empty for an event that moves nothing):
 /// remembered when it is one of the cards the trigger carries and it left the zone it was remembered in, as the same
 /// object (a card that left and came back is new). Leaves @p facts alone for an entry that remembers nothing.
 void markTriggerRemembered(rules::CardFacts &facts,
@@ -134,6 +152,9 @@ struct EffectReplacementSource
     const Server_Card *card = nullptr;     ///< the card whose script holds the lines (not on the battlefield)
     const rules::CardFace *face = nullptr; ///< its face
     QList<rules::ScriptAbility> lines;     ///< the replacement lines, parsed
+    /// Parallel to @ref lines: whether the damage source / damaged card must be one of @ref remembered.
+    QList<QPair<bool, bool>> needsRemembered;
+    QList<const Server_Card *> remembered; ///< the remembered cards still where they were
 };
 
 /// The effects with replacement lines whose controller and source card are still there and whose script still has

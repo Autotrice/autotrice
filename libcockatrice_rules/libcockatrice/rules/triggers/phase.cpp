@@ -22,6 +22,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "Execute",
                                              "TriggerZones",
                                              "OptionalDecider",
+                                             "PhaseCount",
                                              "CheckSVar",
                                              "SVarCompare",
                                              "IsPresent",
@@ -30,7 +31,9 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "Condition",
                                              "CheckDefinedPlayer",
                                              "WerewolfTransformCondition",
-                                             "WerewolfUntransformCondition"};
+                                             "WerewolfUntransformCondition",
+                                             "Revolt",
+                                             "Delirium"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -47,10 +50,28 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     static const QHash<QString, int> phases = {{"Upkeep", 1},       {"Draw", 2},        {"Main1", 3},
                                                {"BeginCombat", 4},  {"EndCombat", 8},   {"Main2", 9},
                                                {"End of Turn", 10}, {"End Of Turn", 10}};
-    spec.phase = phases.value(trigger.param(QStringLiteral("Phase")).trimmed(), -1);
+    const QString step = trigger.param(QStringLiteral("Phase")).trimmed();
+    // "At the beginning of each of your main phases": both of them.
+    if (step == QLatin1String("Main") || step == QLatin1String("Main1,Main2")) {
+        spec.phase = 3;
+        spec.secondPhase = 9;
+    } else {
+        spec.phase = phases.value(step, -1);
+    }
     if (spec.phase < 0) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
         ready = false;
+    }
+    if (trigger.has(QStringLiteral("PhaseCount"))) {
+        // A literal count only: "the first combat phase of the turn". Anything computed stays manual.
+        bool ok = false;
+        const int count = trigger.param(QStringLiteral("PhaseCount")).trimmed().toInt(&ok);
+        if (ok && count >= 1 && count <= 9) {
+            spec.phaseCount = count;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.PhaseCount"));
+            ready = false;
+        }
     }
     const QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
     if (who.isEmpty() || who == QLatin1String("Player")) {
@@ -63,8 +84,13 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::Opponent;
     } else if (who == QLatin1String("Player.isMonarch")) {
         spec.player = TriggerSpec::PlayerFilter::Monarch;
+    } else if (who == QLatin1String("Player.EnchantedBy")) {
+        spec.player = TriggerSpec::PlayerFilter::EnchantedPlayer;
+    } else if (who == QLatin1String("Opponent.EnchantedBy")) {
+        spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
+    } else if (who == QLatin1String("Player.EnchantedController")) {
+        spec.player = TriggerSpec::PlayerFilter::EnchantedController;
     } else {
-        // Player.EnchantedBy (a Curse's player) is unsupported: the table keeps no record of whom an Aura enchants.
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -87,6 +113,17 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (trigger.param(QStringLiteral("WerewolfUntransformCondition")).trimmed() == QLatin1String("True")) {
         spec.werewolf = TriggerSpec::WerewolfCondition::TwoSpellsLastTurn;
     }
+    // Revolt$ True / Delirium$ True: "if a permanent you controlled left the battlefield this turn" / "if there are
+    // four or more card types in your graveyard". Only the True form is judged; Delirium is read by the shared gate.
+    for (const char *key : {"Revolt", "Delirium"}) {
+        const QString name = QString::fromLatin1(key);
+        if (trigger.has(name) && (trigger.param(name).trimmed() != QLatin1String("True") ||
+                                  (name == QLatin1String("Delirium") && trigger.has(QStringLiteral("Condition"))))) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + name);
+            ready = false;
+        }
+    }
+    spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
         static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
             {"You.isMonarch", TriggerSpec::DesignationCondition::YouAreMonarch},
@@ -106,10 +143,33 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
 /// there is no subject and no ValidCard$ to judge.
 bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.phase == context.phase &&
-           !(spec.player == TriggerSpec::PlayerFilter::You && !context.controllerIsTurnPlayer) &&
-           !(spec.player == TriggerSpec::PlayerFilter::Opponent && context.controllerIsTurnPlayer) &&
-           !(spec.player == TriggerSpec::PlayerFilter::Monarch && !context.turnPlayerIsMonarch);
+    if (context.phase < 0 || (spec.phase != context.phase && spec.secondPhase != context.phase)) {
+        return false;
+    }
+    if (spec.phaseCount > 0) {
+        // Both mains count as one kind when the trigger names them together; an unknown count never matches.
+        const int seen = spec.secondPhase >= 0 ? context.mainPhaseCount : context.phaseCount;
+        if (seen != spec.phaseCount) {
+            return false;
+        }
+    }
+    switch (spec.player) {
+        case TriggerSpec::PlayerFilter::Any:
+            return true;
+        case TriggerSpec::PlayerFilter::You:
+            return context.controllerIsTurnPlayer;
+        case TriggerSpec::PlayerFilter::Opponent:
+            return !context.controllerIsTurnPlayer;
+        case TriggerSpec::PlayerFilter::Monarch:
+            return context.turnPlayerIsMonarch;
+        case TriggerSpec::PlayerFilter::EnchantedPlayer:
+            return context.turnPlayerIsEnchanted;
+        case TriggerSpec::PlayerFilter::EnchantedOpponent:
+            return context.turnPlayerIsEnchanted && !context.controllerIsTurnPlayer;
+        case TriggerSpec::PlayerFilter::EnchantedController:
+            return context.turnPlayerControlsEnchanted;
+    }
+    return false;
 }
 
 } // namespace

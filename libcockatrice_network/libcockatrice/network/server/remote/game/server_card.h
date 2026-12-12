@@ -29,6 +29,7 @@
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/card_ref.h>
 #include <optional>
@@ -55,6 +56,9 @@ struct TriggerEventRecord
     int owner = -1;
     /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
     int amount = -1;
+    /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
+    /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
+    int opponentsAttacked = -1;
     /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
@@ -96,6 +100,10 @@ struct TriggerEventRecord
     /// count at offer time. Z: n/a (on the offer token); R: no; U: yes (whole record).
     QPointer<Server_ArrowTarget> attacker;
     int attackerZoneChanges = -1;
+    /// TRIGGERED-SOURCE: the object that dealt a DamageDone trigger's damage, and its zone count then (Defined$
+    /// TriggeredSource*). Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QPointer<Server_ArrowTarget> damageSource;
+    int damageSourceZoneChanges = -1;
 
     /// COPY-BATCH: a ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
@@ -106,6 +114,7 @@ struct TriggerEventRecord
     [[nodiscard]] Server_Card *spellPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
+    [[nodiscard]] Server_Card *damageSourcePtr() const;
     [[nodiscard]] Server_Card *damagedCardPtr() const;
     /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
     /// means one of them left or changed zone and the whole Defined$ TriggeredCards effect stays manual.
@@ -142,6 +151,12 @@ struct CardRulesState
     {
         QStringList addTypes;
         QStringList addKeywords;
+        bool setsColor = false;  ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
+        QStringList colors;
+        bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
+        bool removeSubTypes = false;    ///< the copied subtypes are dropped
+        bool setsCreatureTypes = false; ///< `creatureTypes` replace the copied creature subtypes
+        QStringList creatureTypes;
         bool setsPower = false;
         bool setsToughness = false;
         bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
@@ -149,7 +164,22 @@ struct CardRulesState
         int toughness = 0;
         [[nodiscard]] bool isEmpty() const
         {
-            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary;
+            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary &&
+                   !setsColor && !removeCardTypes && !removeSubTypes && !setsCreatureTypes;
+        }
+        /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
+        /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
+        void applyToTypes(QStringList &types) const
+        {
+            QStringList add;
+            for (const QString &type : addTypes) {
+                add.append(type.split(QLatin1Char(' '), Qt::SkipEmptyParts));
+            }
+            add.append(creatureTypes);
+            rules::applyTypeChange(types, removeCardTypes, removeSubTypes, setsCreatureTypes, add, false);
+            if (nonLegendary) {
+                types.removeAll(QStringLiteral("Legendary"));
+            }
         }
     };
     CopyMods copyMods;
@@ -187,6 +217,10 @@ struct CardRulesState
     /// Z: any reset; R: no; U: yes.
     QList<QPointer<Server_ArrowTarget>> chosenCards;
     QList<QPointer<Server_ArrowTarget>> imprintedCards;
+    /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
+    /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
+    /// Z: any reset; R: no; U: yes.
+    QStringList notedCards;
     /// Automated payment, server-only: the zone a card was put on a stack from and the commander tax it owed then.
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
@@ -206,6 +240,11 @@ struct CardRulesState
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
     /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears it).
     int suspendCastBy = -1;
+    /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled instead
+    /// of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any zone
+    /// change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play undo
+    /// moves the card back, which clears it).
+    bool exileInsteadOfGrave = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -244,6 +283,9 @@ struct CardRulesState
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
     /// battlefield.
     bool evoked = false;
+    /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
+    /// text. Z, R, U as evoked.
+    bool overloaded = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -263,6 +305,7 @@ struct CardRulesState
     /// `resolving` is transient and never touched by a zone change; U: no, kept live (it belongs to the resolver running now, not to the card's history).
     int activationCountedEpoch = -1;
     bool activationCounted = false;
+    QString activationCountedEffectKey;
     bool resolving = false;
     /// PHASING: the permanent is phased out (treated as though it does not exist) and whether it phased out indirectly,
     /// with the permanent it is attached to. Z: any move off the battlefield; R: phased_out; U: no, kept live (an undo
@@ -338,6 +381,7 @@ private:
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
     CardRef cardRef;
+    QString foil; ///< DECK-FOIL: see getFoil()
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
     void nameCanonicalCounter(int id);
@@ -408,6 +452,20 @@ public:
     QString getProviderId() const
     {
         return cardRef.providerId;
+    }
+    /// IN-GAME-PRINTING: the printing (art) this card shows for the rest of the game; the deck is unchanged.
+    void setProviderId(const QString &providerId)
+    {
+        cardRef.providerId = providerId;
+    }
+    /// DECK-FOIL: the foil finish from the card's deck entry; empty for non-foil (tokens never are).
+    QString getFoil() const
+    {
+        return foil;
+    }
+    void setFoil(const QString &_foil)
+    {
+        foil = _foil;
     }
     int getX() const
     {
@@ -581,6 +639,14 @@ public:
     {
         return rules.suspendCastBy;
     }
+    bool getExileInsteadOfGrave() const
+    {
+        return rules.exileInsteadOfGrave;
+    }
+    void setExileInsteadOfGrave(bool value)
+    {
+        rules.exileInsteadOfGrave = value;
+    }
     void setSuspendCastBy(int playerId)
     {
         rules.suspendCastBy = playerId;
@@ -673,6 +739,14 @@ public:
         rules.activationCounted = value;
         rules.activationCountedEpoch = epoch;
     }
+    const QString &getActivationCountedEffectKey() const
+    {
+        return rules.activationCountedEffectKey;
+    }
+    void setActivationCountedEffectKey(const QString &key)
+    {
+        rules.activationCountedEffectKey = key;
+    }
     bool isResolving() const
     {
         return rules.resolving;
@@ -700,6 +774,14 @@ public:
     void setEvoked(bool value)
     {
         rules.evoked = value;
+    }
+    bool isOverloaded() const
+    {
+        return rules.overloaded;
+    }
+    void setOverloaded(bool value)
+    {
+        rules.overloaded = value;
     }
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {
@@ -917,6 +999,15 @@ public:
     QList<Server_Card *> getImprintedCards() const;
     void setChosenCards(const QList<Server_Card *> &cards);
     void setImprintedCards(const QList<Server_Card *> &cards);
+    /// NOTED-CARD: {name, providerId, ...}.
+    QStringList getNotedCards() const
+    {
+        return rules.notedCards;
+    }
+    void setNotedCards(const QStringList &noted)
+    {
+        rules.notedCards = noted;
+    }
     /// "Elf, Red": what ServerInfo_Card.chosen and the annotation's "Chosen:" line say; empty when nothing is chosen.
     QString chosenSummary() const
     {
@@ -1068,6 +1159,10 @@ public:
     {
         offeredEvent.amount = amount;
     }
+    int getOfferedEventOpponentsAttacked() const
+    {
+        return offeredEvent.opponentsAttacked;
+    }
     Server_Card *getOfferedEventCard() const
     {
         return offeredEvent.cardPtr();
@@ -1197,6 +1292,12 @@ inline Server_Card *TriggerEventRecord::attackerPtr() const
 {
     auto *seen = static_cast<Server_Card *>(attacker.data());
     return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
+}
+
+inline Server_Card *TriggerEventRecord::damageSourcePtr() const
+{
+    auto *seen = static_cast<Server_Card *>(damageSource.data());
+    return seen && damageSourceZoneChanges >= 0 && seen->getZoneChanges() == damageSourceZoneChanges ? seen : nullptr;
 }
 
 inline Server_Card *TriggerEventRecord::damagedCardPtr() const

@@ -60,29 +60,36 @@ private:
 /// The parameter checks every built-in API gets: unknown parameters (`param:<api>.<key>`), non-numeric
 /// amounts (`expr:`), unsupported Defined$/ValidTgts$/ValidCards$ values and target counts. @p allowed
 /// lists the API's own parameters; Cost$, SubAbility$, Optional$ and OptionalDecider$ are always allowed.
-QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &allowed, bool playerChosen,
+QStringList checkLinkParams(const ScriptAbility &ability,
+                            const QSet<QString> &allowed,
+                            bool playerChosen,
                             const QMap<QString, QString> *svars = nullptr);
 
 /// Why a trigger line (the value of an SVar a `Triggers$` list names, or a `T:` line) can't be offered and run on
 /// @p face, whose `svars` hold its Execute$ chain. Empty when it can. Used by the Effect-with-triggers check (FX-S3).
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers = false);
-/// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be run
-/// as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
+/// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
+/// run as written, with no trigger or target context. Empty when it can (GRANTED-ABILITIES S1).
 QStringList checkAbilityChain(const CardFace &face, const ScriptAbility &ability);
 /// Why a static line can't be run on @p face (the reasons `checkStatic` gives for an `S:` line).
 QStringList checkStaticLine(const CardFace &face, const ScriptAbility &ability);
 /// The reasons an untargeted `ChangeZone` out of the caster's own library (a search) can't be automated
 /// (effects/library_search.cpp, SEARCH-S3). Empty when the server can resolve it.
-QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
+QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
+                                       bool playerChosen,
                                        const QMap<QString, QString> *svars = nullptr);
 
-/// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X /
-/// `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
+/// The reasons the `ChangeNum$` of a hidden-zone ChangeZone can't be read (ZONE-S3): an integer of at least 1, or an X
+/// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
 /// `valid:` reasons for the ChangeType$ selector of @p ability. `cmcLEX` style numeric tests against X are allowed
 /// when the face's X SVar is an amount the server can work out at resolve (effectsupport::evalAmount).
 QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QString> *svars);
+
+/// The selectors of a library search's `ChangeType$ EACH A & B` ("search for an A card and a B card"). Empty when the
+/// text isn't that shape; a part left blank comes back as an empty string.
+QStringList eachChangeTypes(const QString &changeType);
 
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.

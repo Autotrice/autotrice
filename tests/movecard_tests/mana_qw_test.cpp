@@ -389,13 +389,32 @@ TEST_F(ManaTest, KinnanAddsOneMoreOfTheTypeANonlandPermanentProducedAndUndoResto
 }
 
 /// Two kinds produced at once: the player picks which one the bonus copies, so the tap is left to them.
-TEST_F(ManaTest, KinnanWithTwoKindsProducedLeavesTheTapToThePlayer)
+TEST_F(ManaTest, KinnanWithTwoKindsProducedAsksWhichTypeThenAddsIt)
 {
     startGame();
     put(players[0], "Kinnan, Bonder Prodigy");
     Server_Card *signet = put(players[0], "Test Signet");
     GameEventStorage ges;
-    EXPECT_NE(tap(players[0], signet, ges).code, Response::RespOk);
+    const Tapped asked = tap(players[0], signet, ges);
+    EXPECT_EQ(asked.code, Response::RespOk);
+    EXPECT_TRUE(asked.response.needs_choice());
+    ASSERT_EQ(asked.response.options_size(), 2);
+    EXPECT_EQ(asked.response.options(0), "W");
+    EXPECT_EQ(asked.response.options(1), "U");
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(signet->getTapped());
+    // A letter the tap did not produce is refused.
+    EXPECT_NE(tap(players[0], signet, ges, 0, {"G"}).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    // The pick adds one more of that type: W U plus the chosen U.
+    EXPECT_EQ(tap(players[0], signet, ges, 0, {"U"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "u"), 2);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_TRUE(signet->getTapped());
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(signet->getTapped());
 }
@@ -463,5 +482,239 @@ TEST_F(ManaTest, PlazaOfHeroesReflectsMyLegendaryPermanents)
     EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(plaza->getTapped());
+}
+
+class ManaBonusPickTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    static std::string makeSyntheticDeck()
+    {
+        DeckList deck;
+        for (const char *name :
+             {"Test DualRock", "Test ChoiceRock", "Test BonusEnhancer", "Test BonusEnhancer"}) {
+            deck.addCard(name, "main");
+        }
+        for (int i = 0; i < 12; ++i) {
+            deck.addCard("Test Bear", "main");
+        }
+        return deck.writeToString_Native().toStdString();
+    }
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
+        server.library.addScript("dualrock",
+                                 "Name:Test DualRock\nManaCost:2\nTypes:Artifact\n"
+                                 "A:AB$ Mana | Cost$ T | Produced$ W U\n");
+        server.library.addScript("choicerock",
+                                 "Name:Test ChoiceRock\nManaCost:3\nTypes:Artifact\n"
+                                 "A:AB$ Mana | Cost$ T PayLife<1> | Produced$ Combo W U | Amount$ 2\n");
+        server.library.addScript(
+            "bonusenhancer",
+            "Name:Test BonusEnhancer\nManaCost:2\nTypes:Artifact Creature\nPT:1/2\n"
+            "T:Mode$ TapsForMana | ValidCard$ Permanent.nonLand+YouCtrl | Activator$ You | Execute$ TrigMana | "
+            "Static$ True\n"
+            "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ "
+            "TriggeredActivator\n");
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 2,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeSyntheticDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = player->getZones().value(from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = player->getZones().value(ZoneNames::TABLE)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, player->getZones().value(from), {&move},
+                                               player->getZones().value(ZoneNames::TABLE), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &name)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static int totalPool(Server_Player *player)
+    {
+        int n = 0;
+        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
+            n += pool(player, QString::fromLatin1(name));
+        }
+        return n;
+    }
+
+    struct Tapped
+    {
+        Response::ResponseCode code;
+        Response_TapForMana response;
+    };
+
+    static Tapped tap(Server_Player *player, const Server_Card *card, GameEventStorage &ges, const QStringList &choice = {})
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        for (const QString &c : choice) {
+            cmd.add_choice(c.toStdString());
+        }
+        ResponseContainer rc(0);
+        Tapped result;
+        result.code = player->cmdTapForMana(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
+            result.response = *re;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+};
+
+TEST_F(ManaBonusPickTest, FixedDualRockChoiceRockBonusPrefixAndMultipleBonusesWithUndo)
+{
+    startGame();
+    put(players[0], "Test BonusEnhancer");
+    Server_Card *dual = put(players[0], "Test DualRock");
+    Server_Card *choiceRock = put(players[0], "Test ChoiceRock");
+    GameEventStorage ges;
+
+    // 1) Fixed 2-kind rock (W U): asks W/U, rejects G, adds 3 mana, and undoes cleanly.
+    const Tapped askedDual = tap(players[0], dual, ges);
+    ASSERT_EQ(askedDual.code, Response::RespOk);
+    ASSERT_TRUE(askedDual.response.needs_choice());
+    ASSERT_EQ(askedDual.response.options_size(), 2);
+    EXPECT_EQ(askedDual.response.options(0), "W");
+    EXPECT_EQ(askedDual.response.options(1), "U");
+    EXPECT_EQ(askedDual.response.amount(), 1);
+    EXPECT_NE(tap(players[0], dual, ges, {"G"}).code, Response::RespOk);
+    ASSERT_EQ(tap(players[0], dual, ges, {"U"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "u"), 2);
+    EXPECT_TRUE(dual->getTapped());
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(dual->getTapped());
+
+    // 2) Choice rock (Amount$ 2 | Produced$ Combo W U | PayLife<1>): ability choice first, then bonus:X prompt with lifeCost.
+    const Tapped askedAbility = tap(players[0], choiceRock, ges);
+    ASSERT_EQ(askedAbility.code, Response::RespOk);
+    ASSERT_TRUE(askedAbility.response.needs_choice());
+    EXPECT_EQ(askedAbility.response.amount(), 2);
+
+    const Tapped askedBonus = tap(players[0], choiceRock, ges, {"W", "U"});
+    ASSERT_EQ(askedBonus.code, Response::RespOk);
+    ASSERT_TRUE(askedBonus.response.needs_choice());
+    EXPECT_EQ(askedBonus.response.amount(), 1);
+    ASSERT_EQ(askedBonus.response.options_size(), 2);
+    EXPECT_EQ(askedBonus.response.options(0), "bonus:W");
+    EXPECT_EQ(askedBonus.response.options(1), "bonus:U");
+    ASSERT_EQ(askedBonus.response.detailed_options_size(), 2);
+    EXPECT_EQ(askedBonus.response.detailed_options(0).life_cost(), 1);
+    EXPECT_EQ(askedBonus.response.detailed_options(0).mana(), "bonus:W");
+
+    ASSERT_EQ(tap(players[0], choiceRock, ges, {"W", "U", "bonus:W"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 2);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(choiceRock->getTapped());
+
+    // 3) Two reflected bonus enhancers on board: batched amount=2, picks {"W", "U"} give W=2, U=2 and undo.
+    put(players[0], "Test BonusEnhancer");
+    const Tapped askedTwo = tap(players[0], dual, ges);
+    ASSERT_EQ(askedTwo.code, Response::RespOk);
+    ASSERT_TRUE(askedTwo.response.needs_choice());
+    EXPECT_EQ(askedTwo.response.amount(), 2);
+    ASSERT_EQ(tap(players[0], dual, ges, {"W", "U"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 2);
+    EXPECT_EQ(pool(players[0], "u"), 2);
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(dual->getTapped());
 }
 } // namespace

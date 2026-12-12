@@ -2,10 +2,13 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -48,6 +51,22 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
     return false;
 }
 
+namespace
+{
+/// A spell an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) that has since resolved onto a
+/// battlefield: the same object, one zone change on from when it was remembered.
+bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
+{
+    if (object.zone != QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
+        return false;
+    }
+    const Server_Card *card = findCardByObject(game, object.card);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+           card->getZoneChanges() - object.zoneChanges == 1;
+}
+} // namespace
+
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card)
 {
     if (source.remembers) {
@@ -69,19 +88,60 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            const QString &originZone)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.id != effectId || !entry.delayed || !entry.remembers) {
+        if (entry.id != effectId || !entry.remembers) {
             continue;
         }
         facts.rememberedKnown = true;
         facts.isRemembered = false;
         for (const RememberedObject &object : entry.remembered) {
             // One zone change since it was remembered: this move (a token is destroyed before its count moves on).
+            // An event that moves nothing (an attack, a block) names no origin: the card is where it is now.
+            const QString zone = !originZone.isEmpty()           ? originZone
+                                 : subject && subject->getZone() ? subject->getZone()->getName()
+                                                                 : QString();
             facts.isRemembered =
-                facts.isRemembered || (subject && object.card == subject && object.zone == originZone &&
+                facts.isRemembered || (subject && object.card == subject && object.zone == zone &&
                                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
         }
         return;
     }
+}
+
+void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
+{
+    constexpr int beginOfCombat = combat::FIRST_PHASE - 1;
+    const bool inCombat = fromPhase >= beginOfCombat && fromPhase <= combat::LAST_PHASE;
+    const bool leaves = toPhase < beginOfCombat || toPhase > combat::LAST_PHASE;
+    if (!inCombat || !(leaves || (fromPhase == combat::LAST_PHASE && toPhase < fromPhase))) {
+        return;
+    }
+    QList<int> ids;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.untilEndOfCombat) {
+            ids.append(entry.id);
+        }
+    }
+    QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.untilEndOfCombat) {
+            buffs.append(buff);
+        }
+    }
+    if (ids.isEmpty() && buffs.isEmpty()) {
+        return;
+    }
+    for (int id : ids) {
+        game->removeEffectStaticById(id);
+    }
+    game->removeEotBuffs(buffs);
+    GameEventStorage ges;
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
+    notice.set_value(ids.size() + buffs.size());
+    ges.enqueueGameEvent(notice, -1);
+    game->recomputeStatics(ges);
+    game->applyAdvisorySbas(ges);
+    ges.sendToGame(game);
 }
 
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -89,7 +149,7 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
     QList<EffectStaticSource> sources;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        const Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        const Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
@@ -106,8 +166,15 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             if (what.isEmpty()) {
                 what = ability.api;
             }
-            EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
-                                      entry.remembers, {}, entry.remembersPlayer, {}};
+            EffectStaticSource source{controller,
+                                      card,
+                                      face,
+                                      ability,
+                                      QStringLiteral("%1: %2").arg(card->getName(), what),
+                                      entry.remembers,
+                                      {},
+                                      entry.remembersPlayer,
+                                      {}};
             for (const RememberedObject &object : entry.remembered) {
                 if (rememberedObjectPresent(game, object)) {
                     source.remembered.append(object.card);
@@ -133,16 +200,23 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             continue;
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        const Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        const Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
         const rules::CardFace *face = faceOf(library, card);
-        EffectReplacementSource source{controller, card, face, {}};
+        EffectReplacementSource source{controller, card, face, {}, {}, {}};
         for (const QString &name : entry.replacements) {
-            const rules::ScriptAbility line = face ? rules::ScriptAbility::parse(face->svars.value(name)) : rules::ScriptAbility();
-            if (line.isValid()) {
-                source.lines.append(line);
+            const rules::EffectReplacementLine read =
+                face ? rules::effectReplacementLine(face->svars.value(name)) : rules::EffectReplacementLine();
+            if (read.line.isValid()) {
+                source.lines.append(read.line);
+                source.needsRemembered.append({read.sourceRemembered, read.targetRemembered});
+            }
+        }
+        for (const RememberedObject &object : entry.remembered) {
+            if (rememberedObjectPresent(game, object) || rememberedSpellEntered(game, object)) {
+                source.remembered.append(object.card);
             }
         }
         if (face && source.lines.size() == entry.replacements.size()) {
@@ -170,6 +244,19 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
     return nullptr;
 }
 
+Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
+{
+    if (entry.hostZoneChanges >= 0) {
+        Server_Card *host = findCardByObject(game, entry.sourceCard);
+        const Server_CardZone *zone = host ? host->getZone() : nullptr;
+        const bool holds = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+                           host->getZoneChanges() == entry.hostZoneChanges;
+        return holds ? host : nullptr;
+    }
+    return entry.delayed ? findCardByObject(game, entry.sourceCard)
+                         : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+}
+
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectTriggerSource> sources;
@@ -178,8 +265,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             continue;
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        Server_Card *card = entry.delayed ? findCardByObject(game, entry.sourceCard)
-                                          : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
@@ -214,7 +300,8 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         for (const rules::ScriptAbility &line : source.lines) {
             QString what = line.param(QStringLiteral("Description")).trimmed();
             what.replace(QLatin1String("CARDNAME"), source.card->getName());
-            lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what.isEmpty() ? QStringLiteral("replacement effect") : what));
+            lines.append(QStringLiteral("%1: %2").arg(source.card->getName(),
+                                                      what.isEmpty() ? QStringLiteral("replacement effect") : what));
         }
     }
     for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
@@ -223,10 +310,28 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                            .trimmed();
         what.replace(QLatin1String("CARDNAME"), source.card->getName());
         if (what.isEmpty()) {
-            what = source.delayed ? QStringLiteral("delayed trigger")
-                   : source.permanent ? QStringLiteral("emblem") : QStringLiteral("trigger until end of turn");
+            what = source.delayed     ? QStringLiteral("delayed trigger")
+                   : source.permanent ? QStringLiteral("emblem")
+                                      : QStringLiteral("trigger until end of turn");
         }
         lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
+    }
+    // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        const QString source = buff.sourceName.isEmpty() ? QStringLiteral("(effect)") : buff.sourceName;
+        if (buff.combatFog) {
+            lines.append(QStringLiteral("%1: all combat damage this turn is prevented").arg(source));
+        }
+        if (buff.goadedBy >= 0) {
+            Server_Player *owner =
+                qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *goaded = table ? table->getCard(buff.targetCardId) : nullptr;
+            if (goaded) {
+                lines.append(QStringLiteral("%1: goaded (attacks each combat if able, and not the goader if able)")
+                                 .arg(goaded->getName()));
+            }
+        }
     }
     for (const EndStepDuty &duty : game->getEndStepDuties()) {
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(duty.playerId, nullptr));

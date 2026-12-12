@@ -41,7 +41,9 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// Parses the trigger line in an SVar an Effect's `Triggers$` names. An effect's triggers sit in the command zone
 /// in Forge (`TriggerZones$ Command`); the server has no such zone, so that one parameter is dropped and the trigger
 /// is judged like a watcher on a battlefield. Any other zone is kept and keeps the trigger manual.
-[[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue);
+/// @p oneOffOk drops `OneOff$ True` as well, for a caller that spends the trigger after one offer (a resolved Effect's
+/// own trigger); a granted trigger keeps the key, and with it the mode's `trigger-param:<Mode>.OneOff` reason.
+[[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk = false);
 
 /// DELAY-S1: the SVar a trigger offer reads may be a `DB$ DelayedTrigger` line instead of a `Mode$` trigger line.
 /// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
@@ -59,8 +61,9 @@ struct DelayedTriggerSpec
     QString rememberObjects; ///< `RememberObjects$` (Targeted, ParentTarget, Remembered, RememberedLKI, Self), or empty
     bool thisTurn = false;   ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false;   ///< `NextTurn$ True`: does not fire before the next turn
-    bool onlyIfRemembered = false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
-    QStringList reasons;     ///< why the link can't be run; empty when it can
+    bool onlyIfRemembered =
+        false;           ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
+    QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
     {
@@ -73,17 +76,41 @@ struct DelayedTriggerSpec
 /// that made the effect) is rewritten to `Self`. Any other static is returned as written.
 ScriptAbility effectStaticLine(const QString &svarValue);
 
-/// What an `Effect` link adds, as far as the server can run it: one static ability and/or triggers, held until end
-/// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
+/// A replacement line an `Effect`'s SVar holds, as the damage check reads it. `ValidSource$` / `ValidTarget$` that
+/// name only remembered cards (`Card.IsRemembered`) in a `Prevent$ True` damage line lose that property here and set
+/// the flag instead: the server then also requires the source / damaged card to be one the effect remembers.
+struct EffectReplacementLine
+{
+    ScriptAbility line;
+    bool sourceRemembered = false;
+    bool targetRemembered = false;
+    bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
+};
+EffectReplacementLine effectReplacementLine(const QString &svarValue);
+
+/// Whether the effect trigger line @p svarValue carries `OneOff$ True` (the trigger is spent after it offers once).
+/// effectTriggerLine drops the key, so the mode's own parse never sees it.
+bool effectTriggerOneOff(const QString &svarValue);
+
+/// What an `Effect` link adds, as far as the server can run it: static abilities and/or triggers, held until end of
+/// combat, end of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
+    /// `Stackable$` (default True). False: resolving the effect again while an identical one from the same source and
+    /// controller is still active makes no second copy.
+    bool stackable = true;
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
-    QStringList statics;   ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
+    QStringList
+        statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
-    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
-    QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
-    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game
+    QStringList replacements;   ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
+    QStringList triggers;       ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    bool permanent = false;     ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
+    /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
+    bool untilEndOfCombat = false;
+    /// `Duration$ UntilHostLeavesPlayOrEOT`: lapses at end of turn, or sooner when the source leaves the battlefield.
+    bool untilHostLeaves = false;
     /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
     /// the permission lapses when its controller's next turn ends.
     bool untilEndOfNextTurn = false;
@@ -100,11 +127,20 @@ struct EffectStaticSpec
     QString rememberObjects;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
+    /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
+    /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
+    bool remembersTriggered = false;
+    /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
+    bool oneOff = false;
+    /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
+    /// moves.
+    bool watchesLeaving = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
     /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
-    QStringList reasons;   ///< why the link can't be run; empty when it can
+    QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
     {
@@ -116,10 +152,10 @@ struct EffectStaticSpec
     /// keeps the link manual with `replacement:<label>`. `StaticAbilities$` may name several statics when each one
     /// is evaluable; cost-change modes are not (the cost path is not read from effects).
     /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
-    /// no `Duration$` or an end-of-turn one (`Permanent` too when there are triggers), at most one named static that a
-    /// P/T, keyword or combat-restriction compute can evaluate, triggers whose mode and Execute chain the server
-    /// can run, and no replacements, and remembered cards only as `RememberObjects$` (cards) read by the static. Reasons are stable keys (`param:Effect.X`, `static:...`,
-    /// `trigger:...`).
+    /// no `Duration$`, an end-of-turn or end-of-combat one, or `Permanent`; named statics that each have a compute
+    /// that evaluates them, triggers whose mode and Execute chain the server
+    /// can run, and no replacements, and remembered cards only as `RememberObjects$` (cards) read by the static.
+    /// Reasons are stable keys (`param:Effect.X`, `static:...`, `trigger:...`).
     static EffectStaticSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
 };
 

@@ -130,6 +130,21 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         }
         return seen.size() >= 4;
     }
+    if (name == QLatin1String("Monarch")) {
+        return board.youAreMonarch;
+    }
+    if (name == QLatin1String("Blessing")) {
+        return board.youHaveCitysBlessing;
+    }
+    if (name == QLatin1String("FatefulHour")) { // 5 or less life
+        std::optional<int> life = board.yourLife;
+        for (const PlayerStats &stats : board.playerStats) {
+            if (!life && stats.you) {
+                life = stats.life;
+            }
+        }
+        return life ? std::optional<bool>(*life <= 5) : std::nullopt;
+    }
     return std::nullopt;
 }
 
@@ -221,6 +236,15 @@ bool ConditionCompare::test(int left, int right) const
     return false;
 }
 
+bool StaticCondition::isGateKey(const QString &key)
+{
+    static const QSet<QString> keys = {"Condition",         "CheckSVar",      "SVarCompare",    "CheckSecondSVar",
+                                       "SecondSVarCompare", "IsPresent",      "PresentCompare", "PresentZone",
+                                       "PresentPlayer",     "PresentDefined", "IsPresent2",     "PresentCompare2",
+                                       "PresentZone2",      "PresentPlayer2"};
+    return keys.contains(key);
+}
+
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
@@ -258,8 +282,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
-        static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",
-                                          "Hellbent",   "Metalcraft",     "Delirium"};
+        static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",   "Hellbent", "Metalcraft",
+                                          "Delirium",   "Monarch",       "FatefulHour", "Blessing"};
         result.conditional = true;
         if (known.contains(name)) {
             result.named = name;

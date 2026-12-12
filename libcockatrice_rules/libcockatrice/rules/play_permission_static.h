@@ -49,11 +49,15 @@ struct PlayPermissionStatic
     bool ignoreType = false;
     bool ignoreColor = false;
     int limit = 0; ///< MayPlayLimit$: how many of the affected cards may be played; 0 means no limit
+    /// `MayPlayDontGrantZonePermissions$ True`: the line only changes a price, it grants no play-from-zone right. It is
+    /// read cleanly (no reasons) but lists no permission, so `isSupported()` stays false for the server.
+    bool costOnly = false;
     QStringList reasons;
 
+    /// True when the server has a permission to list.
     [[nodiscard]] bool isSupported() const
     {
-        return present && reasons.isEmpty();
+        return present && reasons.isEmpty() && !costOnly;
     }
 
     static PlayPermissionStatic parse(const ScriptAbility &ability);

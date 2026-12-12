@@ -54,6 +54,18 @@ bool usesCount(const rules::PtStatic &ptStatic)
     return ptStatic.power.expr || ptStatic.toughness.expr;
 }
 
+/// A count read once from the static's source (not the per-affected-card kind, which waits for the affected card).
+bool usesSourceCount(const rules::PtStatic &ptStatic)
+{
+    return (ptStatic.power.expr && !ptStatic.power.perAffected) ||
+           (ptStatic.toughness.expr && !ptStatic.toughness.perAffected);
+}
+
+bool usesAffectedCount(const rules::PtStatic &ptStatic)
+{
+    return ptStatic.power.perAffected || ptStatic.toughness.perAffected;
+}
+
 /// The printed P/T of a card whose characteristic-defining static the server can't evaluate (`*/*`).
 /// Empty when it is already showing that or nothing was ever computed, so nothing needs sending.
 QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
@@ -121,7 +133,7 @@ void recomputePtStatics(Server_Game *game,
                 const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
                                       resolved.ptStatic.kind == rules::PtStatic::Set;
                 const bool gated = onOthers && resolved.ptStatic.condition.conditional;
-                if (gated || (onOthers && usesCount(resolved.ptStatic))) {
+                if (gated || (onOthers && usesSourceCount(resolved.ptStatic))) {
                     if (!board) {
                         board = serverrules::buildBoard(players, library, player, card, typesMutable);
                         // SET-PT-STATION: `Count$YourLifeTotal` (Aettir and Priwen) reads the source controller's life.
@@ -143,9 +155,13 @@ void recomputePtStatics(Server_Game *game,
                         resolved.known = false;
                     }
                 }
-                if (onOthers && usesCount(resolved.ptStatic)) {
-                    const auto power = resolved.ptStatic.power.evaluate(*board);
-                    const auto toughness = resolved.ptStatic.toughness.evaluate(*board);
+                if (onOthers && usesSourceCount(resolved.ptStatic)) {
+                    // A per-affected-card amount is worked out below, with each affected card as its own source.
+                    const auto power = resolved.ptStatic.power.perAffected ? std::optional<int>(0)
+                                                                           : resolved.ptStatic.power.evaluate(*board);
+                    const auto toughness = resolved.ptStatic.toughness.perAffected
+                                               ? std::optional<int>(0)
+                                               : resolved.ptStatic.toughness.evaluate(*board);
                     resolved.known = resolved.known && power && toughness;
                     resolved.power = power.value_or(0);
                     resolved.toughness = toughness.value_or(0);
@@ -200,11 +216,27 @@ void recomputePtStatics(Server_Game *game,
                     bool unknown = false;
                     std::optional<rules::BoardView> board;
                     for (const rules::PtStatic &cda : cdas) {
-                        if (!board && usesCount(cda)) {
+                        // CDA-CONDITION: a gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
+                        // while its gate fails, so two mutually exclusive lines don't look like a double-set.
+                        if (!board && (usesCount(cda) || cda.condition.conditional)) {
                             board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                            if (const Server_Counter *life =
+                                    player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                                board->yourLife = life->getCount();
+                            }
                         }
                         const rules::BoardView empty;
                         const rules::BoardView &view = board ? *board : empty;
+                        if (cda.condition.conditional) {
+                            const rules::Match gate = cda.condition.evaluate(cda.condition.measure(view, face->svars));
+                            if (gate == rules::Match::No) {
+                                continue; // this line's gate failed: it sets nothing
+                            }
+                            if (gate == rules::Match::Unknown) {
+                                unknown = true;
+                                continue;
+                            }
+                        }
                         if (cda.setsPower) {
                             manualCda = manualCda || setsPower; // the same side set twice
                             setsPower = true;
@@ -297,8 +329,9 @@ void recomputePtStatics(Server_Game *game,
             // Layer 7b: an Animate until end of turn sets the base power and toughness, over a printed,
             // characteristic-defining or static-set one and for a permanent that has none (ANIM-S1b). It is taken as
             // the later timestamp: it was made after the static's source entered.
-            const bool animated = game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness);
-            if (!animated && !haveBase) {
+            bool animatedBoth = false;
+            game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness, &animatedBoth);
+            if (!animatedBoth && !haveBase) {
                 if (face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
                     // The animation ended: the permanent has no P/T of its own again.
                     updates.append({player, card, QString()});
@@ -311,6 +344,9 @@ void recomputePtStatics(Server_Game *game,
             }
             const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
             bool manual = setManual;
+            // A per-affected-card amount reads this card's own counters, colours and mana symbols, and "Other" / "Self"
+            // from it, while "You" / "YouCtrl" / "OppCtrl" still mean the static holder's controller (CR 109.5).
+            QHash<const Server_Player *, rules::BoardView> affectedBoards;
             for (const Source &source : sources) {
                 const rules::CardFacts facts = factsFor(source);
                 for (const Resolved &resolved : source.statics) {
@@ -323,8 +359,41 @@ void recomputePtStatics(Server_Game *game,
                     }
                     if (resolved.ptStatic.kind == rules::PtStatic::Additive && resolved.known &&
                         match == rules::Match::Yes) {
-                        power += resolved.power;
-                        toughness += resolved.toughness;
+                        int addPower = resolved.power;
+                        int addToughness = resolved.toughness;
+                        if (usesAffectedCount(resolved.ptStatic)) {
+                            if (faceDown) {
+                                manual = true; // a face-down card's counters/colours/mana cost can't be counted
+                                continue;
+                            }
+                            auto boardIt = affectedBoards.find(source.controller);
+                            if (boardIt == affectedBoards.end()) {
+                                rules::BoardView board =
+                                    serverrules::buildBoard(players, library, source.controller, card, typesMutable);
+                                const rules::CardFacts own =
+                                    serverrules::factsOf(library, card, source.controller == player, true);
+                                board.sourceCard = own;
+                                if (own.countersKnown) {
+                                    board.sourceCounters = own.counters;
+                                }
+                                boardIt = affectedBoards.insert(source.controller, std::move(board));
+                            }
+                            const std::optional<int> perPower = resolved.ptStatic.power.perAffected
+                                                                    ? resolved.ptStatic.power.evaluate(*boardIt)
+                                                                    : std::optional<int>(addPower);
+                            const std::optional<int> perToughness =
+                                resolved.ptStatic.toughness.perAffected
+                                    ? resolved.ptStatic.toughness.evaluate(*boardIt)
+                                    : std::optional<int>(addToughness);
+                            if (!perPower || !perToughness) {
+                                manual = true; // this card's own count can't be known
+                                continue;
+                            }
+                            addPower = *perPower;
+                            addToughness = *perToughness;
+                        }
+                        power += addPower;
+                        toughness += addToughness;
                     } else {
                         manual = true; // a static the server can't evaluate, or can't tell applies
                     }

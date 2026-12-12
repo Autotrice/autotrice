@@ -4,6 +4,7 @@
 #include "server_combat.h"
 
 #include <QList>
+#include <QString>
 
 class Server_Game;
 class Server_Card;
@@ -31,6 +32,10 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
 
+/// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`, `Mountainwalk`)
+/// blockable as though they didn't have it.
+bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword);
+
 /// Whether a `Mode$ CanAttackDefender` static (condition holding, attacker matching) lets @p attacker, controlled by
 /// @p attackerPlayerId, attack despite the defender keyword. Only battlefield statics of face-up permanents count.
 bool combatIgnoresDefender(Server_Game *game,
@@ -44,5 +49,19 @@ bool combatAssignsToughness(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const Server_Card *card,
                             int playerId);
+
+/// Whether a `Mode$ AssignNoCombatDamage` static (printed or from an Effect) makes @p card, controlled by
+/// @p playerId, assign no combat damage.
+bool combatAssignsNone(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       int playerId);
+
+/// Whether a `Mode$ AssignCombatDamageAsUnblocked` static makes blocked @p card, controlled by @p playerId, assign its
+/// combat damage as though it weren't blocked (rule 510.1c).
+bool combatAssignsAsUnblocked(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Card *card,
+                              int playerId);
 
 #endif

@@ -107,6 +107,10 @@ const char *kScripts[][2] = {
     {"sled", "Name:Test Sled\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
              "StaticAbilities$ Dodge\n"
              "SVar:Dodge:Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+              "Targeted | StaticAbilities$ Lure,Stand | Duration$ UntilEndOfCombat\n"
+              "SVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered\n"
+              "SVar:Stand:Mode$ CanAttackDefender | ValidCard$ Creature.IsRemembered\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -114,8 +118,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taunt", "Test Brace", "Test Sled", "Test Wall", "Test Wall", "Test Bear",
-                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall",
+                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -320,4 +324,40 @@ TEST_F(EffectStaticCombatTest, EffectSourceIsTheCardThatMadeTheEffect)
     EXPECT_FALSE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
     attack.attackerCardId = bear->getId();
     EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
+}
+
+TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheCombat)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Wall", ZoneNames::TABLE);
+    // {phase it is cast in, phases it lasts through, phase that ends it}
+    const QList<std::tuple<int, QList<int>, int>> runs{
+        {4, {5, 6, 7, 8}, 9}, // cast at the beginning of combat
+        {3, {4, 5, 8}, 9},    // cast before combat: lasts through the next one
+        {5, {6, 8}, 4},       // an extra combat follows
+        {4, {}, 9},           // no attack at all
+    };
+    for (const auto &[castIn, during, after] : runs) {
+        game->setActivePhase(castIn);
+        Server_Card *spell = put(players[0], "Test Rally", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, wall), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_EQ(game->getEffectStatics().size(), 1);
+        EXPECT_EQ(game->getEffectStatics().first().statics, (QStringList{"Lure", "Stand"}));
+        for (int phase : during) {
+            game->setActivePhase(phase);
+            EXPECT_TRUE(combatIgnoresDefender(game, server.library, wall, 0)) << castIn << "->" << phase;
+        }
+        game->setActivePhase(after);
+        EXPECT_TRUE(game->getEffectStatics().isEmpty()) << castIn << "->" << after;
+        EXPECT_FALSE(combatIgnoresDefender(game, server.library, wall, 0));
+        // The spell is in the graveyard now; put it back in the library for the next run.
+        Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+        CardToMove move;
+        move.set_card_id(grave->getCards().last()->getId());
+        GameEventStorage back;
+        ASSERT_EQ(players[0]->moveCard(back, grave, {&move}, players[0]->getZones().value(ZoneNames::DECK), 0, 0),
+                  Response::RespOk);
+    }
 }

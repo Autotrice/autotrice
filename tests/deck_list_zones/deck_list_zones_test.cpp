@@ -466,6 +466,41 @@ TEST(DeckListCommanderFlag, ParsesTrueAndLegacyCommanderZone)
     EXPECT_EQ(deck.getCardNodes({"commander"}).size(), 0);
 }
 
+TEST(DeckListFoil, ReadsFinishesAndPlainFlagsAndRejectsJunk)
+{
+    // DECK-FOIL (webatrice#287): `foil` names the finish; a plain flag is traditional foil; anything that isn't a short
+    // lowercase word is dropped rather than sent to every player.
+    const QString xml = "<cockatrice_deck version=\"1\"><zone name=\"main\">"
+                        "<card number=\"1\" name=\"Galaxy\" foil=\"Galaxy\"/>"
+                        "<card number=\"1\" name=\"Flag\" foil=\"1\"/>"
+                        "<card number=\"1\" name=\"True\" foil=\"true\"/>"
+                        "<card number=\"1\" name=\"Off\" foil=\"0\"/>"
+                        "<card number=\"1\" name=\"Junk\" foil=\"&lt;b&gt;hi\"/>"
+                        "<card number=\"1\" name=\"Plain\"/></zone></cockatrice_deck>";
+    DeckList deck(xml);
+    QMap<QString, QString> foils;
+    for (const auto *node : deck.getCardNodes({DECK_ZONE_MAIN})) {
+        foils[node->getName()] = node->getFoil();
+    }
+    EXPECT_EQ(foils["Galaxy"], "galaxy");
+    EXPECT_EQ(foils["Flag"], "traditional");
+    EXPECT_EQ(foils["True"], "traditional");
+    EXPECT_EQ(foils["Off"], "");
+    EXPECT_EQ(foils["Junk"], "");
+    EXPECT_EQ(foils["Plain"], "");
+}
+
+TEST(DeckListFoil, RoundTripsThroughNativeXml)
+{
+    DeckList deck;
+    deck.addCard("Sol Ring", DECK_ZONE_MAIN)->setFoil("surge");
+    deck.addCard("Forest", DECK_ZONE_MAIN);
+    const QString native = deck.writeToString_Native();
+    EXPECT_EQ(native.count("foil=\"surge\""), 1);
+    DeckList reopened(native);
+    EXPECT_EQ(reopened.writeToString_Native(), native);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

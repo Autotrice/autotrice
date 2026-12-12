@@ -3,6 +3,7 @@
 
 #include "animate_spec.h"
 #include "card_script.h"
+#include "static_condition.h"
 
 #include <QList>
 #include <QMap>
@@ -33,53 +34,89 @@ struct ZoneMoveSpec
         Any ///< `Any` / `All`, origin only.
     };
 
-    bool all = false;             ///< ChangeZoneAll: every matching card, no choice.
-    QList<Zone> origins;          ///< `Origin$ Graveyard,Hand`; empty when the script gives none.
+    bool all = false;    ///< ChangeZoneAll: every matching card, no choice.
+    QList<Zone> origins; ///< `Origin$ Graveyard,Hand`; empty when the script gives none.
     Zone destination = Zone::Battlefield;
     bool hasDestination = false;
-    bool attacking = false;       ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
-    bool tapped = false;          ///< `Tapped$ True`: enters tapped.
-    bool reorder = false;         ///< `Reorder$ True`: the chooser orders the cards put into the library.
-    bool shuffle = false;         ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    bool gainControl = false;     ///< `GainControl$ True`: the caster controls it on the battlefield.
-    QString changeType;           ///< `ChangeType$` selector, unparsed (see valid_selector.h).
-    QString chooser;              ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
-    int changeNum = 1;            ///< `ChangeNum$` when an integer, else 1.
+    bool attacking = false; ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
+    bool tapped = false;    ///< `Tapped$ True`: enters tapped.
+    bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
+    bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
+    bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
+    /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
+    /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
+    QString attachedTo;
+    QString changeType;       ///< `ChangeType$` selector, unparsed (see valid_selector.h).
+    QString chooser;          ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
+    int changeNum = 1;        ///< `ChangeNum$` when an integer, else 1.
     bool hasChangeNum = false;
-    QString defined;              ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
-    bool transformed = false;     ///< `Transformed$ True`: enters the battlefield with its back face up (ChangeZone only).
+    QString defined;          ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
+    bool transformed = false; ///< `Transformed$ True`: enters the battlefield with its back face up (ChangeZone only).
+    /// FACEDOWN: `FaceDown$ True` (ChangeZone only): the card enters the battlefield face down (CR 708.2a), a 2/2
+    /// with no text or types unless `FaceDownPower$` / `FaceDownToughness$` / `FaceDownSetType$` say otherwise.
+    bool faceDown = false;
+    bool hasFaceDownPower = false; ///< `FaceDownPower$` given (an integer); 2 is Forge's default when it is absent.
+    int faceDownPower = 0;
+    bool hasFaceDownToughness = false; ///< `FaceDownToughness$` given; always with `FaceDownPower$` (both or neither).
+    int faceDownToughness = 0;
+    /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
+    /// `Creature` (a non-creature face-down permanent is not represented).
+    QStringList faceDownSetType;
+    /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
+    bool differentNames = false;
+    /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
+    bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
-    bool rememberTargets = false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
-    bool imprint = false;         ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
-    bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
+    /// `ForgetOtherRemembered$ True` (ChangeZone only): earlier remembered cards are dropped before the moved ones are
+    /// remembered.
+    bool forgetOtherRemembered = false;
+    bool rememberTargets =
+        false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
+    bool imprint =
+        false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
+    bool untilHostLeaves =
+        false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
     /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
     /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
     QString targetsController;
-    QString withCountersType;     ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands with.
+    QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
+                              ///< with.
     int withCountersAmount =
         0; ///< `WithCountersAmount$` (an integer >= 1); 1 when only the type is given (Forge's default).
+    /// W13-COUNTERS-EXPR: a `WithCountersAmount$` that is an expression (`X`, `Count$...`) rather than an integer; the
+    /// server evaluates it when the move is planned. Empty when the amount is an integer or left out.
+    QString withCountersAmountExpr;
     /// CHANGEZONE-V2: `AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library |
     /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
     /// bottom of their library").
     QString alternativeDecider;
     bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` is accepted).
     int libraryPositionAlternative = 0;
-    bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
-    int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
+    /// `AtRandom$ True` (ChangeZone only): the cards are picked at random from the origin zone instead of by a player.
+    bool atRandom = false;
+    bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
+    int libraryPosition = 0; ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;
     /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
     /// on the battlefield (the Enduring cycle's "it's an enchantment").
     QString staticEffect;
+    /// `StaticEffectCheckSVar$ <SVar> | StaticEffectSVarCompare$ <GEn...>`: the moved cards get `staticEffect` only
+    /// when the SVar passes the test as the link resolves ("if X is 6 or more, those permanents are 4/4 creatures").
+    QString staticEffectCheck;
+    ConditionCompare staticEffectCompare;
     /// ORIGIN-ALT `OriginAlternative$` (`Graveyard`, `Hand`, `Sideboard`): zones a library search also looks in
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
-    /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ...`) as the permanent Animate it stands for.
+    /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ... | AddAbility$ ... | AddTrigger$ ...`) as
+    /// the permanent Animate it stands for. `Affected$ Creature.IsRemembered` sets @p creaturesOnly.
     /// Anything the animation has no field for is added to @p reasons (`param:ChangeZone.StaticEffect`).
-    static AnimateSpec
-    animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons);
+    static AnimateSpec animateOfStaticEffect(const QString &svarName,
+                                             const QMap<QString, QString> &svars,
+                                             QStringList &reasons,
+                                             bool *creaturesOnly = nullptr);
 
     /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
     static ZoneMoveSpec parse(const ScriptAbility &ability);

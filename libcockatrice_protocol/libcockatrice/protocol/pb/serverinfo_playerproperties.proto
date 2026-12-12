@@ -29,4 +29,9 @@ message ServerInfo_PlayerProperties {
     optional ServerInfo_PlayState play_state = 13;
     // Freeform battlefield (display preference set by the player; no rules effect, kept when automation is off)
     optional bool freeform_battlefield = 14;
+    // Automated card effects (CR 704.5t): dungeons completed by this player (count marks presence in partial updates)
+    optional uint32 dungeons_completed_count = 15;
+    repeated string completed_dungeons = 16;
+    // Automated card effects / Commander rules (CR 702.131): player has the city's blessing (non-exclusive, persists)
+    optional bool citys_blessing = 17;
 }

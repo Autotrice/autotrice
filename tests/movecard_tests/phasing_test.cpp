@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -215,11 +216,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -235,7 +241,7 @@ protected:
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
-        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_zone(spell->getZone()->getName().toStdString());
         cmd.set_start_card_id(spell->getId());
         if (const auto *card = dynamic_cast<Server_Card *>(target)) {
             cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
@@ -303,7 +309,7 @@ Response::ResponseCode nextTurnOf(Server_Player *player)
     return player->processGameCommand(command, rc, ges);
 }
 
-Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value)
+Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value, GameEventStorage &ges)
 {
     Command_SetCardAttr cmd;
     cmd.set_zone(ZoneNames::TABLE);
@@ -311,8 +317,25 @@ Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute 
     cmd.set_attribute(attr);
     cmd.set_attr_value(value);
     ResponseContainer rc(0);
-    GameEventStorage ges;
     return player->cmdSetCardAttr(cmd, rc, ges);
+}
+
+Response::ResponseCode setAttr(Server_Player *player, int cardId, CardAttribute attr, const char *value)
+{
+    GameEventStorage ges;
+    return setAttr(player, cardId, attr, value, ges);
+}
+
+QList<int> deletedArrowIds(const GameEventStorage &ges)
+{
+    QList<int> ids;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_DeleteArrow::ext)) {
+            ids.append(event.GetExtension(Event_DeleteArrow::ext).arrow_id());
+        }
+    }
+    return ids;
 }
 
 #define NEED_FORGE()                                                                                                   \
@@ -430,6 +453,89 @@ TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
     EXPECT_FALSE(bear->getPhasedOut());
 }
 
+TEST_F(PhasingTest, PhasingOutClearsArrowsBothWaysAndFromOpponentsEmittingDeleteArrow)
+{
+    startGame(false);
+    const int active = game->getActivePlayer();
+    const int other = 1 - active;
+    Server_Card *source = put(players[active], "Test Bear", ZoneNames::STACK);
+    Server_Card *bear = put(players[active], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oppBear = put(players[other], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(oppBear, nullptr);
+    // Arrows TO the phasing-out card (same player and opponent) and FROM the phasing-out card.
+    ASSERT_EQ(arrow(players[active], source, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[other], oppBear, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[active], bear, oppBear), Response::RespOk);
+    ASSERT_EQ(players[active]->getArrows().size(), 2);
+    ASSERT_EQ(players[other]->getArrows().size(), 1);
+    QList<int> expectedIds;
+    for (const Server_Arrow *a : players[active]->getArrows()) {
+        expectedIds.append(a->getId());
+    }
+    for (const Server_Arrow *a : players[other]->getArrows()) {
+        expectedIds.append(a->getId());
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(setAttr(players[active], bear->getId(), AttrPhasedOut, "1", ges), Response::RespOk);
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_TRUE(players[active]->getArrows().isEmpty());
+    EXPECT_TRUE(players[other]->getArrows().isEmpty());
+    const QList<int> deleted = deletedArrowIds(ges);
+    for (int id : expectedIds) {
+        EXPECT_TRUE(deleted.contains(id)) << "missing Event_DeleteArrow for arrow_id " << id;
+    }
+}
+
+TEST_F(PhasingTest, IndirectPhasingOutClearsArrowsOnAttachment)
+{
+    startGame(false);
+    const int active = game->getActivePlayer();
+    const int other = 1 - active;
+    Server_Card *bear = put(players[active], "Test Bear", ZoneNames::TABLE);
+    Server_Card *cloak = put(players[active], "Test Cloak", ZoneNames::TABLE);
+    Server_Card *oppBear = put(players[other], "Test Bear", ZoneNames::TABLE);
+    cloak->setParentCard(bear);
+    ASSERT_EQ(arrow(players[other], oppBear, cloak), Response::RespOk);
+    ASSERT_EQ(arrow(players[active], cloak, oppBear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(setAttr(players[active], bear->getId(), AttrPhasedOut, "1", ges), Response::RespOk);
+    EXPECT_TRUE(cloak->getPhasedOutIndirectly());
+    EXPECT_TRUE(players[active]->getArrows().isEmpty());
+    EXPECT_TRUE(players[other]->getArrows().isEmpty());
+    EXPECT_EQ(deletedArrowIds(ges).size(), 2);
+}
+
+TEST_F(PhasingTest, AutomatedPhasesClearsArrowsAndUndoPhasesInAndFizzlesSingleTargetSpell)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], zap, bear), Response::RespOk);
+    ASSERT_EQ(players[0]->getArrows().size(), 1);
+    Server_Card *mist = put(players[0], "Test Mist", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], mist, bear), Response::RespOk);
+
+    GameEventStorage mistGes;
+    ASSERT_EQ(resolve(players[0], mist, mistGes), Response::RespOk) << refusalOf(mistGes).toStdString();
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_TRUE(players[0]->getArrows().isEmpty());
+    EXPECT_GE(deletedArrowIds(mistGes).size(), 2);
+
+    // Zap lost its single legal target when the bear phased out -> it fizzles per CR 608.2b / 702.26b.
+    GameEventStorage zapGes;
+    ASSERT_EQ(resolve(players[0], zap, zapGes), Response::RespOk) << refusalOf(zapGes).toStdString();
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Zap")), 1);
+    EXPECT_EQ(bear->getDamage(), 0);
+
+    // Undoing Zap leaves the resolved mist top-of-history; undoing Mist phases Bear back in.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(bear->getPhasedOut());
+}
+
 TEST_F(PhasingTest, UntapAllSkipsPhasedOutAndLeavingTheBattlefieldClearsIt)
 {
     startGame();
@@ -487,17 +593,19 @@ TEST_F(PhasingTest, RealSlipOutTheBackPutsACounterThenPhasesItOut)
     EXPECT_EQ(bear->getCounter(100), 0);
 }
 
-// Teferi's Protection's "your life total can't change" (Mode$ CantChangeLife) is not enforced, so the whole spell stays
-// manual and nothing phases out. Slip Out the Back above covers api:Phases on a real card.
-TEST_F(PhasingTest, RealTeferisProtectionStaysManualWhileLifeLockIsNotEnforced)
+// CantChangeLife, self protection from everything, Phases, and Stack->Exile are all automated, so Teferi's Protection
+// resolves cleanly and undo restores the phased-in state.
+TEST_F(PhasingTest, RealTeferisProtectionPhasesOutYourPermanentsAndExilesItself)
 {
     NEED_FORGE();
     startGame();
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *protection = put(players[0], "Teferi's Protection", ZoneNames::STACK);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], protection, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains(QLatin1String("static:mode.CantChangeLife"))) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], protection, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(mine->getPhasedOut());
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Teferi's Protection")), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(mine->getPhasedOut());
 }
 

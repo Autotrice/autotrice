@@ -1,6 +1,7 @@
 /** @file choose_direction_test.cpp
- *  @brief CHOOSE-DIRECTION: the support check, the keep/reverse pick prompt, the flag on Server_Game
- *         (isTurnOrderReversed), the Event_ReverseTurn event, and undo. Made-up cards.
+ *  @brief CHOOSE-DIRECTION and GAINCONTROL-DIRECTION: the support checks, the left/right pick, each player gaining
+ *         the next player's matching permanents (attachments stay attached), and undo. GAINCONTROL-OWNER:
+ *         `ChangeController$ CardOwner` gives them back. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -17,13 +18,13 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -90,16 +91,23 @@ public:
 
 const char *kScripts[][2] = {
     {"direction", "Name:Test Direction\nManaCost:1 U\nTypes:Sorcery\n"
-                  "A:SP$ ChooseDirection | Defined$ You\n"},
-    {"otherdirection", "Name:Test Other Direction\nManaCost:1 U\nTypes:Sorcery\n"
-                       "A:SP$ ChooseDirection | Defined$ TriggeredPlayer\n"},
+                  "A:SP$ ChooseDirection | SubAbility$ DBControl\n"
+                  "SVar:DBControl:DB$ GainControlVariant | AllValid$ Permanent.nonLand+Other | "
+                  "ChangeController$ NextPlayerInChosenDirection\n"},
+    {"baredirection", "Name:Test Bare Direction\nManaCost:1 U\nTypes:Sorcery\n"
+                      "A:SP$ ChooseDirection\n"},
+    {"homecoming", "Name:Test Homecoming\nManaCost:1 U\nTypes:Sorcery\n"
+                   "A:SP$ GainControlVariant | AllValid$ Creature | ChangeController$ CardOwner\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n" "PT:2/2\n"},
+    {"blade", "Name:Test Blade\nManaCost:1 U\nTypes:Artifact Equipment\n"},
+    {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Direction", "Test Other Direction"}) {
+        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Bear", "Test Blade", "Test Field"}) {
             deck.addCard(name, "main");
         }
     }
@@ -224,15 +232,22 @@ protected:
         return {};
     }
 
-    /// True when @p ges carries an Event_ReverseTurn.
-    static bool hasReverseEvent(const GameEventStorage &ges)
+    /// Whether @p card is on @p player's battlefield.
+    static bool controls(Server_Player *player, Server_Card *card)
     {
-        for (const auto *item : ges.getGameEventList()) {
-            if (item->getGameEvent().HasExtension(Event_ReverseTurn::ext)) {
-                return true;
-            }
-        }
-        return false;
+        return player->getZones().value(ZoneNames::TABLE)->getCards().contains(card);
+    }
+
+    /// Resolves the direction spell for player 0 and picks @p option.
+    void resolveDirection(int option)
+    {
+        Server_Card *spell = put(players[0], "Test Direction", ZoneNames::STACK);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+        GameEventStorage answer;
+        ASSERT_EQ(choose(players[0], pendingId(), option, answer), Response::RespOk) << refusalOf(answer).toStdString();
     }
 
     unsigned pendingId() const
@@ -240,7 +255,7 @@ protected:
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
     }
 
-    /// Answers the pending PICK_MODE prompt by its option index (0 = keep, 1 = reverse).
+    /// Answers the pending PICK_MODE prompt by its option index (0 = left, 1 = right).
     static Response::ResponseCode choose(Server_Player *player, unsigned promptId, int option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
@@ -255,48 +270,104 @@ TEST_F(ChooseDirectionTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChooseDirection | Defined$ You")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection")), QStringList{}); // Defined$ defaults to You
-    // CHOOSE-DIRECTION: a choice made by another player stays manual.
+    // CHOOSE-DIRECTION: only a choice the next link reads is automated.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection | SubAbility$ DBControl")), QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection")).contains("choosedirection:unused"));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection | Defined$ TriggeredPlayer"))
                     .contains("choosedirection:defined"));
+    const QString mass = "DB$ GainControlVariant | AllValid$ Permanent.nonLand+Other | "
+                         "ChangeController$ NextPlayerInChosenDirection";
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(mass)), QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(mass + " | Untap$ True")).contains("param:Untap"));
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | "
+                                                       "ChangeController$ ChooseNextPlayerInChosenDirection"))
+                     .isEmpty());
 }
 
-TEST_F(ChooseDirectionTest, KeepingTheDirectionLeavesTheFlagAloneAndStillRecordsUndo)
+TEST_F(ChooseDirectionTest, LeftGivesEachPlayerTheNextPlayersPermanentsAndUndoReturnsThem)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Direction", ZoneNames::STACK);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
-    GameEventStorage answer;
-    ASSERT_EQ(choose(players[0], pendingId(), 0, answer), Response::RespOk); // "keep"
+    Server_Card *bears[3];
+    for (int i = 0; i < 3; ++i) {
+        bears[i] = put(players[i], "Test Bear", ZoneNames::TABLE);
+    }
+    Server_Card *land = put(players[1], "Test Field", ZoneNames::TABLE);
+    resolveDirection(0);
+    EXPECT_TRUE(controls(players[0], bears[1]));
+    EXPECT_TRUE(controls(players[1], bears[2]));
+    EXPECT_TRUE(controls(players[2], bears[0]));
+    EXPECT_TRUE(controls(players[1], land));
     EXPECT_FALSE(game->isTurnOrderReversed());
-    EXPECT_FALSE(hasReverseEvent(answer));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_FALSE(game->isTurnOrderReversed());
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(controls(players[i], bears[i])) << i;
+    }
 }
 
-TEST_F(ChooseDirectionTest, ReversingFlipsTheFlagEmitsTheEventAndUndoRestoresIt)
+TEST_F(ChooseDirectionTest, RightGoesTheOtherWayAndAttachmentsStayAttached)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Direction", ZoneNames::STACK);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blade = put(players[1], "Test Blade", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(blade->getId());
+    attach.set_target_player_id(players[1]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    GameEventStorage answer;
-    ASSERT_EQ(choose(players[0], pendingId(), 1, answer), Response::RespOk); // "reverse"
-    EXPECT_TRUE(game->isTurnOrderReversed());
-    EXPECT_TRUE(hasReverseEvent(answer));
+    ASSERT_EQ(players[1]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+
+    resolveDirection(1);
+    EXPECT_TRUE(controls(players[2], bear));
+    EXPECT_TRUE(controls(players[2], blade));
+    EXPECT_EQ(blade->getParentCard(), bear);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_FALSE(game->isTurnOrderReversed());
+    EXPECT_TRUE(controls(players[1], bear));
+    EXPECT_TRUE(controls(players[1], blade));
+    EXPECT_EQ(blade->getParentCard(), bear);
 }
 
-TEST_F(ChooseDirectionTest, DefinedByAnotherPlayerStaysManual)
+TEST_F(ChooseDirectionTest, CardOwnerGivesCreaturesBackAndKeepsAttachmentsAndUndoRetakesThem)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                  "DB$ GainControlVariant | AllValid$ Creature | ChangeController$ CardOwner")),
+              QStringList{});
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *own = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blade = put(players[1], "Test Blade", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(blade->getId());
+    attach.set_target_player_id(players[1]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+    resolveDirection(0);
+    ASSERT_TRUE(controls(players[0], bear));
+    ASSERT_TRUE(controls(players[2], own));
+
+    Server_Card *spell = put(players[0], "Test Homecoming", ZoneNames::STACK);
+    GameEventStorage home;
+    ASSERT_EQ(resolve(players[0], spell, home), Response::RespOk) << refusalOf(home).toStdString();
+    EXPECT_TRUE(controls(players[1], bear));
+    EXPECT_TRUE(controls(players[0], own));
+    EXPECT_TRUE(controls(players[0], blade)); // not a creature: stays where it went
+    EXPECT_EQ(blade->getParentCard(), bear);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(controls(players[0], bear));
+    EXPECT_TRUE(controls(players[2], own));
+    EXPECT_EQ(blade->getParentCard(), bear);
+}
+
+TEST_F(ChooseDirectionTest, ADirectionNothingReadsStaysManual)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Other Direction", ZoneNames::STACK);
+    Server_Card *spell = put(players[0], "Test Bare Direction", ZoneNames::STACK);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_FALSE(refusalOf(ges).isEmpty());

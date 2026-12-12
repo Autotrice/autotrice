@@ -363,18 +363,15 @@ TEST_F(PumpParamsTest, SupportCheck)
                              "SP$ PumpAll | ValidCards$ Creature | NumAtt$ +1 | Duration$ EndOfTurn"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    // A choice with a keyword the server can't grant names that keyword; PumpAll takes no KWChoice.
+    // A choice with a keyword the server can't grant names that keyword.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Banding"),
                                  false, nullptr)
                     .contains("pump-param:KW.Banding"));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Haste"),
-                                  false, nullptr)
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilEndOfCombat"),
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Banding"),
                                   false, nullptr)
                      .isEmpty());
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ Perpetual"), false, nullptr)
+        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilNextEndStep"), false, nullptr)
             .isEmpty());
 }
 

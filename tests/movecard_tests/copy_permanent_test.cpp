@@ -283,7 +283,7 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | SetToughness$ 4")
                     .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | AddKeywords$ Ward:2").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True | SetColor$ Black").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn").isEmpty());
 }
 

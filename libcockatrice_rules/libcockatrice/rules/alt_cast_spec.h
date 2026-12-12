@@ -153,6 +153,8 @@ struct AlternativeCostStatic
     bool free = false;          ///< `Cost$ 0`
     /// `Evoke$ True`: made by CardScript::parse from `K:Evoke:<cost>`; paying it marks the spell evoked
     bool evoke = false;
+    /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
+    bool overload = false;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     StaticCondition condition;  ///< the gate; not conditional when the static has none
     QStringList reasons;        ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)

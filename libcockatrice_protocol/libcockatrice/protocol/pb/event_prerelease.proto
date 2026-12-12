@@ -1,0 +1,72 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// One table of a prerelease round (cockatrice-commander#720).
+message ServerInfo_PrereleaseTable {
+    // 1-based table number
+    optional uint32 table = 1;
+    optional string player_a = 2;
+    // empty for a bye, which counts as a 2-0 win for player_a
+    optional string player_b = 3;
+    // the match game, -1 for a bye
+    optional sint32 game_id = 4 [default = -1];
+}
+
+// One player's line in the standings. Percentages run from 0 to 1, with the MTR 1/3 floor.
+message ServerInfo_PrereleaseStanding {
+    optional uint32 rank = 1;
+    optional string name = 2;
+    optional uint32 match_points = 3;
+    optional uint32 matches_played = 4;
+    optional double opponent_match_win_percent = 5;
+    optional double game_win_percent = 6;
+    optional double opponent_game_win_percent = 7;
+    optional bool dropped = 8;
+}
+
+// Sent in the event lobby when a round is paired.
+message Event_PrereleasePairings {
+    extend GameEvent {
+        optional Event_PrereleasePairings ext = 2050;
+    }
+    optional uint32 round = 1;
+    optional uint32 max_rounds = 2;
+    repeated ServerInfo_PrereleaseTable tables = 3;
+}
+
+// Sent in the event lobby when a round is paired and when its last result comes in.
+message Event_PrereleaseStandings {
+    extend GameEvent {
+        optional Event_PrereleaseStandings ext = 2051;
+    }
+    optional uint32 round = 1;
+    // every round has been played and reported
+    optional bool finished = 2;
+    repeated ServerInfo_PrereleaseStanding standings = 3;
+}
+
+// A prerelease match game: a player offered a draw (player_id), or the pending offer was withdrawn (-1).
+message Event_DrawOffer {
+    extend GameEvent {
+        optional Event_DrawOffer ext = 2052;
+    }
+    optional sint32 player_id = 1 [default = -1];
+}
+
+message ServerInfo_MatchScoreLine {
+    optional string player_name = 1;
+    optional uint32 wins = 2;
+}
+
+// A prerelease match game's score, sent after each game and when the match ends.
+message Event_MatchScore {
+    extend GameEvent {
+        optional Event_MatchScore ext = 2053;
+    }
+    repeated ServerInfo_MatchScoreLine players = 1;
+    optional uint32 draws = 2;
+    optional uint32 games_played = 3;
+    // the match is over (2 wins, 3 games, or an agreed draw); the game closes
+    optional bool decided = 4;
+    optional bool agreed_draw = 5;
+}

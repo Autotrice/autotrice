@@ -286,6 +286,19 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  account_listing_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/account_listing.cpp
+  account_listing_test.cpp
+  LIBS
+  libcockatrice_protocol
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   submission_queue_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/submission_queue.cpp
@@ -521,6 +534,42 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  server_prerelease_event_test
+  SOURCES
+  server_prerelease_event_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_prerelease_results_test
+  SOURCES
+  server_prerelease_results_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_prerelease_deck_test
+  SOURCES
+  server_prerelease_deck_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   server_public_submissions_test
   SOURCES
   server_public_submissions_test.cpp
@@ -536,6 +585,41 @@ cockatrice_add_test(
   server_room_channels_test
   SOURCES
   server_room_channels_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_swiss_test
+  SOURCES
+  server_swiss_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_prerelease_pool_test
+  SOURCES
+  server_prerelease_pool_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
+  server_card_support_batch_test
+  SOURCES
+  server_card_support_batch_test.cpp
   LIBS
   libcockatrice_network_server_remote
   libcockatrice_rng

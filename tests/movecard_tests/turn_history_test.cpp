@@ -119,13 +119,15 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"gain", "Name:Test Gain\nManaCost:1\nTypes:Instant\nA:SP$ GainLife | Cost$ 1 | LifeAmount$ 3\n"},
+    {"census", "Name:Test Census\nManaCost:1\nTypes:Instant\nA:SP$ GainLife | Cost$ 1 | LifeAmount$ X\n"
+               "SVar:X:PlayerCountPlayers$HasPropertyLostLifeThisTurn\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Relic", "Test Gain", "Test Gain"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Relic", "Test Gain", "Test Gain", "Test Census"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -279,6 +281,36 @@ TEST_F(TurnHistoryTest, LifeGainedAndLostAreCountedPerPlayer)
     EXPECT_EQ(eval(players[0], "Count$LifeOppsLostThisTurn"), 4);
     EXPECT_EQ(eval(players[1], "Count$LifeOppsLostThisTurn"), 0);
     EXPECT_EQ(eval(players[0], "Count$LifeYouGainedThisTurn/Plus.1"), 6);
+}
+
+TEST_F(TurnHistoryTest, PlayersWhoLostLifeAreCountedOnce)
+{
+    startGame();
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyLostLifeThisTurn"), 0);
+    gainLife(players[1], -1);
+    gainLife(players[1], -2);
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyLostLifeThisTurn"), 1);
+    EXPECT_EQ(eval(players[0], "PlayerCountOpponents$HasPropertyLostLifeThisTurn"), 1);
+    EXPECT_EQ(eval(players[0], "PlayerCountRegisteredOpponents$HasPropertyLostLifeThisTurn/Twice"), 2);
+    EXPECT_EQ(eval(players[1], "PlayerCountOpponents$HasPropertyLostLifeThisTurn"), 0);
+    gainLife(players[0], -1);
+    gainLife(players[0], 5); // gaining it back does not undo having lost it
+    EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyLostLifeThisTurn"), 2);
+}
+
+TEST_F(TurnHistoryTest, AResolvingSpellReadsWhoLostLife)
+{
+    startGame();
+    gainLife(players[0], -1);
+    gainLife(players[1], -1);
+    move(players[0], "Test Census", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *spell = move(players[0], "Test Census", ZoneNames::HAND, ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(resolve, rc, ges), Response::RespOk);
+    EXPECT_EQ(eval(players[0], "Count$LifeYouGainedThisTurn"), 2);
 }
 
 TEST_F(TurnHistoryTest, DrawsAreCounted)

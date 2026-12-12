@@ -8,7 +8,8 @@
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
 // up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
 // Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, a
-// player host for `DB$ Attach`/`Choices$`, another player choosing and RememberAttached$ stay manual. SorcerySpeed$
+// player host for `DB$ Attach`/`Choices$` and another player choosing stay manual. ATTACH-REMEMBER: a step's
+// `RememberAttached$ True` remembers the attached permanent (not the host) for the later links. SorcerySpeed$
 // and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
@@ -32,7 +33,13 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object");
     });
     const bool choosing = ability.has(QStringLiteral("Choices"));
-    QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberAttached"};
+    // ATTACH-REMEMBER: `RememberAttached$ True` remembers the attached permanent for the later links of the resolve.
+    if (ability.has(QStringLiteral("RememberAttached")) &&
+        ability.param(QStringLiteral("RememberAttached")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("RememberAttached")).trimmed() != QLatin1String("False")) {
+        allowed.remove(QStringLiteral("RememberAttached"));
+    }
     if (choosing) {
         allowed.unite({"Choices", "ChoiceTitle", "Chooser", "Move"});
     }

@@ -22,7 +22,8 @@
 
 #define SIGSEGV_TRACE_LINES 40
 
-int SignalHandler::sigHupFD[2];
+int SignalHandler::sigHupFD[2] = {-1, -1};
+int SignalHandler::sigTermFD[2] = {-1, -1};
 
 SignalHandler::SignalHandler(QObject *parent) : QObject(parent), snHup(nullptr)
 {
@@ -39,6 +40,18 @@ SignalHandler::SignalHandler(QObject *parent) : QObject(parent), snHup(nullptr)
     hup.sa_flags |= SA_RESTART;
     sigaction(SIGHUP, &hup, 0);
 
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, sigTermFD) == 0) {
+        snTerm = new QSocketNotifier(sigTermFD[1], QSocketNotifier::Read, this);
+        connect(snTerm, &QSocketNotifier::activated, this, &SignalHandler::internalSigTermHandler);
+
+        struct sigaction term;
+        term.sa_handler = SignalHandler::sigTermHandler;
+        sigemptyset(&term.sa_mask);
+        term.sa_flags = SA_RESTART;
+        sigaction(SIGTERM, &term, 0);
+        sigaction(SIGINT, &term, 0);
+    }
+
     struct sigaction segv;
     segv.sa_handler = SignalHandler::sigSegvHandler;
     segv.sa_flags = SA_RESETHAND;
@@ -50,12 +63,39 @@ SignalHandler::SignalHandler(QObject *parent) : QObject(parent), snHup(nullptr)
 #endif
 }
 
+SignalHandler::~SignalHandler()
+{
+#ifdef Q_OS_UNIX
+    for (int i = 0; i < 2; ++i) {
+        if (sigHupFD[i] >= 0) {
+            ::close(sigHupFD[i]);
+            sigHupFD[i] = -1;
+        }
+        if (sigTermFD[i] >= 0) {
+            ::close(sigTermFD[i]);
+            sigTermFD[i] = -1;
+        }
+    }
+#endif
+}
+
 void SignalHandler::sigHupHandler(int /* sig */)
 {
 #ifdef Q_OS_UNIX
     char a = 1;
     ssize_t writeValue = ::write(sigHupFD[0], &a, sizeof(a));
     Q_UNUSED(writeValue);
+#endif
+}
+
+void SignalHandler::sigTermHandler(int /* sig */)
+{
+#ifdef Q_OS_UNIX
+    if (sigTermFD[0] >= 0) {
+        char a = 1;
+        ssize_t writeValue = ::write(sigTermFD[0], &a, sizeof(a));
+        Q_UNUSED(writeValue);
+    }
 #endif
 }
 
@@ -77,6 +117,23 @@ void SignalHandler::internalSigHupHandler()
                          settingsCache->value("server/logfilters").toString());
 
     snHup->setEnabled(true);
+}
+
+void SignalHandler::internalSigTermHandler()
+{
+    if (snTerm) {
+        snTerm->setEnabled(false);
+    }
+#ifdef Q_OS_UNIX
+    char tmp;
+    ssize_t readValue = ::read(sigTermFD[1], &tmp, sizeof(tmp));
+    Q_UNUSED(readValue);
+#endif
+    if (!shutdownEmitted) {
+        shutdownEmitted = true;
+        logger->logMessage("Received SIGTERM/SIGINT, shutting down gracefully", this);
+        emit sigShutdownRequested();
+    }
 }
 
 #ifdef Q_OS_UNIX

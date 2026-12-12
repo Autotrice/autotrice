@@ -101,6 +101,19 @@ const char *kScripts[][2] = {
                  "Card.Self | Description$ CARDNAME blocks each combat if able.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bird", "Name:Test Bird\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n"},
+    {"shade", "Name:Test Shade\nManaCost:1 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
+    {"paladin", "Name:Test Paladin\nManaCost:1 G\nTypes:Creature Human\nPT:2/2\nK:Protection from white\n"},
+    {"walker", "Name:Test Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Mountain\n"},
+    {"hills", "Name:Test Hills\nTypes:Land Mountain\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"},
+    {"ogrelure", "Name:Test Ogre Lure\nManaCost:2 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"
+                 "A:AB$ MustBlock | Cost$ 1 G | ValidTgts$ Creature\n"},
+    {"snowwalker", "Name:Test Snow Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Snow\n"},
+    {"snowcreature", "Name:Test Snow Creature\nManaCost:1 G\nTypes:Snow Creature Bear\nPT:2/2\n"},
+    {"snowland", "Name:Test Snow Land\nTypes:Snow Land\n"},
+    {"ignoremountain",
+     "Name:Test Ignore Mountain\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain\n"},
 };
 
 QString realScript(const QString &file)
@@ -119,6 +132,16 @@ std::string makeDeck()
         deck.addCard("Test Lure Wall", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bird", "main");
+        deck.addCard("Test Shade", "main");
+        deck.addCard("Test Paladin", "main");
+        deck.addCard("Test Walker", "main");
+        deck.addCard("Test Hills", "main");
+        deck.addCard("Test Ogre", "main");
+        deck.addCard("Test Ogre Lure", "main");
+        deck.addCard("Test Snow Walker", "main");
+        deck.addCard("Test Snow Creature", "main");
+        deck.addCard("Test Snow Land", "main");
+        deck.addCard("Test Ignore Mountain", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -406,12 +429,109 @@ TEST_F(MustBlockTest, StaticMustBlockFlagsAnIdleWallButNotOneThatCantBlockAFlyer
     EXPECT_FALSE(issuesOf(bird, 0, 1, {}).contains("must block")) << "the wall can't block a flyer";
 }
 
+TEST_F(MustBlockTest, ShadowProtectionAndLandwalkExcuseTheBlock)
+{
+    startGame();
+    Server_Card *shade = put(players[0], "Test Shade", ZoneNames::TABLE);
+    Server_Card *paladin = put(players[0], "Test Paladin", ZoneNames::TABLE);
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(bear, 0, 1, {}).contains("must block")) << "control: the wall could block the bear";
+    EXPECT_FALSE(issuesOf(shade, 0, 1, {}).contains("must block")) << "shadow: only shadow creatures block it";
+    EXPECT_FALSE(issuesOf(paladin, 0, 1, {}).contains("must block")) << "protection from white: no white blocker";
+    EXPECT_TRUE(issuesOf(walker, 0, 1, {}).contains("must block")) << "no mountain yet";
+    put(players[1], "Test Hills", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block")) << "mountainwalk: the defender has a mountain";
+}
+
+TEST_F(MustBlockTest, MenaceNeedsASecondLegalBlocker)
+{
+    startGame();
+    Server_Card *ogreLure = put(players[0], "Test Ogre Lure", ZoneNames::TABLE);
+    Server_Card *bear1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAt(players[0], ogreLure, bear1, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(issuesOf(ogreLure, 0, 1, {}).contains("must block"))
+        << "lone untapped creature cannot legally block Menace";
+
+    // A second untapped legal blocker (not itself forced) satisfies Menace, so bear1 must block.
+    Server_Card *bear2 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(ogreLure, 0, 1, {}).contains("must block"));
+
+    // If the partner is tapped, Menace cannot be blocked by bear1 alone again.
+    bear2->setTapped(true);
+    EXPECT_FALSE(issuesOf(ogreLure, 0, 1, {}).contains("must block"));
+
+    // Untapped Shade cannot block non-Shadow Ogre Lure, so it does not count as a Menace partner.
+    Server_Card *shade = put(players[1], "Test Shade", ZoneNames::TABLE);
+    ASSERT_NE(shade, nullptr);
+    EXPECT_FALSE(issuesOf(ogreLure, 0, 1, {}).contains("must block"));
+}
+
+TEST_F(MustBlockTest, StaticMustBlockChecksMenacePartner)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(ogre, 0, 1, {}).contains("must block")) << "lone wall cannot block Menace";
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(ogre, 0, 1, {}).contains("must block")) << "with a second creature, wall must block";
+}
+
+TEST_F(MustBlockTest, LandwalkRequiresLandPermanentType)
+{
+    startGame();
+    Server_Card *snowWalker = put(players[0], "Test Snow Walker", ZoneNames::TABLE);
+    put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    put(players[1], "Test Snow Creature", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(snowWalker, 0, 1, {}).contains("must block"))
+        << "non-land Snow permanent must not satisfy Landwalk:Snow";
+    put(players[1], "Test Snow Land", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(snowWalker, 0, 1, {}).contains("must block"))
+        << "Snow Land satisfies Landwalk:Snow";
+}
+
 TEST_F(MustBlockTest, AutomationOffMeansNoIssue)
 {
     startGame(false);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Lure Wall", ZoneNames::TABLE);
     EXPECT_EQ(issuesOf(bear, 0, 1, {}), QString());
+}
+
+TEST_F(MustBlockTest, IgnoreLandWalkCancelsMountainwalkInMustBlockAndRespectsPhasingAndFaceDown)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
+    put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    put(players[1], "Test Hills", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block"));
+
+    Server_Card *ignore = put(players[2], "Test Ignore Mountain", ZoneNames::TABLE);
+    ASSERT_NE(ignore, nullptr);
+    EXPECT_TRUE(issuesOf(walker, 0, 1, {}).contains("must block"));
+
+    ignore->setPhasedOut(true);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block"));
+    ignore->setPhasedOut(false);
+
+    ignore->setFaceDown(true);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block"));
+    ignore->setFaceDown(false);
+    EXPECT_TRUE(issuesOf(walker, 0, 1, {}).contains("must block"));
+
+    // Verify landwalkIgnored directly against IgnoreLandWalk keywords.
+    EXPECT_TRUE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Mountain")));
+    EXPECT_TRUE(landwalkIgnored(game, server.library, QStringLiteral("Mountainwalk")));
+    EXPECT_FALSE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Forest")));
+}
+
+TEST_F(MustBlockTest, IgnoreLandWalkRespectsAutomationOff)
+{
+    startGame(false);
+    put(players[2], "Test Ignore Mountain", ZoneNames::TABLE);
+    EXPECT_FALSE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Mountain")));
 }
 
 } // namespace

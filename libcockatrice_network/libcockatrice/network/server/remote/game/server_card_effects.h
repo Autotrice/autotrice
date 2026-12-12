@@ -1,20 +1,21 @@
 #ifndef SERVER_CARD_EFFECTS_H
 #define SERVER_CARD_EFFECTS_H
 
-#include <QList>
-#include <QMap>
-#include <QPair>
-#include <QSet>
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
 
+#include <QList>
+#include <QMap>
+#include <QPair>
+#include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/color.pb.h>
-#include <memory>
 #include <libcockatrice/rules/turn_history.h>
+#include <memory>
 
 class CombatState;
 class GameEventStorage;
@@ -112,10 +113,16 @@ struct EndOfTurnBuff
     /// DAMAGE-PARAMS: `ReplaceDyingDefined$`. If the permanent would die this turn it is exiled instead (a graveyard
     /// move from the battlefield becomes an exile move, see effectsupport::moveVerdict). Lapses with the other buffs.
     bool exileIfDies = false;
+    /// If the permanent would leave the battlefield by an automated move, it is exiled instead
+    /// (effectsupport::exiledIfLeaves). Set by a ChangeZone StaticEffect$'s granted replacement.
+    bool exileIfLeaves = false;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     /// ANIM-S1b: Animate. The permanent becomes a creature (or has these types added) with this base power and
     /// toughness (layer 7b, before statics and counters). Later buffs win over earlier ones.
     bool setsPT = false;
+    /// Which sides `setsPT` sets (a one-stat Animate leaves the other side to the printed number and the statics).
+    bool setsPower = true;
+    bool setsToughness = true;
     int setPower = 0;
     int setToughness = 0;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
@@ -139,6 +146,16 @@ struct EndOfTurnBuff
     bool permanent = false;
     /// DURATIONS: an Animate with `Duration$ UntilYourNextTurn`: lapses when this player's next turn begins (-1: never).
     int untilControllerId = -1;
+    /// PUMP-DURATIONS: `Duration$ UntilEndOfCombat`: also ends with the combat phase (expireEndOfCombatEffects).
+    bool untilEndOfCombat = false;
+    /// PUMP-DURATIONS: `UntilUntaps`, `AsLongAsControl`, `AsLongAsInPlay`: the source permanent's address (0: not tied
+    /// to one; never dereferenced, only compared with the live battlefields) and zone-change count. The buff ends in
+    /// Server_Game::recomputeStatics once the source leaves, changes hands (`whileSourceController` >= 0) or untaps
+    /// (`whileSourceTapped`). `permanent` is set too, so the turn's end keeps it.
+    quintptr whileSource = 0;
+    int whileSourceZoneChanges = 0;
+    int whileSourceController = -1;
+    bool whileSourceTapped = false;
     /// ANIM-TRIG: an Animate with `Triggers$`: the SVars of the trigger lines (held by the face named `sourceName`, the
     /// card that granted them) the permanent has until the buff ends. Offered like its printed triggers.
     QStringList addTriggers;
@@ -146,22 +163,32 @@ struct EndOfTurnBuff
     /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
     QStringList addAbilities;
     QString grantProviderId;
+    /// PUMP-PERPETUAL: `Duration$ Perpetual`: the card object (a Server_Card) the buff stays with in every zone.
+    /// Server_Game::recomputeStatics points targetPlayerId/targetCardId at it while it is on a battlefield, and at
+    /// kOffBattlefield otherwise. Null for every other buff; `permanent` is set too, so the turn's end keeps it.
+    QPointer<QObject> perpetualCard;
+    static constexpr int kOffBattlefield = -2;
     bool operator==(const EndOfTurnBuff &o) const
     {
-        return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
-               addToughness == o.addToughness && addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
-               goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
+        // A perpetual buff is re-pointed as its card moves, so it is matched by the card, not by where it was.
+        const bool sameSubject = (perpetualCard || o.perpetualCard)
+                                     ? perpetualCard == o.perpetualCard
+                                     : targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId;
+        return sameSubject && addPower == o.addPower && addToughness == o.addToughness &&
+               addKeywords == o.addKeywords && removeKeywords == o.removeKeywords && goadedBy == o.goadedBy &&
+               detainedBy == o.detainedBy && mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
                mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
-               setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
-               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
+               setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
+               permanent == o.permanent && untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
                addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
                allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               overwriteColors == o.overwriteColors && colors == o.colors && untilEndOfCombat == o.untilEndOfCombat &&
+               whileSource == o.whileSource && whileSourceZoneChanges == o.whileSourceZoneChanges &&
+               whileSourceController == o.whileSourceController && whileSourceTapped == o.whileSourceTapped;
     }
 };
 
@@ -303,6 +330,8 @@ struct ResolveRecord
     /// it belongs to; undo puts it back when that turn is still the current one.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
     int turnHistoryEpoch = -1;
+    /// Players who gained the city's blessing during this resolve (spell Ascend or permanent Ascend); undo reverts.
+    QList<int> citysBlessingGrantedTo;
 };
 
 /**

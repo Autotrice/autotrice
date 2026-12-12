@@ -1,0 +1,24 @@
+syntax = "proto2";
+import "response.proto";
+import "serverinfo_account.proto";
+import "serverinfo_ban.proto";
+import "serverinfo_user_session.proto";
+import "serverinfo_warning.proto";
+
+message Response_AccountDetail {
+    extend Response {
+        optional Response_AccountDetail ext = 1315;
+    }
+    message Deck {
+        optional uint32 id = 1;
+        optional string name = 2;
+        optional uint64 upload_time = 3; // unix seconds
+        optional bool is_public = 4;
+    }
+    optional ServerInfo_Account account = 1;
+    repeated ServerInfo_UserSession sessions = 2; // newest first
+    repeated ServerInfo_Ban bans = 3;
+    repeated ServerInfo_Warning warnings = 4;
+    optional uint32 replay_count = 5;
+    repeated Deck decks = 6; // newest first
+}

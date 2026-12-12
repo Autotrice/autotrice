@@ -1,5 +1,6 @@
 #include "combat_restriction.h"
 
+#include "count_expr.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -33,12 +34,15 @@ bool parseCount(const ScriptAbility &ability, const QString &key, int &value, QS
 }
 
 /// Moves the properties ValidSelector can't read out of a single-alternative ValidCard$ into @p tests.
-void extractCardTests(ScriptAbility &ability, QList<CombatRestriction::CardTest> &tests)
+void extractCardTests(ScriptAbility &ability,
+                      QList<CombatRestriction::CardTest> &tests,
+                      const QString &param = QStringLiteral("ValidCard"))
 {
+    const bool forBlocker = param == QLatin1String("ValidBlocker");
     using Test = CombatRestriction::CardTest;
     for (auto &[key, value] : ability.params) {
         const int dot = value.indexOf(QLatin1Char('.'));
-        if (key != QLatin1String("ValidCard") || dot < 0 || value.contains(QLatin1Char(','))) {
+        if (key != param || dot < 0 || value.contains(QLatin1Char(','))) {
             continue;
         }
         QStringList kept;
@@ -56,6 +60,12 @@ void extractCardTests(ScriptAbility &ability, QList<CombatRestriction::CardTest>
                 test.test = Test::EnchantedByYourAura;
             } else if (prop == QLatin1String("powerLTtoughness")) {
                 test.test = Test::ToughnessAbovePower;
+            } else if (forBlocker && prop == QLatin1String("noName")) {
+                test.test = Test::NoName;
+            } else if (forBlocker && prop == QLatin1String("ControlledBy Player.isMonarch")) {
+                test.test = Test::ControllerIsMonarch;
+            } else if (forBlocker && prop == QLatin1String("ControlledBy EnchantedOwner")) {
+                test.test = Test::ControlledByEnchantedOwner;
             } else {
                 kept.append(raw);
                 continue;
@@ -129,8 +139,16 @@ QStringList CombatRestriction::unreadableX(const QMap<QString, QString> &svars) 
     for (const ValidSelector *selector : {&attacker, &blocker}) {
         const QString definition = svars.value(selector->xVar).trimmed();
         const bool handSize = (kind == CantAttack || kind == CantBlock) && definition == QLatin1String(HandSizeX);
-        if (selector->usesX() && !handSize && definition != QLatin1String("Count$CardPower")) {
+        const bool boardCount = kind == CantBeBlocked && definition.startsWith(QLatin1String("Count$Valid ")) &&
+                                CountExpr::parseAmount(selector->xVar, svars).isSupported();
+        if (selector->usesX() && !handSize && !boardCount && definition != QLatin1String("Count$CardPower")) {
             out.append(QStringLiteral("x:") + selector->xVar);
+        }
+    }
+    if (!relativeVar.isEmpty()) {
+        const QString definition = svars.value(relativeVar).trimmed();
+        if (definition != QLatin1String("Count$CardPower") && definition != QLatin1String("Count$CardToughness")) {
+            out.append(QStringLiteral("x:") + relativeVar);
         }
     }
     return out;
@@ -207,7 +225,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = CantBeBlocked;
         attackerKey = QStringLiteral("ValidAttacker");
         blockerKey = QStringLiteral("ValidBlocker");
-        allowed |= {"ValidAttacker", "ValidBlocker"};
+        allowed |= {"ValidAttacker", "ValidBlocker", "ValidAttackerRelative"};
     } else if (mode == QLatin1String("CantAttack")) {
         result.kind = CantAttack;
         attackerKey = QStringLiteral("ValidCard");
@@ -243,11 +261,36 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = ToughnessDamage;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("AssignNoCombatDamage")) {
+        result.kind = NoCombatDamage;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("AssignCombatDamageAsUnblocked")) {
+        result.kind = AssignUnblocked;
+        attackerKey = QStringLiteral("ValidCard");
+        // Only mandatory AssignCombatDamageAsUnblocked is applied automatically; `Optional$ True` ("you may")
+        // stays manual until combat damage resolution prompts for an explicit choice.
+        allowed.insert(QStringLiteral("ValidCard"));
     } else {
         return result;
     }
 
     ScriptAbility rest = ability;
+    if (result.kind == CantBeBlocked) {
+        extractCardTests(rest, result.blockerTests, blockerKey);
+        if (ability.has(QStringLiteral("ValidAttackerRelative"))) {
+            static const QRegularExpression shape(
+                QStringLiteral("^Creature\\.(power|toughness)(GE|LE|EQ|GT|LT)([A-Za-z]+)$"));
+            const auto match = shape.match(ability.param(QStringLiteral("ValidAttackerRelative")).trimmed());
+            if (match.hasMatch() && !ability.has(attackerKey)) {
+                result.relativeStat = match.captured(1);
+                result.relativeOp = match.captured(2);
+                result.relativeVar = match.captured(3);
+            } else {
+                result.reasons.append(QStringLiteral("param:ValidAttackerRelative"));
+            }
+        }
+    }
     if (result.kind == ToughnessDamage) {
         extractCardTests(rest, result.cardTests);
     }
@@ -348,6 +391,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.defenderMask |= ControllerPlayer;
                 continue;
             }
+            if (part == QLatin1String("Player.attackedBySourceThisTurn")) {
+                result.targetAttackedBySourceThisTurn = true;
+                continue;
+            }
             // A permanent/planeswalker/battle selector (ValidCard$ syntax): `Planeswalker.YouCtrl`,
             // `Jace.YouCtrl`, `Card.Self`, `Permanent.OppCtrl`, matched against the attacked card's facts.
             const ValidSelector selector = ValidSelector::parse(part);
@@ -359,10 +406,16 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (result.kind == MustAttack && ability.has(QStringLiteral("MustAttack"))) {
-        // "attacks you if able": only the controller; a remembered or chosen player stays manual.
+        // "attacks you / another player / this planeswalker if able"; a remembered or chosen player stays manual.
         result.defender = ability.param(QStringLiteral("MustAttack")).trimmed();
         if (result.defender == QLatin1String("You")) {
             result.defenderMask = ControllerPlayer;
+        } else if (result.defender == QLatin1String("Player.Other")) {
+            result.defenderMask = OtherPlayer;
+        } else if (result.defender == QLatin1String("EffectSource")) {
+            result.defenderMask = SourcePermanent;
+        } else if (result.defender == QLatin1String("EnchantedController")) {
+            result.defenderMask = EnchantedController;
         } else {
             result.reasons.append(QStringLiteral("defender:") + result.defender);
         }

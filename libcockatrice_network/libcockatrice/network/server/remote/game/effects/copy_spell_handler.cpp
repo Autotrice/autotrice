@@ -180,8 +180,19 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
-        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
+        if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) ||
             spec.api != rules::CopySpec::Api::CopySpellAbility) {
+            return QStringLiteral("this copy is made by hand");
+        }
+        // CopySpec refuses every Controller$ here; `You` and `TriggeredCardController` (with a triggered spell) are read
+        // below, anything else keeps the copy manual.
+        const QString controller = link.param(QStringLiteral("Controller")).trimmed();
+        const bool controlledByOriginal = controller == QLatin1String("TriggeredCardController");
+        if (controller == QLatin1String("You") ||
+            (controlledByOriginal && spec.validTgts.isEmpty() && spec.defined == QLatin1String("TriggeredSpellAbility"))) {
+            spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
+        }
+        if (!spec.isSupported()) {
             return QStringLiteral("this copy is made by hand");
         }
         Server_Card *original = nullptr;
@@ -215,8 +226,15 @@ public:
         if (amount > kMaxCopies) {
             return QStringLiteral("this would make more than %1 copies; copy by hand").arg(kMaxCopies);
         }
+        Server_Player *owner = ctx.caster;
+        if (controlledByOriginal) {
+            owner = qobject_cast<Server_Player *>(original->getZone()->getPlayer());
+            if (!owner || !owner->getZones().value(ZoneNames::STACK)) {
+                return QStringLiteral("the spell to copy has no controller; copy by hand");
+            }
+        }
         if (amount > 0) {
-            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, ctx.caster, original, amount));
+            out.effects.append(std::make_shared<CopySpellEffect>(ctx.game, owner, original, amount));
         }
         return {};
     }

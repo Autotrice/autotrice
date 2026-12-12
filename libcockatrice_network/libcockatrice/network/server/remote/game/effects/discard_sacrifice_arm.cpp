@@ -1,26 +1,27 @@
-#include "resolve_arms.h"
-
+#include "../../server.h"
+#include "../../server_response_containers.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../../server_response_containers.h"
-#include "../server_mutators.h"
+#include "../server_trigger_offers.h"
+#include "resolve_arms.h"
 
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/utility/zone_names.h>
-#include "../../server.h"
-#include "../../server_room.h"
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -124,19 +125,34 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                               link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
+    const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
     const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
     const rules::ValidSelector selector =
         rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
+    const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     int amount = 0;
-    if (!wholeHand &&
+    if (!wholeHand && !anyNumber &&
         (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
                                   handlerContext, &amount, QStringLiteral("1")) ||
          amount < 0)) {
         return QStringLiteral("this spell has no amount the server can read");
     }
+    // DISCARD-TARGETED-2: Defined$ Targeted / TargetedPlayer / TargetedOrController read this link's own target
+    // (set even when this link has no ValidTgts of its own: it keeps the parent link's target), unlike the shared
+    // definedPlayers() which is built without it.
+    const rules::PlayerSpec definedSpec = rules::PlayerSpec::parse(defined);
+    const bool readsOwnTarget = definedSpec.kind == rules::PlayerSpec::Kind::TargetedPlayer ||
+                                definedSpec.kind == rules::PlayerSpec::Kind::TargetedOrController;
+    QList<Server_Player *> definedTargeted;
+    if (readsOwnTarget) {
+        definedresolver::resolvePlayers(definedSpec, handlerContext, definedTargeted);
+    }
     const QList<Server_Player *> affected =
-        sacSelf ? QList<Server_Player *>{caster}
-                : (targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined));
+        sacSelf  ? QList<Server_Player *>{caster}
+        : targeted ? QList<Server_Player *>{target.player}
+        : readsOwnTarget ? definedTargeted
+                        : definedPlayers(defined);
     for (Server_Player *p : affected) {
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
@@ -233,7 +249,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         }
         if (wholeHand || unlessTaken) {
             // nothing more to pick
-        } else if (amount == 0) {
+        } else if (amount == 0 && !anyNumber) {
+            chosen.clear();
+        } else if (anyNumber && candidates.isEmpty()) {
             chosen.clear();
         } else if (candidates.size() > amount && randomPick) {
             // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
@@ -242,15 +260,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
             }
             chosen = chosen.mid(0, amount);
-        } else if (candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
+        } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
-            spec.min = optionalPick ? 0 : amount;
-            spec.max = qMin(amount, int(candidates.size()));
-            spec.text = discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
-                                : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
+            spec.min = (optionalPick || anyNumber) ? 0 : amount;
+            spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
+            spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
+                        : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
+                        : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
+                                  : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
             for (Server_Card *c : candidates) {
                 PromptOption o;
                 o.key = QStringLiteral("c%1").arg(c->getId());
@@ -318,6 +338,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else {
             Step step{Step::LeaveBattlefield, {}, 0};
             step.sacrificed = true;
+            // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
+            if (exploit && sourcePermanent && sourcePermanent->getZone() &&
+                sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                step.exploiter = sourcePermanent;
+            }
             if (rememberSacrificed) {
                 remembered.produced = true; // even a pick of nothing: Remembered$Amount is then 0
             }
@@ -344,6 +369,31 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     }
     outcome = ArmOutcome::Continue;
     return {};
+}
+
+void noteExploited(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *sacrificed,
+                   int controllerId,
+                   Server_Card *exploiter)
+{
+    if (sacrificed->getFaceDown()) {
+        return; // as for Mode$ Sacrificed: a face-down permanent's sacrifice is not noted
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Exploited;
+    event.subject = sacrificed;
+    event.name = sacrificed->getName();
+    event.activeFace = sacrificed->getActiveFace();
+    event.providerId = sacrificed->getProviderId();
+    event.token = sacrificed->getDestroyOnZoneChange();
+    event.controllerId = controllerId;
+    event.turnPlayerId = game->getActivePlayer();
+    event.facts = factsOf(library, sacrificed, true, false);
+    event.blockerCard = exploiter; // TriggerEventRule::subjectHasBlocker: the second party, judged by ValidSource$
+    event.blockerControllerId = exploiter->getZone()->getPlayer()->getPlayerId();
+    event.blockerFacts = factsOf(library, exploiter, true, false);
+    game->noteTriggerEvent(event);
 }
 
 void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps)

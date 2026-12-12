@@ -27,6 +27,7 @@ TEST(CantAttackShapes, SupportedShapes)
           "Mode$ CantAttack | ValidCard$ Creature.EnchantedBy Aura.YouCtrl | Target$ You",
           "Mode$ CantAttack | ValidCard$ Creature.powerGTX",
           "Mode$ CantAttack | ValidCard$ Creature.powerLE2 | Condition$ Monarch | Target$ You",
+          "Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.attackedBySourceThisTurn",
           "Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | IsPresent$ Card.YouOwn | PresentZone$ Hand | "
           "PresentCompare$ LE6",
           "Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | IsPresent$ Card | PresentZone$ Exile | "
@@ -42,7 +43,6 @@ TEST(CantAttackShapes, UntrackedShapesStayManual)
 {
     for (const char *line : {"Mode$ CantAttack | ValidCard$ Creature.attackedLastTurn",
                              "Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn",
-                             "Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.attackedBySourceThisTurn",
                              "Mode$ CantAttack | ValidCard$ Creature.namedA,Creature.Self"}) {
         EXPECT_FALSE(parse(line).isSupported()) << line;
     }

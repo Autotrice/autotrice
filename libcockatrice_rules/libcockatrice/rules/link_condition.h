@@ -95,6 +95,8 @@ struct LinkCondition
 struct LinkGate
 {
     bool present = false;      ///< the link carries a gate the generic reader owns
+    bool blessing = false;     ///< `Condition$ Blessing`: controller has the city's blessing
+    bool hasPresence = false;  ///< ConditionPresent$/ConditionDefined$/ConditionCompare$/ConditionZone$
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
@@ -106,17 +108,28 @@ struct LinkGate
     bool stateDependent = false;
     /// The selector reads control (`YouCtrl` ...): only a board change (GainControl counts as one) can alter it.
     bool controlDependent = false;
-    QStringList reasons; ///< why it can't be measured (`param:<api>.ConditionPresent` ...)
+    /// Why it can't be measured: `valid:<part>`, `defined:<form>`, or `param:<api>.Condition*` for the keys' own shape.
+    QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
     {
         return reasons.isEmpty();
     }
 
-    static bool hasKeys(const ScriptAbility &link)
+    static bool hasPresenceKeys(const ScriptAbility &link)
     {
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
                link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
+    }
+
+    static bool hasBlessingCondition(const ScriptAbility &link)
+    {
+        return link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blessing");
+    }
+
+    static bool hasKeys(const ScriptAbility &link)
+    {
+        return hasPresenceKeys(link) || hasBlessingCondition(link);
     }
 
     /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
@@ -139,6 +152,12 @@ struct LinkGate
             return out;
         }
         out.present = true;
+        out.blessing = hasBlessingCondition(link);
+        out.hasPresence = hasPresenceKeys(link);
+        if (!out.hasPresence) {
+            out.onBattlefield = false;
+            return out;
+        }
         const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!link.has(QStringLiteral("ConditionPresent"))) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
@@ -146,7 +165,10 @@ struct LinkGate
         }
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
         out.selector = ValidSelector::parse(present, true);
-        if (!out.selector.isSupported()) {
+        for (const QString &part : out.selector.unsupported) {
+            out.reasons.append(QStringLiteral("valid:") + part);
+        }
+        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
         static const QRegularExpression changing(
@@ -164,7 +186,7 @@ struct LinkGate
             static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
                                                  Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
             if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
-                out.reasons.append(prefix + QStringLiteral("ConditionDefined"));
+                out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
         if (link.has(QStringLiteral("ConditionZone")) &&
@@ -197,7 +219,8 @@ struct LinkGate
         ScriptAbility out = link;
         out.params.removeIf([](const QPair<QString, QString> &p) {
             return p.first == QLatin1String("ConditionPresent") || p.first == QLatin1String("ConditionDefined") ||
-                   p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone");
+                   p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone") ||
+                   (p.first == QLatin1String("Condition") && p.second.trimmed() == QLatin1String("Blessing"));
         });
         return out;
     }

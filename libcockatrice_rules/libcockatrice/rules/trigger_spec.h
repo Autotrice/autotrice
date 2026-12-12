@@ -48,6 +48,7 @@ struct TriggerSpec
                           ///< triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
         Discarded,        ///< a card was discarded from a hand by an effect or cycling (triggers/discarded.cpp)
+        DiscardedAll,     ///< one or more cards discarded together by one player (triggers/discarded.cpp)
         ChangesZoneAll,   ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
         Cycled,           ///< a card was cycled: discarded from a hand for its Cycling cost (triggers/cycled.cpp)
         Blocks,      ///< a creature was declared as a blocker, once per (blocker, attacker) pair (triggers/blocks.cpp)
@@ -66,20 +67,28 @@ struct TriggerSpec
         Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
         CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
         ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
-        Clashed, ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
+        Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
+        Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
+        RolledDie,        ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
+        State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
     {
         Any,
         You,
         Opponent,
-        Monarch ///< Phase triggers: `Player.isMonarch`, the player whose phase it is holds the monarch designation
+        Monarch, ///< Phase triggers: `Player.isMonarch`, the player whose phase it is holds the monarch designation
+        EnchantedPlayer,    ///< Phase triggers: `Player.EnchantedBy`, the player the source enchants
+        EnchantedOpponent,  ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
+        EnchantedController ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
     };
 
     Event event = Event::None;
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8,
                     ///< Main2 9, End 10)
+    int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
+    int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw
@@ -110,6 +119,11 @@ struct TriggerSpec
     /// declined offer is not one) on the watcher under resolvedKey, which is disjoint from activationKey.
     int resolvedLimit = 0;
     static constexpr int kResolvedKeyBase = 200000;
+    /// Count$ResolvedThisTurn: the same count for the source's @p abilityIndex-th activated ability.
+    static int resolvedAbilityKey(int abilityIndex)
+    {
+        return 300000 + abilityIndex;
+    }
     static int resolvedKey(int triggerIndex)
     {
         return kResolvedKeyBase + triggerIndex;
@@ -132,6 +146,9 @@ struct TriggerSpec
         YouHaveInitiative
     };
     DesignationCondition designation = DesignationCondition::None;
+    /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
+    /// the server judges it from the turn history when the phase begins. (`Delirium$ True` rides the central gate.)
+    bool revolt = false;
     /// Every mode: `IsPresent$ Card.Self` / `Card.StrictlySelf` with `PresentZone$ Command` or `Exile`, as the server's
     /// zone name ("command", "rfg"): the source must be in that zone, when offered and again when it resolves.
     QString selfZone;
@@ -198,6 +215,21 @@ struct TriggerSpec
         Lost
     };
     WonFilter won = WonFilter::Any;
+    /// RolledDie: one `ValidResult$` test ("4", "GE4", "LE3", ...); the roll passes when any listed test holds.
+    struct RollTest
+    {
+        enum class Op
+        {
+            Eq,
+            Ge,
+            Le,
+            Gt,
+            Lt
+        };
+        Op op = Op::Eq;
+        int value = 0;
+    };
+    QList<RollTest> rolledResults; ///< empty: any result
 
     [[nodiscard]] bool supported() const
     {

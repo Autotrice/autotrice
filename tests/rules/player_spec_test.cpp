@@ -25,6 +25,10 @@ TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
     EXPECT_EQ(PlayerSpec::parse("EnchantedOwner").kind, Kind::EnchantedOwner);
     EXPECT_EQ(PlayerSpec::parse("EquippedController").kind, Kind::EquippedController);
     EXPECT_EQ(PlayerSpec::parse("EquippedOwner").kind, Kind::EquippedOwner);
+    EXPECT_EQ(PlayerSpec::parse("Targeted").kind, Kind::TargetedPlayer);
+    EXPECT_EQ(PlayerSpec::parse("TargetedPlayer").kind, Kind::TargetedPlayer);
+    EXPECT_EQ(PlayerSpec::parse("TargetedOwner").kind, Kind::TargetedOwner);
+    EXPECT_EQ(PlayerSpec::parse("TargetedOrController").kind, Kind::TargetedOrController);
 }
 
 TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
@@ -36,7 +40,7 @@ TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
 
 TEST(PlayerSpecTest, UnknownFormsAreUnsupportedAndKeepTheirName)
 {
-    for (const char *form : {"Player.Active", "Targeted", "Targeted & You", "", "Opponents", "you"}) {
+    for (const char *form : {"Player.Active", "Targeted & You", "", "Opponents", "you"}) {
         const PlayerSpec spec = PlayerSpec::parse(form);
         EXPECT_EQ(spec.kind, Kind::Unsupported) << form;
         EXPECT_EQ(spec.form, QString(form)) << form;

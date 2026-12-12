@@ -23,10 +23,13 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/server_message.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -350,15 +353,59 @@ TEST_F(AuraEnchantOnlyTest, AnIllegalDrawnTargetIsTheUsualRefusalAndTheAuraStays
     EXPECT_TRUE(ownBear->getAttachedCards().isEmpty());
 }
 
-TEST_F(AuraEnchantOnlyTest, NoArrowLeavesTheAuraOnTheBattlefieldUnattached)
+TEST_F(AuraEnchantOnlyTest, NoArrowAsksForTheTargetThenAttachesAndUndoPutsItBack)
+{
+    // 303.4a: an Aura spell has a target; with none drawn, resolving asks for it (#637).
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::STACK);
+    const int auraId = aura->getId();
+    ASSERT_EQ(resolve(players[0], aura), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(auraId), nullptr);
+
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    cmd.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCard(auraId);
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_EQ(onTable->getParentCard(), bear);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(auraId), nullptr);
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(AuraEnchantOnlyTest, NoArrowAndNothingToEnchantIsRefusedAndTheAuraStaysOnTheStack)
 {
     startGame();
     Server_Card *aura = put(players[0], "Test Aura", ZoneNames::STACK);
     const int auraId = aura->getId();
-    ASSERT_EQ(resolve(players[0], aura), Response::RespOk); // no target drawn: it enters, the players attach it
-    Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCard(auraId);
-    ASSERT_NE(onTable, nullptr);
-    EXPECT_EQ(onTable->getParentCard(), nullptr);
+    EXPECT_EQ(resolve(players[0], aura), Response::RespContextError);
+    EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(auraId), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(AuraEnchantOnlyTest, TheValidTargetQueryListsWhatTheAuraCanEnchant)
+{
+    // The client asks this at cast to prompt for the target.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::STACK);
+    Command_QueryValidTargets cmd;
+    cmd.set_card_id(aura->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(cmd, rc, ges), Response::RespOk);
+    const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(re->status(), Response_ValidTargets::OK) << re->reason();
+    ASSERT_EQ(re->legal_cards_size(), 1);
+    EXPECT_EQ(re->legal_cards(0).card_id(), bear->getId());
 }
 
 TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)

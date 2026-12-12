@@ -129,6 +129,17 @@ const char *kScripts[][2] = {
     {"fromcount", "Name:Test FromCount\nManaCost:2\nTypes:Creature Elf\nPT:0/0\n"
               "K:etbCounter:P1P1:X:no Condition:Counters.\n"
               "SVar:X:Count$wasCastFromYourHandByYou.3.1\n"},
+    {"bannerman",
+     "Name:Test Banner Bear\nManaCost:2\nTypes:Artifact Creature Shapeshifter\nPT:2/1\n"
+     "K:ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl\n"
+     "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+     "CounterNum$ 1\n"},
+    {"minusone",
+     "Name:Test Minus Stone\nManaCost:3\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+     "ValidCounterType$ P1P1 | ReplaceWith$ Rep\n"
+     "SVar:Rep:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Minus.1\n"},
     {"big", "Name:Test Big\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
 
@@ -160,6 +171,8 @@ std::string makeDeck()
                              "Test NotHand",
                              "Test Present",
                              "Test FromCount",
+                             "Test Banner Bear",
+                             "Test Minus Stone",
                              "Test Big",
                              "Greenwheel Liberator",
                              "Ascendant Packleader",
@@ -797,6 +810,75 @@ TEST_F(EtbCountersTest, RealNoManaSpentCard)
     Server_Card *paid = castPaid(players[0], manual, {0, 0, 0, 0, 1, 2}); // mana was spent
     ASSERT_NE(paid, nullptr);
     EXPECT_EQ(paid->getCounter(paid->counterIdForType("P1P1")), 0);
+}
+
+TEST_F(EtbCountersTest, EtbOtherCounterAddsExtraCounterSkipsPhasedAndBatchAndHonoursZeroReplacement)
+{
+    Server_Card *banner = put(players[0], "Test Banner Bear");
+    ASSERT_NE(banner, nullptr);
+    EXPECT_EQ(banner->getCounter(banner->counterIdForType("P1P1")), 0);
+
+    Server_Card *bear1 = put(players[0], "Test Bear");
+    ASSERT_NE(bear1, nullptr);
+    EXPECT_EQ(bear1->getCounter(bear1->counterIdForType("P1P1")), 1);
+
+    // A replacement reducing added +1/+1 counters by 1 lowers the extra counter to 0 (no counter added).
+    Server_Card *minus = put(players[0], "Test Minus Stone");
+    ASSERT_NE(minus, nullptr);
+    Server_Card *bear2 = put(players[0], "Test Bear");
+    ASSERT_NE(bear2, nullptr);
+    EXPECT_EQ(bear2->getCounter(bear2->counterIdForType("P1P1")), 0);
+    move(players[0], minus, ZoneNames::GRAVE);
+
+    // Phased-out permanents do not grant ETBReplacement:Other counters.
+    banner->setPhasedOut(true);
+    Server_Card *bear3 = put(players[0], "Test Bear");
+    ASSERT_NE(bear3, nullptr);
+    EXPECT_EQ(bear3->getCounter(bear3->counterIdForType("P1P1")), 0);
+    banner->setPhasedOut(false);
+
+    // Simultaneous entry in the same batch: an entering Banner Bear does not buff a creature entering with it.
+    Server_Card *bannerInHand = nullptr;
+    Server_Card *bearInHand = nullptr;
+    for (int idx = 0; idx < 2; ++idx) {
+        const QString targetName = idx == 0 ? QStringLiteral("Test Banner Bear") : QStringLiteral("Test Bear");
+        Server_CardZone *deck = zone(players[1], ZoneNames::DECK);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == targetName) {
+                const QList<Server_Card *> before = zone(players[1], ZoneNames::HAND)->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                ASSERT_EQ(players[1]->moveCard(ges, deck, {&cardMove}, zone(players[1], ZoneNames::HAND), 0, 0),
+                          Response::RespOk);
+                for (Server_Card *moved : zone(players[1], ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(moved)) {
+                        (idx == 0 ? bannerInHand : bearInHand) = moved;
+                    }
+                }
+                break;
+            }
+        }
+    }
+    ASSERT_NE(bannerInHand, nullptr);
+    ASSERT_NE(bearInHand, nullptr);
+    GameCommand batchMove;
+    auto *mv = batchMove.MutableExtension(Command_MoveCard::ext);
+    mv->set_start_player_id(players[1]->getPlayerId());
+    mv->set_start_zone(ZoneNames::HAND);
+    mv->set_target_player_id(players[1]->getPlayerId());
+    mv->set_target_zone(ZoneNames::TABLE);
+    mv->set_x(0);
+    mv->set_y(0);
+    mv->mutable_cards_to_move()->add_card()->set_card_id(bannerInHand->getId());
+    mv->mutable_cards_to_move()->add_card()->set_card_id(bearInHand->getId());
+    const QList<Server_Card *> beforeTable = zone(players[1], ZoneNames::TABLE)->getCards();
+    ASSERT_EQ(send(players[1], batchMove), Response::RespOk);
+    for (Server_Card *entered : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        if (!beforeTable.contains(entered)) {
+            EXPECT_EQ(entered->getCounter(entered->counterIdForType("P1P1")), 0);
+        }
+    }
 }
 
 } // namespace

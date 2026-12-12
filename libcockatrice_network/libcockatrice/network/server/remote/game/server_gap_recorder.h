@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QByteArray>
 #include <QString>
 
@@ -42,7 +43,7 @@ struct GapReport
     QDateTime started;
     QDateTime ended;
     bool automation = true;
-    QString endReason; ///< `ended` or `shutdown`
+    QString endReason; ///< `live`, `ended`, or `shutdown`
     int players = 0;   ///< how many players were in the game (spectators not counted)
     QList<GapRecord> gaps;
 };
@@ -96,7 +97,8 @@ public:
     }
     /// The aggregate so far, in first-seen order.
     [[nodiscard]] GapReport snapshot() const;
-    /// Hands the aggregate to @p sink once and clears it. Does nothing when nothing was recorded.
+    /// Hands the pending aggregate to @p sink and clears it. When @p reason is `live`, records the emitted keys in
+    /// @c flushedIds so repeated hits in the same game are not re-emitted; `ended`/`shutdown` clears @c flushedIds.
     bool flush(GapSink *sink, const QString &reason);
 
 private:
@@ -104,6 +106,7 @@ private:
     QDateTime started;
     QList<GapRecord> records;
     QHash<QString, int> index;
+    QSet<QString> flushedIds;
     int recorded = 0;
     int playerCount = 0;
 };

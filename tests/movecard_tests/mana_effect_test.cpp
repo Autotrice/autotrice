@@ -103,6 +103,8 @@ const char *kScripts[][2] = {
     {"rimebound", "Name:Test Rimebound\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ R | Amount$ 2 | "
                   "RestrictValid$ Spell.cmcGE4\n"},
     {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\n"},
+    {"lasting", "Name:Test Lasting\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ Mana | Produced$ R | Amount$ 2 | PersistentMana$ True\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -110,7 +112,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen", "Test Combo", "Test Combo One",
-                             "Test Cull", "Test Rimebound", "Test Bauble", "Test Bauble"}) {
+                             "Test Cull", "Test Rimebound", "Test Lasting", "Test Bauble", "Test Bauble"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -249,11 +251,25 @@ TEST_F(ManaEffectTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B R")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B Bogus")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ W U | Amount$ 2")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | PersistentMana$ Maybe")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 2 | RestrictValid$ Spell.cmcGE4")),
               QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Mana")), nullptr);
+}
+
+TEST_F(ManaEffectTest, PersistentManaStaysAsStepsAndPhasesEnd)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Lasting", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(pool(players[0], "r"), 2);
+    for (int phase = game->getActivePhase() + 1; phase <= 10; ++phase) {
+        game->setActivePhase(phase);
+        EXPECT_EQ(pool(players[0], "r"), 2) << "phase " << phase;
+    }
 }
 
 TEST_F(ManaEffectTest, ResolveAddsToThePoolAndUndoTakesItBack)

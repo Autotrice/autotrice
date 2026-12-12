@@ -1,10 +1,14 @@
 // RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
-// RemoveCounter takes the family over only for `CounterType$ Any` (a fixed kind stays with the built-in table, see
-// EffectCheck::applies). MoveCounter is new: a fixed kind or Any, a fixed or computed amount, from the effect's own
-// permanent onto a target permanent, or from a target permanent onto it. Anything else says why it stays manual.
+// RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
+// amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
+// every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
+// amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between two
+// targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets). Anything else
+// says why it stays manual.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -19,21 +23,72 @@ bool isAnyKind(const ScriptAbility &ability)
     return ability.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any");
 }
 
-QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+/// RemoveCounter whose CounterNum$ is a word (`All`, `Any`) and not an amount.
+bool isWordNum(const ScriptAbility &ability)
 {
+    const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
+    return num == QLatin1String("All") || num == QLatin1String("Any");
+}
+
+/// RemoveCounter | RememberRemoved$ True (the only form of RememberRemoved this family takes over).
+bool rememberRemovedTrue(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("RemoveCounter") &&
+           ability.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
+}
+
+QStringList
+checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+{
+    if (ability.api == QLatin1String("AddOrRemoveCounter")) {
+        // The player chooses to put counters on or take them off one permanent: a fixed kind, or (no CounterType$ /
+        // Any) one of the kinds already there. One targeted permanent (ValidTgts$).
+        static const QSet<QString> addOrRemoveAllowed = {"CounterType", "CounterNum", "ValidTgts",
+                                                         "TargetMin",   "TargetMax"};
+        QStringList out = checkLinkParams(ability, addOrRemoveAllowed, playerChosen, svars);
+        const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
+        if (type == QLatin1String("All") || type == QLatin1String("EachNotOn") ||
+            type == QLatin1String("ExistingCounter") || type == QLatin1String("ChosenFromList") ||
+            type == QLatin1String("EachFromSource") || type.contains(QLatin1Char(',')) ||
+            !playerCounterName(type).isEmpty() ||
+            (ability.has(QStringLiteral("CounterType")) && type.isEmpty())) {
+            out.append(QStringLiteral("counter:AddOrRemoveCounter.type"));
+        }
+        if (ability.has(QStringLiteral("TargetMax")) &&
+            ability.param(QStringLiteral("TargetMax")).trimmed() != QLatin1String("1")) {
+            out.append(QStringLiteral("param:AddOrRemoveCounter.TargetMax"));
+        }
+        const bool targeted = ability.has(QStringLiteral("ValidTgts"));
+        if (targeted) {
+            if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+                out.append(QStringLiteral("valid:Player"));
+            }
+        } else {
+            // Defined$ Self is still refused by the shared Defined$ check (it reads cards only for the built-in table).
+            out.append(QStringLiteral("targets:AddOrRemoveCounter"));
+        }
+        return out;
+    }
     const bool move = ability.api == QLatin1String("MoveCounter");
-    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin",
-                                                "TargetMax"};
-    static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",   "ValidTgts",
+    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",
+                                                "ValidTgts",   "TargetMin",  "TargetMax", "RememberRemoved"};
+    static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
-    const bool anyNum = move && ability.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any");
-    if (anyNum) {
-        reasons.removeAll(QStringLiteral("expr:MoveCounter.CounterNum"));
+    const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
+    const bool anyNum = num == QLatin1String("Any");
+    const bool allNum = !move && num == QLatin1String("All");
+    if (anyNum || allNum) {
+        reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
+    }
+    // One permanent at a time: the word amounts, and a remembered removal (one remembered count).
+    if (!move && (anyNum || allNum || rememberRemovedTrue(ability)) &&
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
+        reasons.append(QStringLiteral("param:RemoveCounter.TargetMax"));
     }
     if (!ability.has(QStringLiteral("CounterType")) || counterType.isEmpty() ||
-        counterType == QLatin1String("All") ||
+        (counterType == QLatin1String("All") && !allNum) ||
         (counterType == QLatin1String("EachNotOn") && (!move || anyNum))) {
         reasons.append(QStringLiteral("counter:%1.type").arg(ability.api));
     }
@@ -49,21 +104,38 @@ QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, co
             reasons.append(QStringLiteral("param:MoveCounter.RememberPut"));
         }
     }
+    if (!move && ability.has(QStringLiteral("RememberRemoved"))) {
+        // The count of counters taken off is remembered (`Remembered$Amount`); a declined optional link would never
+        // become the producer.
+        const QString v = ability.param(QStringLiteral("RememberRemoved")).trimmed();
+        if (v != QLatin1String("True") && v != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved"));
+        } else if (v == QLatin1String("True") &&
+                   ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved-with-Optional"));
+        }
+    }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     if (!move) {
-        // Remove from the one targeted permanent, or from the effect's own permanent.
-        if (!targeted && !ability.has(QStringLiteral("Defined"))) {
-            reasons.append(QStringLiteral("targets:none"));
-        }
+        // Remove from the one targeted permanent, else from the effect's own permanent (Defined$ Self, the default).
         return reasons;
     }
     // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target.
     const bool sourceSelf = ability.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
+    // Two targets and no Source$/Defined$: the first target gives, the second gets.
+    const bool twoTargets = targeted && !ability.has(QStringLiteral("Source")) &&
+                            !ability.has(QStringLiteral("Defined")) &&
+                            ability.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("2") &&
+                            ability.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+    if (twoTargets) {
+        return reasons;
+    }
     if (ability.has(QStringLiteral("Source")) && !sourceSelf) {
-        reasons.append(QStringLiteral("defined:MoveCounter.Source.%1").arg(ability.param(QStringLiteral("Source")).trimmed()));
+        reasons.append(
+            QStringLiteral("defined:MoveCounter.Source.%1").arg(ability.param(QStringLiteral("Source")).trimmed()));
     }
     if (!targeted || sourceSelf == ability.has(QStringLiteral("Defined"))) {
         // Needs a target plus exactly one of Source$ Self (target gets) and Defined$ Self (target gives).
@@ -82,10 +154,15 @@ void registerCounterPickChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkCounterPick;
     check.applies = [](const ScriptAbility &ability) {
-        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability);
+        return ability.api == QLatin1String("MoveCounter") || ability.api == QLatin1String("AddOrRemoveCounter") ||
+               isAnyKind(ability) || isWordNum(ability) ||
+               // True is ours; `False` stays with the built-in table; any other value is refused here with a reason.
+               (ability.has(QStringLiteral("RememberRemoved")) &&
+                ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False"));
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);
+    registry.add(QStringLiteral("AddOrRemoveCounter"), check);
 }
 
 } // namespace rules

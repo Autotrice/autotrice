@@ -31,13 +31,16 @@ void GapRecorder::record(const GapRecord &gap)
 {
     ++recorded;
     const QString id = gap.code + QLatin1Char('\x1f') + gap.card + QLatin1Char('\x1f') + gap.ability +
-                      QLatin1Char('\x1f') + gap.playerKey;
+                       QLatin1Char('\x1f') + gap.playerKey;
     const auto it = index.constFind(id);
     if (it != index.constEnd()) {
         records[it.value()].count += 1;
         return;
     }
-    if (records.size() >= MAX_DISTINCT) {
+    if (flushedIds.contains(id)) {
+        return;
+    }
+    if (flushedIds.size() + records.size() >= MAX_DISTINCT) {
         return;
     }
     GapRecord entry = gap;
@@ -59,13 +62,24 @@ GapReport GapRecorder::snapshot() const
 
 bool GapRecorder::flush(GapSink *sink, const QString &reason)
 {
+    const bool live = (reason == QLatin1String("live"));
     if (records.isEmpty()) {
+        if (!live) {
+            flushedIds.clear();
+        }
         return false;
     }
     if (sink) {
         GapReport report = snapshot();
         report.endReason = reason;
         sink->submit(report);
+    }
+    if (live) {
+        for (auto it = index.cbegin(); it != index.cend(); ++it) {
+            flushedIds.insert(it.key());
+        }
+    } else {
+        flushedIds.clear();
     }
     records.clear();
     index.clear();

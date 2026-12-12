@@ -1,0 +1,100 @@
+# name: TOS
+# commander: Teysa, Orzhov Scion
+# issue: submission:deck-20261211T213832Z-f610aba3
+1 Afterlife Insurance
+1 Agadeem's Awakening
+1 Anguished Unmaking
+1 Arid Mesa
+1 Bitterbloom Bearer
+1 Bleachbone Verge
+1 Bloodghast
+1 Bloodstained Mire
+1 Bloodthrone Vampire
+1 Boggart Trawler
+1 Braids, Arisen Nightmare
+1 Brightclimb Pathway
+1 Carrion Feeder
+1 Cartel Aristocrat
+1 Caves of Koilos
+1 Chittering Witch
+1 Chthonian Nightmare
+1 Command Tower
+1 Concealed Courtyard
+1 Cruel Celebrant
+1 Dark Confidant
+1 Deadly Dispute
+1 Delney, Streetwise Lookout
+1 Demonic Tutor
+1 Despark
+1 Dusk // Dawn
+1 Elas il-Kor, Sadistic Pilgrim
+1 Enduring Innocence
+1 Fell the Profane
+1 Fetid Heath
+1 Flooded Strand
+1 Funeral Room // Awakening Hall
+1 Godless Shrine
+1 Indebted Spirit
+1 Infestation Sage
+1 Isolated Chapel
+1 Jadar, Ghoulcaller of Nephalia
+1 Kambal, Profiteering Mayor
+1 Land Tax
+1 Lord Skitter, Sewer King
+1 Lotho, Corrupt Shirriff
+1 Malakir Rebirth
+1 Marionette Apprentice
+1 Marsh Flats
+1 Midgar, City of Mako // Reactor Raid
+1 Mondrak, Glory Dominus
+1 Morbid Opportunist
+1 Multiversal Passage
+1 Nine-Lives Familiar
+1 Not Dead After All
+1 Ophiomancer
+1 Orcish Bowmasters
+1 Path to Exile
+1 Phyrexian Tower
+1 Pitiless Plunderer
+1 Plumb the Forbidden
+1 Polluted Delta
+1 Prismatic Vista
+1 Reanimate
+1 Reflecting Pool
+1 Ripples of Undeath
+1 Scrubland
+1 Shadowy Backstreet
+1 Shattered Sanctum
+1 Silent Clearing
+1 Skirsdag High Priest
+1 Skullclamp
+1 Snarling Gorehound
+1 Starting Town
+1 Swords to Plowshares
+1 Takenuma, Abandoned Mire
+1 Teysa Karlov
+1 The Battle of Bywater
+1 The Meathook Massacre
+1 Tithe
+1 Tocasia's Welcome
+1 Tombstone Stairwell
+1 Umbral Collar Zealot
+1 Unearth
+1 Vampiric Tutor
+1 Vault of Champions
+1 Verdant Catacombs
+1 Village Rites
+1 Viscera Seer
+1 Volrath's Stronghold
+1 Warren Soultrader
+1 Welcoming Vampire
+1 Windswept Heath
+1 Woe Strider
+1 Wriggling Grub
+1 Yawgmoth, Thran Physician
+1 Zulaport Cutthroat
+3 Plains
+2 Swamp
+1 Phyrexian Altar
+1 Grave Venerations
+1 Teysa, Orzhov Scion

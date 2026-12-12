@@ -7,11 +7,15 @@
 // in), `NumPhases$` (an integer, or an SVar the server can count, default 1) and `FollowedBy$` (one of the same
 // names; where to resume once every inserted phase is done, default wherever the game would otherwise have gone)
 // and `ConditionPlayerTurn$` (`True`/`False`; gates the insertion on whether it is the resolving player's own turn
-// when the insertion point is reached). Everything else is refused with its own reason, including
-// `ExtraPhaseDelayedTrigger$` (Bumi, Unleashed's "until end of turn" follow-up stays manual).
+// when the insertion point is reached). `ExtraPhaseDelayedTrigger$` + `ExtraPhaseDelayedTriggerExecute$` are
+// supported for a `Mode$ Phase | Static$ True | Phase$ BeginCombat` line on an extra combat: the Execute chain runs,
+// without the stack, as each inserted combat begins. The chain may only hold untargeted, unconditional `Effect`,
+// `TapAll` and `UntapAll` links that are supported themselves. A delayed trigger without `Static$ True` uses the stack
+// in the rules and stays manual. Everything else is refused with its own reason.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../script_support.h"
 #include "add_phase.h"
 
 namespace rules
@@ -20,10 +24,63 @@ namespace rules
 namespace
 {
 
+QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    const QString triggerKey = QStringLiteral("ExtraPhaseDelayedTrigger");
+    const QString executeKey = QStringLiteral("ExtraPhaseDelayedTriggerExecute");
+    if (!ability.has(triggerKey) && !ability.has(executeKey)) {
+        return {};
+    }
+    const QString triggerName = ability.param(triggerKey).trimmed();
+    QString next = ability.param(executeKey).trimmed();
+    if (!svars || !svars->contains(triggerName) || !svars->contains(next)) {
+        return {QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.svar")};
+    }
+    QStringList reasons;
+    int start = -1;
+    addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")), &start);
+    const ScriptAbility trigger = ScriptAbility::parse(svars->value(triggerName));
+    static const QSet<QString> triggerKeys = {"Static", "Phase", "TriggerDescription"};
+    bool shape = trigger.kind == QLatin1String("Mode") && trigger.api == QLatin1String("Phase") &&
+                 trigger.param(QStringLiteral("Phase")).trimmed() == QLatin1String("BeginCombat") && start == 4;
+    for (const auto &pair : trigger.params) {
+        shape = shape && triggerKeys.contains(pair.first);
+    }
+    if (!shape) {
+        reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.shape"));
+    }
+    if (trigger.param(QStringLiteral("Static")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTrigger.stack"));
+    }
+    static const QSet<QString> immediateApis = {"Effect", "TapAll", "UntapAll"};
+    for (int depth = 0; !next.isEmpty(); ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        bool immediate = depth < 8 && immediateApis.contains(link.api) && !link.has(QStringLiteral("ValidTgts"));
+        for (const auto &pair : link.params) {
+            immediate = immediate && !pair.first.startsWith(QLatin1String("Condition")) &&
+                        (pair.first != QLatin1String("Defined") || pair.second.trimmed() == QLatin1String("You"));
+        }
+        if (!immediate) {
+            reasons.append(QStringLiteral("trigger:AddPhase.ExtraPhaseDelayedTriggerExecute.%1").arg(link.api));
+            break;
+        }
+        ScriptAbility body = link;
+        for (int i = body.params.size() - 1; i >= 0; --i) {
+            if (body.params[i].first == QLatin1String("SubAbility")) {
+                body.params.removeAt(i);
+            }
+        }
+        reasons.append(checkAbilityLink(body, false, svars));
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return reasons;
+}
+
 QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ExtraPhase", "AfterPhase", "FollowedBy", "NumPhases",
-                                           "ConditionPlayerTurn"};
+                                           "ConditionPlayerTurn", "ExtraPhaseDelayedTrigger",
+                                           "ExtraPhaseDelayedTriggerExecute"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (!ability.has(QStringLiteral("ExtraPhase")) || !addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.ExtraPhase"));
@@ -49,6 +106,7 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
             reasons.append(QStringLiteral("value:AddPhase.ConditionPlayerTurn"));
         }
     }
+    reasons.append(checkDelayedTrigger(ability, svars));
     return reasons;
 }
 

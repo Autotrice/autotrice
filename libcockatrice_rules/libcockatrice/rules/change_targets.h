@@ -26,8 +26,22 @@ struct ChangeTargetsSpec
     ValidSelector tgts;
     QString targetType;         ///< `TargetType$` as written (empty: a spell)
     bool optional = false;      ///< `Optional$ True`: "you may choose new targets"
-    bool singleTarget = false;  ///< every `TargetType$` alternative says `.singleTarget`: only a spell with one target is legal
+    bool singleTarget = false;  ///< every `TargetType$` alternative says `.singleTarget` / `.numTargets EQ1`: only a spell with one target is legal
+    /// `TargetValidTargeting$`: what the spell's target must be (card alternatives in `targeting`, player words in
+    /// `targetingPlayers`). Empty `targetingText` = no filter.
+    QString targetingText;
+    ValidSelector targeting;
+    QList<ValidSelector::PlayerWord> targetingPlayers;
+    /// `TargetRestriction$` made only of player words: the new target must be one of these players.
+    QList<ValidSelector::PlayerWord> restrictPlayers;
     QStringList unsupported;    ///< short reasons, deduplicated, in the order met
+
+    [[nodiscard]] bool hasTargeting() const
+    {
+        return !targetingText.isEmpty();
+    }
+    /// Does the player word list @p words admit a player who is (@p isYou) the link's controller?
+    [[nodiscard]] static bool playerAdmitted(const QList<ValidSelector::PlayerWord> &words, bool isYou);
 
     [[nodiscard]] bool isSupported() const
     {

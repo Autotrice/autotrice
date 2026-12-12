@@ -14,24 +14,106 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::untapEffectBlocked;
 
 namespace
 {
 
 const QString kFamily = QStringLiteral("TapUntap");
 
+bool untapBound(const QString &op, int value, int n)
+{
+    return op == QLatin1String("LE")   ? value <= n
+           : op == QLatin1String("LT") ? value < n
+           : op == QLatin1String("GE") ? value >= n
+           : op == QLatin1String("GT") ? value > n
+                                       : value == n;
+}
+
+} // namespace
+
+namespace effectsupport
+{
+
+/// True when a battlefield `Event$ Untap | Layer$ CantHappen` line without `ValidStepTurnToController$` holds @p card
+/// tapped: it can't become untapped from an untap effect (the untap step is handled by untapRestrictedCards).
+bool untapEffectBlocked(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *card,
+                        const Server_Player *cardController)
+{
+    if (!game || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(holder)) {
+                continue; // PHASING: a phased-out holder's lines do nothing
+            }
+            const rules::CardFace *face =
+                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock.stepOnly) {
+                    continue;
+                }
+                if (spec.untapBlock.hasPresent) {
+                    int present = 0;
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        auto *player = qobject_cast<Server_Player *>(other);
+                        Server_CardZone *zone =
+                            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                        for (const Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (c->getFaceDown() || c->isOfferedTrigger() || !serverrules::exists(c)) {
+                                continue;
+                            }
+                            const rules::CardFacts facts =
+                                serverrules::factsOf(library, c, player == holderPlayer, c == holder,
+                                                     holder->getParentCard() == c, holder);
+                            present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
+                        }
+                    }
+                    if (!untapBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                        continue;
+                    }
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
+                                         holder->getParentCard() == card, holder);
+                if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace effectsupport
+
+namespace
+{
+
 /// Taps or untaps one permanent. Undo records its state before, and is refused once it has changed again.
 class TapEffect : public PlannedEffect
 {
 public:
-    TapEffect(Server_Card *_card, Server_Player *_controller, bool _tap)
-        : card(_card), controller(_controller), tap(_tap)
+    TapEffect(Server_Card *_card,
+              Server_Player *_controller,
+              bool _tap,
+              const rules::CardScriptLibrary *_library = nullptr)
+        : card(_card), controller(_controller), tap(_tap), library(_library)
     {
     }
 
@@ -39,6 +121,9 @@ public:
     {
         if (card->getTapped() == tap) {
             return; // already as asked: nothing to change or undo
+        }
+        if (!tap && library && untapEffectBlocked(controller->getGame(), *library, card, controller)) {
+            return; // tapped earlier in this resolve: "can't become untapped" still holds
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -58,6 +143,7 @@ private:
     Server_Card *card;
     Server_Player *controller;
     bool tap;
+    const rules::CardScriptLibrary *library;
 };
 
 /// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
@@ -126,7 +212,8 @@ public:
             }
         }
         for (Server_Card *card : cards) {
-            if (table->getCard(card->getId()) == card) {
+            if (table->getCard(card->getId()) == card &&
+                !(card->getTapped() && untapEffectBlocked(controller->getGame(), *library, card, controller))) {
                 TapEffect(card, controller, false).execute(ges, undoSteps);
             }
         }
@@ -322,7 +409,8 @@ public:
                     continue;
                 }
                 for (Server_Card *c : table->getCards()) {
-                    if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
+                    if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c) ||
+                        untapEffectBlocked(ctx.caster->getGame(), *ctx.library, c, owner)) {
                         continue;
                     }
                     rules::CardFacts facts =
@@ -384,8 +472,105 @@ public:
         return {};
     }
 
+    /// W23-TAP-ANYNUMBER: "tap any number of untapped creatures you control" (`CardChoices$`, `AnyNumber$ True`). The
+    /// caster picks none up to all of the untapped permanents the selector matches (on any battlefield; the selector
+    /// names who controls them); `RememberTapped$` remembers the ones picked.
+    QString planTapAnyNumber(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (!ctx.caster || !ctx.library || !ctx.caster->getGame()) {
+            return QStringLiteral("Tap needs the card scripts; tap by hand");
+        }
+        const bool rememberTapped = link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
+        if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
+            return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(link.param(QStringLiteral("CardChoices")));
+        if (!selector.isSupported()) {
+            return QStringLiteral("this tap's permanent type isn't one the server reads; tap by hand");
+        }
+        QList<EffectTarget> candidates;
+        for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
+            Server_Player *owner = qobject_cast<Server_Player *>(participant);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (!table) {
+                continue;
+            }
+            for (Server_Card *c : table->getCards()) {
+                if (c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
+                }
+                if (m == rules::Match::Yes) {
+                    EffectTarget candidate;
+                    candidate.card = c;
+                    candidate.controller = owner;
+                    candidates.append(candidate);
+                }
+            }
+        }
+        if (rememberTapped) {
+            ctx.remembered->produced = true;
+        }
+        if (candidates.isEmpty()) {
+            return {};
+        }
+        if (candidates.size() > 100) {
+            return QStringLiteral("too many permanents to list; tap by hand");
+        }
+        int most = candidates.size();
+        if (link.has(QStringLiteral("ChoiceAmount"))) {
+            bool numeric = false;
+            const int n = link.param(QStringLiteral("ChoiceAmount")).trimmed().toInt(&numeric);
+            if (numeric) {
+                most = qMin(most, qMax(0, n));
+            }
+        }
+        const auto keyOf = [](const EffectTarget &each) {
+            return QStringLiteral("p%1c%2").arg(each.controller->getPlayerId()).arg(each.card->getId());
+        };
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = 0;
+        prompt.max = most;
+        prompt.text = link.has(QStringLiteral("ChoicePrompt")) ? link.param(QStringLiteral("ChoicePrompt"))
+                                                               : QStringLiteral("Tap any number of permanents");
+        for (const EffectTarget &each : candidates) {
+            PromptOption o;
+            o.key = keyOf(each);
+            o.label = nameOf(each.card);
+            o.playerId = each.controller->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = each.card->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        for (const EffectTarget &each : candidates) {
+            if (keys.contains(keyOf(each))) {
+                if (rememberTapped && !ctx.remembered->cards.contains(each.card)) {
+                    ctx.remembered->cards.append(each.card);
+                }
+                out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, true, ctx.library));
+            }
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Tap") && !link.has(QStringLiteral("ValidTgts")) &&
+            link.has(QStringLiteral("CardChoices"))) {
+            return planTapAnyNumber(link, ctx, out);
+        }
         if (link.api == QLatin1String("Saddle")) {
             return planSaddle(ctx, out);
         }
@@ -412,6 +597,15 @@ public:
         }
         const bool tapOrUntap = link.api == QLatin1String("TapOrUntap");
         const bool tap = link.api == QLatin1String("Tap");
+        // TAP-REMEMBER-TAPPED: `RememberTapped$ True` remembers the permanents this link taps (untapped when planned).
+        const bool rememberTapped =
+            tap && link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
+        if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
+            return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
+        }
+        if (rememberTapped) {
+            ctx.remembered->produced = true;
+        }
         // TAP-OR-UNTAP: "tap or untap target permanent": the caster picks the direction for each permanent, in plan
         // order.
         const auto addTap = [&](Server_Card *card, Server_Player *controller, QString &refusal) {
@@ -437,7 +631,14 @@ public:
                 }
                 tapIt = keys.value(0) == QLatin1String("tap");
             }
-            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt));
+            if (rememberTapped && !card->getTapped() && !ctx.remembered->cards.contains(card)) {
+                ctx.remembered->cards.append(card);
+            }
+            if (!tapIt && card->getTapped() && ctx.library &&
+                untapEffectBlocked(ctx.caster ? ctx.caster->getGame() : nullptr, *ctx.library, card, controller)) {
+                return; // "can't become untapped": it stays tapped
+            }
+            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt, ctx.library));
         };
         QString refusal;
         if (!link.has(QStringLiteral("ValidTgts"))) {

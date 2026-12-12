@@ -25,6 +25,7 @@ struct DiceSpec
 
     bool isCoin = false;
     QString resultSVar; ///< `ResultSVar$`: the name later links of the same resolve read the roll by
+    int amount = 1; ///< `Amount$ N` on a RollDice: N dice roll together and the sum picks the branch
     int sides = 6; ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
@@ -42,6 +43,12 @@ struct DiceSpec
 inline QString rolledParam()
 {
     return QStringLiteral("RolledValue");
+}
+
+/// The comma-separated individual dice the resolver rolled for a multi-die roll (`RolledValue` is their sum).
+inline QString rolledDiceParam()
+{
+    return QStringLiteral("RolledDice");
 }
 
 /// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script

@@ -1,0 +1,103 @@
+#include "server_prerelease_pools.h"
+
+#include <QMutexLocker>
+
+void Server_PrereleasePools::registerEvent(int eventId, const QString &hostName)
+{
+    QMutexLocker locker(&mutex);
+    events[eventId].host = hostName;
+}
+
+void Server_PrereleasePools::unregisterEvent(int eventId)
+{
+    QMutexLocker locker(&mutex);
+    events.remove(eventId);
+}
+
+bool Server_PrereleasePools::hasEvent(int eventId) const
+{
+    QMutexLocker locker(&mutex);
+    return events.contains(eventId);
+}
+
+QString Server_PrereleasePools::hostOf(int eventId) const
+{
+    QMutexLocker locker(&mutex);
+    const auto it = events.constFind(eventId);
+    return it == events.constEnd() ? QString() : it->host;
+}
+
+Server_PrereleasePools::Status Server_PrereleasePools::submit(int eventId,
+                                                              const QString &userName,
+                                                              const QList<PrereleasePoolCard> &cards,
+                                                              QString *why)
+{
+    const auto refuse = [why](const char *text) {
+        if (why) {
+            *why = QString::fromLatin1(text);
+        }
+        return Status::Invalid;
+    };
+    int copies = 0;
+    for (const PrereleasePoolCard &card : cards) {
+        if (card.name().empty()) {
+            return refuse("a card has no name");
+        }
+        if (card.count() < 1) {
+            return refuse("a card has a count below 1");
+        }
+        copies += static_cast<int>(qMin<quint32>(card.count(), kMaxPoolCopies + 1));
+        if (copies > kMaxPoolCopies) {
+            return refuse("the pool has more cards than any kit holds");
+        }
+    }
+    if (copies == 0) {
+        return refuse("the pool is empty");
+    }
+
+    QMutexLocker locker(&mutex);
+    const auto it = events.find(eventId);
+    if (it == events.end()) {
+        return Status::NoSuchEvent;
+    }
+    if (it->pools.contains(userName)) {
+        return Status::AlreadySubmitted;
+    }
+    it->pools.insert(userName, cards);
+    return Status::Ok;
+}
+
+Server_PrereleasePools::Status Server_PrereleasePools::fetch(int eventId,
+                                                             const QString &callerName,
+                                                             const QString &userName,
+                                                             QList<PrereleasePoolCard> &out) const
+{
+    QMutexLocker locker(&mutex);
+    const auto it = events.constFind(eventId);
+    if (it == events.constEnd()) {
+        return Status::NoSuchEvent;
+    }
+    if (userName != callerName && it->host != callerName) {
+        return Status::NotHost;
+    }
+    const auto pool = it->pools.constFind(userName);
+    if (pool == it->pools.constEnd()) {
+        return Status::NoPool;
+    }
+    out = *pool;
+    return Status::Ok;
+}
+
+Server_PrereleasePools::Status
+Server_PrereleasePools::clear(int eventId, const QString &callerName, const QString &userName)
+{
+    QMutexLocker locker(&mutex);
+    const auto it = events.find(eventId);
+    if (it == events.end()) {
+        return Status::NoSuchEvent;
+    }
+    if (it->host != callerName) {
+        return Status::NotHost;
+    }
+    return it->pools.remove(userName) > 0 ? Status::Ok : Status::NoPool;
+}

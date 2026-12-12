@@ -54,9 +54,33 @@ bool parseLiteralCompare(const QString &text, ConditionCompare &out)
     return ok;
 }
 
-/// Self enters-tapped (unconditional, conditional on battlefield/opponents/life, or unless pay life) and self
-/// doesn't-untap. Every key must be understood (or ignored); sub-abilities, reveal costs and other ReplaceWith bodies
-/// stay Unsupported.
+/// `DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ <type> | CounterNum$ <n>`: the counters a permanent that
+/// enters tapped also enters with (vivid and depletion lands). Stun counters stay manual: nothing applies their untap
+/// rule (CR 122.1d), so the untap step would untap the permanent anyway.
+bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSpec::EnterTapped &out)
+{
+    const ScriptAbility put = ScriptAbility::parse(face.svars.value(svar.trimmed()));
+    static const QSet<QString> keys = {"Defined", "ETB", "CounterType", "CounterNum"};
+    if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+        !onlyKeys(put, keys) || put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+        put.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    const QString type = put.param(QStringLiteral("CounterType")).trimmed();
+    bool ok = false;
+    const int count = put.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&ok);
+    if (type.isEmpty() || type.startsWith(QLatin1String("EACH")) || type.contains(QLatin1Char(',')) ||
+        type.compare(QLatin1String("STUN"), Qt::CaseInsensitive) == 0 || !ok || count <= 0) {
+        return false;
+    }
+    out.counterType = type;
+    out.counterCount = count;
+    return true;
+}
+
+/// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
+/// unless pay life) and self doesn't-untap. Every key must be understood (or ignored); other sub-abilities, reveal costs
+/// and other ReplaceWith bodies stay Unsupported.
 ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterTapped &enterTapped)
 {
     if (r.kind != QLatin1String("Event") || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
@@ -89,6 +113,12 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
     }
     static const QSet<QString> plainTapKeys = {"Defined", "ETB"};
     if (onlyKeys(tap, plainTapKeys)) {
+        enterTapped.mode = ReplacementSpec::EnterTapped::Unconditional;
+        return ReplacementSpec::SelfEntersTapped;
+    }
+    static const QSet<QString> counterTapKeys = {"Defined", "ETB", "SubAbility"};
+    if (tap.has(QStringLiteral("SubAbility")) && onlyKeys(tap, counterTapKeys) &&
+        parseEntryCounters(face, tap.param(QStringLiteral("SubAbility")), enterTapped)) {
         enterTapped.mode = ReplacementSpec::EnterTapped::Unconditional;
         return ReplacementSpec::SelfEntersTapped;
     }
@@ -250,13 +280,23 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         out.reasons.append(QStringLiteral("param.ValidLKI"));
     }
-    const QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    // REPLACE-MOVED-EXILE: a single alternative carrying the `Other` property ("another creature") is the global line
+    // minus the permanent holding it; the server knows the holder, so it skips the holder itself. Several alternatives
+    // with `Other` stay manual.
+    if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
+        const int dot = subject.indexOf(QLatin1Char('.'));
+        QStringList props = dot >= 0 ? subject.mid(dot + 1).split(QLatin1Char('+')) : QStringList();
+        if (props.removeAll(QStringLiteral("Other")) > 0) {
+            out.excludeHolder = true;
+            subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
+        }
+    }
     if (subject == QLatin1String("Card.Self")) {
         out.selfOnly = true;
     } else if (subject.isEmpty()) {
         out.reasons.append(QStringLiteral("valid:missing"));
     } else if (subject.contains(QLatin1String("Other"))) {
-        // The server's global-redirect check does not say which permanent holds the line, so "another" cannot be told.
         out.reasons.append(QStringLiteral("valid:Other"));
     } else {
         out.validCard = ValidSelector::parse(subject);
@@ -428,6 +468,79 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     out.effectOnly = effectOnly == QLatin1String("True");
     return true;
 }
+/// FX-S4 "boon" idiom: an Effect remembers a resolving spell (`RememberObjects$ TriggeredCard`) and grants it
+/// counters as it becomes a permanent. Sets @p out and returns true only when every key on the line and the body is
+/// understood; a trailing self-exile `SubAbility$` (the "then exile this effect" step some printings spell out) is
+/// only checked here, since the server's own remembered-object bookkeeping (FX-S4) never matches the same card a
+/// second time regardless of whether anything exiles the Effect.
+bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, ReplacementSpec::RememberedCounters &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "Origin",     "Destination",
+                                           "ValidCard",  "ReplaceWith", "ReplacementResult"};
+    if (!onlyKeys(r, lineKeys)) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+        return false;
+    }
+    const QString origin = r.param(QStringLiteral("Origin")).trimmed();
+    if (!origin.isEmpty() && origin != QLatin1String("Stack")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    const int dot = subject.indexOf(QLatin1Char('.'));
+    if (dot < 0 || subject.mid(dot + 1) != QLatin1String("IsRemembered")) {
+        return false;
+    }
+    out.validCard = ValidSelector::parse(subject.left(dot));
+    if (!out.validCard.isSupported()) {
+        return false;
+    }
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (body.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility put = ScriptAbility::parse(body);
+    static const QSet<QString> bodyKeys = {"Defined", "ETB", "CounterType", "CounterTypes", "CounterNum",
+                                           "SubAbility"};
+    if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+        !onlyKeys(put, bodyKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+        put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+        put.has(QStringLiteral("CounterType")) == put.has(QStringLiteral("CounterTypes"))) {
+        return false;
+    }
+    const QString types = put.param(put.has(QStringLiteral("CounterType")) ? QStringLiteral("CounterType")
+                                                                           : QStringLiteral("CounterTypes"))
+                               .trimmed();
+    if (types.isEmpty()) {
+        return false;
+    }
+    for (const QString &type : types.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        out.counterTypes.append(type.trimmed());
+    }
+    bool ok = false;
+    out.counterNum = put.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&ok);
+    if (!ok || out.counterNum <= 0) {
+        return false;
+    }
+    if (put.has(QStringLiteral("SubAbility"))) {
+        const ScriptAbility exile = ScriptAbility::parse(face.svars.value(put.param(QStringLiteral("SubAbility")).trimmed()));
+        static const QSet<QString> exileKeys = {"Defined", "Origin", "Destination"};
+        if (!exile.isValid() || exile.kind != QLatin1String("DB") || exile.api != QLatin1String("ChangeZone") ||
+            !onlyKeys(exile, exileKeys) || exile.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            exile.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+            exile.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
@@ -449,7 +562,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",     "IsCombat",  "ActiveZones", "ValidSource",
-                                       "ValidTarget", "Description", "Secondary", "PlayerTurn",  "DamageAmount"};
+                                       "ValidTarget", "Description", "Secondary", "PlayerTurn",  "DamageAmount", "Hellbent"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
@@ -485,6 +598,15 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
             perm.append(QStringLiteral("prevent:PlayerTurn"));
         }
         reasons.append(QStringLiteral("prevent:PlayerTurn"));
+    }
+    // `Hellbent$ True` reads the holder's controller's hand, so only a permanent's own line applies it.
+    if (r.has(QStringLiteral("Hellbent"))) {
+        if (r.param(QStringLiteral("Hellbent")).trimmed() == QLatin1String("True")) {
+            out.hellbent = true;
+        } else {
+            perm.append(QStringLiteral("prevent:Hellbent"));
+        }
+        reasons.append(QStringLiteral("prevent:Hellbent"));
     }
     if (r.has(QStringLiteral("DamageAmount"))) {
         static const QRegularExpression amountShape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
@@ -524,12 +646,31 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
             }
             // "A red source" (`Card.RedSource`) is a damage source that is red; the selector reads the colour itself.
             static const QRegularExpression colorSource(
-                QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green)Source(?=\\+|$)"));
+                QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
             alt.replace(colorSource, QStringLiteral("\\1"));
+            // "A spell" as a damage source is a card that is on the stack.
+            if (alt == QLatin1String("Spell")) {
+                alt = QStringLiteral("Card.inZoneStack");
+            } else if (alt.startsWith(QLatin1String("Spell."))) {
+                alt = QStringLiteral("Card.inZoneStack+") + alt.mid(6);
+            }
             kept.append(alt);
         }
         if (!kept.isEmpty()) {
             source = kept.join(QLatin1Char(','));
+        }
+    }
+    // "A creature it's blocking" / "a creature blocking it": the holder's combat relation to the source, read from the
+    // server's combat state. Only a lone alternative carries it, and an Effect has no holder to be in combat.
+    if (!source.contains(QLatin1Char(','))) {
+        const int dot = source.indexOf(QLatin1Char('.'));
+        QStringList props = dot < 0 ? QStringList() : source.mid(dot + 1).split(QLatin1Char('+'));
+        out.blockedByHolder = props.removeAll(QStringLiteral("blockedBySource")) > 0;
+        out.blockingHolder = props.removeAll(QStringLiteral("blockingSource")) > 0;
+        if (out.blockedByHolder || out.blockingHolder) {
+            source =
+                props.isEmpty() ? source.left(dot) : source.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
+            reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
     if (!source.isEmpty()) {
@@ -539,7 +680,11 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
             reasons.append(QStringLiteral("prevent:ValidSource"));
             perm.append(QStringLiteral("prevent:ValidSource"));
         } else if (source.contains(QLatin1String("Self")) || source.contains(QLatin1String("Player")) ||
-                   source.contains(QLatin1String("You"))) {
+                   // `YouCtrl` / `YouDontCtrl` read against an Effect's controller as well as a permanent's.
+                   QString(source)
+                       .remove(QStringLiteral("YouCtrl"))
+                       .remove(QStringLiteral("YouDontCtrl"))
+                       .contains(QLatin1String("You"))) {
             reasons.append(QStringLiteral("prevent:ValidSource"));
             if (source.contains(QLatin1String("Player")) || source.startsWith(QLatin1String("You"))) {
                 perm.append(QStringLiteral("prevent:ValidSource"));
@@ -582,6 +727,34 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     }
     reasons.removeDuplicates();
     perm.removeDuplicates();
+    return out;
+}
+
+/// PREVENT-TOKEN: "prevent that damage and create that many tokens". Only combat damage (the one path that makes the
+/// tokens), tokens for "you", and a body that does nothing else.
+static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, const ScriptAbility &r)
+{
+    if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
+        return {};
+    }
+    const ScriptAbility body =
+        ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"TokenScript", "TokenAmount", "TokenOwner"};
+    static const QRegularExpression scriptName(QStringLiteral("^[A-Za-z0-9_]+$"));
+    const QString script = body.param(QStringLiteral("TokenScript")).trimmed();
+    const QString owner = body.param(QStringLiteral("TokenOwner")).trimmed();
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("Token") ||
+        !onlyKeys(body, bodyKeys) || !scriptName.match(script).hasMatch() ||
+        (!owner.isEmpty() && owner != QLatin1String("You")) ||
+        face.svars.value(body.param(QStringLiteral("TokenAmount")).trimmed()).trimmed() !=
+            QLatin1String("ReplaceCount$DamageAmount")) {
+        return {};
+    }
+    ReplacementSpec::Prevention out = parsePrevention(r, true);
+    if (!out.combatOnly) {
+        out.reasons.append(QStringLiteral("prevent:IsCombat"));
+    }
+    out.tokenScript = script;
     return out;
 }
 
@@ -641,6 +814,26 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         out.amount = added.captured(1).toInt();
         return true;
     }
+    if (replace.api == QLatin1String("PutCounter")) {
+        // "If damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 (-1/-1) counters on it instead."
+        static const QSet<QString> keys = {"Defined", "CounterType", "CounterNum"};
+        const QString defined = replace.param(QStringLiteral("Defined")).trimmed();
+        const QString type = replace.param(QStringLiteral("CounterType")).trimmed();
+        QString num = replace.param(QStringLiteral("CounterNum")).trimmed();
+        if (num != QLatin1String("ReplaceCount$DamageAmount")) {
+            num = face.svars.value(num).trimmed();
+        }
+        if (!onlyKeys(replace, keys) || (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
+            num != QLatin1String("ReplaceCount$DamageAmount") ||
+            r.param(QStringLiteral("ValidTarget")).trimmed() != QLatin1String("Card.Self") ||
+            r.has(QStringLiteral("ValidSource")) || r.has(QStringLiteral("DamageAmount")) ||
+            (type != QLatin1String("P1P1") && type != QLatin1String("M1M1"))) {
+            return false;
+        }
+        out.mode = ReplacementSpec::DamageAmount::ToCounters;
+        out.counterType = type == QLatin1String("P1P1") ? QStringLiteral("+1/+1") : QStringLiteral("-1/-1");
+        return true;
+    }
     if (replace.api == QLatin1String("ReplaceDamage")) {
         static const QSet<QString> keys = {"Amount"};
         bool ok = false;
@@ -655,13 +848,21 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     return false;
 }
 
-/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent.
+/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
+/// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
 {
-    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary"};
+    // `AddSVar$` only feeds Forge's AI.
+    static const QSet<QString> keys = {
+        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare",
+        "AddSVar"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
-        !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
-        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        !onlyKeys(r, keys) || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        return false;
+    }
+    // Without ValidStepTurnToController the line stops every untap (step and effects).
+    out.stepOnly = r.has(QStringLiteral("ValidStepTurnToController"));
+    if (out.stepOnly && r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You")) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -669,10 +870,34 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
-    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) || subject.contains(QLatin1String("Chosen"))) {
+    // `ChosenType` / `ChosenColor` read the choice on the permanent carrying the line; other chosen objects stay
+    // manual.
+    const QString unchosen =
+        QString(subject).remove(QStringLiteral("ChosenType")).remove(QStringLiteral("ChosenColor"));
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        unchosen.contains(QLatin1String("Chosen"))) {
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
+    if (r.has(QStringLiteral("IsPresent"))) {
+        const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
+        out.hasPresent = true;
+        out.present = ValidSelector::parse(present);
+        if (!out.present.isSupported() || present.contains(QLatin1String("Remembered")) ||
+            present.contains(QLatin1String("Chosen"))) {
+            return false;
+        }
+        const QString compare = r.param(QStringLiteral("PresentCompare"), QStringLiteral("GE1")).trimmed();
+        static const QRegularExpression shape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
+        const QRegularExpressionMatch m = shape.match(compare);
+        if (!m.hasMatch()) {
+            return false;
+        }
+        out.presentOp = m.captured(1);
+        out.presentN = m.captured(2).toInt();
+    } else if (r.has(QStringLiteral("PresentCompare"))) {
+        return false;
+    }
     return out.validCard.isSupported();
 }
 
@@ -754,10 +979,17 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
+    // PREVENT-TOKEN: applied only when an Effect holds the line; the kind stays Unsupported for a permanent's own.
+    if (const Prevention tokens = parsePreventionTokens(face, line); tokens.present) {
+        spec.prevention = tokens;
+    }
+
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
     spec.redirect = parseRedirect(face, line);
     if (spec.redirect.supported()) {
         spec.kind = GraveyardRedirect;
+    } else if (parseRememberedCounters(face, line, spec.rememberedCounters)) {
+        spec.kind = RememberedEntersWithCounters;
     }
 
     // Anything else is Unsupported; the label says what would be needed.

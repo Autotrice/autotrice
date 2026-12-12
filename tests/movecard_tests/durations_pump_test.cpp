@@ -21,10 +21,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -87,10 +87,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"grow", "Name:Test Grow\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 2 | NumDef$ 2 | Duration$ Permanent\n"},
-    {"stay", "Name:Test Stay\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | KW$ Vigilance | Duration$ UntilYourNextTurn\n"},
-    {"rally", "Name:Test Rally\nManaCost:1 G\nTypes:Instant\nA:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 1 | NumDef$ 1 | Duration$ UntilYourNextTurn\n"},
-    {"combat", "Name:Test Combat\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | Duration$ UntilEndOfCombat\n"},
+    {"grow", "Name:Test Grow\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 2 | NumDef$ 2 | "
+             "Duration$ Permanent\n"},
+    {"stay", "Name:Test Stay\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | "
+             "KW$ Vigilance | Duration$ UntilYourNextTurn\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 G\nTypes:Instant\nA:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 1 "
+              "| NumDef$ 1 | Duration$ UntilYourNextTurn\n"},
+    {"combat", "Name:Test Combat\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ "
+               "1 | Duration$ UntilEndOfCombat\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -261,10 +265,14 @@ TEST_F(PumpDurationTest, SupportCheck)
 {
     for (const char *line : {"SP$ Pump | ValidTgts$ Creature | NumAtt$ 2 | NumDef$ 2 | Duration$ Permanent",
                              "SP$ Pump | ValidTgts$ Creature | KW$ Vigilance | Duration$ UntilYourNextTurn",
-                             "SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | NumDef$ 1 | Duration$ UntilYourNextTurn"}) {
+                             "SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | NumDef$ 1 | Duration$ UntilYourNextTurn",
+                             "SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilEndOfCombat"}) {
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilEndOfCombat"), false, nullptr).isEmpty());
+    EXPECT_FALSE(rules::checkAbilityLink(
+                     rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"),
+                     false, nullptr)
+                     .isEmpty());
 }
 
 TEST_F(PumpDurationTest, PermanentSurvivesTurnsUndoRemovesIt)

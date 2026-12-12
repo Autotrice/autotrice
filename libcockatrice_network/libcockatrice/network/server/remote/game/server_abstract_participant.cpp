@@ -54,6 +54,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_printing.pb.h>
 #include <libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h>
 #include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -283,6 +284,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetPhaseStops(const Comman
 Response::ResponseCode Server_AbstractParticipant::cmdSetFreeformBattlefield(const Command_SetFreeformBattlefield & /*cmd*/,
                                                                              ResponseContainer & /*rc*/,
                                                                              GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdSetCardPrinting(const Command_SetCardPrinting & /*cmd*/,
+                                                                      ResponseContainer & /*rc*/,
+                                                                      GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -728,6 +736,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         sagaLore.offerChapters(ges, &sagaOffers);
     }
+    g->openDeferredEnterPrompt(ges); // any answer path may have closed the prompt that kept one waiting
     if (!sagaOffers.isEmpty() && g->getResolvesRecorded() > resolvesBefore) {
         g->addOffersToLastResolve(sagaOffers);
     } else if (!sagaOffers.isEmpty() && getManaActionsRecorded() > manaBefore) {
@@ -751,7 +760,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
                                     g->getActivePhase() == drawPhase;
         if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
             type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE ||
-            (drawHopPending && type == GameCommand::MOVE_CARD)) {
+            (drawHopPending && type == GameCommand::MOVE_CARD) || g->heldHopReady()) {
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed);
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
@@ -766,7 +775,18 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
                                                                        ResponseContainer &rc,
                                                                        GameEventStorage &ges)
 {
-    switch ((GameCommand::GameCommandType)getPbExtension(command)) {
+    const auto commandType = (GameCommand::GameCommandType)getPbExtension(command);
+    const bool drawCommand = commandType == GameCommand::OFFER_DRAW || commandType == GameCommand::ACCEPT_DRAW;
+    if (!drawCommand && commandType != GameCommand::GAME_SAY && !isSpectator()) {
+        game->withdrawDrawOffer(ges); // a pending draw offer lasts until the next game action
+    }
+    if (drawCommand) {
+        if (isSpectator() || ges.getForcedByJudge() != -1) {
+            return Response::RespFunctionNotAllowed;
+        }
+        return commandType == GameCommand::OFFER_DRAW ? game->offerDraw(playerId, ges) : game->acceptDraw(playerId, ges);
+    }
+    switch (commandType) {
         case GameCommand::KICK_FROM_GAME:
             return cmdKickFromGame(command.GetExtension(Command_KickFromGame::ext), rc, ges);
             break;
@@ -892,6 +912,8 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::UNDO_MANA:
             return cmdUndoMana(command.GetExtension(Command_UndoMana::ext), rc, ges);
+        case GameCommand::SET_CARD_PRINTING:
+            return cmdSetCardPrinting(command.GetExtension(Command_SetCardPrinting::ext), rc, ges);
         case GameCommand::SET_FREEFORM_BATTLEFIELD:
             return cmdSetFreeformBattlefield(command.GetExtension(Command_SetFreeformBattlefield::ext), rc, ges);
         case GameCommand::SET_PHASE_STOPS:

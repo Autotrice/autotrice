@@ -62,6 +62,13 @@ struct ReplacementSpec
         /// enter tapped"). The server taps every matching permanent as it enters, read against the line's controller
         /// (`OppCtrl`, `YouCtrl`).
         EntersTappedLine,
+        /// `Event$ Moved | [Origin$ Stack |] Destination$ Battlefield | ValidCard$ <selector>.IsRemembered |
+        /// ReplaceWith$ <SVar: DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType[s]$ T[,T...] |
+        /// CounterNum$ N>` held by an Effect that remembers a cast spell (`RememberObjects$ TriggeredCard`), applied
+        /// as that spell resolves onto the battlefield (Boreal Outrider, Arcane Archery's boon, Heroic Return style
+        /// "that creature enters with additional counters"). The server applies it in
+        /// Server_Game::applyEnterReplacements, reading the entering card against the Effect's remembered set.
+        RememberedEntersWithCounters,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -114,6 +121,8 @@ struct ReplacementSpec
         ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
         ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
         int payLife = 0;          ///< UnlessPayLife (> 0)
+        QString counterType;      ///< Unconditional: it also enters with `counterCount` counters of this type
+        int counterCount = 0;     ///< 0 when the line puts no counters
     } enterTapped;
 
     /**
@@ -130,6 +139,7 @@ struct ReplacementSpec
         int libraryPosition = 0;         ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         ValidSelector validCard;         ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
+        bool excludeHolder = false;      ///< `Other` property: every match except the permanent holding the line
         QStringList reasons;             ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
@@ -199,12 +209,18 @@ struct ReplacementSpec
      */
     struct Prevention
     {
-        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith
+        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith, or the token form
+        /// PREVENT-TOKEN: `PreventionEffect$ True | ReplaceWith$ <DB$ Token>` whose amount is the damage: the combat
+        /// damage is prevented and that many tokens of this script are made. Empty for a plain prevention.
+        QString tokenScript;
         bool combatOnly = false;   ///< `IsCombat$ True`
         bool nonCombatOnly = false; ///< `IsCombat$ False`
         bool anySource = true;     ///< no ValidSource$
         ValidSelector source;      ///< ValidSource$ (a card)
-        bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
+        bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
+        bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
+        bool hellbent = false;     ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
+    bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         QString amountOp;          ///< `DamageAmount$ LE3`: LE, LT, GE, GT or EQ; empty when the amount is not read
         int amountN = 0;           ///< the number of `DamageAmount$`
         bool anyTarget = true;     ///< no ValidTarget$
@@ -239,19 +255,37 @@ struct ReplacementSpec
             PreventN,
             Plus,
             RaiseToPower, ///< less than the holder's power (`DamageAmount$ LTX`) becomes that power
+            ToCounters,   ///< `ValidTarget$ Card.Self`: the holder takes no damage, it gets that many `counterType` counters
         };
         Mode mode = Double;
         int amount = 0; ///< PreventN: how much of the damage is prevented; Plus: how much is added
+        QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
         Prevention filter;
     } damageAmount;
 
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid;
 
+    /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
+    /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).
+    struct RememberedCounters
+    {
+        ValidSelector validCard;
+        QStringList counterTypes;
+        int counterNum = 0;
+    } rememberedCounters;
+
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
     {
         ValidSelector validCard;
+        bool hasPresent = false; ///< `IsPresent$`: the line works only while enough permanents match `present`
+        ValidSelector present;
+        QString presentOp = QStringLiteral("GE"); ///< `PresentCompare$`: LE, LT, GE, GT or EQ
+        int presentN = 1;
+        /// True when the line names `ValidStepTurnToController$ You` (only the untap step is held). False for a bare
+        /// `Layer$ CantHappen` line: the permanent also can't become untapped from an untap effect.
+        bool stepOnly = true;
     } untapBlock;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
@@ -269,7 +303,8 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine;
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
+               kind == RememberedEntersWithCounters;
     }
     [[nodiscard]] QString reason() const
     {

@@ -7,7 +7,9 @@
 // SVar. The dungeon is a token in the command zone; its room is the "room" counter (1-based, in K:Dungeon order) and
 // its annotation names the room.
 
+#include "../../server.h"
 #include "../../server_response_containers.h"
+#include "../../server_room.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -18,7 +20,9 @@
 
 #include <QMap>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -39,24 +43,32 @@ struct DungeonSpec
 {
     QString key;
     QString name;
+    bool isUndercity = false;
+    bool restricted = false;
     QStringList rooms;
     QMap<QString, QString> roomNames;
+    QMap<QString, QString> roomDescriptions;
     QMap<QString, QStringList> nextRooms;
 };
 
-/// Parses the dungeon token script @p key. False when it is not a dungeon, or one that can't be ventured into
-/// (Undercity is entered only through "venture into Undercity").
-bool parseDungeon(const rules::CardScriptLibrary &library, const QString &key, DungeonSpec &out)
+/// Parses the dungeon token script @p key. False when it is not a dungeon, or when @p allowRestricted is false and
+/// the dungeon carries a "can't enter this dungeon" restriction (Undercity is entered only via Undercity / Initiative).
+bool parseDungeon(const rules::CardScriptLibrary &library,
+                  const QString &key,
+                  DungeonSpec &out,
+                  bool allowRestricted = false)
 {
     const auto script = library.findToken(key);
     if (!script || script->faces.isEmpty()) {
         return false;
     }
     const rules::CardFace &face = script->faces.first();
-    if (!face.types.split(' ', Qt::SkipEmptyParts).contains(QStringLiteral("Dungeon"))) {
+    const QStringList types = face.types.split(' ', Qt::SkipEmptyParts);
+    if (!types.contains(QStringLiteral("Dungeon"))) {
         return false;
     }
     QString list;
+    bool restricted = false;
     for (QString keyword : face.keywords) {
         if (keyword.startsWith(QLatin1String("K:"))) {
             keyword = keyword.mid(2);
@@ -64,12 +76,17 @@ bool parseDungeon(const rules::CardScriptLibrary &library, const QString &key, D
         if (keyword.startsWith(QLatin1String("Dungeon:"))) {
             list = keyword.mid(8);
         } else if (keyword.contains(QLatin1String("can't enter this dungeon"))) {
-            return false;
+            restricted = true;
+            if (!allowRestricted) {
+                return false;
+            }
         }
     }
     DungeonSpec spec;
     spec.key = key;
     spec.name = face.name;
+    spec.isUndercity = types.contains(QStringLiteral("Undercity"));
+    spec.restricted = restricted;
     for (const QString &raw : list.split(',', Qt::SkipEmptyParts)) {
         const QString room = raw.trimmed();
         if (!face.svars.contains(room)) {
@@ -79,6 +96,7 @@ bool parseDungeon(const rules::CardScriptLibrary &library, const QString &key, D
         spec.rooms.append(room);
         const QString roomName = ability.param(QStringLiteral("RoomName")).trimmed();
         spec.roomNames.insert(room, roomName.isEmpty() ? room : roomName);
+        spec.roomDescriptions.insert(room, ability.param(QStringLiteral("SpellDescription")).trimmed());
         QStringList next;
         for (const QString &n : ability.param(QStringLiteral("NextRoom")).split(',', Qt::SkipEmptyParts)) {
             next.append(n.trimmed());
@@ -115,6 +133,21 @@ Server_Card *findCard(Server_CardZone *zone, int id)
         }
     }
     return nullptr;
+}
+
+void emitCompletedDungeons(Server_Player *player, GameEventStorage &ges)
+{
+    if (!player) {
+        return;
+    }
+    Event_PlayerPropertiesChanged event;
+    auto *properties = event.mutable_player_properties();
+    const QStringList &done = player->getCompletedDungeons();
+    properties->set_dungeons_completed_count(static_cast<unsigned int>(done.size()));
+    for (const QString &name : done) {
+        properties->add_completed_dungeons(name.toStdString());
+    }
+    ges.enqueueGameEvent(event, player->getPlayerId());
 }
 
 void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
@@ -156,8 +189,11 @@ public:
         if (Server_Card *done = findCard(command, completedId)) {
             const int doneCounter = done->counterIdForType(kRoomCounter);
             step.data.insert(QStringLiteral("doneRoom"), doneCounter >= 0 ? done->getCounter(doneCounter) : 0);
+            step.data.insert(QStringLiteral("completedDungeon"), done->getName());
             step.leftBattlefield.append(effectsupport::snapshotCard(done, playerId, playerId));
             effectsupport::moveCards(ges, caster, command, {done}, grave, 0);
+            caster->addCompletedDungeon(done->getName());
+            emitCompletedDungeons(caster, ges);
         }
 
         const int roomIndex = int(spec.rooms.indexOf(room)) + 1;
@@ -203,6 +239,166 @@ private:
     QString room;
 };
 
+bool findUndercityDungeon(const rules::CardScriptLibrary &library, DungeonSpec &out)
+{
+    QStringList keys = library.tokenKeysWithType(QStringLiteral("Undercity"));
+    keys.sort();
+    for (const QString &key : keys) {
+        DungeonSpec d;
+        if (parseDungeon(library, key, d, /*allowRestricted=*/true) && d.isUndercity) {
+            out = d;
+            return true;
+        }
+    }
+    return false;
+}
+
+class TakeInitiativeEffect : public PlannedEffect
+{
+public:
+    TakeInitiativeEffect(Server_Game *_game, Server_Player *_holder) : game(_game), holder(_holder)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!game || !holder) {
+            return;
+        }
+        const int previous = game->getDesignationHolder(Command_SetDesignation::INITIATIVE);
+        if (previous == holder->getPlayerId()) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Designation;
+        undoStep.playerId = holder->getPlayerId();
+        undoStep.designation = int(Command_SetDesignation::INITIATIVE);
+        undoStep.previousHolder = previous;
+        game->setDesignationHolder(Command_SetDesignation::INITIATIVE, holder->getPlayerId(), ges);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *holder;
+};
+
+QString planVentureFor(Server_Player *venturer, const EffectPlanContext &ctx, bool undercity, EffectPlan &out)
+{
+    if (!venturer || !ctx.library) {
+        return QStringLiteral("the caster is unavailable");
+    }
+    Server_CardZone *command = venturer->getZones().value(ZoneNames::COMMAND);
+    if (!command || !venturer->getZones().value(ZoneNames::STACK)) {
+        return QStringLiteral("this game has no command zone; venture by hand");
+    }
+
+    Server_Card *current = nullptr;
+    DungeonSpec spec;
+    for (Server_Card *card : command->getCards()) {
+        if (card && !card->getTokenScript().isEmpty() &&
+            parseDungeon(*ctx.library, card->getTokenScript(), spec, /*allowRestricted=*/true)) {
+            current = card;
+            break;
+        }
+    }
+
+    int completedId = -1;
+    if (current) {
+        const int counterId = current->counterIdForType(kRoomCounter);
+        const int roomIndex = counterId >= 0 ? current->getCounter(counterId) : 0;
+        if (roomIndex < 1 || roomIndex > spec.rooms.size()) {
+            return QStringLiteral("%1 has no room marker the server can read; venture by hand").arg(spec.name);
+        }
+        const QStringList next = spec.nextRooms.value(spec.rooms.at(roomIndex - 1));
+        if (next.size() == 1) {
+            out.effects.append(std::make_shared<VentureEffect>(venturer, spec, current->getId(), -1, next.first()));
+            return {};
+        }
+        if (next.size() > 1) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = venturer->getPlayerId();
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Venture: choose the next room of %1").arg(spec.name);
+            for (const QString &room : next) {
+                PromptOption o;
+                o.key = room;
+                const QString name = spec.roomNames.value(room);
+                const QString desc = spec.roomDescriptions.value(room);
+                o.label = desc.isEmpty() ? name : QStringLiteral("%1 \u2014 %2").arg(name, desc);
+                o.group = QStringLiteral("dungeon:%1").arg(spec.key);
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            if (keys.size() != 1 || !next.contains(keys.first())) {
+                return QStringLiteral("that room is not one of the choices");
+            }
+            out.effects.append(std::make_shared<VentureEffect>(venturer, spec, current->getId(), -1, keys.first()));
+            return {};
+        }
+        // The bottom room was reached: the dungeon is completed and a new one is entered.
+        completedId = current->getId();
+    }
+
+    if (undercity) {
+        DungeonSpec entered;
+        if (!findUndercityDungeon(*ctx.library, entered)) {
+            return QStringLiteral("no Undercity script is available; venture by hand");
+        }
+        out.effects.append(std::make_shared<VentureEffect>(venturer, entered, -1, completedId, entered.rooms.first()));
+        return {};
+    }
+
+    QList<DungeonSpec> dungeons;
+    QStringList keysList = ctx.library->tokenKeysWithType(QStringLiteral("Dungeon"));
+    keysList.sort();
+    for (const QString &key : keysList) {
+        DungeonSpec d;
+        if (parseDungeon(*ctx.library, key, d, /*allowRestricted=*/false)) {
+            dungeons.append(d);
+        }
+    }
+    if (dungeons.isEmpty()) {
+        return QStringLiteral("no dungeon scripts are available; venture by hand");
+    }
+    int chosen = 0;
+    if (dungeons.size() > 1) {
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.responderId = venturer->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Venture into the dungeon: choose a dungeon");
+        for (const DungeonSpec &d : dungeons) {
+            PromptOption o;
+            o.key = d.key;
+            o.label = d.name;
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        chosen = -1;
+        for (int i = 0; i < dungeons.size(); ++i) {
+            if (keys.size() == 1 && dungeons.at(i).key == keys.first()) {
+                chosen = i;
+            }
+        }
+        if (chosen < 0) {
+            return QStringLiteral("that dungeon is not one of the choices");
+        }
+    }
+    const DungeonSpec &entered = dungeons.at(chosen);
+    out.effects.append(std::make_shared<VentureEffect>(venturer, entered, -1, completedId, entered.rooms.first()));
+    return {};
+}
+
 class VentureHandler : public EffectHandler
 {
 public:
@@ -213,115 +409,67 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Venture")};
+        return {QStringLiteral("Venture"), QStringLiteral("TakeInitiative")};
+    }
+
+    bool handles(const rules::ScriptAbility &) const override
+    {
+        return true;
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        if (!ctx.caster) {
+            return QStringLiteral("the caster is unavailable");
+        }
+        if (link.api == QLatin1String("TakeInitiative")) {
+            if (!ctx.game || !ctx.game->getCommanderRules()) {
+                return QStringLiteral("TakeInitiative needs Commander rules, which this game does not use");
+            }
+            QList<Server_Player *> holders;
+            if (defined == QLatin1String("Targeted") || (link.has(QStringLiteral("ValidTgts")) && defined.isEmpty())) {
+                if (!ctx.targetPlayer) {
+                    return QStringLiteral("TakeInitiative must target a player; resolve it by hand");
+                }
+                holders.append(ctx.targetPlayer);
+            } else {
+                holders = defined.isEmpty()
+                              ? QList<Server_Player *>{ctx.caster}
+                              : (ctx.definedPlayers ? ctx.definedPlayers(defined) : QList<Server_Player *>{});
+            }
+            if (holders.size() != 1 || !holders.first()) {
+                return QStringLiteral("TakeInitiative must name exactly one player; resolve it by hand");
+            }
+            Server_Player *holder = holders.first();
+            out.effects.append(std::make_shared<TakeInitiativeEffect>(ctx.game, holder));
+
+            DungeonSpec undercity;
+            const bool hasUndercity = ctx.library && findUndercityDungeon(*ctx.library, undercity);
+            bool hasActiveDungeon = false;
+            if (ctx.library) {
+                if (Server_CardZone *command = holder->getZones().value(ZoneNames::COMMAND)) {
+                    for (Server_Card *c : command->getCards()) {
+                        DungeonSpec active;
+                        if (c && !c->getTokenScript().isEmpty() &&
+                            parseDungeon(*ctx.library, c->getTokenScript(), active, /*allowRestricted=*/true)) {
+                            hasActiveDungeon = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hasUndercity || hasActiveDungeon) {
+                return planVentureFor(holder, ctx, /*undercity=*/true, out);
+            }
+            return {};
+        }
+
         if (!defined.isEmpty() && defined != QLatin1String("You")) {
             return QStringLiteral("venturing for %1 is not automated; venture by hand").arg(defined);
         }
-        if (!ctx.caster || !ctx.library) {
-            return QStringLiteral("the caster is unavailable");
-        }
-        Server_CardZone *command = ctx.caster->getZones().value(ZoneNames::COMMAND);
-        if (!command || !ctx.caster->getZones().value(ZoneNames::STACK)) {
-            return QStringLiteral("this game has no command zone; venture by hand");
-        }
-
-        Server_Card *current = nullptr;
-        DungeonSpec spec;
-        for (Server_Card *card : command->getCards()) {
-            if (card && !card->getTokenScript().isEmpty() && parseDungeon(*ctx.library, card->getTokenScript(), spec)) {
-                current = card;
-                break;
-            }
-        }
-
-        int completedId = -1;
-        if (current) {
-            const int counterId = current->counterIdForType(kRoomCounter);
-            const int roomIndex = counterId >= 0 ? current->getCounter(counterId) : 0;
-            if (roomIndex < 1 || roomIndex > spec.rooms.size()) {
-                return QStringLiteral("%1 has no room marker the server can read; venture by hand").arg(spec.name);
-            }
-            const QStringList next = spec.nextRooms.value(spec.rooms.at(roomIndex - 1));
-            if (next.size() == 1) {
-                out.effects.append(
-                    std::make_shared<VentureEffect>(ctx.caster, spec, current->getId(), -1, next.first()));
-                return {};
-            }
-            if (next.size() > 1) {
-                PromptSpec prompt;
-                prompt.kind = PromptSpec::PickMode;
-                prompt.min = 1;
-                prompt.max = 1;
-                prompt.text = QStringLiteral("Venture: choose the next room of %1").arg(spec.name);
-                for (const QString &room : next) {
-                    PromptOption o;
-                    o.key = room;
-                    o.label = spec.roomNames.value(room);
-                    prompt.options.append(o);
-                }
-                QStringList keys;
-                if (!ctx.ask(prompt, keys)) {
-                    return {};
-                }
-                if (keys.size() != 1 || !next.contains(keys.first())) {
-                    return QStringLiteral("that room is not one of the choices");
-                }
-                out.effects.append(
-                    std::make_shared<VentureEffect>(ctx.caster, spec, current->getId(), -1, keys.first()));
-                return {};
-            }
-            // The bottom room was reached: the dungeon is completed and a new one is entered.
-            completedId = current->getId();
-        }
-
-        QList<DungeonSpec> dungeons;
-        QStringList keysList = ctx.library->tokenKeysWithType(QStringLiteral("Dungeon"));
-        keysList.sort();
-        for (const QString &key : keysList) {
-            DungeonSpec d;
-            if (parseDungeon(*ctx.library, key, d)) {
-                dungeons.append(d);
-            }
-        }
-        if (dungeons.isEmpty()) {
-            return QStringLiteral("no dungeon scripts are available; venture by hand");
-        }
-        int chosen = 0;
-        if (dungeons.size() > 1) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.min = 1;
-            prompt.max = 1;
-            prompt.text = QStringLiteral("Venture into the dungeon: choose a dungeon");
-            for (const DungeonSpec &d : dungeons) {
-                PromptOption o;
-                o.key = d.key;
-                o.label = d.name;
-                prompt.options.append(o);
-            }
-            QStringList keys;
-            if (!ctx.ask(prompt, keys)) {
-                return {};
-            }
-            chosen = -1;
-            for (int i = 0; i < dungeons.size(); ++i) {
-                if (keys.size() == 1 && dungeons.at(i).key == keys.first()) {
-                    chosen = i;
-                }
-            }
-            if (chosen < 0) {
-                return QStringLiteral("that dungeon is not one of the choices");
-            }
-        }
-        const DungeonSpec &entered = dungeons.at(chosen);
-        out.effects.append(
-            std::make_shared<VentureEffect>(ctx.caster, entered, -1, completedId, entered.rooms.first()));
-        return {};
+        const bool undercity = link.param(QStringLiteral("Undercity")).trimmed() == QLatin1String("True");
+        return planVentureFor(ctx.caster, ctx, undercity, out);
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
@@ -339,10 +487,16 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        effectsupport::withdrawOffers(game, {{step.playerId, step.cardId}}, ges);
+        if (step.cardId >= 0) {
+            effectsupport::withdrawOffers(game, {{step.playerId, step.cardId}}, ges);
+        }
         Server_Player *p = findLivePlayer(game, step.playerId);
         if (!p) {
             return;
+        }
+        if (step.data.contains(QStringLiteral("completedDungeon"))) {
+            p->popCompletedDungeon(step.data.value(QStringLiteral("completedDungeon")).toString());
+            emitCompletedDungeons(p, ges);
         }
         Server_CardZone *command = p->getZones().value(ZoneNames::COMMAND);
         Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
@@ -380,6 +534,153 @@ namespace effecthandlers
 std::shared_ptr<const EffectHandler> makeVentureHandler()
 {
     return std::make_shared<VentureHandler>();
+}
+
+namespace
+{
+Server_Card *offerInitiativeTrigger(Server_Game *game,
+                                    Server_Player *player,
+                                    GameEventStorage &ges,
+                                    const QString &svar,
+                                    const QString &annotation,
+                                    bool requireUndercity)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !player || player->getConceded()) {
+        return nullptr;
+    }
+    Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+    if (!stack) {
+        return nullptr;
+    }
+    QString undercityKey;
+    const rules::CardScriptLibrary *library = (game->getRoom() && game->getRoom()->getServer())
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    if (library) {
+        DungeonSpec undercity;
+        if (findUndercityDungeon(*library, undercity)) {
+            undercityKey = undercity.key;
+        }
+    }
+    if (requireUndercity && undercityKey.isEmpty()) {
+        return nullptr;
+    }
+    Server_Card *offer = player->createTokenCard(
+        stack, {QStringLiteral("The Initiative"), QString()}, int(stack->getCards().size()), 0, annotation, true, ges,
+        false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+    if (!undercityKey.isEmpty()) {
+        offer->setTokenScript(undercityKey);
+    }
+    offer->setOfferedTriggerSvar(svar);
+
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+    notice.set_card_id(offer->getId());
+    notice.set_card_name("The Initiative");
+    ges.enqueueGameEvent(notice, player->getPlayerId());
+    return offer;
+}
+} // namespace
+
+Server_Card *offerInitiativeUpkeepVenture(Server_Game *game, Server_Player *player, GameEventStorage &ges)
+{
+    return offerInitiativeTrigger(
+        game, player, ges, kInitiativeUpkeepSvar,
+        QStringLiteral(
+            "At the beginning of your upkeep, venture into Undercity. Resolve it, or move it away to decline."),
+        /*requireUndercity=*/true);
+}
+
+Server_Card *offerInitiativeCombatSteal(Server_Game *game, Server_Player *attacker, GameEventStorage &ges)
+{
+    return offerInitiativeTrigger(
+        game, attacker, ges, kInitiativeStealSvar,
+        QStringLiteral("Whenever a creature deals combat damage to the player with the initiative, you take the "
+                       "initiative. Resolve it, or move it away to decline."),
+        /*requireUndercity=*/false);
+}
+
+Server_Card *offerMonarchCombatSteal(Server_Game *game, Server_Player *attacker, GameEventStorage &ges)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getCommanderRules() || !attacker ||
+        attacker->getConceded()) {
+        return nullptr;
+    }
+    Server_CardZone *stack = attacker->getZones().value(ZoneNames::STACK);
+    if (!stack) {
+        return nullptr;
+    }
+    const QString annotation = QStringLiteral(
+        "Whenever a creature deals combat damage to the monarch, you become the monarch. Resolve it, or move it away "
+        "to decline.");
+    Server_Card *offer = attacker->createTokenCard(
+        stack, {QStringLiteral("The Monarch"), QString()}, int(stack->getCards().size()), 0, annotation, true, ges,
+        false, QString(), QString(), AbilityTokenMark{nullptr, -1, rules::kImmediateTriggerOffer});
+    offer->setOfferedTriggerSvar(kMonarchStealSvar);
+
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+    notice.set_card_id(offer->getId());
+    notice.set_card_name("The Monarch");
+    ges.enqueueGameEvent(notice, attacker->getPlayerId());
+    return offer;
+}
+
+void completeDungeonIfDone(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           Server_Player *caster,
+                           const QString &tokenScript,
+                           GameEventStorage &ges,
+                           QList<ResolveUndoStep> &undoSteps)
+{
+    if (!game || !caster || tokenScript.isEmpty()) {
+        return;
+    }
+    DungeonSpec spec;
+    if (!parseDungeon(library, tokenScript, spec, /*allowRestricted=*/true)) {
+        return;
+    }
+    Server_CardZone *command = caster->getZones().value(ZoneNames::COMMAND);
+    Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+    Server_CardZone *grave = caster->getZones().value(ZoneNames::GRAVE);
+    if (!command || !stack || !grave) {
+        return;
+    }
+    for (const Server_Card *card : stack->getCards()) {
+        if (card && card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+            card->getTokenScript() == tokenScript) {
+            return; // CR 704.5t: wait until its bottom room ability has left the stack
+        }
+    }
+    Server_Card *dungeon = nullptr;
+    for (Server_Card *card : command->getCards()) {
+        if (card && card->getTokenScript() == tokenScript) {
+            dungeon = card;
+            break;
+        }
+    }
+    if (!dungeon) {
+        return;
+    }
+    const int counterId = dungeon->counterIdForType(kRoomCounter);
+    const int roomIndex = counterId >= 0 ? dungeon->getCounter(counterId) : 0;
+    if (roomIndex < 1 || roomIndex > spec.rooms.size() ||
+        !spec.nextRooms.value(spec.rooms.at(roomIndex - 1)).isEmpty()) {
+        return;
+    }
+    const int playerId = caster->getPlayerId();
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = playerId;
+    step.cardId = -1;
+    step.data.insert(QStringLiteral("doneRoom"), roomIndex);
+    step.data.insert(QStringLiteral("completedDungeon"), spec.name);
+    step.leftBattlefield.append(effectsupport::snapshotCard(dungeon, playerId, playerId));
+    effectsupport::moveCards(ges, caster, command, {dungeon}, grave, 0);
+    caster->addCompletedDungeon(spec.name);
+    emitCompletedDungeons(caster, ges);
+    undoSteps.append(step);
 }
 
 } // namespace effecthandlers

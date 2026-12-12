@@ -40,9 +40,10 @@ void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
 void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
-                                                  {"Library", "deck"},      {"Exile", "rfg"},        {"Stack", "stack"},
+                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
                                                   {"Command", "command"}};
-    for (const QString &raw : trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    for (const QString &raw :
+         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString zone = zones.value(raw.trimmed(), QStringLiteral("?"));
         if (!spec.watchZones.contains(zone)) {
             spec.watchZones.append(zone);
@@ -80,6 +81,35 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
     }
 }
 
+/// A presence count over a zone the board only knows by size is that player's hand or library size, so it is read as
+/// the equivalent `CheckSVar$` count: a Phase trigger's `Card.ControlledBy TriggeredPlayer` in hand (the turn player's
+/// hand, which only a phase gate fills in), or your own library.
+void readZoneSizeAsCount(ScriptAbility &gate, TriggerSpec::Event event)
+{
+    const QString selector = gate.param(QStringLiteral("IsPresent")).trimmed();
+    const QString zone = gate.param(QStringLiteral("PresentZone")).trimmed();
+    QString expr;
+    if (event == TriggerSpec::Event::Phase && zone == QLatin1String("Hand") &&
+        selector == QLatin1String("Card.ControlledBy TriggeredPlayer")) {
+        expr = QStringLiteral("TriggeredPlayer$CardsInHand");
+    } else if (zone == QLatin1String("Library") &&
+               (selector == QLatin1String("Card.YouOwn") || selector == QLatin1String("Card.YouCtrl"))) {
+        expr = QStringLiteral("Count$ValidLibrary Card.YouOwn");
+    }
+    // A second expression or a narrowed count would need combining; those stay as written.
+    if (expr.isEmpty() || gate.has(QStringLiteral("CheckSVar")) || gate.has(QStringLiteral("SVarCompare")) ||
+        gate.has(QStringLiteral("PresentPlayer")) || gate.has(QStringLiteral("PresentDefined"))) {
+        return;
+    }
+    const QString compare = gate.param(QStringLiteral("PresentCompare"), QStringLiteral("GE1"));
+    gate.params.removeIf([](const auto &param) {
+        return param.first == QLatin1String("IsPresent") || param.first == QLatin1String("PresentZone") ||
+               param.first == QLatin1String("PresentCompare");
+    });
+    gate.params.append({QStringLiteral("CheckSVar"), expr});
+    gate.params.append({QStringLiteral("SVarCompare"), compare});
+}
+
 void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     ScriptAbility copy;
@@ -112,9 +142,24 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!spec.selfZone.isEmpty()) {
         removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
     }
+    // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
+    // manual (the gate holds one condition).
+    if (spec.event == TriggerSpec::Event::Phase && trigger.param(QStringLiteral("Delirium")).trimmed() == QLatin1String("True") &&
+        !trigger.has(QStringLiteral("Condition"))) {
+        copy.params.append({QStringLiteral("Condition"), QStringLiteral("Delirium")});
+        present.append(QStringLiteral("Delirium"));
+    }
+    // `Blessing$ True` on any trigger mode is the City's Blessing condition; combining with Condition$ or Delirium$
+    // stays manual (the gate holds one condition).
+    if (trigger.param(QStringLiteral("Blessing")).trimmed() == QLatin1String("True") &&
+        !trigger.has(QStringLiteral("Condition")) && !present.contains(QStringLiteral("Delirium"))) {
+        copy.params.append({QStringLiteral("Condition"), QStringLiteral("Blessing")});
+        present.append(QStringLiteral("Blessing"));
+    }
     if (present.isEmpty()) {
         return;
     }
+    readZoneSizeAsCount(copy, spec.event);
     spec.gate = StaticCondition::parseParams(copy);
     const QString prefix = QStringLiteral("trigger-param:");
     if (spec.gate.isSupported()) {

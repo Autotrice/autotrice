@@ -291,3 +291,19 @@ TEST(CostModifierAmountX, GraveyardPermanentSelectorNeverMatchesAHandInstant)
         EXPECT_EQ(e.evaluate(board), 1);
     }
 }
+
+TEST(CostModifierParse, OpponentsAttackedThisTurnIsATallyTheServerTakes)
+{
+    const CostModifier m = CostModifier::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+        {{"X", "PlayerCountPropertyYou$OpponentsAttackedThisTurn"}});
+    EXPECT_TRUE(m.isSupported());
+    EXPECT_EQ(m.tally, CostModifier::Tally::OpponentsAttacked);
+    EXPECT_FALSE(m.counted);
+}
+
+TEST(CostModifierParse, UnreadableSelectorsStayManual)
+{
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Card.wasCastFromYourGraveyard | Type$ Spell | Activator$ You | Amount$ 2");
+    EXPECT_FALSE(m.isSupported());
+}

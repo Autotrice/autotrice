@@ -76,14 +76,18 @@ struct StaticCondition
     ConditionCompare presentCompare;
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
     QStringList reasons;
-    /// `Condition$ PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium` (the controller's turn, 7+ cards in
-    /// their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard); empty for none.
+    /// `Condition$ PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing` (the
+    /// controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard,
+    /// they are the monarch, 5 or less life, they have the city's blessing); empty for none.
     QString named;
 
     [[nodiscard]] bool isSupported() const
     {
         return reasons.isEmpty();
     }
+
+    /// Whether @p key is a gate parameter this type reads, so a static's reader may leave it to condition.
+    static bool isGateKey(const QString &key);
 
     /// Parses the condition of a Continuous static. A static without condition parameters (or any other
     /// line) gives conditional == false, which evaluates to Yes.

@@ -233,6 +233,13 @@ const char *kScripts[][2] = {
                    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                    "TriggerZones$ Battlefield | Execute$ TrigTok\nSVar:TrigTok:DB$ Token | TokenScript$ w_1_1_test | "
                    "TokenAmount$ 1 | TokenOwner$ TriggeredCardController\n"},
+    {"cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"limited_effect",
+     "Name:Test Limited Effect\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ Effect | Cost$ 0 | Duration$ Permanent | Triggers$ EffectTrig\n"
+     "SVar:EffectTrig:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Command | ActivationLimit$ 1 | "
+     "Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -268,8 +275,8 @@ std::string makeDeck()
                              "Test Zall Enter", "Test Zall Graveyard", "Test Zall Dies", "Test Zall Limit",
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
-                             "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Panha", "Test Panha Any", "Test Panha Dies", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
+                             "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect", "Test Cantrip",
+                             "Test Limited Effect", "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Panha", "Test Panha Any", "Test Panha Dies", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
         deck.addCard(name, "main");
     }
     if (!realScript(kRealCards[0]).isEmpty()) {
@@ -459,6 +466,13 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode nextTurnCmd(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        return send(player, command);
+    }
+
     Response::ResponseCode lifeCmd(Server_Player *player, int delta)
     {
         GameCommand command;
@@ -488,6 +502,17 @@ protected:
         QList<Server_Card *> result;
         for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
             if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    static QList<Server_Card *> triggerOffers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
                 result.append(card);
             }
         }
@@ -1441,4 +1466,44 @@ TEST_F(EventTriggersTest, DrawSpellContinuesTheTurnsDrawOrdinal)
     }
     EXPECT_EQ(n, 1) << "the spell's first card is the turn's second";
     EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 3);
+}
+
+TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferGivesBackOnDeclineAndUndoAndResetsNextTurn)
+{
+    startGame();
+    Server_Card *fx = place(players[0], "Test Limited Effect", ZoneNames::TABLE);
+    ASSERT_EQ(activateCmd(players[0], fx, 0), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()), Response::RespOk);
+
+    // First draw offers once; declining it refunds the turn limit.
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(moveCmd(players[0], {triggerOffers(players[0]).first()}, ZoneNames::STACK, ZoneNames::GRAVE),
+              Response::RespOk);
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
+
+    // Draw again -> offered again; next draw the same turn is capped by ActivationLimit$ 1.
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "ActivationLimit$ 1 suppresses second offer this turn";
+    ASSERT_EQ(moveCmd(players[0], {triggerOffers(players[0]).first()}, ZoneNames::STACK, ZoneNames::GRAVE),
+              Response::RespOk);
+
+    // Resolve a cantrip, verify limit hits, undo the cantrip (withdrawing offer & refunding limit), then draw again.
+    Server_Card *cantrip = place(players[0], "Test Cantrip", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], cantrip), Response::RespOk);
+    ASSERT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
+
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(triggerOffers(players[0]).size(), 1) << "undo refunded Effect ActivationLimit use";
+
+    // Next turn resets the turnHistoryEpoch cap.
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 2) << "new turn allows ActivationLimit$ 1 Effect trigger again";
 }

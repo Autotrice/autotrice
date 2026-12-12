@@ -1,0 +1,96 @@
+# name: FL Azula
+# commander: Fire Lord Azula
+# issue: submission:deck-20261211T213815Z-c2f42f46
+1 Aggravated Assault
+1 Amphibian Downpour
+1 An Offer You Can't Refuse
+1 Arcane Signet
+1 Archmage Emeritus
+1 Ashling, Flame Dancer
+1 Big Score
+1 Birgi, God of Storytelling
+1 Blasphemous Act
+1 Borne Upon a Wind
+1 Brainstorm
+1 Bria, Riptide Rogue
+1 Bulk Up
+1 Canyon Slough
+1 Cascade Bluffs
+1 Chaos Warp
+1 Command Tower
+1 Contaminated Aquifer
+1 Cori-Steel Cutter
+1 Counterspell
+1 Crackle with Power
+1 Crumbling Necropolis
+1 Dark Ritual
+1 Demand Answers
+1 Dragonskull Summit
+1 Drowned Catacomb
+1 Dualcaster Mage
+1 Eel Umbra
+1 Electro, Assaulting Battery
+1 Electrodominance
+1 Emergence Zone
+1 Etali, Primal Storm
+1 Exotic Orchard
+1 Fated Firepower
+1 Fellwar Stone
+1 Fetid Pools
+1 Fire Nation Palace
+1 Firebender Ascension
+1 Firebending Student
+1 Fists of Flame
+1 Frantic Search
+1 Frostboil Snarl
+1 Goblin Electromancer
+1 High Fae Trickster
+4 Island
+1 Izzet Signet
+1 Leyline of Anticipation
+1 Lightning Bolt
+1 Lightning Greaves
+1 Lindblum, Industrial Regency // Mage Siege
+1 Malakir Rebirth
+1 Mana Geyser
+1 Mizzix's Mastery
+1 Molten Tributary
+3 Mountain
+1 Nightscape Familiar
+1 Octopus Form
+1 Oscorp Industries
+1 Ozai, the Phoenix King
+1 Redirect Lightning
+1 Reliquary Tower
+1 Rogue's Passage
+1 Seething Song
+1 Shivan Reef
+1 Smoldering Marsh
+1 Snap
+1 Sol Ring
+1 Sozin's Comet
+1 Storm-Kiln Artist
+1 Stormcarved Coast
+1 Sulfur Falls
+1 Sulfurous Springs
+1 Sunken Ruins
+3 Swamp
+1 Swan Song
+1 Swiftfoot Boots
+1 Talisman of Creativity
+1 Talisman of Dominance
+1 Talisman of Indulgence
+1 The Last Agni Kai
+1 Third Path Iconoclast
+1 Thrill of Possibility
+1 Twin Blades
+1 Twinning Staff
+1 Unexpected Windfall
+1 Valley Floodcaller
+1 Vedalken Orrery
+1 Veyran, Voice of Duality
+1 Vivi Ornitier
+1 Waterbender Ascension
+1 Waterlogged Teachings
+1 Zuko, Firebending Master
+1 Fire Lord Azula

@@ -92,6 +92,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
     charmPicks.clear();  // CHARM-CHOICE-TAIL
     imprintedCards.clear();
+    notedCards.clear(); // NOTED-CARD
     summoningSick = false;
     hasteReported = false;
     doesntUntapOnce = false;
@@ -133,6 +134,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone && !(fromZone == ZoneNames::STACK && toTable)) {
         suspendCastBy = -1;
     }
+    // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
+    if (fromZone != toZone) {
+        exileInsteadOfGrave = false;
+    }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
         enteredCastFrom = castFromZone;
@@ -148,6 +153,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
+        overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
         castModes.clear();
@@ -165,6 +171,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         giftPromisedTo = -2;
         buybackPaid = false;
         evoked = false;
+        overloaded = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
     }
@@ -181,6 +188,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
         activationCounted = false;
         activationCountedEpoch = -1;
+        activationCountedEffectKey.clear();
     }
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
@@ -600,6 +608,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     info->set_id(id);
     info->set_provider_id(cardRef.providerId.toStdString());
     info->set_name(displayedName.toStdString());
+    if (!facedown && !foil.isEmpty()) {
+        info->set_foil(foil.toStdString());
+    }
     info->set_x(coord_x);
     info->set_y(coord_y);
     if (hasFreePosition()) {

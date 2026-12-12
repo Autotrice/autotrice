@@ -102,6 +102,8 @@ const char *kScripts[][2] = {
                  "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack\n"
                  "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ "
                  "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digimprint", "Name:Test Dig Imprint\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | "
+                   "DestinationZone$ Exile | Imprint$ True\n"},
     {"digfield",
      "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ "
      "Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
@@ -112,17 +114,24 @@ const char *kScripts[][2] = {
     {"gonti", "Name:Test Gonti Dig\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | DigNum$ 4 | "
               "ChangeNum$ 1 | DestinationZone$ Exile | "
               "ExileFaceDown$ True | NoReveal$ True | RestRandomOrder$ True\n"},
+    {"maylook", "Name:Test Dig May Look\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 2 | ChangeNum$ All | "
+                "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
+    {"digtargeted", "Name:Test Dig Targeted\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | "
+                    "DigNum$ 3 | ChangeNum$ 1 | Choser$ Targeted | DestinationZone$ Hand | "
+                    "DestinationZone2$ Graveyard | NoReveal$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight",
-                             "Test Dig Exile", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped"}) {
+    for (const char *name :
+         {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile",
+          "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped",
+          "Test Dig May Look", "Test Dig Targeted"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -336,10 +345,20 @@ TEST_F(LibraryLookTest, SupportCheck)
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
                   "NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | "
-                                              "WithMayLook$ True"))
-            .contains(QStringLiteral("param:Dig.WithMayLook")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
+                                                    "ExileFaceDown$ True | WithMayLook$ True")),
+              QStringList{});
+    for (const char *bad : {"SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True",
+                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ False",
+                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | Defined$ Opponent | "
+                            "WithMayLook$ True",
+                            "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | DestinationZone$ Exile | "
+                            "ExileFaceDown$ True | WithMayLook$ True",
+                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Hand | ExileFaceDown$ True | WithMayLook$ True"}) {
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(bad)))
+                        .contains(QStringLiteral("param:Dig.WithMayLook")))
+            << bad;
+    }
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent"))
                     .contains(QStringLiteral("dig:targeted-destination")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
@@ -524,6 +543,21 @@ TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 1);
 }
 
+TEST_F(LibraryLookTest, DigImprintIsAcceptedOnAPermanentAbilityAndRefusedOnASpell)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
+              QStringList{});
+    // a spell has no permanent to imprint onto: refused, not silently dropped
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True"))
+                    .contains(QStringLiteral("param:Dig.Imprint")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Dig | DigNum$ 3 | ChangeNum$ All | Imprint$ False"))
+                    .contains(QStringLiteral("param:Dig.Imprint")));
+}
+
 TEST_F(LibraryLookTest, DigExilesEveryLookedCardAndRemembersThemForTheNextLink)
 {
     startGame();
@@ -606,6 +640,23 @@ TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownAndUndoes)
     EXPECT_TRUE(exile->getCards().isEmpty());
 }
 
+TEST_F(LibraryLookTest, DigWithMayLookExilesFaceDownIntoTheOwnersExileAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig May Look");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 2);
+    for (const Server_Card *card : exile->getCards()) {
+        EXPECT_TRUE(card->getFaceDown());
+    }
+    EXPECT_EQ(library(players[0]), before.mid(2));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+}
+
 TEST_F(LibraryLookTest, DigTappedPutsThePickOntoTheBattlefieldTappedAndUndoes)
 {
     startGame();
@@ -686,4 +737,47 @@ TEST_F(LibraryLookTest, RealDigScriptsReadTheirNumberFromTheBoardWhenTheCardsFol
             EXPECT_FALSE(ab.reasons.contains(QStringLiteral("expr:Dig.DigNum"))) << name << ": " << ab.reasons.join(", ").toStdString();
         }
     }
+}
+
+TEST_F(LibraryLookTest, DigChoserTargetedAsksTheTargetedPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Targeted");
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    const QList<int> targetBefore = library(players[1]);
+    const QList<int> casterBefore = library(players[0]);
+    const int oppHandBefore = players[1]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const unsigned pid = game->getPendingResolve()->promptId;
+    EXPECT_EQ(game->getPendingResolve()->spec.responderId, players[1]->getPlayerId());
+    // Caster cannot answer a prompt owned by the targeted player.
+    GameEventStorage wrongPlayer;
+    EXPECT_NE(answer(players[0], pid, {0}, wrongPlayer), Response::RespOk);
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pid, {1}, done), Response::RespOk);
+    Server_CardZone *oppHand = players[1]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *oppGrave = players[1]->getZones().value(ZoneNames::GRAVE);
+    EXPECT_EQ(oppHand->getCards().size(), oppHandBefore + 1);
+    EXPECT_NE(oppHand->getCard(targetBefore[1]), nullptr);
+    EXPECT_NE(oppGrave->getCard(targetBefore[0]), nullptr);
+    EXPECT_NE(oppGrave->getCard(targetBefore[2]), nullptr);
+    EXPECT_EQ(library(players[1]), targetBefore.mid(3));
+    EXPECT_EQ(library(players[0]), casterBefore);
+
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[1]), targetBefore);
+    EXPECT_EQ(oppHand->getCards().size(), oppHandBefore);
+    EXPECT_TRUE(oppGrave->getCards().isEmpty());
 }

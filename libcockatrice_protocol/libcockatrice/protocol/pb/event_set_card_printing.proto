@@ -1,0 +1,13 @@
+syntax = "proto2";
+import "game_event.proto";
+
+// A card's printing (art) changed (Command_SetCardPrinting). Sent to everyone when the card is in a
+// public zone, otherwise only to the player whose zone it is; the card's later moves carry it as usual.
+message Event_SetCardPrinting {
+    extend GameEvent {
+        optional Event_SetCardPrinting ext = 2054;
+    }
+    optional string zone_name = 1;
+    optional sint32 card_id = 2;
+    optional string provider_id = 3;
+}

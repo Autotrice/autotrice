@@ -19,40 +19,40 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -172,21 +172,24 @@ const char *kScripts[][2] = {
                     "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigLife | "
                     "CheckSVar$ X | SVarCompare$ GE4\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
                     "SVar:X:PlayerCountDefinedRegistered$HighestLifeLostThisTurn\n"},
-    {"leftgrave", "Name:Test Leftgrave\nManaCost:2\nTypes:Artifact\n"
-                  "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | TriggerZones$ Battlefield | CheckSVar$ X | "
-                  "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
-                  "SVar:X:Count$LeftGraveyardThisTurn Card.YouOwn\n"},
+    {"leftgrave",
+     "Name:Test Leftgrave\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | TriggerZones$ Battlefield | CheckSVar$ X | "
+     "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+     "SVar:X:Count$LeftGraveyardThisTurn Card.YouOwn\n"},
     {"anvil", "Name:Test Anvil\nManaCost:2\nTypes:Artifact\n"
-               "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
-               "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
+              "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+              "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil"}) {
+    for (const char *name :
+         {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd", "Test Sweeper",
+          "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax",
+          "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -283,9 +286,9 @@ protected:
                 CardToMove move;
                 move.set_card_id(i);
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::TABLE),
-                                           0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(
+                    player->moveCard(ges, zone(player, ZoneNames::DECK), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
+                    Response::RespOk);
                 for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -377,6 +380,27 @@ TEST_F(PhaseTriggersTest, UpkeepOffersOnceOnTheControllersStackAndResolves)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(PhaseTriggersTest, EachExtraUpkeepOffersItsTriggersAgain)
+{
+    // Obeka, Splitter of Seconds (#730): extra upkeeps after combat are new steps, so upkeep triggers fire in each.
+    startGame();
+    put(players[0], "Test Bell");
+    ASSERT_EQ(phase(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(phase(players[0], 8), Response::RespOk); // end of combat
+    game->addExtraPhase(8, 1, 1, -1, 2);
+
+    ASSERT_EQ(phase(players[0], 9), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+    ASSERT_EQ(phase(players[0], 2), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 1); // the second extra upkeep
+    EXPECT_EQ(offers(players[0]).size(), 3);
+    ASSERT_EQ(phase(players[0], 2), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 9); // back to where combat was headed
+    EXPECT_EQ(offers(players[0]).size(), 3);
 }
 
 TEST_F(PhaseTriggersTest, SkippingAheadOffersThePhasesInBetweenInOrder)
@@ -566,8 +590,8 @@ TEST_F(PhaseTriggersTest, CheckSVarIsCheckedAgainOnResolution)
         CardToMove move;
         move.set_card_id(first->getId());
         GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
-                                       0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
                   Response::RespOk);
     }
     const int life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -623,8 +647,8 @@ TEST_F(PhaseTriggersTest, MorbidGateOpensOnlyAfterACreatureDied)
     CardToMove move;
     move.set_card_id(bear->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0,
-                                   0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
@@ -652,8 +676,8 @@ TEST_F(PhaseTriggersTest, HighestOpponentLandCountGatesTheOffer)
         CardToMove move;
         move.set_card_id(zone(players[2], ZoneNames::TABLE)->getCards().first()->getId());
         GameEventStorage ges;
-        ASSERT_EQ(players[2]->moveCard(ges, zone(players[2], ZoneNames::TABLE), {&move}, zone(players[2], ZoneNames::GRAVE),
-                                       0, 0),
+        ASSERT_EQ(players[2]->moveCard(ges, zone(players[2], ZoneNames::TABLE), {&move},
+                                       zone(players[2], ZoneNames::GRAVE), 0, 0),
                   Response::RespOk);
     }
     const int life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -761,8 +785,8 @@ TEST_F(PhaseTriggersTest, LeftGraveyardGateOpensOnlyAfterACardLeft)
     CardToMove toGrave;
     toGrave.set_card_id(bear->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&toGrave}, zone(players[0], ZoneNames::GRAVE),
-                                   0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&toGrave},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()); // it entered the graveyard, none left
@@ -771,8 +795,8 @@ TEST_F(PhaseTriggersTest, LeftGraveyardGateOpensOnlyAfterACardLeft)
     ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
     CardToMove toExile;
     toExile.set_card_id(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getId());
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&toExile}, zone(players[0], ZoneNames::EXILE),
-                                   0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&toExile},
+                                   zone(players[0], ZoneNames::EXILE), 0, 0),
               Response::RespOk);
     ASSERT_EQ(phase(players[0], 10), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);

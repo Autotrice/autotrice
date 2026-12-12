@@ -431,7 +431,7 @@ TEST_F(AttachNonSpellTest, SupportCheck)
                              "DB$ Attach | Choices$ Creature.sharesControllerWith Targeted",
                              "DB$ Attach | Choices$ Creature | Object$ Self | Defined$ Targeted",
                              "DB$ Attach | Chooser$ You | Defined$ Self",
-                             "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ True",
+                             "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ Maybe",
                              "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
                              "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
                              "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ "

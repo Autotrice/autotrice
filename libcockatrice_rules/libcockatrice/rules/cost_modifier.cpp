@@ -121,6 +121,8 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tally = CostModifier::Tally::CommanderCasts;
     } else if (head == QLatin1String("Count$TotalCommanderCastFromCommandZone")) {
         mod.tally = CostModifier::Tally::TotalCommanderCasts;
+    } else if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
+        mod.tally = CostModifier::Tally::OpponentsAttacked;
     } else {
         const int space = head.indexOf(QLatin1Char(' '));
         if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {
@@ -229,12 +231,12 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         }
         if (ok) {
             mod.amount = value;
-        } else {
+        } else if (!parseTally(svars.value(text, text), mod)) {
             const CountExpr expr = CountExpr::parseAmount(text, svars);
             if (expr.isSupported() && !expr.usesTarget()) {
                 mod.counted = true;
                 mod.count = expr;
-            } else if (!parseTally(svars.value(text, text), mod)) {
+            } else {
                 mod.reasons.append(QStringLiteral("amount:") + text);
             }
         }
@@ -283,7 +285,27 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                                 "CheckSecondSVar", "ConditionDescription",
                                                 "ManaColor", "CostFor", "ValidActivator", "OnlyFirst", "FirstOnly",
                                                 "IsOnly"};
+    // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
+    // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
+    const bool relativeIsSelf = ability.param(key("Relative")).trimmed() == QLatin1String("True") &&
+                                mod.validCardText == QLatin1String("Card.Self");
+    // ...but only when the count is the board's, not something paid or chosen while casting this very spell.
+    bool paidWhileCasting = false;
+    if (relativeIsSelf && ability.has(key("Amount"))) {
+        const QString text = ability.param(key("Amount")).trimmed();
+        paidWhileCasting = mod.count.usesCastTimeValue();
+        // Text fallback for forms that never parse into a tree (CostPaid, Targeted, CheckTgt), SVar bodies included.
+        const QString body = svars.value(text, text);
+        for (const QString &probe : {text, body}) {
+            paidWhileCasting = paidWhileCasting || probe.contains(QLatin1String("xPaid")) ||
+                               probe.contains(QLatin1String("CostPaid")) || probe.contains(QLatin1String("Targeted")) ||
+                               probe.contains(QLatin1String("CheckTgt"));
+        }
+    }
     for (const auto &param : ability.params) {
+        if (relativeIsSelf && !paidWhileCasting && param.first == QLatin1String("Relative")) {
+            continue;
+        }
         if (conditionKeys.contains(param.first)) {
             mod.reasons.append(QStringLiteral("cond:") + param.first);
         }
@@ -308,7 +330,7 @@ CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const 
         return mod;
     }
     const CountExpr expr = CountExpr::parseAmount(text, svars);
-    if (!svars.contains(text) || !expr.isSupported() || expr.usesTarget()) {
+    if ((!svars.contains(text) && !text.startsWith(QLatin1String("Count$"))) || !expr.isSupported() || expr.usesTarget()) {
         mod.reasons.append(QStringLiteral("param:ReduceCost"));
         return mod;
     }

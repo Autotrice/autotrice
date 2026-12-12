@@ -39,16 +39,27 @@ struct ChooseSpec
  * The chosen cards are what later links read as `Defined$ ChosenCard`; they are also kept on the source permanent
  * for later resolves. `RememberChosen$` adds them to the resolve's remembered cards and `ImprintChosen$` imprints
  * them on the source. Hidden zones, random choices, another player choosing and the rest leave @ref reasons filled.
+ * Inside a RepeatEach over players (repeat_each.h) the iteration's player may be the chooser, and the cards may be
+ * limited to that player's battlefield or graveyard, optionally to those with the greatest power or mana value.
  */
 struct ChooseCardSpec
 {
+    /// `ChooseEach$ A & B & C`: one card for each entry, among the `Choices$` cards that also match it.
+    QStringList each;
     QString choices;    ///< the `Choices$` selector
     int amount = 1;     ///< most cards chosen
     int minAmount = -1; ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)
     bool mandatory = false;
     bool rememberChosen = false;
     bool imprintChosen = false;
+    int chooserId = -1;             ///< the RepeatEach player who chooses; -1 is the caster
+    bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
+    int controllerId = -1;          ///< that player; -1 in the support check
+    bool chooserCards = false;      ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
+    QString greatest;               ///< `Power` or `CMC`: only the candidates with the most of it
+    bool graveyard = false;         ///< `ChoiceZone$ Graveyard`
     bool exile = false; ///< `ChoiceZone$ Exile`
+    bool hand = false;  ///< `ChoiceZone$ Hand`: the chooser's own hand
     bool fromRemembered =
         false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
     bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
@@ -58,10 +69,8 @@ struct ChooseCardSpec
 };
 
 /**
- * `ChooseDirection`: the player who controls the source chooses whether turns keep proceeding in the current
- * direction or reverse for the rest of the game (CR 103.4b, the "pass to the left/right" free-for-all rule); the
- * server tracks the game's direction as one flag (Server_Game::isTurnOrderReversed), so the choice is a plain
- * keep-or-reverse pick. `Defined$` naming anyone but `You` (another player choosing) stays manual.
+ * `ChooseDirection`: the player who controls the source chooses left or right. Turn order is not changed; a later
+ * link of the same resolve (`ChangeController$ NextPlayerInChosenDirection`) reads the direction.
  */
 struct ChooseDirectionSpec
 {

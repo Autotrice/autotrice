@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 
+class Event_GameLogNotice;
 class GameEventStorage;
 class Server_AbstractPlayer;
 class Server_Card;
@@ -33,6 +34,12 @@ struct ScriptAbility;
  */
 namespace effectsupport
 {
+
+/// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
+bool untapEffectBlocked(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *card,
+                        const Server_Player *cardController);
 
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,
@@ -102,6 +109,13 @@ void repeatPasses(const rules::ScriptAbility &link,
                   bool *halted,
                   QString *refusal,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass);
+
+/// RepeatEach `StartingWith$` (effects/repeat_expand.cpp): @p each in turn order (seat order, honouring a reversed
+/// turn order), starting with @p caster, or with the player after them when @p afterCaster (`Opponent`).
+QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
+                                       const QList<Server_Player *> &each,
+                                       const Server_Player *caster,
+                                       bool afterCaster);
 
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
@@ -201,10 +215,14 @@ struct MoveVerdict
     int libraryPosition = 0;
 };
 
+/// True when @p card on @p controller's battlefield was granted "if this would leave the battlefield, exile it
+/// instead" (EndOfTurnBuff::exileIfLeaves).
+bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller);
+
 /// The verdict for an automated move of @p affected from @p origin to @p destination (Forge zone names), judged
-/// as seen from the live board per call. Only moves to the graveyard are redirected (self "would die" and global
-/// graveyard-to-exile lines); one applicable redirect applies, conditional, optional and two-replacer cases refuse
-/// through `blocker`. Manual moves never call this.
+/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, only moves to the
+/// graveyard are redirected (self "would die" and global graveyard-to-exile lines); one applicable redirect applies,
+/// conditional, optional and two-replacer cases refuse through `blocker`. Manual moves never call this.
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
@@ -248,6 +266,8 @@ bool effectPreventsDamage(Server_Game *game,
 /// was stopped and @p preventedBy the name of a preventing card. Nothing is changed on the board, so there is no undo
 /// step; manual damage never calls this. Callers that don't apply it must pass `appliesDamageAmount = false` to
 /// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.
+/// A victim's own "put that many counters on it instead" line (ToCounters) is read only when @p counters is given: all
+/// the damage then counts as prevented, and @p counters / @p counterType say what to put on @p victimCard.
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,
@@ -257,12 +277,33 @@ int replacedDamageAmount(Server_Game *game,
                          int amount,
                          bool combat,
                          int *prevented = nullptr,
-                         QString *preventedBy = nullptr);
+                         QString *preventedBy = nullptr,
+                         int *counters = nullptr,
+                         QString *counterType = nullptr);
 
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that
 /// player's untap step. Empty with card effects off.
 QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
+
+/// PREVENT-TOKEN: an Effect's line that prevents this combat damage and makes that many tokens.
+struct DamageTokenPrevention
+{
+    Server_Player *controller = nullptr; ///< who gets the tokens; null when no such line applies
+    QString tokenScript;
+    QString effectName;
+};
+DamageTokenPrevention effectTokenPrevention(Server_Game *game,
+                                            const rules::CardScriptLibrary &library,
+                                            const Server_Card *source,
+                                            int sourceControllerId,
+                                            const Server_Player *victim,
+                                            const Server_Card *victimCard,
+                                            int amount);
+
+/// Lists @p ids (cards still in @p library, top first) as the DIG_UNTIL notice's revealed_cards: id, name and printing,
+/// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are skipped.
+void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
 
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName);

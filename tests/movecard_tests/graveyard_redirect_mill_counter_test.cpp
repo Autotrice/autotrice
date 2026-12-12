@@ -152,13 +152,19 @@ const char *kScripts[][2] = {
      "Name:Test Sievestone\nManaCost:2\nTypes:Enchantment\n"
      "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Sorcery | Destination$ Graveyard | ReplaceWith$ Exiled\n"
      "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
+    {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
+    {"binspell", "Name:Test Bin\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Graveyard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Insight", "Test Counterspell", "Test Churn", "Test Voidstone", "Test Sievestone",
-                             "Test Handstone", "Test Sinkstone", "Test Topstone", "Test Tally", "Test Dredger"}) {
+                             "Test Handstone", "Test Sinkstone", "Test Topstone", "Test Tally", "Test Dredger",
+                             "Test Bear", "Test Relic", "Test Doom", "Test Doom", "Test Bin"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -445,6 +451,18 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    static void setCounter(Server_Player *player, Server_Card *card, const char *type, int value)
+    {
+        Command_SetCardCounter cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_counter_type(type);
+        cmd.set_counter_value(value);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
+    }
 };
 
 TEST_F(RedirectMillCounterTest, CounterspellWithARedirectSendsTheSpellToExileAndUndoReturnsIt)
@@ -664,6 +682,65 @@ TEST_F(RedirectMillCounterTest, RememberMilledIsLeftToThePlayerWhenALaterLinkWou
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::DECK), size);
+}
+
+TEST_F(RedirectMillCounterTest, FinalityCounterExilesDestroyedCreatureAndNonCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *relic = put(players[1], "Test Relic", ZoneNames::TABLE);
+    setCounter(players[1], bear, "finality", 1);
+    setCounter(players[1], relic, "finality", 1);
+
+    Server_Card *doom1 = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], doom1, bear), Response::RespOk);
+    GameEventStorage ges1;
+    ASSERT_EQ(resolve(players[0], doom1, ges1), Response::RespOk) << refusalOf(ges1).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    GameEventStorage undo1;
+    ASSERT_EQ(undoResolve(players[0], undo1), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+
+    Server_Card *doom2 = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], doom2, relic), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], doom2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Relic"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Relic"), 1)
+        << "CR 122.1h finality applies to any permanent leaving battlefield for a graveyard";
+    GameEventStorage undo2;
+    ASSERT_EQ(undoResolve(players[0], undo2), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Relic"), 1);
+}
+
+TEST_F(RedirectMillCounterTest, FinalityCounterWithCompetingNonExileRedirectIsLeftToThePlayer)
+{
+    startGame();
+    put(players[2], "Test Handstone", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "finality", 1);
+
+    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], doom, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(RedirectMillCounterTest, FinalityCounterBlocksDirectBattlefieldToGraveyardChangeZone)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "finality", 1);
+
+    Server_Card *bin = put(players[0], "Test Bin", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bin, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], bin, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
 }
 
 } // namespace

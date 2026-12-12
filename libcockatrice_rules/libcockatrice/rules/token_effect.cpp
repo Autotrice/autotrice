@@ -16,6 +16,61 @@ namespace
 {
 /// Same limit as the client's text fields (MAX_TEXT_LENGTH in libcockatrice_utility).
 constexpr int kMaxAnnotation = 0xfff;
+
+/// `DB$ DestroyAll | ValidCards$ Creature.!IsRemembered`: "destroy all other creatures". The new tokens don't exist
+/// while the chain is planned, so the sweep never includes them.
+bool sparesTokens(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("DestroyAll") || link.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    for (const auto &[key, value] : link.params) {
+        if (key == QLatin1String("ValidCards")) {
+            for (const QString &part : value.split(QLatin1Char(','))) {
+                if (!part.contains(QLatin1String("!IsRemembered")) ||
+                    QString(part).remove(QLatin1String("!IsRemembered")).contains(QLatin1String("Remembered"))) {
+                    return false;
+                }
+            }
+        } else if (!isIgnoredParam(key) && value.contains(QLatin1String("Remembered"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `DB$ Pump | Defined$ Remembered` or `DB$ PumpAll | ValidCards$ Creature.IsRemembered`: the new tokens gain power,
+/// toughness or keywords. Params that need the token at planning time (AtEOT, KWChoice, Double) stay manual.
+bool pumpsTokens(const ScriptAbility &link)
+{
+    const bool pump = link.api == QLatin1String("Pump") &&
+                      link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
+    const QString valid = link.param(QStringLiteral("ValidCards")).trimmed();
+    const bool pumpAll = link.api == QLatin1String("PumpAll") && (valid == QLatin1String("Creature.IsRemembered") ||
+                                                                  valid == QLatin1String("Card.IsRemembered"));
+    if (!pump && !pumpAll) {
+        return false;
+    }
+    static const QSet<QString> allowed = {"Defined",
+                                          "ValidCards",
+                                          "NumAtt",
+                                          "NumDef",
+                                          "KW",
+                                          "Duration",
+                                          "Condition",
+                                          "ConditionCheckSVar",
+                                          "ConditionSVarCompare",
+                                          "SubAbility"};
+    for (const auto &[key, value] : link.params) {
+        if (isIgnoredParam(key)) {
+            continue;
+        }
+        if (!allowed.contains(key) || value.trimmed() == QLatin1String("Double")) {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
@@ -78,12 +133,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenOwner")) {
-            // `Targeted` is read only here: PlayerSpec::parse keeps it unsupported so Defined$ and the other
-            // shared callers, which never set the link's target player, still refuse it.
-            PlayerSpec parsed = PlayerSpec::parse(value);
-            if (value.trimmed() == QLatin1String("Targeted")) {
-                parsed.kind = PlayerSpec::Kind::TargetedPlayer;
-            }
+            // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
+            // the ValidTgts gate above still decides whether this link's own target is actually available.
+            const PlayerSpec parsed = PlayerSpec::parse(value);
             if (parsed.kind == PlayerSpec::Kind::Unsupported) {
                 refuse(QStringLiteral("token-owner:") + value);
             } else {
@@ -131,7 +183,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("RememberTokens")) {
             if (value == QLatin1String("True")) {
                 effect.rememberTokens = true;
-                // Walk the chain: only PutCounter on Remembered (and the Cleanup that clears it) may read the tokens.
+                // Walk the chain: only the links below (and the Cleanup that clears them) may read the tokens.
                 QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
                 QSet<QString> visited;
                 while (!next.isEmpty() && !visited.contains(next)) {
@@ -152,13 +204,15 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     const bool cleanup = link.api == QLatin1String("Cleanup") &&
                                          link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
                     // TOKEN-TAIL: `DB$ Attach | Defined$ Remembered` (the equipment or Aura goes onto the new token) or
-                    // `Object$ Remembered | Defined$ Self` (the new token goes onto this permanent). Anything that asks
-                    // a question or checks a condition (Optional, Choices, Condition*) stays manual.
+                    // `Object$ Remembered | Defined$ Self` (the new token goes onto this permanent). `Optional$` and a
+                    // condition on another object are the resolver's own; a card pick or a condition on the
+                    // not-yet-made token stays manual.
                     bool attachesToken = false;
                     if (link.api == QLatin1String("Attach") && !link.has(QStringLiteral("ValidTgts")) &&
-                        !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("Choices")) &&
-                        !link.has(QStringLiteral("ConditionDefined")) &&
-                        !link.has(QStringLiteral("ConditionPresent")) && !link.has(QStringLiteral("Move"))) {
+                        !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("Move")) &&
+                        !link.param(QStringLiteral("ConditionDefined")).contains(QLatin1String("Remembered")) &&
+                        (!link.has(QStringLiteral("ConditionPresent")) ||
+                         link.has(QStringLiteral("ConditionDefined")))) {
                         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
                         const QString object = link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed();
                         attachesToken =
@@ -168,7 +222,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                             effect.attachesRemembered = true;
                         }
                     }
-                    if (reads && !counterOnTokens && !cleanup && !attachesToken) {
+                    if (reads && !counterOnTokens && !cleanup && !attachesToken && !sparesTokens(link) &&
+                        !pumpsTokens(link)) {
                         refuse(QStringLiteral("token-param:") + key);
                         break;
                     }

@@ -82,6 +82,8 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
                 for (int i = 1; ok && i < pieces.size(); ++i) {
                     if (pieces.at(i) == QLatin1String("singleTarget")) {
                         single = true;
+                    } else if (pieces.at(i) == QLatin1String("numTargets EQ1")) {
+                        single = true;
                     } else if (pieces.at(i) != QLatin1String("YouCtrl")) {
                         ok = false;
                     }
@@ -92,6 +94,35 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
                 all = all && single;
             }
             out.singleTarget = all;
+        } else if (key == QLatin1String("TargetValidTargeting")) {
+            out.targetingText = value;
+            QStringList cards;
+            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const auto word = ValidSelector::parsePlayerWord(part.trimmed());
+                if (word != ValidSelector::PlayerWord::None) {
+                    out.targetingPlayers.append(word);
+                } else {
+                    cards.append(part.trimmed());
+                }
+            }
+            if (!cards.isEmpty()) {
+                out.targeting = ValidSelector::parse(cards.join(QLatin1Char(',')));
+                for (const QString &part : out.targeting.unsupported) {
+                    refuse(QStringLiteral("valid:") + part);
+                }
+            }
+            if (out.targetingText.isEmpty()) {
+                refuse(QStringLiteral("value:ChangeTargets.TargetValidTargeting"));
+            }
+        } else if (key == QLatin1String("TargetRestriction")) {
+            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const auto word = ValidSelector::parsePlayerWord(part.trimmed());
+                if (word == ValidSelector::PlayerWord::None) {
+                    refuse(QStringLiteral("param:ChangeTargets.TargetRestriction"));
+                } else {
+                    out.restrictPlayers.append(word);
+                }
+            }
         } else if (key == QLatin1String("Optional")) {
             if (value == QLatin1String("True")) {
                 out.optional = true;
@@ -110,6 +141,17 @@ bool ChangeTargetsSpec::parse(const ScriptAbility &line, ChangeTargetsSpec &out)
         refuse(QStringLiteral("defined:ChangeTargets.%1").arg(out.defined));
     }
     return true;
+}
+
+bool ChangeTargetsSpec::playerAdmitted(const QList<ValidSelector::PlayerWord> &words, bool isYou)
+{
+    for (const auto word : words) {
+        if (word == ValidSelector::PlayerWord::Player || (word == ValidSelector::PlayerWord::You && isYou) ||
+            (word == ValidSelector::PlayerWord::Opponent && !isYou)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool ChangeTargetsSpec::allowsKind(const QString &kind, bool youControl) const

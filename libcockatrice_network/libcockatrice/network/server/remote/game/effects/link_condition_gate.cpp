@@ -3,6 +3,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -118,11 +119,13 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         const QString &api = links.at(i).api;
         const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
-                                          api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+                                          api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve") &&
+                                          api != QLatin1String("Nothing"));
         nonMoveEarlier =
             nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
                                api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
-                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve") &&
+                               api != QLatin1String("Nothing"));
         static const QSet<QString> boardApis = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
                                                 "DealDamage", "DamageAll", "Sacrifice"};
         boardChangedEarlier =
@@ -134,6 +137,58 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     }
     if (!gate.isSupported() || !ctx.library || !ctx.caster) {
         return manual;
+    }
+    if (gate.blessing) {
+        bool hasBlessing = ctx.plannedAscend || (ctx.game && ctx.game->hasCitysBlessing(ctx.caster->getPlayerId()));
+        if (!hasBlessing && ctx.game && ctx.library) {
+            bool hasAscendPermanent = false;
+            for (const Server_Card *permanent : serverrules::permanentsOf(ctx.caster)) {
+                if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
+                    continue;
+                }
+                const rules::CardFace *permFace = serverrules::faceOf(*ctx.library, permanent);
+                if (permFace && permFace->keywords.contains(QStringLiteral("Ascend"))) {
+                    hasAscendPermanent = true;
+                    break;
+                }
+            }
+            if (hasAscendPermanent) {
+                bool onlyTokensEarlier = true;
+                for (int i = 0; i < index && i < links.size(); ++i) {
+                    const QString &api = links.at(i).api;
+                    if (api != QLatin1String("Token") && api != QLatin1String("TargetOnly") &&
+                        api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
+                        api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing")) {
+                        onlyTokensEarlier = false;
+                        break;
+                    }
+                }
+                if (!onlyTokensEarlier) {
+                    return QStringLiteral(
+                        "this effect's condition depends on what an earlier part of it does; resolve it by hand");
+                }
+                int plannedOwnTokens = 0;
+                if (ctx.plannedTokenFacts) {
+                    for (const rules::CardFacts &tokenFacts : *ctx.plannedTokenFacts) {
+                        if (tokenFacts.youControl) {
+                            ++plannedOwnTokens;
+                        }
+                    }
+                }
+                if (ctx.tokensPlanned &&
+                    (!ctx.plannedTokenFacts || ctx.plannedTokenFacts->size() < *ctx.tokensPlanned)) {
+                    return QStringLiteral(
+                        "this effect's condition depends on what an earlier part of it does; resolve it by hand");
+                }
+                hasBlessing = serverrules::countControlledPermanents(ctx.caster) + plannedOwnTokens >= 10;
+            }
+        }
+        if (!hasBlessing) {
+            return skip();
+        }
+        if (!gate.hasPresence) {
+            return {};
+        }
     }
     if (((gate.onBattlefield || gate.controlDependent) && boardChangedEarlier) ||
         (gate.stateDependent && effectEarlier) ||

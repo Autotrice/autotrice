@@ -15,8 +15,12 @@ namespace rules
 struct TriggerContext
 {
     int phase = -1;                         ///< Phase events: Cockatrice phase number that began
+    int phaseCount = -1;                    ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
+    int mainPhaseCount = -1;                ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
     bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
     bool turnPlayerIsMonarch = false;       ///< Phase events: the turn player holds the monarch designation
+    bool turnPlayerIsEnchanted = false;     ///< Phase events: the watcher enchants the turn player
+    bool turnPlayerControlsEnchanted = false; ///< Phase events: the turn player controls what the watcher enchants
     CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
@@ -53,6 +57,7 @@ struct TriggerContext
     bool damagedBySource = false;           ///< Dies events: the watcher dealt damage to the dead card this turn
     int counterTotal = 0; ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
+    int rolledResult = -1; ///< RolledDie events: the number rolled
     bool clashWon = false; ///< Clashed events: whether the player this event is about won the clash
 };
 
@@ -142,10 +147,12 @@ void registerCycledTrigger(TriggerModeRegistry &registry);
 void registerAbilityCastTrigger(TriggerModeRegistry &registry);
 void registerBlocksTrigger(TriggerModeRegistry &registry);
 void registerSacrificedTrigger(TriggerModeRegistry &registry);
+void registerExploitedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 void registerUnlockDoorTrigger(TriggerModeRegistry &registry);
 void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
+void registerAlwaysTrigger(TriggerModeRegistry &registry);
 void registerLibraryLookTriggers(TriggerModeRegistry &registry);
 void registerLandPlayedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry);
@@ -153,6 +160,7 @@ void registerRingTemptsTrigger(TriggerModeRegistry &registry);
 void registerTransformedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedTrigger(TriggerModeRegistry &registry);
 void registerClashedTrigger(TriggerModeRegistry &registry);
+void registerRolledDieTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

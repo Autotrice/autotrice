@@ -1,0 +1,46 @@
+syntax = "proto2";
+import "session_commands.proto";
+
+// Prerelease event pools (webatrice#262). A prerelease pool is held by the server per (event, player), apart
+// from the player's stored decks. The client opens its kit (collation happens client-side from Scryfall data)
+// and submits the result once; the server never collates. Every command answers with Response_PrereleasePool.
+
+// One card of a pool. One entry per copy, or count > 1 for identical copies.
+message PrereleasePoolCard {
+    optional string name = 1;
+    optional string set = 2;
+    optional string collector_number = 3;
+    // Card provider id (Scryfall id), when known.
+    optional string provider_id = 4;
+    optional bool foil = 5;
+    optional uint32 count = 6 [default = 1];
+}
+
+// Submits the caller's pool for an event, once. A second submit is refused (ALREADY_SUBMITTED) so a pool can't
+// be rerolled; the event host can clear it with Command_PrereleasePoolClear. Registered and guest users alike.
+message Command_PrereleasePoolSubmit {
+    extend SessionCommand {
+        optional Command_PrereleasePoolSubmit ext = 1042;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    repeated PrereleasePoolCard card = 2;
+}
+
+// Fetches a pool for an event: the caller's own, or (event host only) the player named in user_name.
+message Command_PrereleasePoolGet {
+    extend SessionCommand {
+        optional Command_PrereleasePoolGet ext = 1043;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    // Empty: the caller's own pool.
+    optional string user_name = 2;
+}
+
+// Event host only: clears a player's pool so they can submit again (support case).
+message Command_PrereleasePoolClear {
+    extend SessionCommand {
+        optional Command_PrereleasePoolClear ext = 1044;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    optional string user_name = 2;
+}

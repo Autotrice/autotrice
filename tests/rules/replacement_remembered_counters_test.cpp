@@ -1,0 +1,93 @@
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/replacement_spec.h>
+
+using namespace rules;
+
+namespace
+{
+CardFace face(const QString &line, const QString &putCounter, const QString &exile = {})
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(line));
+    f.svars.insert("Boon", putCounter);
+    if (!exile.isEmpty()) {
+        f.svars.insert("Cleanup", exile);
+    }
+    return f;
+}
+
+ReplacementSpec parse(const CardFace &f)
+{
+    return ReplacementSpec::parse(f, f.replacements[0]);
+}
+
+const char *kMoved = "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Creature.IsRemembered | "
+                     "ReplaceWith$ Boon | ReplacementResult$ Updated";
+const char *kPutCounter =
+    "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ 2";
+} // namespace
+
+/// The "boon" idiom: an Effect remembers a card about to resolve and grants it extra counters as it enters
+/// the battlefield (dark_intimations.txt, hundred_battle_veteran.txt, communal_brewing.txt style shapes).
+TEST(ReplacementRememberedCounters, RememberedTypeGetsCounters)
+{
+    const ReplacementSpec s = parse(face(kMoved, kPutCounter));
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_FALSE(s.isInert());
+    EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
+    EXPECT_EQ(s.rememberedCounters.counterNum, 2);
+    EXPECT_FALSE(s.rememberedCounters.validCard.unsupported.size() > 0);
+}
+
+/// Multiple counter types (`CounterTypes$`) on the same remembered card.
+TEST(ReplacementRememberedCounters, MultipleCounterTypes)
+{
+    const char *put = "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterTypes$ P1P1,LOYALTY | CounterNum$ 1";
+    const ReplacementSpec s = parse(face(kMoved, put));
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+    EXPECT_EQ(s.rememberedCounters.counterTypes, (QStringList{"P1P1", "LOYALTY"}));
+}
+
+/// A trailing self-exile (`SubAbility$` clearing the Effect from the command zone) is still applied.
+TEST(ReplacementRememberedCounters, WithSelfExileSubAbility)
+{
+    const char *put = "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ 3 | "
+                      "SubAbility$ Cleanup";
+    const char *exile = "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile";
+    const ReplacementSpec s = parse(face(kMoved, put, exile));
+    EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
+    EXPECT_TRUE(s.isApplied());
+}
+
+/// A variable amount (`CounterNum$ Count$ChosenNumber`) is not a literal integer and stays manual.
+TEST(ReplacementRememberedCounters, VariableCounterNumStaysManual)
+{
+    const char *put =
+        "DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType$ P1P1 | CounterNum$ Count$ChosenNumber";
+    const ReplacementSpec s = parse(face(kMoved, put));
+    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
+    EXPECT_FALSE(s.isApplied());
+}
+
+/// A bare `ValidCard$ Remembered` (no type word / `.IsRemembered` suffix) stays manual: the parser only
+/// recognizes the type-qualified `<Type>.IsRemembered` form.
+TEST(ReplacementRememberedCounters, BareRememberedWordStaysManual)
+{
+    const char *line = "Event$ Moved | Origin$ Stack | Destination$ Battlefield | ValidCard$ Remembered | "
+                       "ReplaceWith$ Boon | ReplacementResult$ Updated";
+    const ReplacementSpec s = parse(face(line, kPutCounter));
+    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
+    EXPECT_FALSE(s.isApplied());
+}
+
+/// A `DB$ Tap`-bodied remembered-ETB line (ETBTapped-with-ValidCause idiom) is a different body shape and stays
+/// manual; only the `DB$ PutCounter` body is automated.
+TEST(ReplacementRememberedCounters, NonCounterBodyStaysManual)
+{
+    const char *put = "DB$ Tap | Defined$ ReplacedCard | ETB$ True";
+    const ReplacementSpec s = parse(face(kMoved, put));
+    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported);
+    EXPECT_FALSE(s.isApplied());
+}

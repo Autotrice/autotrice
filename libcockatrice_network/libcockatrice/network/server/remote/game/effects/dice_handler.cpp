@@ -10,6 +10,7 @@
 // links planned after it (`LifeAmount$ Result`, `NumAtt$ +X`, `SVar$Result/Minus.1`) read the number rolled.
 
 #include "../effect_handler.h"
+#include "../server_game.h"
 #include "../server_player.h"
 
 #include "server_response_containers.h"
@@ -24,7 +25,8 @@ namespace
 class RollEffect : public PlannedEffect
 {
 public:
-    RollEffect(Server_Player *_roller, int _sides, int _value) : roller(_roller), sides(_sides), value(_value)
+    RollEffect(Server_Player *_roller, int _sides, int _value, bool _isDie, QList<int> _dice)
+        : roller(_roller), sides(_sides), value(_value), isDie(_isDie), dice(std::move(_dice))
     {
     }
 
@@ -33,14 +35,31 @@ public:
         Event_RollDie event;
         event.set_sides(static_cast<uint32_t>(sides));
         event.set_value(static_cast<uint32_t>(value));
-        event.add_values(static_cast<uint32_t>(value));
+        if (dice.isEmpty()) {
+            event.add_values(static_cast<uint32_t>(value));
+        }
+        for (const int one : std::as_const(dice)) {
+            event.add_values(static_cast<uint32_t>(one));
+        }
         ges.enqueueGameEvent(event, roller->getPlayerId());
+        // Mode$ RolledDie: a die was rolled (a coin flip is not one). The result rides as the event amount.
+        // Each die of a multi-die roll is a roll of its own for the trigger.
+        if (isDie && roller->getGame()) {
+            if (dice.isEmpty()) {
+                roller->getGame()->notePlayerEvent(rules::TriggerSpec::Event::RolledDie, roller->getPlayerId(), value);
+            }
+            for (const int one : std::as_const(dice)) {
+                roller->getGame()->notePlayerEvent(rules::TriggerSpec::Event::RolledDie, roller->getPlayerId(), one);
+            }
+        }
     }
 
 private:
     Server_Player *roller;
     int sides;
     int value;
+    bool isDie;
+    QList<int> dice;
 };
 
 class DiceHandler : public EffectHandler
@@ -69,7 +88,14 @@ public:
             ctx.svars = svars.get();
             ctx.rolledSvars = svars;
         }
-        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, value));
+        QList<int> each;
+        if (dice.amount > 1) {
+            for (const QString &part : link.param(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
+                each.append(part.toInt());
+            }
+        }
+        out.effects.append(
+            std::make_shared<RollEffect>(ctx.caster, dice.sides, value, link.api == QLatin1String("RollDice"), each));
         return {};
     }
 

@@ -42,6 +42,7 @@ struct ControlSpec
         UntilEndOfTurn, ///< LoseControl contains EOT
         WhileSource,    ///< ends with the source leaving, losing control, untapping, or its static check failing
         NextTurn,       ///< ControlPlayer: the target player's next turn
+        UntilYourNextTurnEnd, ///< `LoseControl$ UntilTheEndOfYourNextTurn`: until the end of the caster's next turn
     };
 
     Api api = Api::None;
@@ -70,6 +71,7 @@ struct ControlSpec
     bool endOfTurn = false;          ///< `EOT`
     bool leavesPlay = false;         ///< `LeavesPlay`: the source leaves the battlefield
     bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
+    bool untilNextTurnEnd = false;   ///< `UntilTheEndOfYourNextTurn`
     bool untapCondition = false;     ///< `Untap`: the source untaps
     bool staticCommandCheck = false; ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;
@@ -78,6 +80,14 @@ struct ControlSpec
     /// different players (`TargetsWithDifferentControllers$`); otherwise the exchange does nothing (CR 701.12b).
     bool sameCardType = false;
     bool differentControllers = false;
+
+    /// GAINCONTROL-DIRECTION: `GainControlVariant | AllValid$ <selector> | ChangeController$
+    /// NextPlayerInChosenDirection`: each player gains control of the matching permanents of the next player in the
+    /// direction an earlier ChooseDirection link picked. GAINCONTROL-OWNER: with `ChangeController$ CardOwner` each
+    /// matching permanent goes to its owner instead (`toOwner`). Empty for every other line.
+    QString allValid;
+    ValidSelector allSelector;
+    bool toOwner = false;
 
     bool untap = false;         ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords;    ///< `AddKWs$ Haste & Flying`, one entry per keyword

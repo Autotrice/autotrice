@@ -22,12 +22,13 @@ namespace serverrules
 {
 
 /// Why @p activatorId may not activate an ability of @p source (an activated ability; @p ability is null for a mana
-/// ability reached through Command_TapForMana); empty when nothing forbids it.
+/// ability reached through Command_TapForMana, where @p manaAbilityTaps says whether it has {T} in its cost); empty when nothing forbids it.
 QString activationRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int activatorId,
                           const Server_Card *source,
-                          const rules::ScriptAbility *ability);
+                          const rules::ScriptAbility *ability,
+                          bool manaAbilityTaps = false);
 
 /// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities).
 bool activationHasFlash(Server_Game *game,

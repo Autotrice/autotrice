@@ -18,8 +18,8 @@ namespace rules
  * `AffectedDefined$ Enchanted|Equipped` the card the source is attached to (parsed as `.EnchantedBy` or
  * `.EquippedBy` on the `Affected$` base). Only plain keywords are supported (`Flying`, `First Strike`,
  * `Flying & Haste`); a `CheckSVar$` / `IsPresent$` gate is allowed when the server can measure it.
- * Parameterised keywords (`Protection from black`, `Ward:2`), other conditions, other
- * zones and side effects (`AddTrigger$`, `AddAbility$`, ...) put the line in `unsupported`.
+ * `EffectZone$ Graveyard|Exile` hosts the line there. Parameterised keywords (`Protection from black`), other
+ * conditions, other zones and side effects (`AddTrigger$`, `AddAbility$`, ...) put the line in `unsupported`.
  * `AddPower$` / `AddToughness$` are allowed alongside: PtStatic reads those.
  */
 struct KeywordGrant
@@ -43,6 +43,13 @@ struct KeywordGrant
 /// The selector a Continuous static's `Affected$` / `AffectedDefined$` (Self, Enchanted, Equipped) names; empty
 /// with a reason appended to @p unsupported when the form is not readable.
 QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported);
+
+/// Whether the line's `EffectZone$` (default Battlefield; a comma list, or All) names @p zoneWord.
+bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord);
+
+/// Whether every zone `EffectZone$` names is one the server reads keyword and ability grant hosts from:
+/// Battlefield, Graveyard, Exile.
+bool effectZonesWalked(const ScriptAbility &ability);
 
 /// `Ward:2` or `Ward:{1}{U}`: a ward with a fixed mana cost (shown, not enforced by the server).
 bool isFixedWard(const QString &keyword);

@@ -1,7 +1,7 @@
 // MakeCard: the support side. The resolve side is game/effects/make_card_handler.cpp in the network library.
-// The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard or exile. The name
+// The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or battlefield. The name
 // is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or triggering card),
-// `Spellbook$`, `Booster$`, `Zone$ Battlefield` and `Zone$ Library` stay manual.
+// `Spellbook$`, `Booster$` and `Zone$ Library` stay manual. `Zone$ Battlefield` puts the card onto the caster's battlefield.
 
 #include "../effect_registry.h"
 #include "seek_make_card.h"
@@ -19,6 +19,9 @@ QString makeCardZone(const QString &forgeZone)
     }
     if (forgeZone == QLatin1String("Exile")) {
         return QStringLiteral("rfg");
+    }
+    if (forgeZone == QLatin1String("Battlefield")) {
+        return QStringLiteral("table");
     }
     return {};
 }

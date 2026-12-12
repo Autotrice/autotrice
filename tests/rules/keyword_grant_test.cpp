@@ -124,7 +124,7 @@ TEST(KeywordGrant, SVarGateNeedsAMeasurableSVar)
 TEST(KeywordGrant, OtherConditionsKeepItManual)
 {
     const KeywordGrant g = grant("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | "
-                                 "Condition$ Blessing | Description$ x");
+                                 "Condition$ TestNeverSupported | Description$ x");
     EXPECT_TRUE(g.present);
     EXPECT_FALSE(g.supported());
     EXPECT_TRUE(g.unsupported.contains("param:Condition"));

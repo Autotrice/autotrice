@@ -22,6 +22,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -93,8 +94,11 @@ const char *kScripts[][2] = {
     {"threaten", "Name:Test Threaten\nManaCost:2 R\nTypes:Sorcery\n"
                  "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT | Untap$ True | AddKWs$ Haste\n"},
     {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
+    {"grab", "Name:Test Grab\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Artifact\n"},
     {"borrow", "Name:Test Borrow\nManaCost:3 U\nTypes:Sorcery\n"
                "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT\n"},
+    {"borrowart", "Name:Test Borrow Artifact\nManaCost:3 U\nTypes:Sorcery\n"
+                  "A:SP$ GainControl | ValidTgts$ Artifact | LoseControl$ EOT\n"},
     {"aurasteal", "Name:Test Aura Steal\nManaCost:3 U\nTypes:Sorcery\n"
                   "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay\n"},
     {"giver",
@@ -113,6 +117,12 @@ const char *kScripts[][2] = {
     {"wrongturn", "Name:Test Wrong Turn\nManaCost:2 U\nTypes:Sorcery\n"
                   "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBGive\n"
                   "SVar:DBGive:DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget\n"},
+    // PLAYER-TARGET-GAIN: a permanent that hands itself to a targeted opponent.
+    {"jinx", "Name:Test Jinx\nManaCost:2\nTypes:Artifact\n"
+             "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent\n"},
+    // GAINCONTROL-NEXTTURN: `until the end of your next turn`.
+    {"lease", "Name:Test Lease\nManaCost:3 U\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -133,9 +143,10 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver",
+    for (const char *name : {"Test Threaten", "Test Lease", "Test Steal", "Test Grab", "Test Borrow",
+                             "Test Borrow Artifact", "Test Aura Steal", "Test Giver",
                              "Test Chain Steal", "Test Swap", "Test Aladdin", "Test Old Man", "Test Wrong Turn",
-                             "Aladdin", "Wrong Turn", "Test Rock", "Test Bear"}) {
+                             "Aladdin", "Wrong Turn", "Test Jinx", "Test Rock", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -331,10 +342,18 @@ TEST_F(GainControlTest, SupportCheck)
     for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ Untap,LeavesPlay,LoseControl",
                              "DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget",
-                             "DB$ GainControl | Defined$ Self | NewController$ TargetedPlayer"}) {
+                             "DB$ GainControl | Defined$ Self | NewController$ TargetedPlayer",
+                             "AB$ GainControl | Defined$ Self | ValidTgts$ Opponent",
+                             "DB$ GainControl | Defined$ Self | ValidTgts$ Player"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
-    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn",
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True")),
+              QStringList{});
+    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn,LeavesPlay",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | AddKWs$ Haste",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay,StaticCommandCheck",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EOT,LeavesPlay",
                              "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
@@ -342,8 +361,7 @@ TEST_F(GainControlTest, SupportCheck)
     }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")).isEmpty());
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
@@ -360,6 +378,105 @@ TEST_F(GainControlTest, SupportCheck)
                   ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
               QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("GainControl")), nullptr);
+}
+
+namespace
+{
+Response::ResponseCode attachTo(Server_Player *owner, const Server_Card *child, const Server_Card *host)
+{
+    Command_AttachCard cmd;
+    cmd.set_start_zone(ZoneNames::TABLE);
+    cmd.set_card_id(child->getId());
+    cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+    cmd.set_target_zone(ZoneNames::TABLE);
+    cmd.set_target_card_id(host->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return owner->cmdAttachCard(cmd, rc, ges);
+}
+} // namespace
+
+TEST_F(GainControlTest, StealingAnAttachedPermanentKeepsItAttachedAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, bear), Response::RespOk);
+    ASSERT_EQ(rock->getParentCard(), bear);
+    ASSERT_EQ(castAt(players[0], "Test Grab", rock), Response::RespOk);
+    Server_CardZone *mine = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_Card *taken = mine->getCards().isEmpty() ? nullptr : mine->getCards().first();
+    ASSERT_NE(taken, nullptr);
+    EXPECT_EQ(taken->getName(), "Test Rock");
+    EXPECT_EQ(taken->getParentCard(), bear);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    Server_CardZone *theirs = players[1]->getZones().value(ZoneNames::TABLE);
+    EXPECT_EQ(mine->getCards().size(), 0);
+    ASSERT_EQ(theirs->getCards().size(), 2);
+    for (Server_Card *card : theirs->getCards()) {
+        if (card->getName() == "Test Rock") {
+            EXPECT_EQ(card->getParentCard(), bear);
+        }
+    }
+}
+
+TEST_F(GainControlTest, StealingAHostKeepsItsAttachmentAttached)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, bear), Response::RespOk);
+    ASSERT_EQ(castAt(players[0], "Test Steal", bear), Response::RespOk);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *moved = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
+    ASSERT_EQ(moved->getAttachedCards().size(), 1);
+    EXPECT_EQ(moved->getAttachedCards().first()->getName(), "Test Rock");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    for (Server_Card *card : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Test Rock") {
+            EXPECT_NE(card->getParentCard(), nullptr);
+        }
+    }
+}
+
+TEST_F(GainControlTest, TemporaryGainControlReturnsAttachedPermanentAndHostAndPostResolveAttachBlocksUndo)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *rock2 = put(players[0], "Test Rock", ZoneNames::TABLE);
+    ASSERT_EQ(attachTo(players[1], rock, bear), Response::RespOk);
+
+    // Temporary (EOT) steal of the attached permanent returns it and keeps it attached.
+    ASSERT_EQ(castAt(players[0], "Test Borrow Artifact", rock), Response::RespOk);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    game->setActivePlayer(1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(bear->getAttachedCards().size(), 1);
+
+    // Temporary (EOT) steal of the host keeps attachment, and returns cleanly at end of turn.
+    ASSERT_EQ(castAt(players[0], "Test Borrow", bear), Response::RespOk);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    game->setActivePlayer(0);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    Server_Card *returnedBear = nullptr;
+    for (Server_Card *card : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == "Test Bear") {
+            returnedBear = card;
+        }
+    }
+    ASSERT_NE(returnedBear, nullptr);
+    ASSERT_EQ(returnedBear->getAttachedCards().size(), 1);
+
+    // Post-resolve attachment onto a stolen host blocks undo cleanly.
+    ASSERT_EQ(castAt(players[0], "Test Steal", returnedBear), Response::RespOk);
+    Server_Card *stolenBear = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(attachTo(players[0], rock2, stolenBear), Response::RespOk);
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(stolenBear->getAttachedCards().size(), 2);
 }
 
 TEST_F(GainControlTest, APermanentStealMovesTheCardAndUndoGivesItBack)
@@ -395,6 +512,39 @@ TEST_F(GainControlTest, ATempStealUntapsGrantsHasteAndGivesTheCardBackAtTurnEnd)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     // The turn after, nothing moves again.
     game->setActivePlayer(2);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(GainControlTest, AnUntilYourNextTurnEndStealIsKeptThroughTheCastersNextTurnAndUndoDropsIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    game->setActivePlayer(0); // the caster's turn is under way
+    ASSERT_EQ(castAt(players[0], "Test Lease", bear), Response::RespOk);
+    auto mine = [&] { return players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(); };
+    ASSERT_EQ(mine(), 1);
+    game->setActivePlayer(1); // the end of the caster's own turn: not yet
+    EXPECT_EQ(mine(), 1);
+    game->setActivePlayer(0); // the end of the opponent's turn; the caster's next turn begins
+    EXPECT_EQ(mine(), 1);
+    game->setActivePlayer(1); // the end of the caster's next turn: back
+    EXPECT_EQ(mine(), 0);
+    ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+}
+
+TEST_F(GainControlTest, UndoOfAnUntilYourNextTurnEndStealGivesTheCardBackAndNothingIsDueLater)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    game->setActivePlayer(0); // the caster's turn is under way
+    ASSERT_EQ(castAt(players[0], "Test Lease", bear), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    game->setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
@@ -450,7 +600,7 @@ TEST_F(GainControlTest, UnsupportedShapesStayManual)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     EXPECT_EQ(castAt(players[0], "Test Aura Steal", bear), Response::RespContextError); // LeavesPlay duration
-    EXPECT_EQ(castAt(players[0], "Test Giver", bear), Response::RespContextError);      // player target
+    EXPECT_EQ(castAt(players[0], "Test Giver", bear), Response::RespContextError);      // no player was targeted
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
 }
@@ -574,6 +724,32 @@ protected:
         return player->getZones().value(ZoneNames::TABLE)->getCards().size();
     }
 };
+
+TEST_F(GainControlDurationTest, ADefinedSelfIsGivenToTheTargetedOpponentAndUndoGivesItBack)
+{
+    startGame();
+    Server_Card *jinx = put(players[0], "Test Jinx", ZoneNames::TABLE);
+    Command_ActivateAbility activate;
+    activate.set_card_id(jinx->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(token->getId());
+    cmd.set_target_player_id(players[2]->getPlayerId());
+    ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[2]), 1);
+    EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().first(), jinx);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[2]), 0);
+}
 
 TEST_F(GainControlDurationTest, TheCardGoesBackWhenTheSourceLeavesTheBattlefield)
 {

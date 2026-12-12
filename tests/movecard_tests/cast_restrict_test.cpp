@@ -33,6 +33,8 @@
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -54,6 +56,7 @@
 #include "game/server_cast_restrictions.h"
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <QFile>
 #include <libcockatrice/rules/effect_registry.h>
 #include <QProcessEnvironment>
@@ -142,6 +145,13 @@ const char *kScripts[][2] = {
              "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards or libraries.\n"},
     {"sun", "Name:Loyalty Lock\nManaCost:6\nTypes:Artifact\n"
             "S:Mode$ CantBeActivated | ValidCard$ Planeswalker | ValidSA$ Activated.Loyalty | Description$ Planeswalkers' loyalty abilities can't be activated.\n"},
+    {"tapcurse", "Name:Tap Curse\nManaCost:1\nTypes:Enchantment\n"
+                 "S:Mode$ CantBeActivated | ValidCard$ Artifact | ValidSA$ Activated.hasTapCost | Description$ Artifacts' {T} abilities can't be activated.\n"},
+    {"tapmana", "Name:Tap Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"},
+    {"lifemana", "Name:Life Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ PayLife<1> | Produced$ R | SpellDescription$ Add {R}.\n"},
+    {"tapbear", "Name:Tap Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\nA:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"bestiary", "Name:Serra Pin\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated.hasTapCost | Description$ Creatures can't attack or block and their {T} abilities can't be activated.\n"},
     {"pw", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
            "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1 | SpellDescription$ Draw a card.\n"
            "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
@@ -152,7 +162,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker", "Vedalken Orrery"}) {
+                             "Flash Walker", "Test Cage", "Tap Rock", "Life Rock", "Tap Bear", "Serra Pin", "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -324,11 +334,14 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | Origin$ Graveyard,Library").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.withFlying | ValidSA$ Activated.hasTapCost").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | ValidSA$ Activated.hasTapCost").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Activated.hasTapCost | Caster$ You").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
     // Unreadable parameters stay manual with a specific reason.
     EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Activated | Caster$ You").isEmpty());
-    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False | Caster$ Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
 }
 
@@ -516,6 +529,77 @@ TEST_F(CastRestrictTest, CantBeActivatedRefusesTheAutomatedActivationOnly)
     EXPECT_EQ(play(p, ZoneNames::TABLE, rock, ZoneNames::GRAVE), Response::RespOk);
 }
 
+TEST_F(CastRestrictTest, HasTapCostRefusesOnlyAbilitiesWithTapInTheCost)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    const rules::ScriptAbility tapAb = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ T | NumCards$ 1"));
+    const rules::ScriptAbility payAb = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ 2 | NumCards$ 1"));
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &tapAb).isEmpty());
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &tapAb).isEmpty());
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &payAb).isEmpty());
+    // The real {T} ability of the rock is refused through the command, with nothing put on the stack.
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(rock->getId());
+    cmd.set_ability_index(0);
+    const int before = zone(p, ZoneNames::STACK)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), before);
+}
+
+TEST_F(CastRestrictTest, HasTapCostRefusesTapManaAbilitiesButNotOthers)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *tapRock = place(p, "Tap Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *lifeRock = place(p, "Life Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(tapRock, nullptr);
+    ASSERT_NE(lifeRock, nullptr);
+    std::string reason;
+    auto tapFor = [&](Server_Card *card) {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rcm(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = p->cmdTapForMana(cmd, rcm, ges);
+        auto *re = dynamic_cast<Response_TapForMana *>(rcm.getResponseExtension());
+        reason = re ? re->reason() : std::string();
+        return code;
+    };
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    EXPECT_EQ(tapFor(tapRock), Response::RespContextError);
+    EXPECT_FALSE(tapRock->getTapped());
+    EXPECT_NE(reason.find("can't be activated"), std::string::npos);
+    // A mana ability without {T} in its cost is still allowed.
+    EXPECT_EQ(tapFor(lifeRock), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, CombinedModeHasTapCostRefusesOnlyTheTapAbility)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Tap Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(bear->getId());
+    cmd.set_ability_index(0);
+    GameEventStorage free;
+    EXPECT_EQ(p->cmdActivateAbility(cmd, rc, free), Response::RespOk);
+    bear->setTapped(false);
+    ASSERT_NE(place(p, "Serra Pin", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    const int before = zone(p, ZoneNames::STACK)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), before);
+}
+
 TEST_F(CastRestrictTest, CombinedModeRefusesTheActivationToo)
 {
     startGame();
@@ -525,6 +609,48 @@ TEST_F(CastRestrictTest, CombinedModeRefusesTheActivationToo)
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
     ASSERT_NE(place(p, "Combo Pin", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
+}
+
+TEST_F(FlashTimingTest, HasTapCostAutoPayDoesNotOfferOrTapARestrictedTapManaSource)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *rock = place(p, "Tap Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *lifeRock = place(p, "Life Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_NE(lifeRock, nullptr);
+    ASSERT_NE(bear, nullptr);
+    setPhase(p, 3);
+    ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk);
+    auto payWith = [&](bool preview, int sourceId) {
+        Command_PayCost cmd;
+        cmd.set_card_id(bear->getId());
+        cmd.set_preview(preview);
+        if (sourceId >= 0) {
+            auto *src = cmd.add_sources();
+            src->set_card_id(sourceId);
+            src->set_ability_index(0);
+        }
+        ResponseContainer rcp(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = p->cmdPayCost(cmd, rcp, ges);
+        auto *re = dynamic_cast<Response_PayCost *>(rcp.getResponseExtension());
+        int listed = 0;
+        if (re) {
+            for (const auto &source : re->sources()) {
+                listed += source.card_id() == rock->getId() ? 1 : 0;
+            }
+        }
+        return std::pair<Response::ResponseCode, int>(code, listed);
+    };
+    // Control: unrestricted, the auto-payer offers the {T} mana source.
+    EXPECT_EQ(payWith(true, -1).second, 1);
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    // Restricted: it is no longer offered, and naming it explicitly neither taps it nor pays.
+    EXPECT_EQ(payWith(true, -1).second, 0);
+    EXPECT_EQ(payWith(false, rock->getId()).first, Response::RespContextError);
+    EXPECT_FALSE(rock->getTapped());
 }
 
 TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCost)

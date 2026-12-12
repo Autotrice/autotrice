@@ -124,12 +124,15 @@ const char *kScripts[][2] = {
     {"magnet", "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"rebound", "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
+                "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
+                "TargetRestriction$ Player\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear"}) {
+    for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -405,11 +408,28 @@ TEST(ChangeTargetsSpecTest, ParsesTheSupportedShapesAndRefusesTheRest)
     for (const char *text : {"SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self",
                              "DB$ ChangeTargets | Defined$ TriggeredSpellAbility | RandomTarget$ True",
                              "DB$ ChangeTargets | Defined$ Targeted | Optional$ True",
-                             "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | ValidTgts$ Card",
+                             "SP$ ChangeTargets | TargetType$ Spell.numTargets EQ2 | ValidTgts$ Card",
+                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetValidTargeting$ Creature.cmcLEX",
+                             "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | TargetRestriction$ Creature.Other",
                              "SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 2"}) {
         ASSERT_TRUE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse(text), spec));
         EXPECT_FALSE(spec.isSupported()) << text;
     }
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | "
+                                    "ValidTgts$ Card | TargetRestriction$ Player"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(spec.singleTarget);
+    EXPECT_TRUE(spec.hasTargeting());
+    EXPECT_TRUE(ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers, false));
+    EXPECT_EQ(spec.restrictPlayers.size(), 1);
+    ASSERT_TRUE(ChangeTargetsSpec::parse(
+        rules::ScriptAbility::parse("SP$ ChangeTargets | TargetType$ Spell | TargetValidTargeting$ Creature,You | ValidTgts$ Card"),
+        spec));
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers, true));
+    EXPECT_FALSE(ChangeTargetsSpec::playerAdmitted(spec.targetingPlayers, false));
     EXPECT_FALSE(ChangeTargetsSpec::parse(rules::ScriptAbility::parse("SP$ Draw | NumCards$ 1"), spec));
 }
 
@@ -526,4 +546,57 @@ TEST_F(ChangeTargetsTest, MagnetVariantStaysManual)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(magnet)) << "refused, so it stays on the stack";
+}
+
+TEST_F(ChangeTargetsTest, ReboundRedirectsAPlayerTargetToAPlayerAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *rebound = place(players[0], "Test Rebound", ZoneNames::HAND);
+    ASSERT_TRUE(bear && bolt && rebound);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {rebound}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], rebound, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], rebound), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickPlayer) << "TargetRestriction$ Player offers no creature";
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        EXPECT_LT(spec.options[i].cardId, 0);
+        if (spec.options[i].playerId == players[2]->getPlayerId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[1]);
+}
+
+TEST_F(ChangeTargetsTest, ReboundLeavesASpellThatTargetsACreatureAlone)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *rebound = place(players[0], "Test Rebound", ZoneNames::HAND);
+    ASSERT_TRUE(bear && bolt && rebound);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {rebound}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], rebound, players[0], bolt), Response::RespOk);
+    EXPECT_NE(resolveCmd(players[0], rebound), Response::RespOk) << "TargetValidTargeting$ Player: a creature target isn't a legal spell";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
 }

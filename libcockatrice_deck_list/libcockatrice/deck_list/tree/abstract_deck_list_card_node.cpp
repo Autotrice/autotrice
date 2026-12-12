@@ -57,4 +57,7 @@ void AbstractDecklistCardNode::writeElement(QXmlStreamWriter *xml)
     if (isCommander()) {
         xml->writeAttribute("commander", "1");
     }
+    if (!getFoil().isEmpty()) {
+        xml->writeAttribute("foil", getFoil());
+    }
 }

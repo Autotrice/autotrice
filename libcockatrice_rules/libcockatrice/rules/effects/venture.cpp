@@ -13,10 +13,18 @@ namespace
 
 QStringList checkVenture(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    QStringList reasons = checkLinkParams(ability, {"Defined"}, playerChosen, svars);
+    QSet<QString> allowed = {QStringLiteral("Defined")};
+    if (ability.api == QLatin1String("Venture")) {
+        allowed.insert(QStringLiteral("Undercity"));
+    }
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     if (!defined.isEmpty() && defined != QLatin1String("You")) {
         reasons.append(QStringLiteral("defined:Venture.%1").arg(defined));
+    }
+    if (ability.api == QLatin1String("Venture") && ability.has(QStringLiteral("Undercity")) &&
+        ability.param(QStringLiteral("Undercity")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Venture.Undercity"));
     }
     return reasons;
 }

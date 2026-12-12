@@ -272,6 +272,18 @@ message GameCommand {
         /// Server: Server_AbstractPlayer::cmdSetFreeformBattlefield (spectators and judge-forced commands refused)
         /// Client: reflected via Event_PlayerPropertiesChanged.player_properties.freeform_battlefield
         SET_FREEFORM_BATTLEFIELD = 1362;
+
+        /// Offer a draw in a prerelease match game; any other game action withdraws it.
+        /// Server: Server_AbstractPlayer::cmdOfferDraw. Client: Event_DrawOffer
+        OFFER_DRAW = 1363;
+
+        /// Accept the opponent's pending draw offer: the match ends as a draw.
+        /// Server: Server_AbstractPlayer::cmdAcceptDraw. Client: Event_MatchScore (agreed_draw), Event_GameClosed
+        ACCEPT_DRAW = 1364;
+
+        /// Change the printing (art) of a card in your own zones for this game, shown to everyone who can see it.
+        /// Server: Server_AbstractPlayer::cmdSetCardPrinting (judge-forced commands refused). Client: Event_SetCardPrinting
+        SET_CARD_PRINTING = 1365;
     }
 
     extensions 100 to max;

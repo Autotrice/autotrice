@@ -58,6 +58,8 @@ struct Step
     int x = 0;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
+    /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
+    Server_Card *exploiter = nullptr;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
     /// Designation: a Command_SetDesignation::Designation value
@@ -70,8 +72,9 @@ struct Step
     int endStepAction = 0;
     /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
     QString tokenPt;
-    /// CreateTokens / NamedCounter: TOKEN-ATEOT: `RememberTokens$`. A CreateTokens step with a group id files the tokens it
-    /// made under it; a NamedCounter step with the same id (no card) puts its counters on each of them.
+    /// CreateTokens / NamedCounter: TOKEN-ATEOT: `RememberTokens$`. A CreateTokens step with a group id files the
+    /// tokens it made under it; a NamedCounter or Pump step with the same id (no card) puts its counters or its
+    /// template buff on each of them.
     int tokenGroup = -1;
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;
@@ -131,12 +134,27 @@ struct PlanArmContext
         dyingExile{}; ///< DAMAGE-PARAMS: creatures planDyingExile marked (not in the aggregate init)
 };
 
+/// KW-EXPLOIT (effects/discard_sacrifice_arm.cpp): notes that @p exploiter is about to exploit @p sacrificed, both
+/// still on the battlefield.
+void noteExploited(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *sacrificed,
+                   int controllerId,
+                   Server_Card *exploiter);
 /// DAMAGE-PARAMS (effects/deal_damage_arm.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after its
 /// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
 /// DealDamage `Defined$ TriggeredTarget` (effects/deal_damage_arm.cpp): true when the damage that set the trigger off
 /// hit a permanent. @p out then holds it, or no card when it has since left the battlefield (nothing is dealt).
 bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out);
+/// DealDamage's other card-valued `Defined$` forms (Self, Enchanted, Equipped, Remembered, TriggeredCard,
+/// TriggeredAttacker; effects/deal_damage_arm.cpp). False when @p defined is not one of these (the caller falls back
+/// to damagePlayers); true with @p reason set is a refusal, true with @p reason empty hands back the cards to damage
+/// in @p out (possibly none, e.g. an empty Remembered).
+bool resolveDamageDefinedCards(const PlanArmContext &arm,
+                               const QString &defined,
+                               QList<EffectTarget> &out,
+                               QString &reason);
 /// The lethal-damage pass's leave(): a creature marked by planDyingExile goes to exile (its own step) instead of @p
 /// step's zone.
 QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step);

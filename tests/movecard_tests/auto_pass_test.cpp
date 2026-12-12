@@ -571,6 +571,55 @@ TEST_F(AutoPassCommands, EndOfCombatTriggerHoldsTheHopToMain2)
     EXPECT_TRUE(game->stepsWaitOnPlayer());
 }
 
+// cockatrice-commander#640: a hop a trigger held back finishes once the stack is empty, however it was emptied.
+TEST_F(AutoPassCommands, EndOfCombatTriggerMovedOffTheStackResumesTheHopToMain2)
+{
+    startGame();
+    put(players[0], "Test Closer");
+    attackWith();
+    ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    ASSERT_EQ(phase(), kEndOfCombat);
+    ASSERT_TRUE(game->stepsWaitOnPlayer());
+    QList<int> waiting;
+    for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        waiting.append(c->getId());
+    }
+    ASSERT_FALSE(waiting.isEmpty());
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(0);
+    move->set_start_zone(ZoneNames::STACK);
+    move->set_target_player_id(0);
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_x(0);
+    move->set_y(0);
+    for (int id : waiting) {
+        move->mutable_cards_to_move()->add_card()->set_card_id(id);
+    }
+    ASSERT_EQ(run(players[0], command), Response::RespOk);
+    ASSERT_FALSE(game->stepsWaitOnPlayer());
+    EXPECT_EQ(phase(), kMain2);
+}
+
+TEST_F(AutoPassCommands, AHeldHopDoesNotResumeOnceThePlayerLeftThatStep)
+{
+    startGame();
+    put(players[0], "Test Closer");
+    attackWith();
+    ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    ASSERT_EQ(phase(), kEndOfCombat);
+    game->setActivePhase(kCombatDamage); // the player steps back by hand
+    for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(c->getId());
+        run(players[0], command);
+        break;
+    }
+    EXPECT_FALSE(game->heldHopReady());
+}
+
 TEST_F(AutoPassCommands, AStopOnEndOfCombatHaltsThere)
 {
     startGame();

@@ -15,10 +15,17 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
         Zone zone;
     };
     static const Entry table[] = {
-        {"Battlefield", Zone::Battlefield}, {"Hand", Zone::Hand},       {"Graveyard", Zone::Graveyard},
-        {"Library", Zone::Library},         {"Exile", Zone::Exile},     {"Stack", Zone::Stack},
-        {"Command", Zone::Command},         {"Ante", Zone::Ante},       {"Sideboard", Zone::Sideboard},
-        {"Any", Zone::Any},                 {"All", Zone::Any},
+        {"Battlefield", Zone::Battlefield},
+        {"Hand", Zone::Hand},
+        {"Graveyard", Zone::Graveyard},
+        {"Library", Zone::Library},
+        {"Exile", Zone::Exile},
+        {"Stack", Zone::Stack},
+        {"Command", Zone::Command},
+        {"Ante", Zone::Ante},
+        {"Sideboard", Zone::Sideboard},
+        {"Any", Zone::Any},
+        {"All", Zone::Any},
     };
     for (const Entry &e : table) {
         if (name == QLatin1String(e.name)) {
@@ -29,13 +36,50 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
     return false;
 }
 
-AnimateSpec
-ZoneMoveSpec::animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons)
+/// True when the SVar @p name is exactly "if this would leave the battlefield, exile it instead".
+static bool isExileInsteadOfLeaving(const QString &name, const QMap<QString, QString> &svars)
+{
+    // The line's params without its description; empty when the line is not of the wanted kind and api.
+    auto paramsOf = [&](const QString &svar, const char *kind, const char *api) {
+        const ScriptAbility line = ScriptAbility::parse(svars.value(svar));
+        QMap<QString, QString> params;
+        if (line.isValid() && line.kind == QLatin1String(kind) && line.api == QLatin1String(api)) {
+            for (const auto &[key, value] : line.params) {
+                if (key != QLatin1String(kind) && key != QLatin1String("Description")) {
+                    params.insert(key, value.trimmed());
+                }
+            }
+        }
+        return params;
+    };
+    QMap<QString, QString> replacement = paramsOf(name, "Event", "Moved");
+    const QString body = replacement.take(QStringLiteral("ReplaceWith"));
+    if (replacement.value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
+        replacement.remove(QStringLiteral("ActiveZones"));
+    }
+    const QMap<QString, QString> wantedReplacement = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
+                                                      {QStringLiteral("ExcludeDestination"), QStringLiteral("Exile")},
+                                                      {QStringLiteral("ValidCard"), QStringLiteral("Card.Self")}};
+    const QMap<QString, QString> wantedBody = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
+                                               {QStringLiteral("Destination"), QStringLiteral("Exile")},
+                                               {QStringLiteral("Defined"), QStringLiteral("ReplacedCard")}};
+    return replacement == wantedReplacement && paramsOf(body, "DB", "ChangeZone") == wantedBody;
+}
+
+AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
+                                                const QMap<QString, QString> &svars,
+                                                QStringList &reasons,
+                                                bool *creaturesOnly)
 {
     const QString bad = QStringLiteral("param:ChangeZone.StaticEffect");
     const ScriptAbility line = svars.contains(svarName) ? ScriptAbility::parse(svars.value(svarName)) : ScriptAbility();
+    const QString affected = line.param(QStringLiteral("Affected")).trimmed();
+    const bool creatures = affected == QLatin1String("Creature.IsRemembered");
+    if (creaturesOnly) {
+        *creaturesOnly = creatures;
+    }
     if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous") ||
-        line.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.IsRemembered")) {
+        (!creatures && affected != QLatin1String("Card.IsRemembered"))) {
         reasons.append(bad);
         return {};
     }
@@ -44,6 +88,7 @@ ZoneMoveSpec::animateOfStaticEffect(const QString &svarName, const QMap<QString,
     animate.api = QStringLiteral("Animate");
     animate.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
     animate.params.append({QStringLiteral("Duration"), QStringLiteral("Permanent")});
+    bool exileIfLeaves = false;
     auto list = [](QString v) { return v.replace(QLatin1String(" & "), QLatin1String(",")); };
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
@@ -63,17 +108,24 @@ ZoneMoveSpec::animateOfStaticEffect(const QString &svarName, const QMap<QString,
             animate.params.append({QStringLiteral("Toughness"), value});
         } else if (key == QLatin1String("AddKeyword")) {
             animate.params.append({QStringLiteral("Keywords"), value});
+        } else if (key == QLatin1String("AddAbility")) {
+            animate.params.append({QStringLiteral("Abilities"), list(value)});
+        } else if (key == QLatin1String("AddTrigger")) {
+            animate.params.append({QStringLiteral("Triggers"), list(value)});
+        } else if (key == QLatin1String("AddReplacementEffect") && isExileInsteadOfLeaving(value, svars)) {
+            exileIfLeaves = true;
         } else if (key == QLatin1String("RemoveCardTypes") || key == QLatin1String("RemoveSubTypes") ||
                    key == QLatin1String("RemoveCreatureTypes")) {
             animate.params.append({key, value});
         } else {
-            reasons.append(bad); // abilities, triggers, RemoveAllAbilities, names...: stay manual
+            reasons.append(bad); // static abilities, other replacements, RemoveAllAbilities, names...: stay manual
             return {};
         }
     }
-    const AnimateSpec spec = AnimateSpec::parse(animate, svars);
+    AnimateSpec spec = AnimateSpec::parse(animate, svars);
+    spec.exileIfLeaves = exileIfLeaves;
     if (!spec.isSupported() || spec.chosenType || spec.powerIsExpr || spec.toughnessIsExpr ||
-        spec.hasPower != spec.hasToughness || !spec.triggers.isEmpty() || !spec.abilities.isEmpty()) {
+        spec.hasPower != spec.hasToughness) {
         reasons.append(bad);
         return {};
     }
@@ -100,12 +152,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
 
     // Parameters that only affect targeting prompts, text or bookkeeping, not where cards go.
     static const QSet<QString> harmless = {
-        QStringLiteral("Cost"),       QStringLiteral("SubAbility"),      QStringLiteral("ValidTgts"),
-        QStringLiteral("TgtPrompt"),  QStringLiteral("TargetMin"),       QStringLiteral("TargetMax"),
-        QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),
-        QStringLiteral("IsCurse"),    QStringLiteral("ActivationZone"), // checked where the ability is activated
-            QStringLiteral("SelectPrompt"),
-        QStringLiteral("TgtZone"), // checked against Origin by the support check
+        QStringLiteral("Cost"),           QStringLiteral("SubAbility"),     QStringLiteral("ValidTgts"),
+        QStringLiteral("TgtPrompt"),      QStringLiteral("TargetMin"),      QStringLiteral("TargetMax"),
+        QStringLiteral("Mandatory"),      QStringLiteral("ChangeTypeDesc"), QStringLiteral("IsCurse"),
+        QStringLiteral("ActivationZone"), // checked where the ability is activated
+        QStringLiteral("SelectPrompt"),
+        QStringLiteral("TgtZone"),        // checked against Origin by the support check
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
     };
 
@@ -149,24 +201,67 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             }
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
+        } else if (key == QLatin1String("ForgetOtherRemembered") && !spec.all) {
+            isTrue(key, value, spec.forgetOtherRemembered);
         } else if ((key == QLatin1String("RememberTargets") || key == QLatin1String("RememberLKI")) && !spec.all) {
             isTrue(key, value, spec.rememberTargets);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
         } else if (key == QLatin1String("Shuffle") && !spec.all) {
             isTrue(key, value, spec.shuffle);
+        } else if (key == QLatin1String("DifferentNames") && !spec.all) {
+            isTrue(key, value, spec.differentNames);
+        } else if (key == QLatin1String("NoShuffle") && !spec.all) {
+            isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
         } else if (key == QLatin1String("GainControl")) {
             isTrue(key, value, spec.gainControl);
+        } else if (key == QLatin1String("AttachedTo") && !spec.all && !value.isEmpty()) {
+            spec.attachedTo = value;
         } else if (key == QLatin1String("Transformed") && !spec.all) {
             isTrue(key, value, spec.transformed);
+        } else if (key == QLatin1String("FaceDown") && !spec.all) {
+            isTrue(key, value, spec.faceDown); // FACEDOWN
+        } else if (key == QLatin1String("FaceDownPower") && !spec.all) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok) {
+                spec.faceDownPower = n;
+                spec.hasFaceDownPower = true;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.FaceDownPower"));
+            }
+        } else if (key == QLatin1String("FaceDownToughness") && !spec.all) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok) {
+                spec.faceDownToughness = n;
+                spec.hasFaceDownToughness = true;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.FaceDownToughness"));
+            }
+        } else if (key == QLatin1String("FaceDownSetType") && !spec.all) {
+            for (const QString &part : value.split(QLatin1Char('&'))) {
+                spec.faceDownSetType.append(part.trimmed());
+            }
+            if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
+                refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
+            }
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
+        } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
+            spec.staticEffectCheck = value;
+        } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
+            if (!ConditionCompare::parse(value, spec.staticEffectCompare) ||
+                !spec.staticEffectCompare.operandSVar.isEmpty()) {
+                refuse(QStringLiteral("param:ChangeZone.StaticEffectSVarCompare"));
+            }
         } else if (key == QLatin1String("Imprint") && !spec.all) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay") && !spec.all) {
-            spec.untilHostLeaves = true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+            spec.untilHostLeaves =
+                true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
         } else if (key == QLatin1String("TargetsWithDefinedController") && !spec.all) {
             spec.targetsController = value;
         } else if (key == QLatin1String("WithCountersType") && !spec.all) {
@@ -176,6 +271,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             const int n = value.toInt(&ok);
             if (ok && n >= 1) {
                 spec.withCountersAmount = n;
+            } else if (!ok && !value.trimmed().isEmpty()) {
+                // W13-COUNTERS-EXPR: `X` / `Count$...`; the server works it out when the move is planned (the support
+                // check only lets a computable one through).
+                spec.withCountersAmountExpr = value.trimmed();
             } else {
                 refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
             }
@@ -189,6 +288,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!ok || spec.libraryPositionAlternative < -1) {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
             }
+        } else if (key == QLatin1String("AtRandom") && !spec.all) {
+            isTrue(key, value, spec.atRandom);
         } else if (key == QLatin1String("Hidden")) {
             isTrue(key, value, spec.hidden);
         } else if (key == QLatin1String("ChangeType")) {
@@ -224,11 +325,26 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (!spec.hasDestination) {
         refuse(QStringLiteral("zone-zone:"));
     }
-    if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount"))) {
+    // Only a library search reads these two; any other origin leaves them as an unsupported parameter.
+    const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
+    if (spec.differentNames && !fromLibrary) {
+        refuse(QStringLiteral("zone-param:DifferentNames"));
+    }
+    if (spec.noShuffle && !fromLibrary) {
+        refuse(QStringLiteral("zone-param:NoShuffle"));
+    }
+    if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount")) &&
+        spec.withCountersAmountExpr.isEmpty()) {
         spec.withCountersAmount = 1; // Forge's default amount
     }
     if (spec.hasAlternative != !spec.alternativeDecider.isEmpty()) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));
+    }
+    if (spec.hasFaceDownPower != spec.hasFaceDownToughness) { // FACEDOWN: given together or not at all
+        refuse(QStringLiteral("param:ChangeZone.FaceDownPower"));
+    }
+    if (!spec.faceDownSetType.isEmpty() && !spec.faceDown) {
+        refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
     }
     return spec;
 }
