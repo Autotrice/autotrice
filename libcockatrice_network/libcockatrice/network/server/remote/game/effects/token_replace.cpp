@@ -4,7 +4,9 @@
 #include "../server_cardzone.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "replacement_order.h"
 
+#include <QMap>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -67,6 +69,28 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
     return true;
 }
 
+namespace
+{
+
+/// The tokens of one creation event: how many of each token script (the whole event, every batch).
+struct TokenEvent
+{
+    QMap<QString, int> counts;
+    bool adderUsed = false; ///< an `AddToken` line has applied
+};
+
+/// One face-up permanent's token line, with who holds it.
+struct TokenLine
+{
+    const Server_Card *holder = nullptr;
+    bool holderIsOwner = false; ///< the line's `YouCtrl`: the tokens are created under the holder's controller
+    rules::ReplacementSpec spec;
+    int rankClass = 5; ///< CR 616.1: every line is "everything else" (class 5)
+    QString kind;      ///< lines of one kind do the same thing
+};
+
+} // namespace
+
 QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const QList<Server_Player *> &players,
                                const Server_Player *owner,
@@ -76,93 +100,165 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     for (const auto &batch : plan.tokens) {
         before -= batch.second;
     }
-    int total = before;
-    bool scaledAny = false;
-    for (auto &batch : plan.tokens) {
-        const rules::CardFacts facts = plannedTokenFacts(library, batch.first, true, plan.tapped);
-        int scaled = batch.second;
-        QString reason;
-        if (!replacedTokenCount(library, players, owner, facts, batch.second, &scaled, &reason, true)) {
-            return reason;
-        }
-        scaledAny = scaledAny || scaled != batch.second;
-        batch.second = scaled;
-        total += scaled;
-        if (total > MAX_TOKENS_PER_RESOLVE) {
-            return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
-                .arg(MAX_TOKENS_PER_RESOLVE);
+    TokenEvent start;
+    QStringList scriptOrder;
+    for (const auto &batch : plan.tokens) {
+        start.counts[batch.first] += batch.second;
+        if (!scriptOrder.contains(batch.first)) {
+            scriptOrder.append(batch.first);
         }
     }
-    // AddToken lines: one extra batch for each line whose selector matches a token of this event. MTG 616.1: when
-    // another token replacement also applies (a multiplier, a second AddToken line, or a multiplier that would apply
-    // to the added token), the creating player picks the order and the count depends on it, so those stay manual.
-    QList<QPair<QString, int>> extras;
+
+    QList<TokenLine> lines;
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
+            int index = 0;
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.addScript.isEmpty() ||
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine ||
                     (spec.tokenAmount.playerYou && owner != p)) {
                     continue;
                 }
-                bool matched = false;
-                int matchedCount = 0; // `Amount$` omitted: "that many" of the matching tokens
-                for (const auto &batch : plan.tokens) {
-                    rules::CardFacts seen = plannedTokenFacts(library, batch.first, true, plan.tapped);
-                    seen.youControl = owner == p;
-                    const rules::Match m = spec.tokenAmount.validToken.matches(seen);
-                    if (m == rules::Match::Unknown) {
-                        return QStringLiteral("%1 may add a token to this one; create them by hand")
-                            .arg(holder->getName());
-                    }
-                    if (m == rules::Match::Yes) {
-                        matched = true;
-                        matchedCount += batch.second;
-                    }
-                }
-                if (!matched) {
-                    continue;
-                }
-                if (scaledAny || !extras.isEmpty()) {
-                    return QStringLiteral("%1 and another token replacement apply; choose their order and create the "
-                                          "tokens by hand")
-                        .arg(holder->getName());
-                }
-                if (!library.findToken(spec.tokenAmount.addScript)) {
-                    return QStringLiteral("%1 adds a token the server has no script for; create them by hand")
-                        .arg(holder->getName());
-                }
-                // The added token takes none of this link's options (enters tapped, attacking, at end of turn,
-                // remembered, P/T).
-                if (plan.tapped || plan.attacking != rules::TokenEffect::Attacking::None ||
-                    plan.atEot != rules::TokenEffect::EndStep::None || plan.rememberTokens || !plan.pt.isEmpty()) {
-                    return QStringLiteral(
-                               "%1 adds a token to tokens that enter with special instructions; create them by hand")
-                        .arg(holder->getName());
-                }
-                int added = 1;
-                QString addReason;
-                if (!replacedTokenCount(library, players, owner,
-                                        plannedTokenFacts(library, spec.tokenAmount.addScript, true, false), 1, &added,
-                                        &addReason, true) ||
-                    added != 1) {
-                    return QStringLiteral("%1 and another token replacement apply; choose their order and create the "
-                                          "tokens by hand")
-                        .arg(holder->getName());
-                }
-                const int amount = spec.tokenAmount.addAmount > 0 ? spec.tokenAmount.addAmount : matchedCount;
-                extras.append({spec.tokenAmount.addScript, amount});
-                total += amount;
+                TokenLine line;
+                line.holder = holder;
+                line.holderIsOwner = owner == p;
+                line.spec = spec;
+                line.kind = QStringLiteral("%1|%2|%3").arg(holder->getName()).arg(index).arg(line.holderIsOwner);
+                lines.append(line);
             }
         }
+    }
+    if (lines.isEmpty()) {
+        return {};
+    }
+
+    QHash<QString, rules::CardFacts> factsOf;
+    auto factsFor = [&](const QString &script) -> const rules::CardFacts & {
+        auto it = factsOf.find(script);
+        if (it == factsOf.end()) {
+            it = factsOf.insert(script, plannedTokenFacts(library, script, true, plan.tapped));
+        }
+        return *it;
+    };
+    auto matchOf = [&](const TokenLine &line, const QString &script) {
+        rules::CardFacts seen = factsFor(script);
+        seen.youControl = line.holderIsOwner;
+        return line.spec.tokenAmount.validToken.matches(seen);
+    };
+
+    QString reason;
+    auto applies = [&](const TokenEvent &event, const TokenLine &line) {
+        bool any = false;
+        for (auto it = event.counts.begin(); it != event.counts.end(); ++it) {
+            if (it.value() <= 0) {
+                continue;
+            }
+            const rules::Match m = matchOf(line, it.key());
+            if (m == rules::Match::Unknown) {
+                reason = QStringLiteral("%1 may change how many tokens are created; create them by hand")
+                             .arg(line.holder->getName());
+                return Applicability::Unknown;
+            }
+            any = any || m == rules::Match::Yes;
+        }
+        if (any && !line.spec.tokenAmount.addScript.isEmpty() && !library.findToken(line.spec.tokenAmount.addScript)) {
+            reason = QStringLiteral("%1 adds a token the server has no script for; create them by hand")
+                         .arg(line.holder->getName());
+            return Applicability::Unknown;
+        }
+        return any ? Applicability::Yes : Applicability::No;
+    };
+    auto apply = [&](const TokenEvent &event, const TokenLine &line) {
+        TokenEvent next = event;
+        const auto &amount = line.spec.tokenAmount;
+        int matching = 0;
+        for (auto it = next.counts.begin(); it != next.counts.end(); ++it) {
+            if (it.value() > 0 && matchOf(line, it.key()) == rules::Match::Yes) {
+                matching += it.value();
+                if (amount.addScript.isEmpty()) {
+                    it.value() *= amount.factor;
+                }
+            }
+        }
+        if (!amount.addScript.isEmpty()) {
+            next.counts[amount.addScript] += amount.addAmount > 0 ? amount.addAmount : matching;
+            next.adderUsed = true;
+        }
+        return next;
+    };
+    auto better = [](const TokenEvent &a, const TokenEvent &b) {
+        for (auto it = b.counts.begin(); it != b.counts.end(); ++it) {
+            if (a.counts.value(it.key()) < it.value()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto stateKey = [](const TokenEvent &event) {
+        QString key = event.adderUsed ? QStringLiteral("+") : QStringLiteral("-");
+        for (auto it = event.counts.begin(); it != event.counts.end(); ++it) {
+            key += QStringLiteral("%1=%2;").arg(it.key()).arg(it.value());
+        }
+        return key;
+    };
+    auto lineKind = [](const TokenLine &line) { return line.kind; };
+
+    const OrderResult<TokenEvent> result = orderReplacements(start, lines, applies, apply, better, stateKey, lineKind);
+    // The line to blame for a refusal: the first that applies to the tokens as they start.
+    const QString searchReason = reason;
+    QString firstHolder = lines.first().holder->getName();
+    for (const TokenLine &line : lines) {
+        if (applies(start, line) == Applicability::Yes) {
+            firstHolder = line.holder->getName();
+            break;
+        }
+    }
+    switch (result.kind) {
+        case OrderResult<TokenEvent>::Kind::Unknown:
+            return searchReason.isEmpty()
+                       ? QStringLiteral("%1 may change how many tokens are created; create them by hand")
+                             .arg(lines.value(result.unknownLine).holder->getName())
+                       : searchReason;
+        case OrderResult<TokenEvent>::Kind::TooMany:
+            return QStringLiteral("%1 and too many other token replacements apply; create the tokens by hand")
+                .arg(firstHolder);
+        case OrderResult<TokenEvent>::Kind::Choice:
+            // MTG 616.1: the creating player picks the order and no order is at least as good as every other.
+            return QStringLiteral("%1 and another token replacement apply; choose their order and create the "
+                                  "tokens by hand")
+                .arg(firstHolder);
+        case OrderResult<TokenEvent>::Kind::Unique:
+            break;
+    }
+    const TokenEvent &chosen = result.state;
+    // The added token takes none of this link's options (enters tapped, attacking, at end of turn, remembered, P/T).
+    if (chosen.adderUsed &&
+        (plan.tapped || plan.attacking != rules::TokenEffect::Attacking::None ||
+         plan.atEot != rules::TokenEffect::EndStep::None || plan.rememberTokens || !plan.pt.isEmpty())) {
+        return QStringLiteral("%1 adds a token to tokens that enter with special instructions; create them by hand")
+            .arg(firstHolder);
+    }
+    int total = before;
+    for (int n : chosen.counts) {
+        total += n;
     }
     if (total > MAX_TOKENS_PER_RESOLVE) {
         return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
             .arg(MAX_TOKENS_PER_RESOLVE);
     }
-    plan.tokens.append(extras);
+    QList<QPair<QString, int>> tokens;
+    for (const QString &script : scriptOrder) {
+        tokens.append({script, chosen.counts.value(script)});
+    }
+    for (auto it = chosen.counts.begin(); it != chosen.counts.end(); ++it) {
+        if (!scriptOrder.contains(it.key())) {
+            tokens.append({it.key(), it.value()});
+        }
+    }
+    plan.tokens = tokens;
     plan.total = total;
     return {};
 }

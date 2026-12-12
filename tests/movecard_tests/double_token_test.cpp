@@ -443,37 +443,40 @@ TEST_F(DoubleTokenTest, AnAddTokenLineWithoutAmountAddsThatManyAndUndoRemovesBot
     EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
 }
 
-TEST_F(DoubleTokenTest, TwoAddTokenLinesLeaveTheOrderToThePlayer)
+TEST_F(DoubleTokenTest, TwoAddTokenLinesGiveTheSameResultInEveryOrder)
 {
     NEED_REAL_SCRIPTS();
     startGame();
     put(players[0], "Test Fang", ZoneNames::TABLE);
     put(players[0], "Test Fang", ZoneNames::TABLE);
-    // MTG 616.1: each line applies to the event the other already changed; the player orders them by hand.
-    EXPECT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespContextError);
-    EXPECT_EQ(tokenCount(players[0]), 0);
-    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
+    // MTG 616.1: each line applies to the event the other already changed; both orders give 2 + 6 tokens.
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 2);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 6);
 }
 
-TEST_F(DoubleTokenTest, AnAddTokenLineWithADoublerLeavesTheOrderToThePlayer)
+TEST_F(DoubleTokenTest, AnAddTokenLineWithADoublerUsesTheBetterOrder)
 {
     NEED_REAL_SCRIPTS();
     startGame();
     put(players[0], "Test Helm", ZoneNames::TABLE); // +2 Saprolings on artifact tokens
     put(players[0], "Anointed Procession", ZoneNames::TABLE);
-    // 616.1: Helm then the doubler makes 4 Clues + 4 Saprolings, the doubler then Helm 4 Clues + 2 Saprolings.
-    EXPECT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespContextError);
-    EXPECT_EQ(tokenCount(players[0]), 0);
+    // 616.1: Helm then the doubler makes 4 Clues + 4 Saprolings, the doubler then Helm 4 Clues + 2: the first is used.
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 4);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 4);
 }
 
-TEST_F(DoubleTokenTest, AnAddTokenLineWithADoublerOfOnlyTheAddedTokenLeavesTheOrderToThePlayer)
+TEST_F(DoubleTokenTest, AnAddTokenLineWithADoublerOfOnlyTheAddedTokenGivesTheSameResultInEveryOrder)
 {
     NEED_REAL_SCRIPTS();
     startGame();
     put(players[0], "Test Helm", ZoneNames::TABLE);
-    put(players[0], "Parallel Lives", ZoneNames::TABLE); // creature tokens only: the Clues aren't doubled
-    EXPECT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespContextError);
-    EXPECT_EQ(tokenCount(players[0]), 0);
+    put(players[0], "Ojer Taq, Deepest Foundation", ZoneNames::TABLE); // creature tokens only: the Clues aren't tripled
+    // Either order gives 2 Clues and 6 Saprolings (Helm adds 2, the tripler then triples the Saprolings).
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 2);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 6);
 }
 
 TEST_F(DoubleTokenTest, AnOpponentsAddTokenLineDoesNotApplyToTheCaster)
