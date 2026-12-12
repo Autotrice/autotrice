@@ -1,5 +1,7 @@
 #include "restricted_mana.h"
 
+#include "gap_report.h"
+
 #include <QRegularExpression>
 #include <QSet>
 
@@ -208,10 +210,7 @@ ManaRestriction ManaRestriction::parse(const QString &text)
 
 Match ManaRestriction::allows(const SpendPurpose &purpose) const
 {
-    if (terms.isEmpty()) {
-        return Match::Unknown;
-    }
-    Match result = Match::No;
+    Match result = terms.isEmpty() ? Match::Unknown : Match::No;
     for (const Term &term : terms) {
         const Match m = termMatch(term, purpose);
         if (m == Match::Yes) {
@@ -220,6 +219,9 @@ Match ManaRestriction::allows(const SpendPurpose &purpose) const
         if (m == Match::Unknown) {
             result = Match::Unknown;
         }
+    }
+    if (result == Match::Unknown) {
+        reportGap(QStringLiteral("mana-restriction:unknown"), raw);
     }
     return result;
 }
