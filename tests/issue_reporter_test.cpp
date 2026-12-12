@@ -68,7 +68,6 @@ TEST(IssueReporterConfigTest, DefaultsAreOffAndUnconfigured)
         [](const QString &, const QVariant &fallback) { return fallback; });
     EXPECT_FALSE(config.enabled);
     EXPECT_FALSE(config.isConfigured());
-    EXPECT_EQ(config.maxPerHour, 5);
     EXPECT_TRUE(config.labels.isEmpty());
 }
 
@@ -78,7 +77,6 @@ TEST(IssueReporterConfigTest, ReadsTheIssuesSection)
                                 {"issues/repo", " owner/name "},
                                 {"issues/token", "tok"},
                                 {"issues/labels", "bug, ,from-game,bug"},
-                                {"issues/max_per_hour", 2},
                                 {"issues/max_title_length", 50},
                                 {"issues/max_body_length", 100}};
     const IssueReportConfig config = IssueReportConfig::fromSettings(
@@ -86,7 +84,6 @@ TEST(IssueReporterConfigTest, ReadsTheIssuesSection)
     EXPECT_TRUE(config.isConfigured());
     EXPECT_EQ(config.repo, "owner/name");
     EXPECT_EQ(config.labels, (QStringList{"bug", "from-game"}));
-    EXPECT_EQ(config.maxPerHour, 2);
     EXPECT_EQ(config.maxTitleLength, 50);
     EXPECT_EQ(config.maxBodyLength, 100);
 }
@@ -212,50 +209,14 @@ TEST(IssueReporterTest, TitleAndBodyCaps)
     EXPECT_EQ(github.calls, 1);
 }
 
-TEST(IssueReporterTest, RateLimitsPerUserPerHour)
+TEST(IssueReporterTest, ReportsAreNotLimited)
 {
     FakeGithub github;
-    IssueReportConfig config = configured();
-    config.maxPerHour = 2;
-    IssueReporter reporter(config, github.transport());
-
-    EXPECT_EQ(reporter.check(sample(), 1000).status, IssueOutcome::Status::Filed);
-    EXPECT_EQ(reporter.check(sample(), 1100).status, IssueOutcome::Status::Filed);
-    const IssueOutcome blocked = reporter.check(sample(), 1200);
-    EXPECT_EQ(blocked.status, IssueOutcome::Status::RateLimited);
-    EXPECT_EQ(blocked.retryAfterSeconds, 3600 - 200);
-
-    IssueReportInput other = sample();
-    other.userName = "bob";
-    EXPECT_EQ(reporter.check(other, 1200).status, IssueOutcome::Status::Filed);
-    // Names compare without case, so a user cannot dodge the limit by changing it.
-    IssueReportInput shouting = sample();
-    shouting.userName = "ALICE";
-    EXPECT_EQ(reporter.check(shouting, 1300).status, IssueOutcome::Status::RateLimited);
-    EXPECT_EQ(reporter.check(sample(), 1000 + 3601).status, IssueOutcome::Status::Filed);
-}
-
-TEST(IssueReporterTest, RefusedReportsDoNotUseUpTheLimit)
-{
-    FakeGithub github;
-    IssueReportConfig config = configured();
-    config.maxPerHour = 1;
-    IssueReporter reporter(config, github.transport());
-    IssueReportInput bad = sample();
-    bad.title.clear();
-    EXPECT_EQ(reporter.check(bad, 1000).status, IssueOutcome::Status::Invalid);
-    EXPECT_EQ(reporter.check(sample(), 1001).status, IssueOutcome::Status::Filed);
-}
-
-TEST(IssueReporterTest, ZeroDisablesTheRateLimit)
-{
-    FakeGithub github;
-    IssueReportConfig config = configured();
-    config.maxPerHour = 0;
-    IssueReporter reporter(config, github.transport());
+    IssueReporter reporter(configured(), github.transport());
     for (int i = 0; i < 20; ++i) {
-        EXPECT_EQ(reporter.check(sample(), 1000 + i).status, IssueOutcome::Status::Filed);
+        EXPECT_EQ(submitAndWait(reporter, sample()).status, IssueOutcome::Status::Filed);
     }
+    EXPECT_EQ(github.calls, 20);
 }
 
 TEST(IssueReporterTest, GithubErrorsBecomeFailuresWithoutEchoingTheBody)

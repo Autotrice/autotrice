@@ -92,6 +92,8 @@ const char *kScripts[][2] = {
     {"prolif", "Name:Test Zombiemass\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Amass | Type$ Zombie | Num$ 2\n"},
     {"amassorc", "Name:Test Orcmass\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Amass | Type$ Orc | Num$ 1\n"},
     {"amassgob", "Name:Test Gobmass\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Amass | Type$ Goblin | Num$ 1\n"},
+    {"amassx", "Name:Test Amass X\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Amass | Type$ Zombie | Num$ X\nSVar:X:Number$3\n"},
+    {"amasszero", "Name:Test Amass Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Amass | Type$ Zombie | Num$ X\nSVar:X:Number$2/Minus.2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -101,6 +103,8 @@ std::string makeDeck()
     deck.addCard("Test Zombiemass", "main");
     deck.addCard("Test Orcmass", "main");
     deck.addCard("Test Gobmass", "main");
+    deck.addCard("Test Amass X", "main");
+    deck.addCard("Test Amass Zero", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -355,3 +359,27 @@ TEST_F(AmassProtectTest, AsksWhichArmyWhenSeveral)
 }
 
 } // namespace
+
+TEST_F(AmassProtectTest, AComputedAmountGivesThatManyCounters)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Amass X", ZoneNames::STACK), ges), Response::RespOk);
+    const QList<Server_Card *> made = tokensOf(players[0]);
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(plus(made[0]), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(tokensOf(players[0]).isEmpty());
+}
+
+TEST_F(AmassProtectTest, AComputedAmountOfZeroIsLeftToThePlayer)
+{
+    startGame();
+    // Amass 0 still makes an Army under the rules; the server leaves it to the player rather than guess.
+    GameEventStorage zero;
+    Server_Card *spell = put(players[0], "Test Amass Zero", ZoneNames::STACK);
+    // The handler refuses an amount under 1: nothing changes and the spell stays for the player to resolve.
+    EXPECT_NE(resolve(players[0], spell, zero), Response::RespOk);
+    EXPECT_TRUE(tokensOf(players[0]).isEmpty());
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards().size(), 1);
+}

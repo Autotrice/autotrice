@@ -148,6 +148,7 @@ set(MOVECARD_STANDARD_TESTS
   disguise_ward_test
   discover_computed_test
   discover_test
+  divided_computed_total_test
   divided_damage_test
   double_token_test
   draw_numcards_test

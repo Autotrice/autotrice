@@ -1012,11 +1012,6 @@ void AbstractServerSocketInterface::sendIssueOutcome(int cmdId, const IssueOutco
             re->set_status(Response_ReportIssue::NOT_CONFIGURED);
             code = Response::RespFunctionNotAllowed;
             break;
-        case Status::RateLimited:
-            re->set_status(Response_ReportIssue::RATE_LIMITED);
-            re->set_retry_after_seconds(static_cast<uint32_t>(outcome.retryAfterSeconds));
-            code = Response::RespTooManyRequests;
-            break;
         case Status::Invalid:
             re->set_status(Response_ReportIssue::INVALID);
             code = Response::RespInvalidData;

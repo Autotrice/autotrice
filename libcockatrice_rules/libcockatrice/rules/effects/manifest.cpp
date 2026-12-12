@@ -1,6 +1,7 @@
 // Manifest, ManifestDread and Incubate: the support side. The resolve side is game/effects/manifest_handler.cpp in
 // the network library.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -9,12 +10,26 @@ namespace rules
 namespace
 {
 
-/// The caster's own effect with a plain integer `Amount$` (or none). What is
-/// manifested (`Defined$`, `Choices$`), remembering it (`RememberManifested$`) and repeats (`Times$`) stay manual.
-QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen)
+/// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
+/// that reads nothing the effect context lacks (a target or a trigger's amounts).
+bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
+{
+    bool isInteger = false;
+    ability.param(key).trimmed().toInt(&isInteger);
+    if (isInteger || !svars) {
+        return false;
+    }
+    const CountExpr num = CountExpr::parseAmount(ability.param(key), *svars);
+    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
+           !num.usesTriggerAmount() && !num.usesTriggeredCard();
+}
+
+/// The caster's own effect with an `Amount$` that is a number or an amount worked out at resolve time (or none). What
+/// is manifested (`Defined$`, `Choices$`), remembering it (`RememberManifested$`) and repeats (`Times$`) stay manual.
+QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Amount", "DefinedPlayer"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You) or the controller of an earlier link's single target
     // (TargetedController; the chain check in script_support.cpp insists that target exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
@@ -26,7 +41,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
-    if (ability.has(QStringLiteral("Amount"))) {
+    if (ability.has(QStringLiteral("Amount")) && !isComputedAmount(ability, QStringLiteral("Amount"), svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
         const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
@@ -44,7 +59,10 @@ void registerManifestChecks(EffectRegistry &registry)
     for (const QString &api :
          {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate")}) {
         EffectCheck check;
-        check.check = checkAmountOnly;
+        check.check = [](const ScriptAbility &ability, bool playerChosen) {
+            return checkAmountOnly(ability, playerChosen, nullptr);
+        };
+        check.checkWithSvars = checkAmountOnly;
         check.changesBoard = true;
         registry.add(api, check);
     }

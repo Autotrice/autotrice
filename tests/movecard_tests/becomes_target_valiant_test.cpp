@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -401,6 +402,51 @@ TEST_F(ValiantTest, ANewObjectGetsItsOwnUse)
     EXPECT_EQ(offers(players[0]).size(), 2) << "the returned permanent is a new object";
     ASSERT_EQ(target(again), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 2);
+}
+
+TEST_F(ValiantTest, ADeclinedOfferStillUsesTheTurnUp)
+{
+    startGame();
+    Server_Card *mouse = place(players[0], "Test Valiant", ZoneNames::TABLE);
+    ASSERT_EQ(target(mouse), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(moveCmd(players[0], {offers(players[0])[0]}, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(mouse->getActivationCount(rules::TriggerSpec::activationKey(0), game->getTurnEpoch()), 1);
+
+    ASSERT_EQ(target(mouse), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the first targeting was the first time, declined or not";
+
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(target(mouse), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "first targeting of the next turn is offered again";
+}
+
+TEST_F(ValiantTest, ANewObjectGetsItsOwnUseAfterADecline)
+{
+    startGame();
+    Server_Card *mouse = place(players[0], "Test Valiant", ZoneNames::TABLE);
+    ASSERT_EQ(target(mouse), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {offers(players[0])[0]}, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {mouse}, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
+    Server_Card *again = place(players[0], "Test Valiant", ZoneNames::TABLE);
+    ASSERT_EQ(target(again), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the new object is targeted for the first time";
+}
+
+TEST_F(ValiantTest, AnOfferWithdrawnByTheServerGivesTheUseBack)
+{
+    startGame();
+    Server_Card *mouse = place(players[0], "Test Valiant", ZoneNames::TABLE);
+    ASSERT_EQ(target(mouse), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    effectsupport::withdrawOffers(game, {{players[0]->getPlayerId(), offers(players[0])[0]->getId()}}, ges);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(mouse->getActivationCount(rules::TriggerSpec::activationKey(0), game->getTurnEpoch()), 0)
+        << "an offer that never stood uses nothing up";
+    GameEventStorage ges2;
+    effectsupport::withdrawOffers(game, {{players[0]->getPlayerId(), 9999}}, ges2);
 }
 
 TEST_F(ValiantTest, OpponentsSpellDoesNotTriggerAndDoesNotUseItUp)
