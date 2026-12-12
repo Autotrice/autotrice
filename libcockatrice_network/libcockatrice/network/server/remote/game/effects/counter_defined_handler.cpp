@@ -234,10 +234,7 @@ public:
                 const int delta = entry.card->getCounter(counterId) - before;
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
-                    undoStep.kind = type.isEmpty() ? ResolveUndoStep::CardCounter : ResolveUndoStep::Handler;
-                    if (undoStep.kind == ResolveUndoStep::Handler) {
-                        undoStep.handler = QStringLiteral("CounterDefined");
-                    }
+                    undoStep.kind = ResolveUndoStep::CardCounter;
                     undoStep.playerId = entry.controller->getPlayerId();
                     undoStep.cardId = entry.card->getId();
                     undoStep.counterId = counterId;
@@ -753,38 +750,18 @@ public:
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
         if (!permanent) {
-            return step.delta != 0
-                       ? QStringLiteral("a permanent whose counters changed is no longer on the battlefield")
-                       : QStringLiteral("a monstrous permanent is no longer on the battlefield");
+            return QStringLiteral("a monstrous permanent is no longer on the battlefield");
         }
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
-        if (!permanent) {
-            return;
+        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+            permanent->setMonstrous(false);
         }
-        if (step.delta != 0) {
-            const int id = step.counterType.isEmpty() ? step.counterId : permanent->counterIdForType(step.counterType);
-            const int current = id >= 0 ? permanent->getCounter(id) : 0;
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(step.cardId);
-            if (step.counterType.isEmpty()) {
-                cmd.set_counter_id(step.counterId);
-            } else {
-                cmd.set_counter_type(step.counterType.toStdString());
-            }
-            cmd.set_counter_value(qMax(0, current - step.delta));
-            ResponseContainer rc(0);
-            p->cmdSetCardCounter(cmd, rc, ges);
-            return;
-        }
-        permanent->setMonstrous(false);
     }
 };
 
