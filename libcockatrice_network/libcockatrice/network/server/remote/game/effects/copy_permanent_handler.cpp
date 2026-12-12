@@ -802,7 +802,7 @@ public:
             (spec.duration != rules::CopySpec::Duration::Permanent &&
              !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
             spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() ||
-            (spec.api == rules::CopySpec::Api::Clone && spec.intoPlayTapped) ||
+            (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (!spec.definedName.isEmpty() &&
              (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||

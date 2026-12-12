@@ -12,6 +12,7 @@
 
 #include <QSet>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/attack_restrict.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
@@ -511,11 +512,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
     for (Server_Player *controller : livePlayers) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
+        for (const Server_Card *source : serverrules::permanentsOf(controller)) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
             if (face) {
                 holders.append({controller, source, face->statics, false});
@@ -532,6 +529,33 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
             const Server_Card *source = holder.source;
             const int controllerId = controller->getPlayerId();
             for (const rules::ScriptAbility &ability : holder.statics) {
+                if (ability.api == QLatin1String("AttackRestrict")) {
+                    // ATTACK-RESTRICT: attackers past the Nth (declaration order) that this static counts are excess.
+                    const rules::AttackRestrict cap = rules::AttackRestrict::parse(ability);
+                    if (!cap.isSupported()) {
+                        continue;
+                    }
+                    int counted = 0;
+                    for (const CombatAttack &attack : attacks) {
+                        const bool counts =
+                            cap.defender == rules::AttackRestrict::AnyDefender ||
+                            (cap.defender == rules::AttackRestrict::Controller &&
+                             attack.defenderPlayerId == controllerId && attack.defenderCardId == -1) ||
+                            (cap.defender == rules::AttackRestrict::SourcePermanent &&
+                             attack.defenderPlayerId == controllerId && attack.defenderCardId == source->getId());
+                        if (!counts || ++counted <= cap.max) {
+                            continue;
+                        }
+                        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+                        if (attacker) {
+                            ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                    QStringLiteral("%1 can't attack because of %2 (no more than %3 can attack)")
+                                        .arg(nameOf(attacker), nameOf(source))
+                                        .arg(cap.max));
+                        }
+                    }
+                    continue;
+                }
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
                 if (restriction.kind != rules::CombatRestriction::None && !restriction.isSupported()) {
                     if (holder.fromEffect) {

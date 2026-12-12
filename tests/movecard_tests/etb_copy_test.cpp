@@ -116,6 +116,20 @@ const char *kScripts[][2] = {
     {"tappedcopy", "Name:Test Tapped Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
                    "K:ETBReplacement:Copy:DBCopy:Optional\n"
                    "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True\n"},
+    {"gravecopy", "Name:Test Grave Copy\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                  "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                  "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | ChoiceZone$ Graveyard\n"},
+    {"graveown", "Name:Test Grave Own\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                 "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                 "SVar:DBCopy:DB$ Clone | Choices$ Creature.YouOwn | ChoiceZone$ Graveyard\n"},
+    {"graveopp", "Name:Test Grave Opp\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                 "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                 "SVar:DBCopy:DB$ Clone | Choices$ Creature.OppOwn | ChoiceZone$ Graveyard\n"},
+    {"graveperm", "Name:Test Grave Perm\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                  "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                  "SVar:DBCopy:DB$ Clone | Choices$ Permanent | ChoiceZone$ Graveyard\n"},
+    {"instant", "Name:Test Instant\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"sorcery", "Name:Test Sorcery\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"tapwatcher", "Name:Test Tap Watcher\nManaCost:2\nTypes:Artifact\n"
                    "T:Mode$ Taps | ValidCard$ Creature | Execute$ TrigDraw\n"
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
@@ -130,8 +144,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy",
-                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Tap Watcher",
-                             "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy"}) {
+                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Grave Copy",
+                             "Test Grave Own", "Test Grave Opp", "Test Grave Perm", "Test Instant", "Test Sorcery",
+                             "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -429,6 +444,87 @@ TEST_F(EtbCopyTest, EntersAsACopyTakesTheCopiedPTAndUndoesAsOneUnit)
     ASSERT_EQ(send(players[1], undo), Response::RespOk);
     EXPECT_TRUE(clone->getCopyOf().isEmpty());
     EXPECT_FALSE(game->hasResolveHistory()); // one record, one undo
+}
+
+TEST_F(EtbCopyTest, ChoiceZoneGraveyardCopiesACardInAGraveyardNotTheBattlefield)
+{
+    Server_Card *onTable = put(players[0], "Test Legend Bear");
+    ASSERT_NE(onTable, nullptr);
+    Server_Card *dead = put(players[0], "Test Bear");
+    ASSERT_NE(dead, nullptr);
+    ASSERT_NE(move(players[0], dead, ZoneNames::GRAVE), nullptr);
+    Server_Card *clone = put(players[1], "Test Grave Copy");
+    ASSERT_NE(clone, nullptr);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 1); // the graveyard card only
+    EXPECT_EQ(pending->spec.options[0].label, QString("Test Bear"));
+    EXPECT_EQ(pending->spec.options[0].zoneName, QString(ZoneNames::GRAVE));
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    EXPECT_EQ(clone->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(clone->getPT(), QString("2/2"));
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1); // the original stays in the graveyard
+
+    EXPECT_TRUE(game->hasResolveHistory());
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    EXPECT_TRUE(clone->getCopyOf().isEmpty());
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(EtbCopyTest, ChoiceZoneGraveyardOwnershipFiltersFaceDownPermanentAndDecline)
+{
+    Server_Card *ownDead = put(players[1], "Test Bear");
+    ASSERT_NE(move(players[1], ownDead, ZoneNames::GRAVE), nullptr);
+    Server_Card *oppDead = put(players[0], "Test Legend Bear");
+    ASSERT_NE(move(players[0], oppDead, ZoneNames::GRAVE), nullptr);
+    Server_Card *facedownDead = put(players[0], "Test Bear");
+    ASSERT_NE(move(players[0], facedownDead, ZoneNames::GRAVE), nullptr);
+    facedownDead->setFaceDown(true);
+    Server_Card *deadInstant = put(players[0], "Test Instant");
+    ASSERT_NE(move(players[0], deadInstant, ZoneNames::GRAVE), nullptr);
+    Server_Card *deadSorcery = put(players[0], "Test Sorcery");
+    ASSERT_NE(move(players[0], deadSorcery, ZoneNames::GRAVE), nullptr);
+
+    // Permanent ignores Instant, Sorcery, and face-down cards in graveyards.
+    Server_Card *permClone = put(players[1], "Test Grave Perm");
+    ASSERT_NE(permClone, nullptr);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    for (const PromptOption &opt : pending->spec.options) {
+        EXPECT_NE(opt.label, QString("Test Instant"));
+        EXPECT_NE(opt.label, QString("Test Sorcery"));
+    }
+    ASSERT_EQ(answer(players[1], {}), Response::RespOk);
+
+    // Remove the declined Test Grave Perm from players[1]'s graveyard so YouOwn sees only Test Bear.
+    for (Server_Card *graveCard : zone(players[1], ZoneNames::GRAVE)->getCards()) {
+        if (graveCard->getName() == QLatin1String("Test Grave Perm")) {
+            ASSERT_NE(move(players[1], graveCard, ZoneNames::EXILE), nullptr);
+            break;
+        }
+    }
+    Server_Card *ownClone = put(players[1], "Test Grave Own");
+    ASSERT_NE(ownClone, nullptr);
+    pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 1);
+    EXPECT_EQ(pending->spec.options[0].label, QString("Test Bear"));
+    ASSERT_EQ(answer(players[1], {}), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Grave Own"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Grave Own"), 1);
+
+    // OppOwn matches opponent's face-up creature, ignoring face-down graveyard cards.
+    Server_Card *oppClone = put(players[1], "Test Grave Opp");
+    ASSERT_NE(oppClone, nullptr);
+    pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 1);
+    EXPECT_EQ(pending->spec.options[0].label, QString("Test Legend Bear"));
+    ASSERT_EQ(answer(players[1], {}), Response::RespOk);
 }
 
 TEST_F(EtbCopyTest, DecliningLeavesThePrintedCardAndItDiesAsZeroZero)

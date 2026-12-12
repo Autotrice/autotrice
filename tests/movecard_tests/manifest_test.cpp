@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -97,6 +98,18 @@ const char *kScripts[][2] = {
      "Name:Test Herald\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
      "TriggerDescription$ When CARDNAME enters, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"exilemanifest",
+     "Name:Test Exile Manifest\nManaCost:2 W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBMan\n"
+     "SVar:DBMan:DB$ Manifest | DefinedPlayer$ TargetedController\n"},
+    {"exiledread",
+     "Name:Test Exile Dread\nManaCost:2 U\nTypes:Instant\n"
+     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBDread\n"
+     "SVar:DBDread:DB$ ManifestDread | DefinedPlayer$ TargetedController\n"},
+    {"playertgt",
+     "Name:Test Player Tgt Manifest\nManaCost:2 U\nTypes:Sorcery\n"
+     "A:SP$ Pump | ValidTgts$ Player | SubAbility$ DBMan\n"
+     "SVar:DBMan:DB$ Manifest | DefinedPlayer$ TargetedController\n"},
 };
 
 std::string makeDeck()
@@ -108,6 +121,10 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Herald", "main");
     }
+    deck.addCard("Test Exile Manifest", "main");
+    deck.addCard("Test Exile Manifest", "main");
+    deck.addCard("Test Exile Dread", "main");
+    deck.addCard("Test Player Tgt Manifest", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -205,11 +222,16 @@ Oracle:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -254,6 +276,22 @@ Oracle:
             }
         }
         return {};
+    }
+
+    static void pointArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard)
+    {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(caster->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(targetPlayer->getPlayerId());
+        if (targetCard) {
+            arrow.set_target_zone(ZoneNames::TABLE);
+            arrow.set_target_card_id(targetCard->getId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(caster->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -402,6 +440,109 @@ TEST_F(ManifestTest, IncubateMakesAnIncubatorWithCountersAndUndoes)
     EXPECT_EQ(plus(made[0]), 3);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::TABLE), 0);
+}
+
+TEST_F(ManifestTest, TargetedControllerManifestsForTargetsControllerAndUndoes)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Herald", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Exile Manifest", ZoneNames::STACK);
+    pointArrow(players[0], spell, players[1], target);
+    const int p0DeckBefore = sizeOf(players[0], ZoneNames::DECK);
+    const int p1DeckBefore = sizeOf(players[1], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    ASSERT_EQ(faceDownOf(players[1]).size(), 1);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), p0DeckBefore);
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::DECK), p1DeckBefore - 1);
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::EXILE), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[1]).isEmpty());
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::DECK), p1DeckBefore);
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::EXILE), 0);
+}
+
+TEST_F(ManifestTest, TargetedControllerManifestDreadAsksControllerAndHidesFromCaster)
+{
+    startGame();
+    Server_Card *target = put(players[1], "Test Herald", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Exile Dread", ZoneNames::STACK);
+    pointArrow(players[0], spell, players[1], target);
+    const int p1DeckBefore = sizeOf(players[1], ZoneNames::DECK);
+    const int p1GraveBefore = sizeOf(players[1], ZoneNames::GRAVE);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId());
+    const Event_PromptRequest req = requestOf(ges, false);
+    ASSERT_EQ(req.prompt().options_size(), 2);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // caster does not see opponent's library cards
+
+    // Caster cannot answer an opponent's prompt.
+    GameEventStorage wrong;
+    EXPECT_NE(answer(players[0], req.prompt().prompt_id(), {0}, wrong), Response::RespOk);
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], req.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(faceDownOf(players[1]).size(), 1);
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::DECK), p1DeckBefore - 2);
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::GRAVE), p1GraveBefore + 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[1]).isEmpty());
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::DECK), p1DeckBefore);
+    EXPECT_EQ(sizeOf(players[1], ZoneNames::GRAVE), p1GraveBefore);
+}
+
+TEST_F(ManifestTest, TargetedControllerEdgeCasesRefuseOrNoOpCleanly)
+{
+    startGame();
+    // Multi-target refuses cleanly.
+    Server_Card *t1 = put(players[1], "Test Herald", ZoneNames::TABLE);
+    Server_Card *t2 = put(players[1], "Test Herald", ZoneNames::TABLE);
+    Server_Card *spellMulti = put(players[0], "Test Exile Manifest", ZoneNames::STACK);
+    pointArrow(players[0], spellMulti, players[1], t1);
+    pointArrow(players[0], spellMulti, players[1], t2);
+    {
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spellMulti, ges), Response::RespOk);
+        EXPECT_TRUE(faceDownOf(players[1]).isEmpty());
+        EXPECT_EQ(sizeOf(players[1], ZoneNames::EXILE), 0);
+    }
+
+    // Player target refuses cleanly (no single permanent target -> no TargetedController).
+    Server_Card *spellPlayer = put(players[0], "Test Player Tgt Manifest", ZoneNames::STACK);
+    pointArrow(players[0], spellPlayer, players[1], nullptr);
+    {
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spellPlayer, ges), Response::RespOk);
+        EXPECT_TRUE(faceDownOf(players[1]).isEmpty());
+    }
+
+    // Empty library for TargetedController is a clean no-op after moving target to exile.
+    Server_CardZone *p2Deck = players[2]->getZones().value(ZoneNames::DECK);
+    Server_Card *p2Target = put(players[2], "Test Herald", ZoneNames::TABLE);
+    while (!p2Deck->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage g;
+        ASSERT_EQ(players[2]->moveCard(g, p2Deck, {&move}, players[2]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    Server_Card *spellEmpty = put(players[0], "Test Exile Manifest", ZoneNames::STACK);
+    pointArrow(players[0], spellEmpty, players[2], p2Target);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spellEmpty, ges), Response::RespOk);
+        EXPECT_EQ(sizeOf(players[2], ZoneNames::EXILE), 1);
+        EXPECT_TRUE(faceDownOf(players[2]).isEmpty());
+    }
 }
 
 } // namespace
