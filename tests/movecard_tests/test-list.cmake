@@ -33,6 +33,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  becomes_target_valiant_test
   behold_exile_test
   blessing_gates_server_test
   blocking_selector_test

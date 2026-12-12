@@ -628,3 +628,17 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
     EXPECT_FALSE(
         specOf("Mode$ CounterAddedOnce | ValidCard$ Card | ValidSource$ Card | Execute$ X").unsupported.isEmpty());
 }
+
+TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManual)
+{
+    const TriggerSpec valiant = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ SpellAbility.YouCtrl | "
+                                       "TriggerZones$ Battlefield | Valiant$ True | Execute$ X");
+    EXPECT_EQ(valiant.event, TriggerSpec::Event::BecomesTarget);
+    EXPECT_TRUE(valiant.unsupported.isEmpty()) << valiant.unsupported.join(",").toStdString();
+    EXPECT_EQ(valiant.activationLimit, 1);
+    const TriggerSpec odd = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | Valiant$ False | Execute$ X");
+    EXPECT_TRUE(odd.unsupported.contains("trigger-param:BecomesTarget.Valiant"));
+    EXPECT_EQ(odd.activationLimit, 0);
+    const TriggerSpec first = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | Execute$ X");
+    EXPECT_TRUE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime"));
+}
