@@ -238,8 +238,7 @@ protected:
     move(Server_Player *from, const char *fromZone, Server_Card *card, Server_Player *to, const char *toZone)
     {
         CardToMove item;
-        const bool byPosition = qstrcmp(fromZone, ZoneNames::HAND) == 0; // hidden zones address a card by position
-        item.set_card_id(byPosition ? int(zone(from, fromZone)->getCards().indexOf(card)) : card->getId());
+        item.set_card_id(card->getId());
         GameEventStorage ges;
         ASSERT_EQ(from->moveCard(ges, zone(from, fromZone), {&item}, zone(to, toZone), 0, 0), Response::RespOk);
         ASSERT_TRUE(zone(to, toZone)->getCards().contains(card));
