@@ -288,6 +288,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
   reveal_look_test
@@ -336,6 +337,7 @@ set(MOVECARD_STANDARD_TESTS
   token_attached_test
   token_attacking_test
   token_etb_test
+  token_order_test
   token_pump_test
   token_row_test
   trigger_attacker_dig_test
