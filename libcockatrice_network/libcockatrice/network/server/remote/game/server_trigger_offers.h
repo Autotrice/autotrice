@@ -57,6 +57,7 @@ struct TriggerEvent
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     bool spellTargetEvent = false;            ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
     SpellTargetRecord target;                 ///< SpellCast target events: the target just chosen
+    bool spellOnlyTarget = false;             ///< SpellCast target events: the spell can have no target but `target`
     QList<SpellTargetRecord> priorTargets;    ///< SpellCast target events: the spell's earlier targets
     int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one

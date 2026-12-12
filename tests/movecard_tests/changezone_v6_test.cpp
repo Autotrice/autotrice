@@ -310,10 +310,11 @@ TEST_F(ChangeZoneV6Test, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ "
                                               "Creature | TargetsWithDefinedController$ TriggeredCardController")),
         QStringList{});
-    EXPECT_FALSE(
+    // ParentTarget: the chain's check needs an earlier targeted link (checkChain).
+    EXPECT_EQ(
         checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ "
-                                              "Card | TargetsWithDefinedController$ ParentTarget"))
-            .isEmpty());
+                                              "Card | TargetsWithDefinedController$ ParentTarget")),
+        QStringList{});
     // A form the server does not read stays manual.
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "

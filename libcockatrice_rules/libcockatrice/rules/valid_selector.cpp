@@ -43,7 +43,7 @@ const QSet<QString> &nonCreatureWords()
         "Trap",      "Adventure", "Lesson",    "Siege",    "Class",    "Case",      "Room",      "Background",
         "Attraction", "Powerstone", "Incubator", "Map",    "Junk",     "Shard",     "Role",      "Desert",
         "Gate",      "Lair",      "Locus",     "Mine",     "Tower",    "Cave",      "Sphere",    "Town",
-        "Rune",      "Spell",     "Cartouche"};
+        "Rune",      "Spell",     "Cartouche", "Spacecraft"};
     return words;
 }
 
@@ -92,6 +92,28 @@ Match hasPermanentType(const CardFacts &card)
     return result;
 }
 
+/// Outlaw (Assassin, Mercenary, Pirate, Rogue or Warlock) as a property.
+Match outlawMatch(const CardFacts &card)
+{
+    Match m = Match::No;
+    for (const char *word : {"Assassin", "Mercenary", "Pirate", "Rogue", "Warlock"}) {
+        const Match t = hasType(card, QLatin1String(word));
+        if (t == Match::Yes) {
+            return Match::Yes;
+        }
+        if (t == Match::Unknown) {
+            m = Match::Unknown;
+        }
+    }
+    return m;
+}
+
+/// `Permanent` as a property: like the base word, any card on the battlefield, else one with a permanent type.
+Match permanentPropMatch(const CardFacts &card)
+{
+    return (!card.onStackZone && !card.offBattlefield) ? Match::Yes : hasPermanentType(card);
+}
+
 /// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
 /// anything the server doesn't know (Token, Colorless, subtypes) stay unsupported; Historic is a property of its own.
 const QSet<QString> &typeProps()
@@ -120,7 +142,14 @@ const QSet<QString> &subtypeProps()
         "Unicorn", "Ajani", "Chandra", "Garruk", "Gideon", "Jace", "Karn", "Liliana", "Nissa", "Sorin", "Teferi",
         "Ugin", "Vraska", "Elspeth", "Nahiri", "Kaya", "Narset", "Ral", "Saheeli", "Sarkhan", "Tezzeret", "Domri",
         "Kiora", "Huatli", "Koth", "Nixilis", "Tamiyo", "Venser", "Vivien", "Xenagos", "Daretti", "Dovin", "Freyalise",
-        "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel", "Ashiok"};
+        "Oko", "Samut", "Tibalt", "Wrenn", "Basri", "Lukka", "Davriel", "Ashiok",
+        // Tribal filters on creature subtypes (and a few non-creature ones, which a changeling is not).
+        "Mercenary", "Rebel", "Ally", "Assembly-Worker", "Hero", "Gate", "Zubera", "Chimera", "Samurai", "Kithkin",
+        "Ninja", "Myr", "Fungus", "Kavu", "Aurochs", "Barbarian", "Nightmare", "Citizen", "Klingon", "Arcane", "Borg",
+        "Gorgon", "Lhurgoyf", "Pegasus", "Kor", "Minion", "Spawn", "Cave", "Survivor", "Elder", "Otter", "Rabbit",
+        "Mount", "Satyr", "Mutant", "Gamma", "Ape", "Monkey", "Spacecraft", "Berserker", "Mouse", "Wraith", "Centaur",
+        "Detective", "Scarecrow", "Nightstalker", "Villain", "Thrull", "Town", "Halfling", "God", "Avatar",
+        "Salamander", "Pilot", "Spider", "Fox"};
     return words;
 }
 
@@ -352,6 +381,10 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "TargetedPlayerCtrl",
                                         "hasABasicLandType",
                                         "Historic",
+                                        "Outlaw",
+                                        "nonOutlaw",
+                                        "Permanent",
+                                        "nonPermanent",
                                         "ControlledBy TriggeredTarget",
                                         "ControlledBy TriggeredDefendingPlayer",
                                         "ControlledBy TriggeredPlayer",
@@ -552,6 +585,14 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                     m = Match::Unknown;
                 }
             }
+        } else if (prop == QLatin1String("Outlaw")) {
+            m = outlawMatch(card);
+        } else if (prop == QLatin1String("nonOutlaw")) {
+            m = notType(outlawMatch(card));
+        } else if (prop == QLatin1String("Permanent")) {
+            m = permanentPropMatch(card);
+        } else if (prop == QLatin1String("nonPermanent")) {
+            m = notType(permanentPropMatch(card));
         } else if (prop == QLatin1String("hasABasicLandType")) {
             // Has at least one basic land type (Plains, Island, Swamp, Mountain or Forest), whatever its card types.
             m = Match::No;
