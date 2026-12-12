@@ -55,6 +55,7 @@ struct CountExpr::Node
         TimesKicked,
         ManaSpentColors,
         ManaSpentTotal,
+        TriggeredSpellManaSpent, ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         PromisedGift,
         Kicked,
         Adamant, ///< Count$Adamant.<Color>.A.B: `number` is the colour's index in `manaSpent`
@@ -160,8 +161,9 @@ struct CountExpr::Node
     /// `CardToughness`, `CardManaCost`, or `Valid` with `selector`).
     QString listName;
     QString listProp;
-    bool triggeredSpell =
-        false; ///< ListProp over TriggeredCard written `TriggeredSpellAbility$`: only a SpellCast trigger has it
+    /// ListProp over TriggeredCard written `TriggeredSpellAbility$`, or TriggeredSpellManaSpent: only a SpellCast
+    /// trigger has it.
+    bool triggeredSpell = false;
     /// Cards: `$GreatestCardPower`, `$GreatestCardToughness`, `$GreatestCardManaCost`: the largest value instead of the
     /// count.
     QString greatest;
@@ -1357,6 +1359,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = n;
             }
             break;
+        case Node::TriggeredSpellManaSpent:
+            if (board.triggeredSpellManaSpent) {
+                value = *board.triggeredSpellManaSpent;
+            }
+            break;
         case Node::Kicked:
             if (board.timesKicked) {
                 value = branch(node, *board.timesKicked > 0, board);
@@ -1675,6 +1682,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
                 reasons.append(sub);
                 return nullptr;
             }
+            return node;
+        }
+        if (prop == QLatin1String("CastTotalManaSpent")) {
+            // The total mana spent to cast the spell that set a SpellCast trigger off; unknown for a manual cast.
+            node->kind = Node::TriggeredSpellManaSpent;
+            node->triggeredSpell = true;
             return node;
         }
         if (!known.contains(prop)) {
@@ -2841,7 +2854,7 @@ bool nodeUsesTriggeredAttacker(const Node &root)
 }
 bool nodeUsesTriggeredSpell(const Node &root)
 {
-    return anyNode(root, [](const Node &node) { return node.kind == Node::ListProp && node.triggeredSpell; });
+    return anyNode(root, [](const Node &node) { return node.triggeredSpell; });
 }
 bool nodeUsesSacrificedThisTurn(const Node &root)
 {
