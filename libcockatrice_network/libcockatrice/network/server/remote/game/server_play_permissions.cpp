@@ -18,6 +18,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -400,12 +401,21 @@ bool castFreeThroughStatic(Server_Game *game,
                            int casterId,
                            const Server_Card *spell)
 {
+    return castPriceThroughStatic(game, library, casterId, spell).free;
+}
+
+CastPrice castPriceThroughStatic(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int casterId,
+                                 const Server_Card *spell)
+{
+    CastPrice price;
     if (!game->getAutomateCardEffects() || !spell) {
-        return false;
+        return price;
     }
     const QString from = spell->getCastFromZone();
     if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
-        return false;
+        return price;
     }
     const QList<Server_Player *> players = livePlayers(game);
     Server_Player *host = nullptr;
@@ -415,12 +425,12 @@ bool castFreeThroughStatic(Server_Game *game,
         }
     }
     if (!host) {
-        return false;
+        return price;
     }
     if (from == ZoneNames::DECK) {
         const Server_CardZone *fromDeck = host->getZones().value(ZoneNames::DECK, nullptr);
         if (!fromDeck || !fromDeck->getAlwaysRevealTopCard()) {
-            return false;
+            return price;
         }
     }
     for (const QString &hostZoneName :
@@ -446,7 +456,8 @@ bool castFreeThroughStatic(Server_Game *game,
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
-                if (!spec.isSupported() || !spec.withoutManaCost || spec.costOnly || spec.limit > 0 ||
+                if (!spec.isSupported() || (!spec.withoutManaCost && spec.altCost.isEmpty()) || spec.costOnly ||
+                    spec.limit > 0 ||
                     !hostZoneMatches(spec.effectZone, hostZoneName) || zoneNameFor(spec.zone) != from) {
                     continue;
                 }
@@ -469,12 +480,19 @@ bool castFreeThroughStatic(Server_Game *game,
                 facts.youOwn = true;
                 facts.offBattlefield = true;
                 if (spec.affected.matches(facts) == rules::Match::Yes) {
-                    return true;
+                    if (spec.withoutManaCost) {
+                        price.free = true;
+                        return price; // free beats any alternative price
+                    }
+                    const rules::ManaCost alt = rules::ManaCost::parse(spec.altCost);
+                    if (price.altMana.isEmpty() && alt.valid && !alt.noCost && !alt.isEmpty() && alt.xCount() == 0) {
+                        price.altMana = spec.altCost; // plain mana only: anything else is paid by hand
+                    }
                 }
             }
         }
     }
-    return false;
+    return price;
 }
 
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props)

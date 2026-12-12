@@ -2573,9 +2573,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
                 // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
                 // waived (CR 118.9); non-mana costs and cost increases (commander tax, RaiseCost statics) still apply.
-                const bool freeThroughStatic =
-                    !request.altCost &&
-                    serverrules::castFreeThroughStatic(game, *library, player->getPlayerId(), spell);
+                const serverrules::CastPrice staticPrice =
+                    request.altCost ? serverrules::CastPrice{}
+                                    : serverrules::castPriceThroughStatic(game, *library, player->getPlayerId(), spell);
+                const bool freeThroughStatic = staticPrice.free;
+                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still apply.
+                if (!freeThroughStatic && !staticPrice.altMana.isEmpty()) {
+                    cost.mana = rules::ManaCost::parse(staticPrice.altMana);
+                    cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
+                    result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(staticPrice.altMana);
+                }
                 if (freeThroughStatic) {
                     cost.mana = rules::ManaCost{};
                     cost.empty = cost.parts.isEmpty() && !cost.tap && !cost.untap;
