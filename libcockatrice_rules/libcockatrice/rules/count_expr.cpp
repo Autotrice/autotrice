@@ -1546,7 +1546,8 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
             }
         }
     }
-    node.selector = ValidSelector::parse(arg);
+    // Count$Valid reads a board the server fills the combat references of and refuses an Unknown answer.
+    node.selector = ValidSelector::parse(arg, false, false, true);
     for (const QString &part : node.selector.unsupported) {
         reasons.append(QStringLiteral("valid:") + part);
         ok = false;

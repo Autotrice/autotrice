@@ -229,6 +229,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
+                if (ctx.game) {
+                    serverrules::fillCombatRelations(facts, card, source,
+                                                     ctx.spell && ctx.spell->isOfferedTrigger()
+                                                         ? ctx.spell->getOfferedEvent().attackerPtr()
+                                                         : nullptr,
+                                                     ctx.game->getCombat());
+                }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());
             }

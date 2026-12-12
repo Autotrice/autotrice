@@ -13,6 +13,7 @@
 #include <memory>
 
 class GameEventStorage;
+class CombatState;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -110,6 +111,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool isSource = false,
                          bool sourceAttachedTo = false,
                          const Server_Card *source = nullptr);
+
+/// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
+/// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
+/// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
+/// and the blocks are settled. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
+void fillCombatRelations(rules::CardFacts &facts,
+                         const Server_Card *card,
+                         const Server_Card *source,
+                         const Server_Card *triggerAttacker,
+                         const CombatState &combat);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.
