@@ -381,6 +381,8 @@ protected:
     }
 };
 
+} // namespace
+
 TEST_F(CyclingTest, GrantedCyclingIsUsedWhileTheSourceIsOnTheBattlefield)
 {
     startGame();
