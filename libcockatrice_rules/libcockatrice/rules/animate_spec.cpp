@@ -424,6 +424,16 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(spec, QStringLiteral("duration:") + value);
             }
+        } else if (key == QLatin1String("AtEOT")) {
+            if (value == QLatin1String("Sacrifice")) {
+                spec.atEot = TokenEffect::EndStep::Sacrifice;
+            } else if (value == QLatin1String("Exile")) {
+                spec.atEot = TokenEffect::EndStep::Exile;
+            } else if (value == QLatin1String("Destroy")) {
+                spec.atEot = TokenEffect::EndStep::Destroy;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key); // Hand, YourExile, ...
+            }
         } else if (key == QLatin1String("RemoveKeywords")) {
             // PUMP-TAIL: only the keywords the server reads through its combat keyword list can be taken away.
             static const QSet<QString> combatKeywords = {
@@ -441,6 +451,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             // Conditions, RemoveAllAbilities$, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
             refuse(spec, QStringLiteral("param:") + key);
         }
+    }
+
+    if (spec.atEot != TokenEffect::EndStep::None && (spec.duration != Permanent || isAnimateAll)) {
+        refuse(spec, QStringLiteral("param:AtEOT")); // only an animation that lasts, on named permanents
     }
 
     if (isAnimateAll) {
