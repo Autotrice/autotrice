@@ -985,6 +985,21 @@ public:
     {
         return false;
     }
+    /** @brief Names of the accounts registered to an e-mail address that aren't activated yet. */
+    virtual QStringList getInactiveUserNamesByEmail(const QString & /* email */)
+    {
+        return {};
+    }
+    /** @brief The stored name of a user that exists and isn't activated, otherwise an empty string. */
+    virtual QString getInactiveUserName(const QString & /* user */)
+    {
+        return {};
+    }
+    /** @brief Gives an inactive account a fresh activation token and queues the e-mail carrying it. */
+    virtual bool reissueActivation(const QString & /* userName */)
+    {
+        return false;
+    }
     virtual void updateUsersClientID(const QString & /* userName */, const QString & /* userClientID */)
     {
     }

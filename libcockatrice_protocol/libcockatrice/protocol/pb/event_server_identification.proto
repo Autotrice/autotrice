@@ -22,4 +22,7 @@ message Event_ServerIdentification {
     // True when the server loaded Forge card scripts (game/forge_cardsfolder), so games can
     // enable automated card effects. Absent on older servers; clients treat absent as unknown.
     optional bool supports_card_effect_automation = 6;
+    // True when the server requires e-mail activation and accepts Command_ResendActivation before login,
+    // so clients can offer "send the activation e-mail again".
+    optional bool supports_resend_activation = 7;
 }

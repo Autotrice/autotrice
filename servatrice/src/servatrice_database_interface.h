@@ -331,6 +331,9 @@ public:
     bool userTokenMatches(const QString &userName, const QString &token) override;
     bool userEmailMatches(const QString &userName, const QString &email) override;
     bool updateUserToken(const QString &token, const QString &user);
+    QStringList getInactiveUserNamesByEmail(const QString &email) override;
+    QString getInactiveUserName(const QString &user) override;
+    bool reissueActivation(const QString &userName) override;
     bool validateTableColumnStringData(const QString &table,
                                        const QString &column,
                                        const QString &_user,
