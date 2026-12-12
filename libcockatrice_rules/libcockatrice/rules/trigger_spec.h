@@ -172,7 +172,7 @@ struct TriggerSpec
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
     bool hasTargetsValid = false;
-    /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): only the spell's first target is judged.
+    /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other target.
     bool singleTarget = false;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it

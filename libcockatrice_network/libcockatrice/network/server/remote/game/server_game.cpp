@@ -1208,6 +1208,11 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     if (!record(target, event.target)) {
         return;
     }
+    // Nothing says when a caster is done choosing, so "only target" is known just for a spell that can take one at most.
+    if (priorTargets.isEmpty()) {
+        const serverrules::FaceChoice choice = serverrules::chooseFace(*library, spell);
+        event.spellOnlyTarget = choice && rules::spellTakesOneTarget(choice.script->faces[choice.face]);
+    }
     for (Server_ArrowTarget *prior : priorTargets) {
         SpellTargetRecord earlier;
         if (record(prior, earlier)) {

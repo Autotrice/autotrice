@@ -28,7 +28,7 @@ TEST(TriggerSpellCastSingleTarget, WithoutTargetsValidOrNotTrueStaysManual)
               (QStringList{"trigger-param:SpellCast.IsSingleTarget"}));
 }
 
-TEST(TriggerSpellCastSingleTarget, OnlyFirstTargetMatches)
+TEST(TriggerSpellCastSingleTarget, MatchesOnlyWhenNoOtherTargetIsPossible)
 {
     const TriggerSpec s = specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Player | IsSingleTarget$ True | Execute$ X");
     TriggerModeRegistry &reg = TriggerModeRegistry::instance();
@@ -47,7 +47,23 @@ TEST(TriggerSpellCastSingleTarget, OnlyFirstTargetMatches)
     ctx.spell.colorsKnown = true;
     ctx.spellTargetEvent = true;
     ctx.spellTarget.isPlayer = true;
+    EXPECT_FALSE(rule->matches(s, ctx)) << "the spell may still take another target";
+    ctx.spellOnlyTarget = true;
     EXPECT_TRUE(rule->matches(s, ctx));
-    ctx.priorTargets.append(SpellTargetFacts{});
-    EXPECT_FALSE(rule->matches(s, ctx));
+}
+
+TEST(TriggerSpellCastSingleTarget, SpellTakesOneTarget)
+{
+    const auto one = [](const char *lines) {
+        return spellTakesOneTarget(CardScript::parse(QStringLiteral("Name:T\nTypes:Instant\n") + lines).faces.value(0));
+    };
+    EXPECT_TRUE(one("A:SP$ Destroy | ValidTgts$ Creature\n"));
+    EXPECT_TRUE(one("A:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | SubAbility$ D\nSVar:D:DB$ Draw\n"));
+    EXPECT_FALSE(one("A:SP$ Draw | NumCards$ 1\n"));
+    EXPECT_FALSE(one("A:SP$ Destroy | ValidTgts$ Creature | TargetMax$ 2\n"));
+    EXPECT_FALSE(one("A:SP$ Destroy | ValidTgts$ Creature | TargetMax$ X\nSVar:X:Count$xPaid\n"));
+    EXPECT_FALSE(one("A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ D\nSVar:D:DB$ Tap | ValidTgts$ Land\n"));
+    EXPECT_FALSE(one("A:SP$ Charm | Choices$ D,E\nSVar:D:DB$ Tap | ValidTgts$ Land\nSVar:E:DB$ Draw\n"));
+    EXPECT_TRUE(spellTakesOneTarget(
+        CardScript::parse("Name:T\nTypes:Enchantment Aura\nK:Enchant:Creature\n").faces.value(0)));
 }
