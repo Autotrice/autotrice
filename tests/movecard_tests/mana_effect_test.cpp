@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -416,13 +417,57 @@ TEST_F(ManaEffectTest, RestrictedManaIsAddedWithANotice)
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
             const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
-            noticed = noticed || (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
-                                  notice.card_name() == "Test Rimebound");
+            const bool ours = notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
+                              notice.card_name() == "Test Rimebound";
+            noticed = noticed || ours;
+            if (ours) {
+                EXPECT_EQ(notice.reason(), "the mana was added; spend it only on spells with mana value 4 or more "
+                                           "(the server does not check this yet)");
+            }
         }
     }
     EXPECT_TRUE(noticed) << "the restriction is not tracked, so the players are told";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+namespace
+{
+void collectGap(void *context, const QString &code, const QString &detail)
+{
+    static_cast<QStringList *>(context)->append(code + QLatin1Char('|') + detail);
+}
+} // namespace
+
+// A face-down spell has no readable script, so it stays manual; the refusal must not show its restriction either.
+TEST_F(ManaEffectTest, FaceDownSpellIsRefusedAndShowsNoRestrictionText)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Rimebound", ZoneNames::STACK);
+    spell->setFaceDown(true);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    QStringList gaps;
+    {
+        rules::GapHandlerScope scope(&collectGap, &gaps);
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespContextError);
+    }
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    for (const GameEventStorageItem *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+            EXPECT_EQ(notice.card_name().find("Rimebound"), std::string::npos) << notice.card_name();
+            for (const char *secret : {"Rimebound", "mana value", "Spell.", "cmc"}) {
+                EXPECT_EQ(notice.reason().find(secret), std::string::npos) << notice.reason();
+            }
+        }
+    }
+    for (const QString &gap : gaps) {
+        EXPECT_FALSE(gap.contains(QStringLiteral("cmc"))) << gap.toStdString();
+    }
 }
 
 TEST_F(ManaEffectTest, UnrestrictedManaPostsNoRestrictionNotice)

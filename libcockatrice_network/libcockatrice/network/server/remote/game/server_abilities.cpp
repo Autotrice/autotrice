@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cast_restrictions.h"
+#include "server_combat.h"
 #include "server_granted_abilities.h"
 #include "server_gap_recorder.h"
 #include "server_game.h"
@@ -58,6 +59,27 @@ AbilityActivation refused(AbilityActivation result, const QString &reason, bool 
     result.reason = reason;
     result.unsupported = unsupported;
     return result;
+}
+
+/// The attacks on record this turn. An attacker that was undeclared leaves an empty set behind.
+bool anyAttackThisTurn(const Server_Game *game)
+{
+    const auto history = game->getTurnHistory();
+    if (history) {
+        for (const QSet<int> &attacked : history->attackedPlayersBySource) {
+            if (!attacked.isEmpty()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool attackedThisTurn(const Server_Game *game, const Server_Card *card)
+{
+    const auto history = game->getTurnHistory();
+    return history &&
+           !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges())).isEmpty();
 }
 } // namespace
 
@@ -331,6 +353,39 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // POWER-UP: once per object, like Exhaust; play by hand still works.
         return refused(result, QStringLiteral("%1 already used that power-up ability").arg(source->getName()), false);
     }
+    if (restriction.oncePerGame && source->isExhausted(exhaustKey)) {
+        // ONCE-PER-GAME: "Activate only once" is once per object, like Exhaust; play by hand still works.
+        return refused(result, QStringLiteral("%1 can only activate this ability once").arg(source->getName()), false);
+    }
+    if (restriction.boast) {
+        // BOAST (CR 702.142): only if the creature attacked this turn, and once each turn.
+        if (!attackedThisTurn(player->getGame(), source)) {
+            return refused(result, QStringLiteral("%1 can only boast if it attacked this turn").arg(source->getName()),
+                           false);
+        }
+        if (source->getActivationCount(abilityIndex, epoch) >= 1) {
+            return refused(result, QStringLiteral("%1 already boasted this turn").arg(source->getName()), false);
+        }
+    }
+    bool combatNumberUnsure = false;
+    if (!restriction.phases.isEmpty()) {
+        // ACTIVATION-PHASES: the named phases, on any player's turn.
+        const int phase = player->getGame()->getActivePhase();
+        if (!restriction.phases.contains(phase)) {
+            return refused(
+                result, QStringLiteral("%1 can't activate this ability in this phase").arg(source->getName()), false);
+        }
+        // An attack on record before the declare attackers step was made in an earlier combat. From that step on the
+        // record can't tell this combat's attacks from an earlier one's, so a turn with extra phases gets a note.
+        if (restriction.firstCombat && phase < combat::FIRST_PHASE && anyAttackThisTurn(player->getGame())) {
+            return refused(result,
+                           QStringLiteral("%1 can only activate this ability before or during the turn's first combat")
+                               .arg(source->getName()),
+                           false);
+        }
+        combatNumberUnsure =
+            restriction.firstCombat && phase >= combat::FIRST_PHASE && player->getGame()->getExtraPhaseQueueSize() > 0;
+    }
     if (restriction.blessing && !player->getGame()->hasCitysBlessing(player->getPlayerId())) {
         return refused(result,
                        QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
@@ -382,7 +437,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     token->setActiveFace(source->getActiveFace());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    if (restriction.limit > 0) {
+    if (restriction.limit > 0 || restriction.boast) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
     }
@@ -390,8 +445,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         source->exhaust(exhaustKey, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
-    if (restriction.powerUp) {
+    if (restriction.powerUp || restriction.oncePerGame) {
         source->exhaust(exhaustKey, token);
+    }
+    if (combatNumberUnsure) {
+        result.advisory = QStringLiteral("normally only in the turn's first combat");
     }
     if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.

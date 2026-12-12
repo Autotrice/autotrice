@@ -667,7 +667,8 @@ private:
 /// param:ChangeZone.Attacking (non-KW-NINJUTSU): who a card moving onto the battlefield attacks (rule 508.4), chosen
 /// now so every re-plan of the same resolve asks the same question. Requires combat to be active (the move happens
 /// during a turn's combat, as every automated Attacking$ shape does); any other time stays manual. @p defenderPlayerId
-/// stays -1 with no reason when there is no opponent to attack: the card enters as an ordinary permanent. @p pending
+/// stays -1 with no reason when there is no opponent to attack, or when @p owner (who will control the card) is not the
+/// attacking player (CR 506.3b): the card enters as an ordinary permanent. @p owner answers the question. @p pending
 /// is set when the question is still unanswered: the caller must stop at once and return an empty string, before
 /// appending anything to @c out.effects, like any other ask().
 QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
@@ -676,6 +677,9 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
     pending = false;
     if (!ctx.game->getCombat().isActive()) {
         return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+    }
+    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
+        return {};
     }
     QList<Server_Player *> opponents;
     for (Server_Player *p : ctx.players) {
@@ -689,6 +693,9 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
         PromptSpec spec;
         spec.kind = PromptSpec::PickPlayer;
         spec.text = QStringLiteral("Choose the player this creature attacks");
+        if (owner != ctx.caster) {
+            spec.responderId = owner->getPlayerId();
+        }
         for (Server_Player *p : opponents) {
             spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
                                  QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
@@ -703,6 +710,29 @@ QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner,
         }
     }
     return {};
+}
+
+/// param:ChangeZone.Attacking: @p link is a plain targeted or Defined$ Self return from a graveyard to the
+/// battlefield, the only such moves that read `Attacking$ True`. A parameter that remembers the card or changes how or
+/// under whom it enters stays manual: the same list as returnAttackingReasons in rules/effects/zone.cpp.
+bool plainReturnAttacks(const rules::ScriptAbility &link,
+                        const rules::ZoneMoveSpec &spec,
+                        bool targeted,
+                        const QString &origin,
+                        const QString &destination)
+{
+    if (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::TABLE) ||
+        (!targeted && spec.defined != QLatin1String("Self"))) {
+        return false;
+    }
+    for (const char *key : {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint",
+                            "GainControl", "DefinedPlayer", "TargetsWithDefinedController", "WithCountersType",
+                            "WithCountersAmount", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+        if (link.has(QLatin1String(key))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// A remembered card (Defined$ Remembered, ExiledWith, Imprinted or ChosenCard) leaves a graveyard or exile. The card
@@ -1306,13 +1336,16 @@ public:
         }
         // param:ChangeZone.Attacking (non-KW-NINJUTSU): a hand/graveyard pick (planChosen, below) and the
         // Remembered$/ExiledWith$ paths (planRemembered/planCards, already returned above) read spec.attacking
-        // themselves; any other shape stays manual.
+        // themselves; a plain targeted or Defined$ Self return from a graveyard attacks after the moves below. Any
+        // other shape stays manual.
         const bool attackingSupported =
-            picking && destination == QLatin1String(ZoneNames::TABLE) &&
-            (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE));
+            (picking && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
+             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE))) ||
+            (!playerPick && plainReturnAttacks(link, spec, ctx.targeted, origin, destination));
         if (spec.attacking && !attackingSupported) {
             return QStringLiteral("Attacking$ is only resolved for a card entering the battlefield from a hand or "
-                                  "graveyard pick, or a Remembered$/ExiledWith$ move");
+                                  "graveyard pick, a plain return from a graveyard, or a "
+                                  "Remembered$/ExiledWith$ move");
         }
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped) instead of an arrow of
         // this link, then move exactly like targeted ones.
@@ -1527,6 +1560,31 @@ public:
             } else {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
+            }
+        }
+        if (spec.attacking) {
+            // param:ChangeZone.Attacking: one defender for every returned card, asked once as for a pick. Only the
+            // attacking player's cards attack; without GainControl$ a card enters under its owner's control.
+            Server_Player *attackingPlayer = nullptr;
+            for (const EffectTarget &each : targets) {
+                if (!attackingPlayer || each.controller->getPlayerId() == ctx.game->getActivePlayer()) {
+                    attackingPlayer = each.controller;
+                }
+            }
+            int defenderPlayerId = -1;
+            bool pending = false;
+            if (const QString reason = chooseAttackDefender(ctx, attackingPlayer, defenderPlayerId, pending);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (pending) {
+                return {}; // the resolver reports the question
+            }
+            for (const EffectTarget &each : targets) {
+                if (defenderPlayerId >= 0 && each.controller == attackingPlayer) {
+                    out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
+                        ctx.game, each.card, each.controller, defenderPlayerId));
+                }
             }
         }
         if (shuffleAfter) {
