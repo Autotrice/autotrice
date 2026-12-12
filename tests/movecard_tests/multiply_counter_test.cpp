@@ -393,6 +393,14 @@ TEST_F(MultiplyCounterTest, SupportCheck)
                     .contains(QStringLiteral("counter:MultiplyCounter.type")));
 }
 
+TEST_F(MultiplyCounterTest, DefinedValidSelectorSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MultiplyCounter | Defined$ Valid Creature.YouCtrl | CounterType$ P1P1")),
+              QStringList{});
+}
+
 TEST_F(MultiplyCounterTest, DoublesEveryKindAndUndoes)
 {
     startGame();
