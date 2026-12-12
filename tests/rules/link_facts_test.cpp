@@ -76,6 +76,33 @@ TEST(LinkFacts, LifeGainNeverVouchesForPower)
     EXPECT_FALSE(afterReason(reasonsOf(spell, {{"B", kDraw.arg("Creature.YouCtrl+tapped")}})));
 }
 
+TEST(LinkFacts, KeywordsCanComeFromAnything)
+{
+    // A flying counter grants flying, and a static may tie a keyword to the life total.
+    const QString counter =
+        QStringLiteral("SP$ PutCounter | ValidTgts$ Creature | CounterType$ FLYING | SubAbility$ B");
+    EXPECT_TRUE(afterReason(reasonsOf(counter, {{"B", kDraw.arg("Creature.YouCtrl+withFlying")}})));
+    const QString life = QStringLiteral("SP$ GainLife | LifeAmount$ 3 | SubAbility$ B");
+    EXPECT_TRUE(afterReason(reasonsOf(life, {{"B", kDraw.arg("Creature.YouCtrl+withFlying")}})));
+}
+
+TEST(LinkFacts, TransformingChangesWhatACountSees)
+{
+    const ScriptAbility branch = ScriptAbility::parse(QStringLiteral("DB$ Branch | BranchConditionSVar$ X"));
+    linkfacts::Writes writes;
+    writes.add(ScriptAbility::parse(QStringLiteral("DB$ SetState | Defined$ Self | Mode$ Transform")));
+    EXPECT_TRUE(linkfacts::conflicts(linkfacts::branchReads(branch, {{"X", "Count$Valid Creature.YouCtrl"}}), writes));
+}
+
+TEST(LinkFacts, BranchCountOfRememberedCardsReadsEverything)
+{
+    const ScriptAbility branch = ScriptAbility::parse(QStringLiteral("DB$ Branch | BranchConditionSVar$ X"));
+    linkfacts::Writes writes;
+    writes.add(ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1")));
+    EXPECT_TRUE(linkfacts::conflicts(linkfacts::branchReads(branch, {{"X", "Count$Valid Card.IsRemembered"}}), writes));
+    EXPECT_FALSE(linkfacts::conflicts(linkfacts::branchReads(branch, {{"X", "Count$Valid Demon.YouCtrl"}}), writes));
+}
+
 TEST(LinkFacts, CountersOfOtherKindsAreNotDisturbed)
 {
     const QString spell = QStringLiteral("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | SubAbility$ B");
@@ -102,18 +129,20 @@ TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
 {
     const QString branch = QStringLiteral("DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GT0 | "
                                           "TrueSubAbility$ T | FalseSubAbility$ F");
-    const QMap<QString, QString> svars = {
-        {"X", "Count$Valid Demon.YouCtrl"}, {"T", "DB$ GainLife | LifeAmount$ 2"}, {"F", "DB$ LoseLife | LifeAmount$ 2"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Demon.YouCtrl"},
+                                          {"T", "DB$ GainLife | LifeAmount$ 2"},
+                                          {"F", "DB$ LoseLife | LifeAmount$ 2"}};
     EXPECT_FALSE(afterReason(reasonsOf(QStringLiteral("SP$ Draw | SubAbility$ Br"), [&] {
         auto m = svars;
         m.insert("Br", branch);
         return m;
     }())));
-    EXPECT_TRUE(afterReason(reasonsOf(QStringLiteral("SP$ Token | TokenScript$ b_6_6_demon_flying | SubAbility$ Br"), [&] {
-        auto m = svars;
-        m.insert("Br", branch);
-        return m;
-    }())));
+    EXPECT_TRUE(
+        afterReason(reasonsOf(QStringLiteral("SP$ Token | TokenScript$ b_6_6_demon_flying | SubAbility$ Br"), [&] {
+            auto m = svars;
+            m.insert("Br", branch);
+            return m;
+        }())));
     EXPECT_TRUE(afterReason(reasonsOf(QStringLiteral("SP$ Draw | SubAbility$ Br"), [&] {
         auto m = svars;
         m.insert("Br", branch);

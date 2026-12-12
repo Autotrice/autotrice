@@ -194,7 +194,8 @@ struct Writes
             const EffectCheck *registered = EffectRegistry::instance().find(api);
             if (registered && !registered->changesBoard && api != QLatin1String("ChangeZone") &&
                 api != QLatin1String("Destroy") && api != QLatin1String("DestroyAll") &&
-                api != QLatin1String("Token") && api != QLatin1String("Sacrifice")) {
+                api != QLatin1String("Token") && api != QLatin1String("Sacrifice") &&
+                api != QLatin1String("SetState")) { // the other face may have other types
                 written.bits &= ~static_cast<quint32>(Members | Control);
             }
         }
@@ -235,7 +236,8 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     return overlaps(reads.facts, all);
 }
 
-/// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Terms the table doesn't know read everything.
+/// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Types, colours and names add nothing here: they
+/// change only with the battlefield, which the caller adds (Members) and effects that alter them write.
 inline Facts selectorFacts(const QString &selector)
 {
     Facts out;
@@ -255,16 +257,17 @@ inline Facts selectorFacts(const QString &selector)
     }
     static const QRegularExpression power(QStringLiteral("[Pp]ower|[Tt]oughness"));
     static const QRegularExpression other(QStringLiteral("inZone|[Ss]ick"));
-    if (power.match(selector).hasMatch() || other.match(selector).hasMatch()) {
-        // Static abilities can tie power, toughness and zone-dependent facts to anything (life, hand size, keywords).
+    static const QRegularExpression keyword(QStringLiteral("(^|[.+,])with(out)?[A-Z]"));
+    if (power.match(selector).hasMatch() || other.match(selector).hasMatch() || keyword.match(selector).hasMatch()) {
+        // Static abilities can tie power, toughness, keywords and zone-dependent facts to anything (life, hand size,
+        // counters), and a keyword counter grants its keyword.
         return Facts::everything();
     }
     static const QRegularExpression tapped(QStringLiteral("[Tt]apped"));
     static const QRegularExpression combat(QStringLiteral("[Aa]ttacking|[Bb]locking|[Bb]locked"));
-    static const QRegularExpression damaged(QStringLiteral("[Dd]amaged"));
+    static const QRegularExpression damaged(QStringLiteral("[Dd]amage"));
     static const QRegularExpression attached(QStringLiteral("[Aa]ttached|[Ee]nchanted|[Ee]quipped"));
     static const QRegularExpression control(QStringLiteral("Ctrl|[Cc]ontroll"));
-    static const QRegularExpression keyword(QStringLiteral("(^|[.+,])with(out)?[A-Z]"));
     if (tapped.match(selector).hasMatch()) {
         out.bits |= Tapped;
     }
@@ -280,20 +283,19 @@ inline Facts selectorFacts(const QString &selector)
     if (control.match(selector).hasMatch()) {
         out.bits |= Control;
     }
-    if (keyword.match(selector).hasMatch()) {
-        out.bits |= Keywords;
-    }
     return out;
 }
 
 /// What a Branch's `BranchConditionSVar$` reads: a `Count$Valid <selector>` counts the battlefield; any other count
-/// can't be read here and reads everything.
+/// can't be read here and reads everything. So does one of remembered, chosen or targeted cards, which an earlier link
+/// may set.
 inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QString> &svars)
 {
     const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
     const QString body = svars.value(name, name).trimmed();
     const QString head = QStringLiteral("Count$Valid ");
-    if (!body.startsWith(head) || body.contains(QLatin1Char('/'))) {
+    static const QRegularExpression chainState(QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted"));
+    if (!body.startsWith(head) || body.contains(QLatin1Char('/')) || chainState.match(body).hasMatch()) {
         return Reads::everything();
     }
     Reads out;
