@@ -37,6 +37,8 @@ message ServerInfo_Prompt {
     optional sint32 responder_player_id = 4 [default = -1];
     optional sint32 source_card_id = 5 [default = -1];
     optional string source_card_name = 6;
+    // when the amounts come from counting hidden cards, players who are not the responder get a neutral text and no
+    // min, max or total
     optional string text = 7;
     optional uint32 min = 8;
     optional uint32 max = 9;

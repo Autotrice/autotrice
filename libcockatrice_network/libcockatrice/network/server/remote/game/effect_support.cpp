@@ -568,7 +568,11 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
         }
         return false;
     }
-    const std::optional<int> computed = expr.evaluate(boardFor(ctx, expr.usesLibraryCards()));
+    const bool listLibrary = expr.usesLibraryCards();
+    if (listLibrary && ctx.readLibraryCards) {
+        *ctx.readLibraryCards = true;
+    }
+    const std::optional<int> computed = expr.evaluate(boardFor(ctx, listLibrary));
     if (!computed) {
         if (!gaplog::QuietProbe::active()) {
             rules::reportGap(QStringLiteral("amount:uncomputable"), text); // GAP-LOG-2

@@ -112,6 +112,8 @@ const char *kScripts[][2] = {
     {"count", "Name:Test Library Count\nManaCost:1 G\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ X\n"
               "SVar:X:Count$ValidLibrary Artifact.YouOwn\n"},
+    {"plain", "Name:Test Plain Search\nManaCost:1 G\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2\n"},
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -120,6 +122,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Library Count", "main");
+    deck.addCard("Test Plain Search", "main");
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Gem", "main");
     }
@@ -323,10 +326,28 @@ TEST_F(LibraryCountTest, SearchAmountIsTheCountOfMatchingLibraryCards)
     EXPECT_EQ(others.prompt().options_size(), 0);
     EXPECT_EQ(others.prompt().DebugString().find("Test Bear"), std::string::npos);
     EXPECT_EQ(others.prompt().DebugString().find("Test Gem"), std::string::npos);
-    // The prompt's own numbers (max, total) are what a library search already shows to the table.
-    EXPECT_EQ(others.prompt().max(), 3u);
+    // The count of library cards is the caster's alone: not in the numbers, and not in the text ("up to 3 cards").
+    EXPECT_NE(full.prompt().text().find('3'), std::string::npos);
+    EXPECT_FALSE(others.prompt().has_min());
+    EXPECT_FALSE(others.prompt().has_max());
+    EXPECT_FALSE(others.prompt().has_total());
+    EXPECT_FALSE(others.prompt().text().empty());
+    EXPECT_EQ(others.prompt().text().find('3'), std::string::npos);
+    EXPECT_EQ(others.prompt().responder_player_id(), players[0]->getPlayerId());
     const int handBefore = int(players[0]->getZones().value(ZoneNames::HAND)->getCards().size());
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0, 1, 2}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 3);
+}
+
+TEST_F(LibraryCountTest, SearchForAPrintedNumberStillShowsItToTheTable)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Plain Search");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest others = requestOf(ges, true);
+    EXPECT_EQ(others.prompt().max(), 2u);
+    EXPECT_EQ(others.prompt().text(), requestOf(ges).prompt().text());
 }

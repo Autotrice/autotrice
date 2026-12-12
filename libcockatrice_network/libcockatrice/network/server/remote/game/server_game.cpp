@@ -321,10 +321,15 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     out->set_responder_player_id(pending.responderId);
     out->set_source_card_id(pending.cardId);
     out->set_source_card_name(pending.cardName.toStdString());
-    out->set_text(pending.spec.text.toStdString());
-    out->set_min(pending.spec.min);
-    out->set_max(pending.spec.max);
-    out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
+    if (pending.spec.hidesAmounts && !withOptions) {
+        // The text can name the amount too ("choose up to 3 cards").
+        out->set_text("Making a choice that depends on hidden cards");
+    } else {
+        out->set_text(pending.spec.text.toStdString());
+        out->set_min(pending.spec.min);
+        out->set_max(pending.spec.max);
+        out->set_total(pending.spec.kind == PromptSpec::Divide ? pending.spec.total : pending.spec.options.size());
+    }
     out->set_seconds_left(qMax(0, pending.deadline - secondsElapsed));
     out->set_step(pending.spec.step);
     if (!withOptions) {
