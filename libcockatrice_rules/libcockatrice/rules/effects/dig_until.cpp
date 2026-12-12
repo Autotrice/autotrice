@@ -5,7 +5,7 @@
 // player picks), the graveyard or exile. A card that says "reveal" shows its cards to everyone, so these cards are
 // public. `ValidTgts$ Player|Opponent` digs a targeted player's library; `Shuffle$ True` shuffles it afterwards (no
 // undo). `RememberFound$` / `RememberRevealed$` feed `Defined$ Remembered`. Trigger-named players,
-// several cards (`Amount$`), `NoMoveRevealed$`, imprinting, control changes and the other destinations stay manual and
+// `Amount$ N` (a literal) digs until N cards match, `NoMoveRevealed$`, imprinting, control changes and the other destinations stay manual and
 // report `param:` / `dig:` reasons.
 
 #include "../effect_registry.h"
@@ -57,8 +57,13 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
     if (!players.contains(defined)) {
         reasons.append(QStringLiteral("dig:player")); // a targeted or trigger-named player: not yet
     }
-    if (ability.has(QStringLiteral("Amount")) && ability.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) {
-        reasons.append(QStringLiteral("dig:amount"));
+    if (ability.has(QStringLiteral("Amount"))) {
+        // DIG-AMOUNT: a literal count of matching cards to find (the dig stops at the Nth match).
+        bool ok = false;
+        const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+        if (!ok || amount < 1) {
+            reasons.append(QStringLiteral("dig:amount"));
+        }
     }
     if (ability.has(QStringLiteral("Valid"))) {
         for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Valid"))).unsupported) {
