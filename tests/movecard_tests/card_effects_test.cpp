@@ -5785,11 +5785,11 @@ TEST_F(PtStaticsTest, FaceDownCardIsATwoByTwoAndGetsStaticBonuses)
 TEST_F(PtStaticsTest, AnUnsupportedPTStaticLeavesCreaturesItMightAffectManual)
 {
     startGame();
-    Server_Card *mask = enter(players[0], "Test Mask");
+    Server_Card *oddity = enter(players[0], "Test Oddity");
     Server_Card *bear = enter(players[0], "Test Bear", "2/2");
     enter(players[0], "Test Banner");
     EXPECT_EQ(pt(bear), "2/2") << "the server leaves it as the client set it";
-    leave(players[0], mask);
+    leave(players[0], oddity);
     EXPECT_EQ(pt(bear), "3/3");
 }
 
@@ -5932,7 +5932,7 @@ TEST_F(PtStaticsTest, BlankedTokenGoesBackToBaseUnderAnAnthem)
 TEST_F(PtStaticsTest, ManualCardWithBlankPTShowsItsBase)
 {
     startGame();
-    enter(players[0], "Test Mask");
+    enter(players[0], "Test Oddity"); // still unsupported, so the controller's cards stay manual
     Server_Card *bear = enter(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_EQ(pt(bear), "2/2");
