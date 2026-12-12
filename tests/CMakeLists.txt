@@ -286,6 +286,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  resend_activation_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/resend_activation.cpp
+  ${CMAKE_SOURCE_DIR}/servatrice/src/ratelimiter.cpp
+  resend_activation_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   account_listing_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/account_listing.cpp

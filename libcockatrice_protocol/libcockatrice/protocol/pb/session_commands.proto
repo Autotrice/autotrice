@@ -48,6 +48,7 @@ message SessionCommand {
         PRERELEASE_POOL_GET = 1043;
         PRERELEASE_POOL_CLEAR = 1044;
         QUERY_CARD_SUPPORT_BATCH = 1045; // Command_QueryCardSupportBatch
+        RESEND_ACTIVATION = 1046;
         FETCH_EXTERNAL_DECK = 1050;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
@@ -203,6 +204,16 @@ message Command_ForgotPasswordRequest {
         optional Command_ForgotPasswordRequest ext = 1021;
     }
     required string user_name = 1;
+    optional string clientid = 2;
+}
+
+// Pre-login: send the activation e-mail again, with a fresh token, to an account that isn't activated.
+// The answer is RespOk whether or not anything matched (RespTooManyRequests when this address asked too often).
+message Command_ResendActivation {
+    extend SessionCommand {
+        optional Command_ResendActivation ext = 1046;
+    }
+    optional string user_name_or_email = 1;
     optional string clientid = 2;
 }
 
