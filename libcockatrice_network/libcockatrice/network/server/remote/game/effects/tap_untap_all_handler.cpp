@@ -113,7 +113,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted) {
+        if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() != 1 || ctx.targetCard)) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         const bool tap = link.api == QLatin1String("TapAll");
@@ -122,6 +122,9 @@ public:
         QList<TapAllEffect::Entry> entries;
         int omitted = 0;
         for (Server_Player *p : ctx.players) {
+            if (ctx.targeted && p != ctx.targetPlayer) {
+                continue; // "all permanents target player controls"
+            }
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                 if (!serverrules::exists(permanent)) {

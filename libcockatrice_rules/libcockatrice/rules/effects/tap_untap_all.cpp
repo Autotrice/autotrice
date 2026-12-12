@@ -2,6 +2,7 @@
 // network library.
 
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -9,17 +10,22 @@ namespace rules
 namespace
 {
 
-/// Taps or untaps every permanent matching ValidCards$. Nothing is targeted, and the selector is the only
-/// parameter, so anything else the script says (RememberTapped$, Defined$...) keeps the link manual.
+/// Taps or untaps every permanent matching ValidCards$. A ValidTgts$ player limits it to that player's permanents. The
+/// selector is the only other parameter, so anything else the script says (RememberTapped$, Defined$...) keeps the link
+/// manual.
 QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards"};
+    static const QSet<QString> allowed = {"ValidCards", "ValidTgts"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidCards"))) {
         reasons.append(QStringLiteral("valid:%1.nothing-valid").arg(ability.api));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:%1").arg(ability.api));
+        // "Tap all creatures target player controls": the target is a player; a card target stays manual.
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || spec.activeOnly || !spec.isSupported()) {
+            reasons.append(QStringLiteral("targets:%1").arg(ability.api));
+        }
     }
     return reasons;
 }
