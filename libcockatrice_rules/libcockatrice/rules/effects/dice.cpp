@@ -29,9 +29,9 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
         static const QSet<QString> shared = {"SubAbility", "Cost", "SpellDescription", "StackDescription", "AILogic",
                                              "PrecostDesc", "Planeswalker", "Ultimate", "InstantSpeed", "LockInText"};
         static const QSet<QString> dice = {"Sides",  "ResultSubAbilities", "Defined",
-                                           "Amount", rolledParam(),        "ResultSVar"};
+                                           "Amount", rolledParam(),        rolledDiceParam(), "ResultSVar"};
         static const QSet<QString> coin = {"WinSubAbility", "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
-                                           "NoCall", "Defined", rolledParam()};
+                                           "NoCall", "Defined", rolledParam(), rolledDiceParam()};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
@@ -41,8 +41,15 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         veto(QStringLiteral("Defined"));
     }
-    if (ability.has(QStringLiteral("Amount")) && ability.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) {
-        veto(QStringLiteral("Amount"));
+    if (ability.has(QStringLiteral("Amount"))) {
+        // A literal count of dice (2..20) is automated for a RollDice; a coin flip, or a count read from an SVar, is not.
+        int amount = 1;
+        if (!parseInt(ability.param(QStringLiteral("Amount")), amount) || amount < 1 || amount > 20 ||
+            (spec.isCoin && amount != 1)) {
+            veto(QStringLiteral("Amount"));
+        } else {
+            spec.amount = amount;
+        }
     }
     if (spec.isCoin) {
         spec.sides = 2;

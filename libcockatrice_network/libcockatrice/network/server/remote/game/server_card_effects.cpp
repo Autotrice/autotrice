@@ -2067,16 +2067,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // mode). The result is kept on the spell, so planning again after a prompt answer reads the same roll
             // instead of rolling anew.
             const rules::DiceSpec dice = rules::DiceSpec::parse(link);
-            const int rollNumber = rollsPlanned++;
             int result = 0;
-            if (const std::optional<int> kept = card->getRolledResult(rollNumber)) {
-                result = *kept;
-            } else {
-                result = static_cast<int>(rng->rand(1, dice.sides));
-                card->setRolledResult(rollNumber, result);
+            QStringList diceValues;
+            for (int die = 0; die < dice.amount; ++die) {
+                const int rollNumber = rollsPlanned++;
+                int one = 0;
+                if (const std::optional<int> kept = card->getRolledResult(rollNumber)) {
+                    one = *kept;
+                } else {
+                    one = static_cast<int>(rng->rand(1, dice.sides));
+                    card->setRolledResult(rollNumber, one);
+                }
+                result += one;
+                diceValues.append(QString::number(one));
             }
             rules::ScriptAbility rolled = link;
             rolled.params.append({rules::rolledParam(), QString::number(result)});
+            if (dice.amount > 1) {
+                rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
+            }
             chain.append(rolled);
             const QString branch = dice.branchFor(result);
             if (!branch.isEmpty()) {
