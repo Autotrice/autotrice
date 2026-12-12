@@ -565,7 +565,8 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-             key == QLatin1String("PresentZone") ||
+             key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
+             key == QLatin1String("OpponentTurn") ||
              (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
             // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
             const StaticCondition gate = StaticCondition::parseParams(ability);
@@ -625,6 +626,28 @@ void checkParams(const ScriptAbility &ability,
             // TARGET-UNIQUE: "another target"; the server leaves out and refuses what an earlier link of the same spell
             // or ability already targets, when it reads each link's targets.
             if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("TargetsForEachPlayer") && ability.has(QStringLiteral("ValidTgts")) &&
+            takesSeveralTargets(ability.api)) {
+            // At most one target per player: read like TargetsWithDifferentControllers when the targets are read.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("TargetsWithDefinedController") && ability.api != QLatin1String("ChangeZone") &&
+            ability.has(QStringLiteral("ValidTgts"))) {
+            // Every target is controlled by the named player. The server resolves the player from the offered
+            // trigger's record when it reads the targets (readLinkTargets), so a form that needs a trigger record is
+            // accepted only where this trigger's event fills it; ChangeZone checks its own (zone_move_spec).
+            const QString who = value.trimmed();
+            const PlayerSpec named = PlayerSpec::parse(who);
+            const bool pure = named.kind == PlayerSpec::Kind::You || named.kind == PlayerSpec::Kind::Opponents ||
+                              named.kind == PlayerSpec::Kind::Each;
+            if (!(pure || (named.usesTriggered() && definedPlayerSupported(who, triggerScope)))) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
@@ -2035,6 +2058,12 @@ QString hiddenPumpKeyword(const QString &keyword)
     if (text == QLatin1String("CARDNAME's power and toughness are switched")) {
         return QString::fromLatin1(kPumpSwitchPT);
     }
+    if (text == QLatin1String("CARDNAME must be blocked if able.")) {
+        return QString::fromLatin1(kPumpMustBeBlocked);
+    }
+    if (text == QLatin1String("All creatures able to block CARDNAME do so.")) {
+        return QString::fromLatin1(kPumpAllMustBlock);
+    }
     return {};
 }
 
@@ -2121,6 +2150,14 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.blessing = true;
         } else {
             r.reasons.append(QStringLiteral("param:%1.Activation").arg(ability.api));
+        }
+    }
+    // ACTIVATION-WORD: PlayerTurn$ / OpponentTurn$ are judged by the activation gate (StaticCondition::parseParams),
+    // which only an activated ability's own activation reads. A granted or animated line (nothing reads its gate) and
+    // checkSupport's own check (which drops these when the whole gate parses) both start from this reason.
+    for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("OpponentTurn")}) {
+        if (ability.has(key)) {
+            r.reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         }
     }
     return r;
@@ -2444,7 +2481,23 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 entry.reasons.append(giftReasons);
             }
-            entry.reasons.append(ActivationRestriction::parse(a).reasons);
+            QStringList restrictionReasons = ActivationRestriction::parse(a).reasons;
+            if (a.kind == QLatin1String("AB")) {
+                // ACTIVATION-WORD: the server enforces the gate when the ability is activated, and skips a gate it
+                // can't parse. So these keys stop being reasons only when the whole gate parses and measures.
+                const StaticCondition gate = StaticCondition::parseParams(a);
+                if (gate.conditional && gate.isSupported() && gate.unmeasurable(face.svars).isEmpty()) {
+                    for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("OpponentTurn")}) {
+                        restrictionReasons.removeAll(QStringLiteral("param:%1.%2").arg(a.api, key));
+                    }
+                    const QString word = a.param(QStringLiteral("Activation")).trimmed();
+                    if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
+                        word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
+                        restrictionReasons.removeAll(QStringLiteral("param:%1.Activation").arg(a.api));
+                    }
+                }
+            }
+            entry.reasons.append(restrictionReasons);
         }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);

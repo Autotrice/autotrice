@@ -818,6 +818,41 @@ QString arrowCountReason(const rules::ScriptAbility &link, int min, int max, int
     return {};
 }
 
+/// TargetsWithDefinedController$ on a targeted effect other than ChangeZone (which checks its own, in the zone
+/// handler): the players the link names, read from the offered trigger's record. @p active is false when the link has
+/// no such key. An empty @p named with @p active set means the player could not be told, which refuses every target.
+QString namedTargetController(Server_Player *caster,
+                              const Server_Card *spell,
+                              const Server_Card *source,
+                              const rules::ScriptAbility &link,
+                              QList<Server_Player *> &named,
+                              bool &active)
+{
+    active = link.has(QStringLiteral("TargetsWithDefinedController")) && link.api != QLatin1String("ChangeZone");
+    if (!active) {
+        return {};
+    }
+    Server_Game *game = caster ? caster->getGame() : nullptr;
+    if (!game) {
+        return QStringLiteral("can't tell which player the targets must be controlled by; resolve it by hand");
+    }
+    EffectPlanContext context;
+    context.game = game;
+    context.caster = caster;
+    context.spell = const_cast<Server_Card *>(spell);
+    context.sourcePermanent = const_cast<Server_Card *>(source);
+    context.players = livePlayers(game);
+    const QString reason = definedresolver::resolvePlayers(
+        rules::PlayerSpec::parse(link.param(QStringLiteral("TargetsWithDefinedController")).trimmed()), context, named);
+    if (!reason.isEmpty()) {
+        return reason;
+    }
+    if (named.isEmpty()) {
+        return QStringLiteral("can't tell which player the targets must be controlled by; resolve it by hand");
+    }
+    return {};
+}
+
 /// Reads what each of @p arrows points at, for @p link. When @p dropIllegal is true (a spell with several arrows),
 /// an arrow whose target is definitely illegal is dropped (TGT-LINKS: the spell still acts on the legal ones; a spell
 /// with none left fizzles) and its reason goes to @p dropped. Targets whose legality is Unknown, single-arrow illegal
@@ -861,10 +896,26 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
         seenTargets.append(target);
         targets.append(target);
     }
-    // TargetsWithSameController$ / TargetsWithDifferentControllers$: read from whose zone each card is in.
+    // TargetsWithDefinedController$: every target is a card controlled by the player the link names.
+    QList<Server_Player *> named;
+    bool constrained = false;
+    if (const QString reason = namedTargetController(caster, spell, source, link, named, constrained);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    if (constrained) {
+        for (const Target &each : targets) {
+            if (!each.card || !each.controller || !named.contains(each.controller)) {
+                return QStringLiteral("every target must be controlled by the player the spell names; change an arrow");
+            }
+        }
+    }
+    // TargetsWithSameController$ / TargetsWithDifferentControllers$ / TargetsForEachPlayer$: read from whose zone
+    // each card is in (one target per player is the same check as different controllers).
     const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
     const bool different =
-        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True");
+        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True") ||
+        link.param(QStringLiteral("TargetsForEachPlayer")).trimmed() == QLatin1String("True");
     if ((same || different) && targets.size() > 1) {
         QSet<const Server_Player *> controllers;
         for (const Target &each : targets) {
@@ -906,8 +957,14 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
         return;
     }
     QString ignored;
+    QList<Server_Player *> named;
+    bool constrained = false;
+    if (!namedTargetController(caster, spell, source, link, named, constrained).isEmpty()) {
+        unknownSeen = true; // the named player can't be told: offer nothing, and the caller refuses
+        return;
+    }
     for (Server_Player *player : players) {
-        if (spec.players != rules::TargetSpec::None) {
+        if (spec.players != rules::TargetSpec::None && !constrained) {
             const Legality legality = playerTargetLegality(spec, valid, caster, player, ignored, &library, spell);
             if (legality == Legality::Legal) {
                 Target target;
@@ -935,7 +992,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                                                              source, otherZones, spell, xValue);
                 if (legality == Legality::Unknown) {
                     unknownSeen = true;
-                } else if (legality == Legality::Legal) {
+                } else if (legality == Legality::Legal && (!constrained || named.contains(controller))) {
                     Target target;
                     target.card = card;
                     target.controller = controller;

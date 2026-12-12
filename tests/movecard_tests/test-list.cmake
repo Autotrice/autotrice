@@ -3,6 +3,7 @@
 # A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block in CMakeLists.txt.
 set(MOVECARD_STANDARD_TESTS
   activate_ability_test
+  activation_word_gate_test
   activation_zone_test
   active_face_test
   add_phase_test
@@ -270,6 +271,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_count_terms_test
   pump_defined_test
   pump_durations_test
+  pump_must_be_blocked_test
   pump_params_test
   pump_perpetual_test
   pump_tail_test
@@ -321,6 +323,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_all_test
   tap_untap_chosen_test
   tap_untap_defined_test
+  targets_defined_controller_test
   target_damage_source_test
   target_keywords_test
   target_only_test
@@ -342,6 +345,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_modes_4_test
   trigger_modes_5_test
   trigger_rolled_die_test
+  trigger_word_gate_test
   trigger_zones_test
   triggered_mana_spent_test
   triggered_source_counter_test

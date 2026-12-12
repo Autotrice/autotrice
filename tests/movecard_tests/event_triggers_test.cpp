@@ -168,6 +168,13 @@ const char *kScripts[][2] = {
     {"zall_exile", "Name:Test Zall Exile\nManaCost:2\nTypes:Sorcery\n"
                    "A:SP$ ChangeZoneAll | ChangeType$ Land | Origin$ Graveyard | Destination$ Exile\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
+    {"one_tgt", "Name:Test One Target\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"},
+    {"two_tgt", "Name:Test Two Targets\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ Pump | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | NumAtt$ 1\n"},
+    {"single_watch", "Name:Test Single Watcher\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | IsSingleTarget$ True | "
+                     "TargetsValid$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                     "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"untap_mill", "Name:Test Untap Mill\nManaCost:2\nTypes:Artifact\n"
@@ -272,6 +279,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Draw Mine", "Test Draw Gated", "Test Draw Any", "Test Draw Second", "Test Taps Self", "Test Taps Opp",
                              "Test Life You", "Test Life Opp", "Test Target Self", "Test Target First", "Test Bolt",
+                             "Test One Target", "Test Two Targets", "Test Single Watcher",
                              "Test Zall Enter", "Test Zall Graveyard", "Test Zall Dies", "Test Zall Limit",
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
@@ -923,6 +931,27 @@ TEST_F(EventTriggersTest, SpellCastTargetsValidCreatureYouCtrlOfferedOncePerSpel
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(arrowCmd(players[0], bolt, players[0], mine2), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "a second matching target is the same spell: no second offer";
+}
+
+TEST_F(EventTriggersTest, SpellCastIsSingleTargetOffersOnlyForASpellThatTakesOneTarget)
+{
+    startGame();
+    place(players[0], "Test Single Watcher", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine2 = place(players[0], "Test Bear", ZoneNames::TABLE);
+
+    Server_Card *two = place(players[0], "Test Two Targets", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {two}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], two, players[0], mine), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "it may still take a second target";
+    ASSERT_EQ(arrowCmd(players[0], two, players[0], mine2), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "two targets";
+
+    Server_Card *one = place(players[0], "Test One Target", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {one}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], one, players[0], mine), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getName(), "Test Single Watcher");
 }
 
 TEST_F(EventTriggersTest, SpellCastTargetsValidStaysManualWithoutAutomation)
