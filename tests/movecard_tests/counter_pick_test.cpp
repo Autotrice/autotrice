@@ -107,13 +107,18 @@ const char *kScripts[][2] = {
                "SVar:X:Remembered$Amount\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"
                 "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
+    {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
+               "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
+    {"togglepick", "Name:Test Toggle Pick\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter"}) {
+    for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
+                                  "Test Toggle", "Test Toggle Pick"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -427,6 +432,64 @@ TEST_F(CounterPickTest, SupportCheck)
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("MoveCounter")), nullptr);
     EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(
         ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1")));
+}
+
+TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterNum$ 1")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | CounterType$ OIL | CounterNum$ 1")).isEmpty());
+    EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("AddOrRemoveCounter")), nullptr);
+}
+
+TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemove)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "oil", 2);
+    Server_Card *spell = put(players[0], "Test Toggle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    EXPECT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    ASSERT_EQ(ask.prompt().options_size(), 2);
+    EXPECT_EQ(countOf(bear, "oil"), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 3); // put one on
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 2);
+}
+
+TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKind)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "+1/+1", 2);
+    setCounter(players[1], bear, "oil", 1);
+    Server_Card *spell = put(players[0], "Test Toggle Pick", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest kindAsk = requestOf(ges);
+    ASSERT_EQ(kindAsk.prompt().options_size(), 2);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], kindAsk.prompt().prompt_id(), {1}, second), Response::RespOk);
+    const Event_PromptRequest modeAsk = requestOf(second);
+    ASSERT_EQ(modeAsk.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], modeAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 0);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
 }
 
 TEST_F(CounterPickTest, RemoveAnyAsksForTheKindAndUndoes)

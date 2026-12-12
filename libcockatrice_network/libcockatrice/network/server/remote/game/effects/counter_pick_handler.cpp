@@ -123,7 +123,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter")};
+        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter"),
+                QStringLiteral("AddOrRemoveCounter")};
     }
 
     bool multipleTargets() const override
@@ -134,7 +135,7 @@ public:
     bool handles(const rules::ScriptAbility &link) const override
     {
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
-        return link.api == QLatin1String("MoveCounter") ||
+        return link.api == QLatin1String("MoveCounter") || link.api == QLatin1String("AddOrRemoveCounter") ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
                num == QLatin1String("All") || num == QLatin1String("Any") ||
                (link.api == QLatin1String("RemoveCounter") &&
@@ -234,6 +235,63 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
+        if (link.api == QLatin1String("AddOrRemoveCounter")) {
+            // The player picks the kind (when none is fixed) and then whether to put counters on or take them off.
+            QString kind;
+            if (!wanted.isEmpty() && wanted != QLatin1String("Any")) {
+                kind = Server_Card::normalizeCounterType(wanted);
+            } else if (available.isEmpty()) {
+                return {}; // no counter to choose: nothing happens
+            } else if (available.size() == 1) {
+                kind = available.firstKey();
+            } else {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.min = 1;
+                spec.max = 1;
+                spec.text = QStringLiteral("Choose a kind of counter on %1").arg(nameOf(from.card));
+                for (auto it = available.cbegin(); it != available.cend(); ++it) {
+                    PromptOption option;
+                    option.key = it.key();
+                    option.label = QStringLiteral("%1 (%2)").arg(it.key()).arg(it.value());
+                    spec.options.append(option);
+                }
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(spec, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                kind = keys.value(0);
+            }
+            if (from.card->counterIdForType(kind) < 0) {
+                return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
+                    .arg(nameOf(from.card), kind);
+            }
+            bool remove = false;
+            if (available.value(kind) >= count) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.min = 1;
+                spec.max = 1;
+                spec.text = QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?")
+                                .arg(count)
+                                .arg(kind, nameOf(from.card));
+                PromptOption add;
+                add.key = QStringLiteral("add");
+                add.label = QStringLiteral("Put on");
+                PromptOption take;
+                take.key = QStringLiteral("remove");
+                take.label = QStringLiteral("Remove");
+                spec.options = {add, take};
+                QStringList keys;
+                if (!ctx.ask || !ctx.ask(spec, keys)) {
+                    return {}; // asked: the resolver reports the question
+                }
+                remove = keys.value(0) == QLatin1String("remove");
+            }
+            out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
+                                                                   QMap<QString, int>{{kind, remove ? count : -count}}));
+            return {};
+        }
         if (!move && rememberPut && !anyNum && !allNum) {
             // A remembered fixed removal takes up to the amount (Forge removes what is there) and remembers the real
             // count; with nothing there it resolves cleanly with 0 remembered.
