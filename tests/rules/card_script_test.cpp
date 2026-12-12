@@ -896,7 +896,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
     EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Paired"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
-    EXPECT_EQ(s.abilities[5].reasons, QStringList{"expr:ChangeZone.LibraryPosition"});
+    EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
     EXPECT_EQ(s.abilities[7].reasons, QStringList{"valid:Player"});
     EXPECT_EQ(s.abilities[8].reasons, QStringList{"valid:Creature"});
