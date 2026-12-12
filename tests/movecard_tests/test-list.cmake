@@ -280,6 +280,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_count_terms_test
   pump_defined_test
   pump_durations_test
+  pump_keywords_test
   pump_must_be_blocked_test
   pump_params_test
   pump_perpetual_test
