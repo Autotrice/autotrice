@@ -139,7 +139,7 @@ const QString &skip()
 QString check(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
 {
     const rules::ScriptAbility &link = links.at(index);
-    bool boardChangedEarlier = false;
+    rules::linkfacts::Writes writes; // what the earlier links write (link_facts.h, shared with the support check)
     bool effectEarlier = false;
     bool nonMoveEarlier = false;
     for (int i = 0; i < index && i < links.size(); ++i) {
@@ -148,15 +148,11 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
                                           api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve") &&
                                           api != QLatin1String("Nothing"));
-        nonMoveEarlier =
-            nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
-                               api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
-                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve") &&
-                               api != QLatin1String("Nothing"));
-        static const QSet<QString> boardApis = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
-                                                "DealDamage", "DamageAll", "Sacrifice"};
-        boardChangedEarlier =
-            boardChangedEarlier || boardApis.contains(api) || (registered && registered->changesBoard);
+        nonMoveEarlier = nonMoveEarlier ||
+                         (effectEarlier && api != QLatin1String("ChangeZone") && api != QLatin1String("TargetOnly") &&
+                          api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
+                          api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing"));
+        writes.add(links.at(i));
     }
     const rules::LinkGate gate = rules::LinkGate::parse(link);
     if (!gate.present) {
@@ -239,8 +235,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     if (!gate.hasPresence && !gate.blessing) {
         return {}; // only a turn or mana-spent gate, and it holds
     }
-    if (((gate.onBattlefield || gate.controlDependent) && boardChangedEarlier) ||
-        (gate.stateDependent && effectEarlier) ||
+    if (rules::linkfacts::conflicts(gate.reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
          !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
         return QStringLiteral("this effect's condition depends on what an earlier part of it does; resolve it by hand");

@@ -17,6 +17,7 @@
 #include "hand_size_static.h"
 #include "keyword_grant.h"
 #include "link_condition.h"
+#include "link_facts.h"
 #include "mana_ability.h"
 #include "optional_attack_cost.h"
 #include "panharmonicon_static.h"
@@ -1183,8 +1184,9 @@ struct ChainFlow
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
-    QString earlierNotToken; ///< as `earlier`, passing over Token links (board counts see the planned tokens)
-    QString earlierNotMove;  ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    QString earlierNotToken;  ///< as `earlier`, passing over Token links (board counts see the planned tokens)
+    QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
 };
 
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
@@ -1260,11 +1262,15 @@ void checkChain(const CardFace &face,
         const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
         const LinkGate gate = LinkGate::parse(ungifted);
         if (gate.present) {
-            const bool afterBoard = (gate.onBattlefield || gate.controlDependent) && !flow.board.isEmpty();
+            // F1-2: the gate stands when no earlier link writes a fact it reads (link_facts.h, shared with the
+            // resolver).
+            const bool disturbed = linkfacts::conflicts(gate.reads, flow.writes);
+            const bool afterBoard = disturbed && !flow.board.isEmpty() &&
+                                    (gate.reads.facts.bits & (linkfacts::Members | linkfacts::Control)) != 0;
             const bool xMayChange =
                 gate.selector.usesX() && !flow.earlier.isEmpty() &&
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
-            if (afterBoard || xMayChange || (gate.stateDependent && !flow.earlier.isEmpty())) {
+            if (disturbed || xMayChange) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers) {
@@ -1292,7 +1298,8 @@ void checkChain(const CardFace &face,
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
-    if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty()) {
+    if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty() &&
+        linkfacts::conflicts(linkfacts::branchReads(ability, face.svars), flow.writes)) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
@@ -1300,6 +1307,7 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
         flow.earlier = ability.api.toLower();
     }
+    flow.writes.add(ability);
     if (flow.earlierNotToken.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing") &&
@@ -1384,6 +1392,7 @@ void checkChain(const CardFace &face,
             if (flow.board.isEmpty()) {
                 flow.board = subFlow.board;
             }
+            flow.writes.merge(subFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Vote")) {
@@ -1419,6 +1428,7 @@ void checkChain(const CardFace &face,
             if (flow.board.isEmpty()) {
                 flow.board = choiceFlow.board;
             }
+            flow.writes.merge(choiceFlow.writes);
         }
     }
     if (ability.api == QLatin1String("Charm") || ability.api == QLatin1String("GenericChoice")) {
@@ -1455,6 +1465,7 @@ void checkChain(const CardFace &face,
             if (flow.board.isEmpty()) {
                 flow.board = modeFlow.board;
             }
+            flow.writes.merge(modeFlow.writes);
         }
     }
     if (ability.api == QLatin1String("RollDice") || ability.api == QLatin1String("FlipCoin")) {
@@ -1478,6 +1489,7 @@ void checkChain(const CardFace &face,
             if (flow.board.isEmpty()) {
                 flow.board = branchFlow.board;
             }
+            flow.writes.merge(branchFlow.writes);
         }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {

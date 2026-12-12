@@ -111,6 +111,10 @@ const char *kScripts[][2] = {
      "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ "
      "DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBHit\nSVar:Crits:Count$Valid "
      "Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
+    {"wiped",
+     "Name:Test Wiped\nManaCost:B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature | SubAbility$ "
+     "DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBHit\nSVar:Crits:Count$Valid "
+     "Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
     {"nested",
      "Name:Test Nested\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ "
      "DBIn\nSVar:Crits:Count$Valid Creature.YouCtrl\nSVar:DBIn:DB$ Branch | BranchConditionSVar$ Crits | "
@@ -140,7 +144,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Fork", "Test Fork Two", "Test Fork Two", "Test Late", "Test Nested", "Test Aim",
-                             "Test Aim", "Test Legend"}) {
+                             "Test Aim", "Test Legend", "Test Wiped"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -406,15 +410,31 @@ TEST_F(BranchTest, UndoRestores)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(BranchTest, ConditionAfterAnEffectAndNestingStayManual)
+TEST_F(BranchTest, ConditionAfterAnEffectThatCannotChangeItRuns)
 {
     startGame();
     put(players[0], "Test Bear");
-    for (const char *name : {"Test Late", "Test Nested"}) {
+    CAST(spell, "Test Late", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 5) << "gaining life does not change the creature count";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(BranchTest, ConditionAnEarlierEffectChangesAndNestingStayManual)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    for (const char *name : {"Test Wiped", "Test Nested"}) {
         CAST(spell, name, players[0]);
         GameEventStorage ges;
         EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
         EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
+        EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE) << name;
     }
 }
 
