@@ -55,6 +55,9 @@ struct ManaAbility
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
     bool exhaust = false;   ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
+    /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
+    /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
+    int activationLimit = 0;
     /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from
     /// 1 to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading

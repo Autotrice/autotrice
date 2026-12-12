@@ -206,6 +206,7 @@ set(MOVECARD_STANDARD_TESTS
   lock_token_script_test
   loselife_targeted_test
   madness_test
+  mana_activation_limit_test
   mana_eachcolor_test
   mana_defined_player_test
   mana_effect_test

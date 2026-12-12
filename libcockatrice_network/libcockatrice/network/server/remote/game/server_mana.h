@@ -36,6 +36,11 @@ struct ManaRecord
     /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
     QString exhaustKey;
     int exhaustZoneChanges = 0;
+    /// TapForMana (MANA-ACTIVATION-LIMIT): the permanent's `ActivationLimit$` count this used (the `A:` index; -1:
+    /// none), the turn epoch it was counted in, and the permanent's zoneChanges then. Undo gives the use back.
+    int limitIndex = -1;
+    int limitEpoch = -1;
+    int limitZoneChanges = 0;
     /// PayCost: the permanents tapped for mana as part of the payment, and the life paid.
     QList<int> tappedIds;
     QStringList tappedNames;

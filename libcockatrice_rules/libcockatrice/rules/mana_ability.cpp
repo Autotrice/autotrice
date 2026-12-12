@@ -420,8 +420,7 @@ namespace
 /// @p face supplies the SVars the line names (the grantor's, for a granted line).
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
 {
-    static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
-                                       QStringLiteral("ActivationZone")};
+    static const QStringList vetoed = {QStringLiteral("Activation"), QStringLiteral("ActivationZone")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
@@ -444,6 +443,23 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     for (const QString &key : vetoed) {
         if (ability.has(key)) {
             mana.unsupported << QStringLiteral("param:%1").arg(key);
+        }
+    }
+    if (ability.has(QStringLiteral("ActivationLimit"))) {
+        // MANA-ACTIVATION-LIMIT: an integer count of activations a turn; anything else stays manual.
+        bool ok = false;
+        const int limit = ability.param(QStringLiteral("ActivationLimit")).trimmed().toInt(&ok);
+        if (ok && limit >= 1) {
+            mana.activationLimit = limit;
+        } else {
+            mana.unsupported << QStringLiteral("param:ActivationLimit");
+        }
+        // A limited ability that is also gated by whose turn it is, or that adds restricted mana, stays manual: the
+        // mana path reads neither.
+        for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("RestrictValid")}) {
+            if (ability.has(key)) {
+                mana.unsupported << QStringLiteral("param:%1").arg(key);
+            }
         }
     }
     if (ability.has(QStringLiteral("Exhaust"))) {
@@ -504,6 +520,9 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
     }
     if (mana.condition.conditional) {
         mana.unsupported << QStringLiteral("grant:Mana.condition");
+    }
+    if (mana.activationLimit > 0) { // the count would belong to the grantor's line index, not to the receiver
+        mana.unsupported << QStringLiteral("grant:Mana.limit");
     }
     if (mana.chosenColor) { // the chosen colour is the permanent's own, not the grantor's
         mana.unsupported << QStringLiteral("grant:Mana.chosen");
