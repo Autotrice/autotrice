@@ -42,8 +42,9 @@ public:
     AnimateEffect(Server_Game *_game,
                   const QList<EndOfTurnBuff> &_buffs,
                   Server_Card *_chooser = nullptr,
-                  rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None)
-        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot)
+                  rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
+                  bool _chosenColor = false)
+        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot), chosenColor(_chosenColor)
     {
     }
 
@@ -59,6 +60,20 @@ public:
             for (EndOfTurnBuff &buff : buffs) {
                 buff.addTypes.append(type);
                 buff.chosenType = false;
+            }
+        }
+        // `Colors$ ChosenColor`: read as the effect runs, spelled like the buff's colours ("Green"), then frozen in the
+        // buff. No stored colour means no change (never colourless).
+        if (chosenColor) {
+            const QString stored = chooser ? chooser->getChosenColor().trimmed() : QString();
+            const QString color = stored.left(1).toUpper() + stored.mid(1).toLower();
+            if (!QStringList{"White", "Blue", "Black", "Red", "Green"}.contains(color)) {
+                return;
+            }
+            for (EndOfTurnBuff &buff : buffs) {
+                if (!buff.colors.contains(color)) {
+                    buff.colors.append(color);
+                }
             }
         }
         game->addEotBuffs(buffs);
@@ -105,6 +120,7 @@ private:
     QList<EndOfTurnBuff> buffs;
     Server_Card *chooser;
     rules::TokenEffect::EndStep atEot;
+    bool chosenColor;
 };
 
 /// `Defined$ Remembered`: the earlier link that remembered the cards may not have moved them yet while the chain is
@@ -119,9 +135,10 @@ public:
                             EndOfTurnBuff _buff,
                             Server_Card *_chooser,
                             bool _note = false,
-                            rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None)
+                            rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
+                            bool _chosenColor = false)
         : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)),
-          chooser(_chooser), note(_note), atEot(_atEot)
+          chooser(_chooser), note(_note), atEot(_atEot), chosenColor(_chosenColor)
     {
     }
 
@@ -155,7 +172,7 @@ public:
         }
         if (!buffs.isEmpty()) {
             const qsizetype before = undoSteps.size();
-            AnimateEffect(game, buffs, chooser, atEot).execute(ges, undoSteps);
+            AnimateEffect(game, buffs, chooser, atEot, chosenColor).execute(ges, undoSteps);
             if (!undoNotes.isEmpty() && undoSteps.size() > before) {
                 undoSteps.last().data.insert(QStringLiteral("notes"), undoNotes);
             }
@@ -170,6 +187,7 @@ private:
     Server_Card *chooser;
     bool note;
     rules::TokenEffect::EndStep atEot;
+    bool chosenColor;
 };
 
 constexpr int kMaxAnimated = 200;
@@ -297,7 +315,12 @@ public:
             }
             buff.chosenType = true;
         }
-        buff.changesColors = !spec.colors.isEmpty() || spec.overwriteColors;
+        if (spec.chosenColor) {
+            if (!ctx.sourcePermanent) {
+                return QStringLiteral("no permanent holds the chosen color; animate by hand");
+            }
+        }
+        buff.changesColors = !spec.colors.isEmpty() || spec.overwriteColors || spec.chosenColor;
         buff.overwriteColors = spec.overwriteColors;
         for (const QString &color : spec.colors) {
             if (color != QLatin1String("Colorless") && !buff.colors.contains(color)) {
@@ -358,7 +381,8 @@ public:
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
-                spec.chosenType ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot));
+                spec.chosenType || spec.chosenColor ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,
+                spec.chosenColor));
             return {};
         }
         QList<EndOfTurnBuff> buffs;
@@ -369,7 +393,8 @@ public:
             buffs.append(one);
         }
         out.effects.append(std::make_shared<AnimateEffect>(
-            ctx.game, buffs, spec.chosenType ? ctx.sourcePermanent : nullptr, spec.atEot));
+            ctx.game, buffs, spec.chosenType || spec.chosenColor ? ctx.sourcePermanent : nullptr, spec.atEot,
+            spec.chosenColor));
         return {};
     }
 

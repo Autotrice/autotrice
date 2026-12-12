@@ -350,7 +350,7 @@ TEST_F(AnimateTest, SupportCheck)
         reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
-    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
+    EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | RemoveAllAbilities$ True").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());

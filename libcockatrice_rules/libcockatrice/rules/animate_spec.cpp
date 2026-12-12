@@ -390,7 +390,9 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("Colors")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
-                if (colorNames.contains(name)) {
+                if (name == QLatin1String("ChosenColor")) {
+                    spec.chosenColor = true;
+                } else if (colorNames.contains(name)) {
                     spec.colors.append(name);
                 } else {
                     refuse(spec, QStringLiteral("colors:") + name);

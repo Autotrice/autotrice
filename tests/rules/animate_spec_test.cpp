@@ -118,7 +118,9 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").unsupported.contains("defined:Imprinted"));
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").unsupported.contains("colors:ChosenColor"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").chosenColor);
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").isSupported());
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColorX").unsupported.contains("colors:ChosenColorX"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").unsupported.contains("keyword:Ward:PayLife<2>"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").unsupported.contains("param:RemoveAllAbilities"));
