@@ -134,6 +134,15 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_FALSE(parse("AB$ Animate | Defined$ Self | ValidTgts$ Creature | Types$ Creature").isSupported());
 }
 
+TEST(AnimateSpec, DefinedParentTargetIsTheChainTarget)
+{
+    const AnimateSpec s = parse("DB$ Animate | Defined$ ParentTarget | Power$ 1 | Toughness$ 1 | Types$ Creature");
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_TRUE(s.defineTargeted);
+    EXPECT_FALSE(
+        parse("DB$ Animate | Defined$ ParentTarget | ValidTgts$ Creature | Power$ 1 | Toughness$ 1").isSupported());
+}
+
 TEST(AnimateSpec, DefinedTargetedFromChain)
 {
     const AnimateSpec s = parse("DB$ Animate | Defined$ Targeted | Power$ 1 | Toughness$ 1 | Types$ Creature");

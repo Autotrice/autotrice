@@ -327,6 +327,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::LandPlayed:
         case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::CounterAdded:
+        case TriggerSpec::Event::CounterRemovedOnce:
+        case TriggerSpec::Event::CounterRemoved:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
@@ -355,9 +357,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
-    scope.hasTriggerAmount = event == TriggerSpec::Event::CounterAddedOnce ||
-                             event == TriggerSpec::Event::BecomeMonstrous ||
-                             event == TriggerSpec::Event::ChangesZoneAll;
+    scope.hasTriggerAmount =
+        event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
+        event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::ChangesZoneAll;
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
     scope.hasTriggeredNewCard =
@@ -1168,6 +1170,7 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -1575,11 +1578,19 @@ void checkChain(const CardFace &face,
             }
         }
     }
+    if (ability.api == QLatin1String("Animate") &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
+        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        // ParentTarget is the parent link's own target: only a lone targeting link right before this one is certain to
+        // be the permanent the animate resolves as its target.
+        reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
+    flow.parentTargets = ability.has(QStringLiteral("ValidTgts"));
     if (sub.isEmpty()) {
         return;
     }
@@ -1666,7 +1677,9 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
     for (const QString &key :
-         {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust")}) {
+         {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust"),
+          QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"), QStringLiteral("ActivationPhases"),
+          QStringLiteral("ActivationFirstCombat")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted =
             key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
@@ -1790,6 +1803,15 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         stripped.params.removeIf(
             [](const QPair<QString, QString> &p) { return p.first == QLatin1String("ReduceCost"); });
         return checkAbilityLink(stripped, playerChosen, svars, triggerScope, hasTarget);
+    }
+    if (withUnless.kind != QLatin1String("AB")) {
+        // Enforced only where a printed activated ability is activated; a spell or a chained link with one is manual.
+        for (const QString &key : {QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"),
+                                   QStringLiteral("ActivationPhases"), QStringLiteral("ActivationFirstCombat")}) {
+            if (withUnless.has(key)) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(withUnless.api, key));
+            }
+        }
     }
     // GENERIC-CHOICE: the choice is spliced in by the planner, which has no payment step in front of it.
     if (withUnless.api == QLatin1String("GenericChoice") && withUnless.has(QStringLiteral("UnlessCost"))) {
@@ -2083,6 +2105,25 @@ QString hiddenPumpKeyword(const QString &keyword)
     return {};
 }
 
+/// PUMP-COMBAT-KW: Infect and Wither, `Landwalk:<basic type>` and `Toxic:N`. Combat reads a granted keyword like a
+/// printed one (combatKeywordsOf): Infect/Wither damage to creatures is refused for the players, Infect poisons a
+/// player, Toxic is sent by hand, and a landwalk is an advisory issue; the parameter stays in the string.
+static bool combatParamKeyword(const QString &keyword)
+{
+    if (keyword == QLatin1String("Infect") || keyword == QLatin1String("Wither")) {
+        return true;
+    }
+    if (keyword.startsWith(QLatin1String("Landwalk:"))) {
+        static const QSet<QString> basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+        return basics.contains(keyword.mid(9));
+    }
+    if (keyword.startsWith(QLatin1String("Toxic:"))) {
+        static const QRegularExpression amount(QStringLiteral("^[1-9][0-9]*$"));
+        return amount.match(keyword.mid(6)).hasMatch();
+    }
+    return false;
+}
+
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
     static const QSet<QString> simple = {"Flying", "Trample", "Deathtouch", "Lifelink", "First Strike", "Double Strike",
@@ -2100,7 +2141,7 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
             if (!result.contains(hidden)) {
                 result.append(hidden);
             }
-        } else if (simple.contains(keyword)) {
+        } else if (simple.contains(keyword) || combatParamKeyword(keyword)) {
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }
@@ -2123,6 +2164,28 @@ bool changesTypes(const ScriptAbility &ability)
         }
     }
     return false;
+}
+
+/// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`, `Declare Attackers`, comma
+/// separated); empty when any name has no phase of its own on the server (Cleanup) or a range runs backwards.
+static QSet<int> activationPhases(const QString &text)
+{
+    static const QHash<QString, int> numbers = {
+        {"Upkeep", 1},           {"Draw", 2},      {"Main1", 3}, {"BeginCombat", 4}, {"Declare Attackers", 5},
+        {"Declare Blockers", 6}, {"EndCombat", 8}, {"Main2", 9}};
+    QSet<int> phases;
+    for (const QString &part : text.split(QLatin1Char(','))) {
+        const QStringList ends = part.split(QStringLiteral("->"));
+        const int first = numbers.value(ends.first().trimmed(), -1);
+        const int last = numbers.value(ends.last().trimmed(), -1);
+        if (ends.size() > 2 || first < 0 || last < first) {
+            return {};
+        }
+        for (int phase = first; phase <= last; ++phase) {
+            phases.insert(phase);
+        }
+    }
+    return phases;
 }
 
 ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
@@ -2176,6 +2239,28 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         }
     }
+    // BOAST / ONCE-PER-GAME / ACTIVATION-PHASES: each key is a reason whether or not its value is read; checkSupport
+    // drops the read ones (printedOnly) for a printed activated ability, the only place they are enforced.
+    const auto printedOnly = [&ability, &r](const QString &key, bool readable) {
+        if (ability.has(key)) {
+            const QString reason = QStringLiteral("param:%1.%2").arg(ability.api, key);
+            r.reasons.append(reason);
+            if (readable) {
+                r.printedOnly.append(reason);
+            }
+        }
+    };
+    const auto isTrue = [&ability](const QString &key) {
+        return ability.param(key).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    };
+    r.boast = isTrue(QStringLiteral("Boast"));
+    printedOnly(QStringLiteral("Boast"), r.boast);
+    r.oncePerGame = ability.param(QStringLiteral("GameActivationLimit")).trimmed() == QLatin1String("1");
+    printedOnly(QStringLiteral("GameActivationLimit"), r.oncePerGame);
+    r.phases = activationPhases(ability.param(QStringLiteral("ActivationPhases")));
+    printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
+    r.firstCombat = isTrue(QStringLiteral("ActivationFirstCombat"));
+    printedOnly(QStringLiteral("ActivationFirstCombat"), r.firstCombat && !r.phases.isEmpty());
     return r;
 }
 
@@ -2188,6 +2273,7 @@ bool isIgnoredParam(const QString &key)
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
                                           "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp", "Activation",
+                                          "Boast", "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};
@@ -2497,8 +2583,12 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 entry.reasons.append(giftReasons);
             }
-            QStringList restrictionReasons = ActivationRestriction::parse(a).reasons;
+            const ActivationRestriction restriction = ActivationRestriction::parse(a);
+            QStringList restrictionReasons = restriction.reasons;
             if (a.kind == QLatin1String("AB")) {
+                for (const QString &reason : restriction.printedOnly) {
+                    restrictionReasons.removeAll(reason);
+                }
                 // ACTIVATION-WORD: the server enforces the gate when the ability is activated, and skips a gate it
                 // can't parse. So these keys stop being reasons only when the whole gate parses and measures.
                 const StaticCondition gate = StaticCondition::parseParams(a);

@@ -163,6 +163,27 @@ QStringList attackingReasons(const ScriptAbility &ability)
     return {};
 }
 
+/// param:ChangeZone.Attacking: `Attacking$ True` on a targeted or Defined$ Self return from a graveyard (Alesha,
+/// Warcry Phoenix). Only the plain return, tapped or not: a parameter that remembers the card or changes how or under
+/// whom it enters stays manual. The resolver (plainReturnAttacks in game/effects/zone_handler.cpp) reads the same list.
+QStringList returnAttackingReasons(const ScriptAbility &ability)
+{
+    QStringList reasons = attackingReasons(ability);
+    if (!reasons.isEmpty() || ability.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True")) {
+        return reasons;
+    }
+    bool plain = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+    for (const char *key : {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint",
+                            "GainControl", "DefinedPlayer", "TargetsWithDefinedController", "WithCountersType",
+                            "WithCountersAmount", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+        plain = plain && !ability.has(QLatin1String(key));
+    }
+    if (!plain) {
+        reasons.append(QStringLiteral("param:ChangeZone.Attacking"));
+    }
+    return reasons;
+}
+
 /// W15-GAINCONTROL: who controls a card put from a graveyard onto the battlefield by a targeted or Defined$ move:
 /// `True` (the caster), `You`, the parent link's target ("target opponent ... under their control") or a Triggered*
 /// player. Any other form (a chosen or remembered player) stays manual.
@@ -808,9 +829,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
     const QString attacking = ability.param(QStringLiteral("Attacking"), QStringLiteral("False")).trimmed();
-    if ((attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
-        (attacking == QLatin1String("True") &&
-         (origin != QLatin1String("Hand") || destination != QLatin1String("Battlefield") || !self))) {
+    if (self && origin == QLatin1String("Graveyard")) {
+        reasons.append(returnAttackingReasons(ability));
+    } else if ((attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
+               (attacking == QLatin1String("True") &&
+                (origin != QLatin1String("Hand") || destination != QLatin1String("Battlefield") || !self))) {
         reasons.append(QStringLiteral("param:ChangeZone.Attacking"));
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
@@ -940,6 +963,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "DestinationAlternative",
                                           "LibraryPositionAlternative",
                                           "Tapped",
+                                          "Attacking",
                                           "Shuffle",
                                           "TargetsWithDefinedController",
                                           "StaticEffect",
@@ -965,6 +989,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     reasons.append(forgetOtherReasons(ability));
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
+    reasons.append(returnAttackingReasons(ability)); // param:ChangeZone.Attacking
     reasons.append(alternativeReasons(ability));
     reasons.append(faceDownReasons(ability, ability.param(QStringLiteral("Origin")).trimmed(),
                                    ability.param(QStringLiteral("Destination")).trimmed())); // FACEDOWN
