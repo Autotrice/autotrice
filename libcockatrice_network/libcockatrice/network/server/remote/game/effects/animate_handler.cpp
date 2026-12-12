@@ -39,8 +39,11 @@ const QString kFamily = QStringLiteral("Animate");
 class AnimateEffect : public PlannedEffect
 {
 public:
-    AnimateEffect(Server_Game *_game, const QList<EndOfTurnBuff> &_buffs, Server_Card *_chooser = nullptr)
-        : game(_game), buffs(_buffs), chooser(_chooser)
+    AnimateEffect(Server_Game *_game,
+                  const QList<EndOfTurnBuff> &_buffs,
+                  Server_Card *_chooser = nullptr,
+                  rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None)
+        : game(_game), buffs(_buffs), chooser(_chooser), atEot(_atEot)
     {
     }
 
@@ -65,6 +68,35 @@ public:
         undoStep.playerId = buffs.first().targetPlayerId;
         undoStep.cardId = buffs.first().targetCardId;
         undoStep.addedBuffs = buffs;
+        if (atEot != rules::TokenEffect::EndStep::None) {
+            // ANIMATE-ATEOT: one duty per animated permanent. A permanent that already has one (a second animation, a
+            // pump) keeps it, and undo leaves it alone: only the duties added here are recorded.
+            QVariantList added;
+            for (const EndOfTurnBuff &buff : buffs) {
+                Server_Player *owner = effecthandlers::findLivePlayer(game, buff.targetPlayerId);
+                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+                Server_Card *subject = table ? table->getCard(buff.targetCardId) : nullptr;
+                bool already = false;
+                for (const EndStepDuty &have : game->getEndStepDuties()) {
+                    already = already || (have.playerId == buff.targetPlayerId && have.cardId == buff.targetCardId);
+                }
+                if (!subject || already) {
+                    continue;
+                }
+                EndStepDuty duty;
+                duty.playerId = buff.targetPlayerId;
+                duty.cardId = buff.targetCardId;
+                duty.card = subject;
+                duty.action = static_cast<int>(atEot);
+                duty.source = buff.sourceName;
+                game->addEndStepDuty(duty);
+                added.append(QVariantMap{{QStringLiteral("player"), buff.targetPlayerId},
+                                         {QStringLiteral("card"), buff.targetCardId}});
+            }
+            if (!added.isEmpty()) {
+                undoStep.data.insert(QStringLiteral("endStepDuties"), added);
+            }
+        }
         undoSteps.append(undoStep);
     }
 
@@ -72,6 +104,7 @@ private:
     Server_Game *game;
     QList<EndOfTurnBuff> buffs;
     Server_Card *chooser;
+    rules::TokenEffect::EndStep atEot;
 };
 
 /// `Defined$ Remembered`: the earlier link that remembered the cards may not have moved them yet while the chain is
@@ -85,9 +118,10 @@ public:
                             QList<Server_Card *> _cards,
                             EndOfTurnBuff _buff,
                             Server_Card *_chooser,
-                            bool _note = false)
+                            bool _note = false,
+                            rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None)
         : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)),
-          chooser(_chooser), note(_note)
+          chooser(_chooser), note(_note), atEot(_atEot)
     {
     }
 
@@ -121,7 +155,7 @@ public:
         }
         if (!buffs.isEmpty()) {
             const qsizetype before = undoSteps.size();
-            AnimateEffect(game, buffs, chooser).execute(ges, undoSteps);
+            AnimateEffect(game, buffs, chooser, atEot).execute(ges, undoSteps);
             if (!undoNotes.isEmpty() && undoSteps.size() > before) {
                 undoSteps.last().data.insert(QStringLiteral("notes"), undoNotes);
             }
@@ -135,6 +169,7 @@ private:
     EndOfTurnBuff buff;
     Server_Card *chooser;
     bool note;
+    rules::TokenEffect::EndStep atEot;
 };
 
 constexpr int kMaxAnimated = 200;
@@ -323,7 +358,7 @@ public:
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
-                spec.chosenType ? ctx.sourcePermanent : nullptr, spec.noteRemembered));
+                spec.chosenType ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot));
             return {};
         }
         QList<EndOfTurnBuff> buffs;
@@ -333,8 +368,8 @@ public:
             one.targetCardId = entry.second->getId();
             buffs.append(one);
         }
-        out.effects.append(
-            std::make_shared<AnimateEffect>(ctx.game, buffs, spec.chosenType ? ctx.sourcePermanent : nullptr));
+        out.effects.append(std::make_shared<AnimateEffect>(
+            ctx.game, buffs, spec.chosenType ? ctx.sourcePermanent : nullptr, spec.atEot));
         return {};
     }
 
@@ -346,6 +381,11 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEotBuffs(step.addedBuffs);
+        for (const QVariant &entry : step.data.value(QStringLiteral("endStepDuties")).toList()) {
+            const QVariantMap duty = entry.toMap();
+            game->removeEndStepDuty(duty.value(QStringLiteral("player")).toInt(),
+                                    duty.value(QStringLiteral("card")).toInt());
+        }
         for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {
             const QVariantMap note = entry.toMap();
             Server_Player *p = effecthandlers::findLivePlayer(game, note.value(QStringLiteral("player")).toInt());

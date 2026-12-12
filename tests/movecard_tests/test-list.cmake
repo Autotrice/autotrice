@@ -16,6 +16,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_test
   animate_triggers_test
   animate_abilities_test
+  animate_ateot_test
   api_small_1_test
   api_small_2_test
   api_small_3_test
