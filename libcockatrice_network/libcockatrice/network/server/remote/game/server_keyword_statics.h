@@ -35,7 +35,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
  * never stored, so the grant ends the moment its source leaves. A grant or selector the server can't decide sets
  * `unknown`.
  */
-GrantedKeywords grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Card *card);
 
 /**
  * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn

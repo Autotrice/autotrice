@@ -93,7 +93,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     return result;
 }
 
-GrantedKeywords grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Card *card)
 {
     GrantedKeywords result;
     const Server_CardZone *zone = card ? card->getZone() : nullptr;

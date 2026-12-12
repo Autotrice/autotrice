@@ -158,8 +158,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // GoadStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
-        } else if (zoneGrant.supported() && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedZone") ||
-                                             key == QLatin1String("EffectZone"))) {
+        } else if (zoneGrant.supported() &&
+                   (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedZone") ||
+                    key == QLatin1String("EffectZone"))) {
             continue; // ZoneKeywordGrant has checked these
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
