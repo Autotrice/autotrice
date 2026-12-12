@@ -675,10 +675,6 @@ token=
 ; "filed-from-client" label is added as well. Leave empty to add no labels.
 labels=
 
-; How many reports one user may file per hour. A value of 0 disables the limit.
-; Default: 5
-max_per_hour=5
-
 ; Longest accepted title and report body, in characters. Longer ones are refused.
 ; Defaults: 200 and 20000
 max_title_length=200
@@ -694,8 +690,8 @@ max_body_length=20000
 ; can read the list (the submitter's name is shown to moderators only; 50 items a page, 30 list requests a minute
 ; per session, tunable with max_lists_per_minute, 0 = off); only moderators and admins can acknowledge items. There is no path setting any more.
 
-; How many items one account may submit per day, counted separately for decks and reports. The count is
-; kept in memory, so a server restart resets it. A value of 0 disables the limit.
+; How many decks one account may submit per day. The count is kept in memory, so a server restart resets it.
+; A value of 0 disables the limit. Bug reports are not limited.
 ; Default: 5
 max_per_day=5
 

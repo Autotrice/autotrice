@@ -322,14 +322,7 @@ SubmissionOutcome SubmissionQueue::submitIssue(const QueuedIssueInput &input, co
         return invalid(QStringLiteral("The description is longer than %1 characters.").arg(maxBodyLength));
     }
 
-    const QString limitKey = QStringLiteral("issue:") + input.userName.toLower();
-    const qint64 nowSecs = now.toSecsSinceEpoch();
-
-    QMutexLocker locker(&mutex);
-    if (limiter.isBlockedAt(limitKey, cfg.maxPerDay, daySeconds, nowSecs)) {
-        return rateLimited(limitKey, nowSecs, QStringLiteral("reports"));
-    }
-
+    QMutexLocker locker(&mutex); // reports have no daily limit
     const QString id = newId(SubmissionKind::IssueReport, now);
     QJsonObject item = baseItem(SubmissionKind::IssueReport, id, input.userName, now);
     item.insert(QStringLiteral("title"), title);
@@ -342,7 +335,6 @@ SubmissionOutcome SubmissionQueue::submitIssue(const QueuedIssueInput &input, co
         return refusal(Status::Failed, QStringLiteral("The server could not store the report."));
     }
 
-    limiter.recordAttemptAt(limitKey, cfg.maxPerDay, daySeconds, nowSecs);
     SubmissionOutcome outcome;
     outcome.status = Status::Ok;
     outcome.itemId = id;

@@ -80,7 +80,7 @@ page shows them.
    decklist must parse, a commander must be found (the deck's banner card if it is in the list, else the `commander`
    field), and a deck identical to one still pending is refused. Limits: name 100 characters, commander 200, URL 300
    (http/https only), notes 1000, 1 to 250 card lines (count 1-99, name 100), control characters stripped. At most
-   `max_per_day` (default 5) per account per kind; the count is kept in memory, so a restart resets it.
+   `max_per_day` (default 5) decks per account (bug reports are not limited); the count is kept in memory, so a restart resets it.
 2. **Reading.** `Command_ListSubmissions` is public and works without login (logged-in or unauthenticated); it
    returns only what the submitter sent plus the server version. For everyone but moderators and admins the submitter's
    name is removed (no username, IPs, emails or internal ids): an item is `kind`, `id`, `created`, `cursor`, `status`

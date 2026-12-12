@@ -56,7 +56,7 @@ TEST(CostModifierParse, CheckSVarAndValidTargetAreReadable)
         mod("Mode$ RaiseCost | ValidTarget$ Card.Self | Activator$ Opponent | Type$ Spell | Amount$ 2");
     EXPECT_TRUE(target.isSupported());
     EXPECT_TRUE(target.hasValidTarget);
-    const CostModifier odd = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.wasCastFromExile");
+    const CostModifier odd = mod("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Creature.NoSuchWordXyz");
     EXPECT_FALSE(odd.isSupported());
 }
 

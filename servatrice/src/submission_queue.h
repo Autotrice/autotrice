@@ -17,7 +17,7 @@
 /// The [submissions] section of servatrice.ini. (Storage is the database table; there is no path setting.)
 struct SubmissionsConfig
 {
-    int maxPerDay = 5;         ///< per account and kind; 0 disables the limit
+    int maxPerDay = 5;         ///< decks per account; 0 disables the limit
     int maxPendingGaps = 2000; ///< pending gap reports kept; the oldest are dropped beyond this (0 = no new ones)
     int maxListsPerMinute = 30; ///< List requests per session per minute; 0 disables the limit
 
