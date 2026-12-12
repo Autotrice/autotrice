@@ -53,10 +53,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("param:DigUntil.Shuffle"));
     }
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    static const QSet<QString> players = {"You", "Player", "Opponent", "Player.Opponent",
-                                         "TargetedController"};
-    // "TargetedController": the controller of the earlier link's single target (Polymorph); checkChain keeps it to
-    // chains that have a target.
+    static const QSet<QString> players = {"You", "Player", "Opponent", "Player.Opponent"};
     if (!players.contains(defined)) {
         reasons.append(QStringLiteral("dig:player")); // a targeted or trigger-named player: not yet
     }

@@ -1854,6 +1854,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
             registeredReasons.removeAll(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
+        if (ability.api == QLatin1String("DigUntil") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController")) {
+            registeredReasons.removeAll(QStringLiteral("dig:player"));
+            registeredReasons.removeAll(QStringLiteral("defined:DigUntil.TargetedController"));
+        }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
         if (ability.api == QLatin1String("Play") && svars &&
             (ability.param(QStringLiteral("Valid")).contains(QLatin1String("cmcLEX")) ||
