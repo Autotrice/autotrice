@@ -1,5 +1,8 @@
 #include "card_script.h"
 
+#include <QSet>
+#include <algorithm>
+
 #include "class_spec.h"
 #include "dice_spec.h"
 
@@ -335,6 +338,59 @@ ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QS
         }
     }
     return out;
+}
+
+bool spellTakesOneTarget(const CardFace &face)
+{
+    QList<ScriptAbility> steps;
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.kind == QLatin1String("SP")) {
+            steps.append(ability);
+        }
+    }
+    if (steps.isEmpty()) {
+        // An Aura spell targets the one thing its Enchant keyword names (303.4a).
+        const bool aura = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura"));
+        return aura && std::any_of(face.keywords.cbegin(), face.keywords.cend(), [](const QString &keyword) {
+                   return keyword.startsWith(QLatin1String("Enchant:"));
+               });
+    }
+    if (steps.size() > 1) {
+        return false;
+    }
+    // Every step the spell can reach, by any parameter that names an ability SVar.
+    QSet<QString> seen;
+    int targeted = 0;
+    for (int i = 0; i < steps.size(); ++i) {
+        const ScriptAbility step = steps.at(i);
+        if (step.api == QLatin1String("Charm")) {
+            return false; // the modes chosen decide the targets
+        }
+        if (step.has(QStringLiteral("ValidTgts"))) {
+            const QString max = step.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed();
+            const QString min = step.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed();
+            if (++targeted > 1 || max != QLatin1String("1") ||
+                (min != QLatin1String("0") && min != QLatin1String("1")) ||
+                step.has(QStringLiteral("TargetsForEachPlayer"))) {
+                return false;
+            }
+        }
+        for (const auto &param : step.params) {
+            for (const QString &part : param.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString name = part.trimmed();
+                const auto svar = face.svars.constFind(name);
+                if (svar == face.svars.constEnd() || seen.contains(name)) {
+                    continue;
+                }
+                seen.insert(name);
+                const ScriptAbility next = ScriptAbility::parse(*svar);
+                if (next.isValid()) {
+                    steps.append(next);
+                }
+            }
+        }
+    }
+    return targeted == 1;
 }
 
 CardScript CardScript::parse(const QString &text)
