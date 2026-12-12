@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -17,6 +18,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -199,6 +201,48 @@ Server_Card *cardOf(Server_Game *game, int playerId, int cardId)
     auto *player = qobject_cast<Server_Player *>(participants.value(playerId, nullptr));
     const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
     return table ? const_cast<Server_CardZone *>(table)->getCard(cardId) : nullptr;
+}
+
+/// GOAD-STATIC: the (creature id, goading player id) pairs for @p activePlayer's creatures: goad buffs, then each
+/// live `Goad$ True` static whose gate and affected set are Yes (the goader is the static's controller now). A line
+/// that can't be read for certain goads nothing.
+QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
+{
+    QList<QPair<int, int>> result;
+    auto add = [&result](int cardId, int goaderId) {
+        if (!result.contains({cardId, goaderId})) {
+            result.append({cardId, goaderId});
+        }
+    };
+    for (const EndOfTurnBuff &buff : ctx.game->getEotBuffs()) {
+        if (buff.goadedBy >= 0 && buff.targetPlayerId == activePlayer) {
+            add(buff.targetCardId, buff.goadedBy);
+        }
+    }
+    const auto players = ctx.game->getPlayers();
+    auto *player = qobject_cast<Server_Player *>(players.value(activePlayer, nullptr));
+    const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!table) {
+        return result;
+    }
+    for (const Server_Card *candidate : table->getCards()) {
+        if (candidate->getFaceDown() || !serverrules::exists(candidate)) {
+            continue;
+        }
+        ContinuousWalk walk(ctx.game, ctx.library, candidate);
+        walk.forEach([&](const ContinuousStatic &line) {
+            if (!line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                return;
+            }
+            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+            if (!goad.supported() || (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
+                walk.affects(line, goad.affected) != rules::Match::Yes) {
+                return;
+            }
+            add(candidate->getId(), line.player->getPlayerId());
+        });
+    }
+    return result;
 }
 
 /// Whether @p selector says yes for @p card as seen from the source's controller; unknown counts as no.
@@ -905,14 +949,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     }
 
     // API-SMALL-1: Goad (CR 701.15). A goaded creature attacks each combat if able and attacks a player other than the
-    // goader if able. Advisory like the statics above; the goad itself is an EndOfTurnBuff::goadedBy that lapses when
-    // the goader's next turn begins.
+    // goader if able. Advisory like the statics above. One list of (creature, goader) pairs comes from the goad buffs
+    // (lapse when the goader's next turn begins) and from the live `Goad$ True` statics (GOAD-STATIC); the checks below
+    // read only that list.
     if (!attacks.isEmpty()) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.goadedBy < 0 || buff.targetPlayerId != activePlayer) {
-                continue;
-            }
-            const Server_Card *goaded = cardOf(game, activePlayer, buff.targetCardId);
+        const QList<QPair<int, int>> goads = goadedCreatures(ctx, activePlayer);
+        for (const auto &[goadedId, goaderId] : goads) {
+            const Server_Card *goaded = cardOf(game, activePlayer, goadedId);
             if (!goaded || goaded->getFaceDown()) {
                 continue;
             }
@@ -930,13 +973,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 }
                 continue;
             }
-            if (attack->defenderPlayerId != buff.goadedBy) {
+            if (attack->defenderPlayerId != goaderId) {
                 continue;
             }
             bool otherOpponent = false;
             for (const Server_Player *other : serverrules::livePlayers(game)) {
                 otherOpponent =
-                    otherOpponent || (other->getPlayerId() != activePlayer && other->getPlayerId() != buff.goadedBy);
+                    otherOpponent || (other->getPlayerId() != activePlayer && other->getPlayerId() != goaderId);
             }
             if (otherOpponent) {
                 ctx.add(activePlayer, goaded->getId(),
