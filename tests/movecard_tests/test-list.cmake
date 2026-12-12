@@ -118,6 +118,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
+  counter_removed_test
   counter_targeting_test
   crew_test
   cumulative_upkeep_test
@@ -148,6 +149,7 @@ set(MOVECARD_STANDARD_TESTS
   disguise_ward_test
   discover_computed_test
   discover_test
+  divided_computed_total_test
   divided_damage_test
   double_token_test
   draw_numcards_test
@@ -280,6 +282,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_count_terms_test
   pump_defined_test
   pump_durations_test
+  pump_keywords_test
   pump_must_be_blocked_test
   pump_params_test
   pump_perpetual_test

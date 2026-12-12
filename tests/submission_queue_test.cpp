@@ -283,7 +283,7 @@ TEST_F(SubmissionQueueTest, PartnersJoinedWithPlus)
               "Thrasios, Triton Hero + Tymna the Weaver");
 }
 
-TEST_F(SubmissionQueueTest, RateLimitFivePerAccountPerKind)
+TEST_F(SubmissionQueueTest, DecksAreLimitedPerAccountAndReportsAreNot)
 {
     auto s = make();
     for (int i = 0; i < 5; ++i) {
@@ -294,13 +294,10 @@ TEST_F(SubmissionQueueTest, RateLimitFivePerAccountPerKind)
     EXPECT_GT(sixth.retryAfterSeconds, 0);
     EXPECT_EQ(all().size(), 5);
 
-    // Issue reports have their own allowance.
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 20; ++i) {
         ASSERT_EQ(s.submitIssue(issue(), t0.addSecs(20 + i)).status, Status::Ok);
     }
-    const auto sixthIssue = s.submitIssue(issue(), t0.addSecs(30));
-    EXPECT_EQ(sixthIssue.status, Status::RateLimited);
-    EXPECT_GT(sixthIssue.retryAfterSeconds, 0);
+    EXPECT_EQ(all().size(), 25);
 
     auto other = sample(9);
     other.userName = "bob";
@@ -660,7 +657,7 @@ TEST_F(SqliteSubmissionTest, StoreListFilterAckAndLimitsEndToEnd)
     ASSERT_EQ(d2.status, Status::Ok);
     EXPECT_EQ(q.submitDeck(sample(3), t0.addSecs(2)).status, Status::RateLimited); // 2 per day
     EXPECT_EQ(q.submitDeck(sample(1), t0.addSecs(3)).status, Status::RateLimited);
-    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::Ok); // separate allowance per kind
+    EXPECT_EQ(q.submitIssue(issue(), t0).status, Status::Ok); // reports are not limited
 
     SubmissionList list = q.list();
     ASSERT_EQ(list.items.size(), 3);

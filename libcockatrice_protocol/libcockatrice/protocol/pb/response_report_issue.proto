@@ -10,7 +10,7 @@ message Response_ReportIssue {
         FILED = 0;
         // Issue filing is disabled or has no token: the client should fall back to its own link.
         NOT_CONFIGURED = 1;
-        // The user filed too many reports recently; retry_after_seconds is set.
+        // No longer sent: reports are not limited. Older servers also set retry_after_seconds.
         RATE_LIMITED = 2;
         // The title is empty or a limit was exceeded; message says which.
         INVALID = 3;

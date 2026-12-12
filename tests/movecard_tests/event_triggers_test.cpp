@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -1497,18 +1498,24 @@ TEST_F(EventTriggersTest, DrawSpellContinuesTheTurnsDrawOrdinal)
     EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 3);
 }
 
-TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferGivesBackOnDeclineAndUndoAndResetsNextTurn)
+/// Takes an offer off the stack the way an undo or a refused offer does (its use goes back).
+static void withdrawOffer(Server_Game *game, Server_Player *player, Server_Card *offer)
+{
+    GameEventStorage ges;
+    effectsupport::withdrawOffers(game, {{player->getPlayerId(), offer->getId()}}, ges);
+}
+
+TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferKeepsUseOnDeclineGivesBackOnWithdrawAndResetsNextTurn)
 {
     startGame();
     Server_Card *fx = place(players[0], "Test Limited Effect", ZoneNames::TABLE);
     ASSERT_EQ(activateCmd(players[0], fx, 0), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()), Response::RespOk);
 
-    // First draw offers once; declining it refunds the turn limit.
+    // First draw offers once; withdrawing it (an offer that did not stand) refunds the turn limit.
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
-    ASSERT_EQ(moveCmd(players[0], {triggerOffers(players[0]).first()}, ZoneNames::STACK, ZoneNames::GRAVE),
-              Response::RespOk);
+    withdrawOffer(game, players[0], triggerOffers(players[0]).first());
     EXPECT_TRUE(triggerOffers(players[0]).isEmpty());
 
     // Draw again -> offered again; next draw the same turn is capped by ActivationLimit$ 1.
@@ -1516,8 +1523,7 @@ TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferGivesBackOnDeclin
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "ActivationLimit$ 1 suppresses second offer this turn";
-    ASSERT_EQ(moveCmd(players[0], {triggerOffers(players[0]).first()}, ZoneNames::STACK, ZoneNames::GRAVE),
-              Response::RespOk);
+    withdrawOffer(game, players[0], triggerOffers(players[0]).first());
 
     // Resolve a cantrip, verify limit hits, undo the cantrip (withdrawing offer & refunding limit), then draw again.
     Server_Card *cantrip = place(players[0], "Test Cantrip", ZoneNames::STACK);
@@ -1535,4 +1541,11 @@ TEST_F(EventTriggersTest, EffectTriggerActivationLimitCapsOfferGivesBackOnDeclin
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 2) << "new turn allows ActivationLimit$ 1 Effect trigger again";
+
+    // Declining an offer by hand keeps the turn's use: the trigger happened.
+    ASSERT_EQ(moveCmd(players[0], {triggerOffers(players[0]).last()}, ZoneNames::STACK, ZoneNames::GRAVE),
+              Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    EXPECT_EQ(triggerOffers(players[0]).size(), 1) << "a declined offer still used the turn's ActivationLimit$ 1";
 }

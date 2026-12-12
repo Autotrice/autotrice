@@ -2,7 +2,8 @@
 // server sees each counter change as one event, so there is nothing to batch). ValidCard$ is judged against the
 // permanent, CounterType$ against the kind, and ValidSource$ against who put the counters there. Counters put on
 // players (ValidPlayer$, energy), CounterAmount$ and PlayerTurn$ are not tracked and keep the trigger manual. Mode$
-// CounterAdded (one trigger per counter) is a separate mode and stays manual.
+// CounterAdded (one trigger per counter) is a separate mode, counter_added.cpp. CounterRemovedOnce and CounterRemoved
+// are parsed here too.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -106,6 +107,77 @@ void parseCounterPlayerAddedAll(const ScriptAbility &trigger, TriggerSpec &spec)
     }
 }
 
+/// Mode$ CounterRemovedOnce / CounterRemoved: counters taken off a permanent (the server notes them from the one
+/// counter mutator, so a removal paid as a cost counts too; a permanent leaving the battlefield, an undo or a copy
+/// of counters is no removal). TriggerZones$ Exile reaches a face-up exiled card (suspend's time counters).
+/// NewCounterAmount$ (CounterRemoved) is tested against the counters of that kind left. ValidPlayer$ (who removed them)
+/// and everything else keep the trigger manual.
+void parseCounterRemovedKind(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode, bool perCounter)
+{
+    spec.event = perCounter ? TriggerSpec::Event::CounterRemoved : TriggerSpec::Event::CounterRemovedOnce;
+    QSet<QString> known = {"ValidCard", "CounterType", "Execute", "TriggerZones", "OptionalDecider"};
+    if (perCounter) {
+        known.insert(QStringLiteral("NewCounterAmount"));
+    }
+    eventparams::checkParams(trigger, spec, mode, known);
+    bool zonesRead = true;
+    for (const QString &raw :
+         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = raw.trimmed();
+        zonesRead = zonesRead && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
+    }
+    if (zonesRead) {
+        spec.unsupported.removeAll(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones"));
+    }
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    const QString type = trigger.param(QStringLiteral("CounterType")).trimmed();
+    if (type.contains(QLatin1Char(',')) || type.compare(QStringLiteral("Any"), Qt::CaseInsensitive) == 0) {
+        spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".CounterType"));
+    } else {
+        spec.counterType = serverCounterType(type);
+    }
+    if (perCounter && trigger.has(QStringLiteral("NewCounterAmount"))) {
+        QString text = trigger.param(QStringLiteral("NewCounterAmount")).trimmed();
+        bool plain = false;
+        text.toInt(&plain);
+        if (plain) {
+            text.prepend(QStringLiteral("EQ"));
+        }
+        ConditionCompare compare;
+        if (ConditionCompare::parse(text, compare) && compare.operandSVar.isEmpty() && !spec.counterType.isEmpty()) {
+            spec.hasCounterAmount = true;
+            spec.counterAmount = compare;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:CounterRemoved.NewCounterAmount"));
+        }
+    }
+}
+
+void parseCounterRemovedOnce(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    parseCounterRemovedKind(trigger, spec, QStringLiteral("CounterRemovedOnce"), false);
+}
+
+void parseCounterRemoved(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    parseCounterRemovedKind(trigger, spec, QStringLiteral("CounterRemoved"), true);
+}
+
+/// The counters left (context.counterTotal, CounterRemoved only) are tested against NewCounterAmount$.
+bool counterRemovedMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    if (!spec.counterType.isEmpty() && spec.counterType != context.counterType) {
+        return false;
+    }
+    if (spec.hasCounterAmount && !spec.counterAmount.test(context.counterTotal, spec.counterAmount.value)) {
+        return false;
+    }
+    return spec.validCard.matches(context.facts) == Match::Yes;
+}
+
 bool counterAddedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     using Filter = TriggerSpec::PlayerFilter;
@@ -143,6 +215,22 @@ void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry)
     all.parse = parseCounterPlayerAddedAll;
     all.checksChain = true;
     registry.add(all);
+
+    for (const bool perCounter : {false, true}) {
+        TriggerMode removed;
+        removed.name = QLatin1String(perCounter ? "CounterRemoved" : "CounterRemovedOnce");
+        removed.apis = {removed.name};
+        removed.parse = perCounter ? parseCounterRemoved : parseCounterRemovedOnce;
+        removed.checksChain = true;
+        TriggerEventRule removedRule;
+        removedRule.event = perCounter ? TriggerSpec::Event::CounterRemoved : TriggerSpec::Event::CounterRemovedOnce;
+        removedRule.matches = counterRemovedMatches;
+        removedRule.subjectIsLive = true;
+        removedRule.defaultText = QLatin1String(perCounter ? "When a counter is removed from a permanent."
+                                                           : "When counters are removed from a permanent.");
+        removed.events.append(removedRule);
+        registry.add(removed);
+    }
 }
 
 } // namespace rules

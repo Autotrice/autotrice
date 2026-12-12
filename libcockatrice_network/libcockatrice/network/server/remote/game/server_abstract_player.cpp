@@ -602,19 +602,15 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
     if (startzone != targetzone) {
         // ACTIVATION-LIMIT: an activated ability taken off the stack other than by resolving was declined or taken
-        // back, so its activation does not count for the turn.
-        if (card->isActivationCounted() && !card->isResolving() && startzone->getName() == ZoneNames::STACK &&
-            targetzone->getName() != ZoneNames::STACK) {
+        // back, so its activation does not count for the turn. A trigger's offer is different: it was used up when the
+        // trigger happened, so declining it keeps the use (an undo or a refused offer gives it back through
+        // effectsupport::withdrawOffers).
+        if (card->isActivationCounted() && !card->isResolving() && card->isOfferedAbility() &&
+            startzone->getName() == ZoneNames::STACK && targetzone->getName() != ZoneNames::STACK) {
             Server_Card *source = card->getOfferedTriggerSource();
-            const int key =
-                card->isOfferedAbility() ? card->getOfferedAbility()
-                : card->getOfferedTrigger() == rules::kGrantedTriggerOffer
-                    ? grantedActivationKey(card->getName(), card->getOfferedTriggerSvar())
-                    : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+            const int key = card->getOfferedAbility();
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
-            } else if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
-                game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
             // The token's own flag is cleared with the rest of the zone-change state (Server_Card::resetOnZoneChange).
         }

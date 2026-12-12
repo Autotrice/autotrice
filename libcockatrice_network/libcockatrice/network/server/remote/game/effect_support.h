@@ -332,8 +332,13 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
-/// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve).
-void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges);
+/// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve, or an offer
+/// that could not be kept). The `ActivationLimit$` / `Valiant$` use each one counted is given back, unless @p keepUse:
+/// a declined offer was still triggered, so it keeps the turn's use.
+void withdrawOffers(Server_Game *game,
+                    const QList<QPair<int, int>> &offers,
+                    GameEventStorage &ges,
+                    bool keepUse = false);
 
 /// Library cards whose characteristics the server can't read (no Forge script for the name) don't refuse a search,
 /// look or dig: they are offered by hand, marked unchecked. A search refuses only when more than a quarter of the

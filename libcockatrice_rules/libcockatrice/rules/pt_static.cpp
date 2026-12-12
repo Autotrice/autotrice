@@ -67,6 +67,10 @@ bool parseAmount(const ScriptAbility &ability,
         reasons.append(expr.unsupported);
         return false;
     }
+    if (expr.usesLibraryCards()) {
+        reasons.append(QStringLiteral("count:ValidLibrary"));
+        return false;
+    }
     amount.negate = negate;
     amount.expr = expr;
     amount.perAffected = perAffected;

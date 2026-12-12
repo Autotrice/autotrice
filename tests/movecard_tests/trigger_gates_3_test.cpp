@@ -416,16 +416,16 @@ TEST_F(TriggerGates3Test, LimitTwoOffersTwice)
     EXPECT_EQ(used(twice), 2);
 }
 
-TEST_F(TriggerGates3Test, DecliningTheOfferGivesTheUseBack)
+TEST_F(TriggerGates3Test, DecliningTheOfferKeepsTheUse)
 {
     startGame();
     Server_Card *once = watcher("Test Once A Turn");
     bearEnters();
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(moveCmd(players[0], {offers(players[0]).first()}, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_EQ(used(once), 0);
+    EXPECT_EQ(used(once), 1) << "it triggered, so the turn's use is spent";
     bearEnters();
-    EXPECT_EQ(offers(players[0]).size(), 1) << "the declined use is offered again";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the declined use is not offered again";
     EXPECT_EQ(used(once), 1);
 }
 
