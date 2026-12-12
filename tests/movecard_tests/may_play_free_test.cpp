@@ -127,6 +127,16 @@ const char *kScripts[][2] = {
     {"paidcaster", "Name:Test Paid Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
                    "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | EffectZone$ Battlefield | "
                    "AffectedZone$ Exile\n"},
+    {"island", "Name:Test Island\nTypes:Basic Land Island\nA:AB$ Mana | Cost$ T | Produced$ U\n"},
+    {"altcaster",
+     "Name:Test Alt Caster\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ 1 U | "
+     "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
+    {"nonmanaaltcaster",
+     "Name:Test Life Alt Caster\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ PayLife<2> | "
+     "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
+    {"flashbear", "Name:Test Flash Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\nK:Flashback:4 G\n"},
 };
 
 std::string makeDeck()
@@ -138,6 +148,10 @@ std::string makeDeck()
     }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Filler", "main");
+    }
+    for (const char *name : {"Test Island", "Test Island", "Test Alt Caster", "Test Life Alt Caster",
+                             "Test Flash Bear"}) {
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -373,7 +387,7 @@ protected:
         return toZone(card, from, ZoneNames::STACK);
     }
 
-    Response_PayCost paySpell(Server_Card *spell, bool isPreview)
+    Response_PayCost paySpell(Server_Card *spell, bool isPreview, const QList<const Server_Card *> &sources = {})
     {
         if (!isPreview) {
             game->setActivePhase(3); // first main phase: non-preview PayCost checks sorcery timing
@@ -381,6 +395,11 @@ protected:
         Command_PayCost pay;
         pay.set_card_id(spell->getId());
         pay.set_preview(isPreview);
+        for (const Server_Card *src : sources) {
+            auto *s = pay.add_sources();
+            s->set_card_id(src->getId());
+            s->set_ability_index(0);
+        }
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(players[0]->cmdPayCost(pay, rc, ges), Response::RespOk);
@@ -486,6 +505,79 @@ TEST_F(MayPlayFreeTest, TheWrongZoneOrNoHostCharges)
     Server_Card *bear = placeCard(QStringLiteral("Test Bear"), ZoneNames::GRAVE);
     ASSERT_NE(bear, nullptr);
     EXPECT_EQ(preview(toStack(bear, ZoneNames::GRAVE)).cost(), "2 G"); // no free host on the battlefield
+}
+
+TEST_F(MayPlayFreeTest, MayPlayAltManaCostSwapsManaPreservesNonManaAndUndoes)
+{
+    startGame();
+    Server_Card *altHost = placeCard(QStringLiteral("Test Alt Caster"), ZoneNames::TABLE);
+    ASSERT_NE(altHost, nullptr);
+    Server_Card *island1 = placeCard(QStringLiteral("Test Island"), ZoneNames::TABLE);
+    Server_Card *island2 = placeCard(QStringLiteral("Test Island"), ZoneNames::TABLE);
+    ASSERT_NE(island1, nullptr);
+    ASSERT_NE(island2, nullptr);
+
+    // 1) Plain mana cost swap: Bear (2 G) cast from graveyard is priced as 1 U, paid with pool + land, and undone.
+    Server_Card *bear = placeCard(QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *bearSpell = toStack(bear, ZoneNames::GRAVE);
+    const Response_PayCost altPreview = preview(bearSpell);
+    EXPECT_TRUE(hasIssue(altPreview, "cast for the alternative mana cost 1 U"));
+    EXPECT_EQ(altPreview.cost(), "1 U");
+
+    GameEventStorage tapGes;
+    ASSERT_EQ(tap(players[0], island1, tapGes).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "u"), 1);
+
+    const Response_PayCost altPaid = paySpell(bearSpell, false, {island2});
+    EXPECT_TRUE(altPaid.paid());
+    EXPECT_EQ(altPaid.cost(), "1 U");
+    EXPECT_TRUE(island2->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_FALSE(island2->getTapped());
+    EXPECT_EQ(pool(players[0], "u"), 1);
+
+    // 2) Additional non-mana cost (PayLife<2>) stays alongside swapped 1 U mana cost.
+    Server_Card *bolt = placeCard(QStringLiteral("Test Life Bolt"), ZoneNames::GRAVE);
+    ASSERT_NE(bolt, nullptr);
+    Server_Card *boltSpell = toStack(bolt, ZoneNames::GRAVE);
+    const Response_PayCost boltPreview = preview(boltSpell);
+    EXPECT_TRUE(hasIssue(boltPreview, "cast for the alternative mana cost 1 U"));
+    EXPECT_EQ(boltPreview.cost(), "1 U PayLife<2>");
+
+    // 3) Flashback takes precedence without emitting the stale altMana issue.
+    Server_Card *flashBear = placeCard(QStringLiteral("Test Flash Bear"), ZoneNames::GRAVE);
+    ASSERT_NE(flashBear, nullptr);
+    Server_Card *flashSpell = toStack(flashBear, ZoneNames::GRAVE);
+    const Response_PayCost flashPreview = preview(flashSpell);
+    EXPECT_TRUE(hasIssue(flashPreview, "Flashback cost"));
+    EXPECT_FALSE(hasIssue(flashPreview, "cast for the alternative mana cost"));
+    EXPECT_EQ(flashPreview.cost(), "4 G");
+
+    // 4) Phased-out host reverts to printed cost; Free host overrides AltManaCost; non-mana AltManaCost stays un-swapped.
+    altHost->setPhasedOut(true);
+    EXPECT_EQ(preview(bearSpell).cost(), "2 G");
+    altHost->setPhasedOut(false);
+    EXPECT_EQ(preview(bearSpell).cost(), "1 U");
+
+    Server_Card *freeHost = placeCard(QStringLiteral("Test Free Caster"), ZoneNames::TABLE);
+    ASSERT_NE(freeHost, nullptr);
+    const Response_PayCost freePreview = preview(bearSpell);
+    EXPECT_TRUE(hasIssue(freePreview, "without paying its mana cost"));
+    EXPECT_FALSE(hasIssue(freePreview, "cast for the alternative mana cost"));
+    EXPECT_EQ(freePreview.cost(), "0");
+
+    // Remove both hosts and check non-mana MayPlayAltManaCost$ PayLife<2> falls back to printed mana cost.
+    toZone(freeHost, ZoneNames::TABLE, ZoneNames::GRAVE);
+    toZone(altHost, ZoneNames::TABLE, ZoneNames::GRAVE);
+    Server_Card *lifeHost = placeCard(QStringLiteral("Test Life Alt Caster"), ZoneNames::TABLE);
+    ASSERT_NE(lifeHost, nullptr);
+    const Response_PayCost fallbackPreview = preview(bearSpell);
+    EXPECT_FALSE(hasIssue(fallbackPreview, "cast for the alternative mana cost"));
+    EXPECT_EQ(fallbackPreview.cost(), "2 G");
 }
 
 int main(int argc, char **argv)

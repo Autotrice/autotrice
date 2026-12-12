@@ -2577,12 +2577,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     request.altCost ? serverrules::CastPrice{}
                                     : serverrules::castPriceThroughStatic(game, *library, player->getPlayerId(), spell);
                 const bool freeThroughStatic = staticPrice.free;
-                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still apply.
-                if (!freeThroughStatic && !staticPrice.altMana.isEmpty()) {
-                    cost.mana = rules::ManaCost::parse(staticPrice.altMana);
-                    cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
-                    result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(staticPrice.altMana);
-                }
+                bool keywordAltApplied = false;
                 if (freeThroughStatic) {
                     cost.mana = rules::ManaCost{};
                     cost.empty = cost.parts.isEmpty() && !cost.tap && !cost.untap;
@@ -2597,6 +2592,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         alt = rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Escape);
                     }
                     if (alt.kind != rules::AltCastSpec::None) {
+                        keywordAltApplied = true;
                         cost = alt.cost;
                         rules::AltCostPick exile;
                         if (alt.kind == rules::AltCastSpec::Escape && rules::escapeExilePick(alt, exile)) {
@@ -2616,6 +2612,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     const rules::AltCastSpec madness =
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Madness);
                     if (madness.kind != rules::AltCastSpec::None) {
+                        keywordAltApplied = true;
                         cost = madness.cost;
                         result.issues << QStringLiteral("priced with its madness cost");
                     }
@@ -2631,9 +2628,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             return refusedPayment(result,
                                                   QStringLiteral("foretold this turn: it can be cast on a later turn"));
                         }
+                        keywordAltApplied = true;
                         cost = foretell.cost;
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
+                }
+                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still apply.
+                if (!freeThroughStatic && !keywordAltApplied && !staticPrice.altMana.isEmpty()) {
+                    cost.mana = rules::ManaCost::parse(staticPrice.altMana);
+                    cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
+                    result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(staticPrice.altMana);
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
                 if (!changes.vetoer.isEmpty()) {
