@@ -256,7 +256,8 @@ TEST_F(DiceCoinsTest, SupportCheck)
               QStringList{});
     // The shapes that stay manual, each with a reason code.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSVar$ | SubAbility$ A")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ 2 | Sides$ 6")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ 2 | Sides$ 6")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ X | Sides$ 6")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Modifier$ Y | ResultSubAbilities$ 1-14:A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSubAbilities$ x-y:A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ A")).isEmpty());
