@@ -5,6 +5,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/static_condition.h>
 
 using namespace rules;
@@ -54,4 +56,29 @@ TEST(LibraryCountRefusal, EtbCounterRefusesLibraryCounts)
     const QMap<QString, QString> svars{{"X", "Count$ValidLibrary Dragon.YouOwn"}};
     EXPECT_FALSE(EtbCounter::parse("etbCounter:P1P1:X", svars).isValid());
     EXPECT_FALSE(EtbCounter::parse("etbCounter:P1P1:1:CheckSVar$ X | SVarCompare$ GE2:desc.", svars).isValid());
+}
+
+TEST(LibraryCountRefusal, PtStaticRefusesLibraryCounts)
+{
+    const QMap<QString, QString> svars{{"X", "Count$ValidLibrary Dragon.YouOwn"}, {"Y", "Count$ValidLibrary Card.YouOwn"}};
+    const PtStatic library =
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ X"), svars);
+    EXPECT_TRUE(library.reasons.contains("count:ValidLibrary"));
+    const PtStatic size =
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ Y"), svars);
+    EXPECT_FALSE(size.reasons.contains("count:ValidLibrary"));
+}
+
+TEST(LibraryCountRefusal, ManaAmountRefusesLibraryCounts)
+{
+    const auto reasons = [](const char *amount) {
+        const QString text = QStringLiteral("Name:Test Rock\nManaCost:2\nTypes:Artifact\n"
+                                            "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ X | SpellDescription$ Add {C}.\n"
+                                            "SVar:X:") +
+                             QString::fromLatin1(amount) + QStringLiteral("\n");
+        const QList<ManaAbility> abilities = manaAbilities(CardScript::parse(text).faces[0]);
+        return abilities.isEmpty() ? QStringList{QStringLiteral("no-ability")} : abilities[0].unsupported;
+    };
+    EXPECT_EQ(reasons("Count$ValidLibrary Dragon.YouOwn"), QStringList{QStringLiteral("amount:X")});
+    EXPECT_TRUE(reasons("Count$ValidLibrary Card.YouOwn").isEmpty());
 }
