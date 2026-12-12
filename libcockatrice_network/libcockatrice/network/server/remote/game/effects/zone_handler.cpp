@@ -1087,6 +1087,18 @@ public:
         }
         const QString origin = graveOrExile ? QString(ZoneNames::GRAVE) : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // CHANGEZONE-V7: `LibraryPosition$ N` (N >= 1, "N cards down from the top") is carried out only for a targeted
+        // or Defined$ Self permanent put into a library without a search, shuffle or choice, where the library insert
+        // index and the battlefield undo (libraryIndexOf) both address the N-th card. Every other shape stays manual.
+        if (spec.hasLibraryPosition && spec.libraryPosition >= 1 &&
+            (spec.hasAlternative
+                 ? spec.libraryPosition != 1
+                 : (origin != QLatin1String(ZoneNames::TABLE) || destination != QLatin1String(ZoneNames::DECK) ||
+                    stackLink || !spec.changeType.isEmpty() || spec.shuffle || spec.reorder ||
+                    (!ctx.targeted && spec.defined != QLatin1String("Self"))))) {
+            return QStringLiteral("a library position other than the top or bottom is not resolved by the server for "
+                                  "this ChangeZone yet; resolve it by hand");
+        }
         // CHANGEZONE-ATTACHED: `AttachedTo$` is read only for the card's own return from a graveyard (Defined$ Self),
         // with no other entering state; any other shape stays manual rather than entering unattached.
         if (!spec.attachedTo.isEmpty() &&
@@ -1386,7 +1398,9 @@ public:
         if (!ctx.targeted && !useDefined) {
             return QStringLiteral("a ChangeZone without a target is not resolved by the server yet");
         }
-        const int baseX = libraryX(spec);
+        const int baseX = !spec.hasAlternative && spec.hasLibraryPosition && spec.libraryPosition >= 1
+                              ? spec.libraryPosition
+                              : libraryX(spec);
         if (spec.hasAlternative && (useDefined || destination != QLatin1String(ZoneNames::DECK) ||
                                     spec.alternativeDecider != QLatin1String("TargetedOwner") || baseX != 0 ||
                                     spec.libraryPositionAlternative != -1)) {
@@ -1452,6 +1466,7 @@ public:
             }
         }
         forgetOthers(spec, ctx);
+        QList<Server_Player *> positionOwners;
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -1463,6 +1478,18 @@ public:
                 ctx.remembered->produced = true;
             }
             int x = baseX;
+            if (baseX >= 1) {
+                // Two cards put N down in one library would not each land N from the top: the first is pushed down.
+                Server_Player *libraryOwner = nullptr;
+                if (const QString reason = findOwner(ctx.game, each.card, each.controller, libraryOwner);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (positionOwners.contains(libraryOwner)) {
+                    return QStringLiteral("several cards put into one library at a set position; resolve it by hand");
+                }
+                positionOwners.append(libraryOwner);
+            }
             if (spec.hasAlternative) {
                 // CHANGEZONE-V2: "its owner puts it on the top or bottom of their library".
                 if (const QString reason = askOwnerPosition(spec, ctx, each, x); !reason.isEmpty() || x == kNoAnswer) {
