@@ -36,6 +36,12 @@ void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
     }
 }
 
+/// Whether the mode left @p key as an unknown parameter (`trigger-param:<Mode>.<key>`), so nothing else reads it.
+bool modeListsUnknown(const TriggerSpec &spec, const QString &key)
+{
+    return spec.unsupported.contains(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
+}
+
 /// `TriggerZones$` (the zones a watcher may sit in) and `NoResolvingCheck$`, read for every mode.
 void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
 {
@@ -149,12 +155,36 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         copy.params.append({QStringLiteral("Condition"), QStringLiteral("Delirium")});
         present.append(QStringLiteral("Delirium"));
     }
-    // `Blessing$ True` on any trigger mode is the City's Blessing condition; combining with Condition$ or Delirium$
-    // stays manual (the gate holds one condition).
-    if (trigger.param(QStringLiteral("Blessing")).trimmed() == QLatin1String("True") &&
-        !trigger.has(QStringLiteral("Condition")) && !present.contains(QStringLiteral("Delirium"))) {
-        copy.params.append({QStringLiteral("Condition"), QStringLiteral("Blessing")});
-        present.append(QStringLiteral("Blessing"));
+    // `Blessing$ True` on any trigger mode is the City's Blessing condition, and `PlayerTurn$`, `Threshold$`,
+    // `Hellbent$`, `Metalcraft$` and `Delirium$` `True` are the matching named conditions for a mode that left them
+    // listed as unknown (a mode that reads PlayerTurn into spec.turn, or Delirium on Phase, never lists them, so
+    // nothing is gated twice). The gate holds one condition: a second word, or one beside a Condition$, stays manual
+    // with its reasons kept.
+    if (!present.contains(QStringLiteral("Delirium")) && !trigger.has(QStringLiteral("Condition"))) {
+        QStringList words;
+        if (trigger.param(QStringLiteral("Blessing")).trimmed() == QLatin1String("True")) {
+            words.append(QStringLiteral("Blessing"));
+        }
+        for (const char *key : {"PlayerTurn", "Threshold", "Hellbent", "Metalcraft", "Delirium"}) {
+            const QString name = QString::fromLatin1(key);
+            // A Phase trigger's PlayerTurn$ stays manual: its turn player is the one whose phase it is.
+            const bool phaseTurn = spec.event == TriggerSpec::Event::Phase && name == QLatin1String("PlayerTurn");
+            if (trigger.param(name).trimmed() == QLatin1String("True") && !phaseTurn && modeListsUnknown(spec, name)) {
+                words.append(name);
+            }
+        }
+        if (words.size() == 1) {
+            copy.params.append({QStringLiteral("Condition"), words.first()});
+            present.append(words.first());
+        }
+    }
+    // `Revolt$ True`: a permanent its controller had lost this turn, judged where the offer is made. Every event kind
+    // reaches that check in the offer loop except a spell's own SpellCast trigger (judged on the stack, with the gate
+    // only), so SpellCast keeps the reason.
+    if (trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True") &&
+        spec.event != TriggerSpec::Event::SpellCast && modeListsUnknown(spec, QStringLiteral("Revolt"))) {
+        spec.revolt = true;
+        removeUnsupported(spec, {QStringLiteral("Revolt")});
     }
     if (present.isEmpty()) {
         return;
