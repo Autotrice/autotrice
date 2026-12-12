@@ -34,6 +34,10 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         if (spec.targetsValid.matches(context.spellTarget) != Match::Yes) {
             return false;
         }
+        // IsSingleTarget$ True: judged on the first target only, so a spell choosing a second one is not offered here.
+        if (spec.singleTarget && !context.priorTargets.isEmpty()) {
+            return false;
+        }
         // "Whenever you cast a spell that targets ...": once per spell, so an earlier matching (or unsure) target
         // means the trigger was already offered (or stays manual).
         for (const SpellTargetFacts &prior : context.priorTargets) {

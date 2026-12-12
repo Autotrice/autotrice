@@ -164,7 +164,8 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
     static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
-                                        "Execute", "PlayerTurn", "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid"};
+                                        "Execute", "PlayerTurn", "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid",
+                                        "IsSingleTarget"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -187,6 +188,14 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.hasTargetsValid = true;
         if (!spec.targetsValid.isSupported() || trigger.has(QStringLiteral("ActivatorThisTurnCast"))) {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.TargetsValid"));
+        }
+    }
+    if (trigger.has(QStringLiteral("IsSingleTarget"))) {
+        // Only `True` on a TargetsValid$ trigger (the one that sees targets); anything else stays manual.
+        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True") && spec.hasTargetsValid) {
+            spec.singleTarget = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));
         }
     }
     const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
