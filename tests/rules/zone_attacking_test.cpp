@@ -64,12 +64,11 @@ TEST(ZoneAttacking, AttackingToAnythingOtherThanTheBattlefieldStaysManual)
     EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.Attacking")));
 }
 
-TEST(ZoneAttacking, TargetedMoveWithAttackingStaysManual)
+TEST(ZoneAttacking, TargetedReturnEntersTheBattlefieldAttacking)
 {
     const FaceSupport s = supportOf(
         "Name:Test Targeted Attacker\nManaCost:2 B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature.Other | "
         "Origin$ Graveyard | Destination$ Battlefield | Tapped$ True | Attacking$ True\n");
     ASSERT_EQ(s.abilities.size(), 1);
-    EXPECT_FALSE(s.abilities[0].supported);
-    EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.Attacking")));
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
 }
