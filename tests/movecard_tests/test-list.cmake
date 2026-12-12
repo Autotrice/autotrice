@@ -3,6 +3,7 @@
 # A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block in CMakeLists.txt.
 set(MOVECARD_STANDARD_TESTS
   activate_ability_test
+  activation_word_gate_test
   activation_zone_test
   active_face_test
   add_phase_test

@@ -95,6 +95,8 @@ struct StaticCondition
 
     /// Parses the condition parameters (IsPresent$, PresentCompare$, PresentZone$, CheckSVar$, SVarCompare$,
     /// and rejects other condition keys) of any ScriptAbility (e.g. a Continuous static or an AB$ Mana ability).
+    /// An `AB$` line also reads `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ Threshold|Delirium|Hellbent|
+    /// Metalcraft` as the matching named condition (a second, different one is a reason).
     static StaticCondition parseParams(const ScriptAbility &ability);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
