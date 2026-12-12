@@ -244,9 +244,9 @@ TEST_F(TapUntapAllTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ PumpAll | ValidTgts$ Player | ValidCards$ Creature | NumAtt$ +1 | NumDef$ +1")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ PumpAll | ValidTgts$ Creature | ValidCards$ Creature | NumAtt$ +1"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidTgts$ Creature | ValidCards$ Creature | NumAtt$ +1"))
+            .isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
               QStringList{});

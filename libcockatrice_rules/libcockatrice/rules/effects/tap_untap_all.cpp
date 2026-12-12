@@ -10,8 +10,9 @@ namespace rules
 namespace
 {
 
-/// Taps or untaps every permanent matching ValidCards$. A ValidTgts$ player limits it to that player's permanents. The selector is the only
-/// other parameter, so anything else the script says (RememberTapped$, Defined$...) keeps the link manual.
+/// Taps or untaps every permanent matching ValidCards$. A ValidTgts$ player limits it to that player's permanents. The
+/// selector is the only other parameter, so anything else the script says (RememberTapped$, Defined$...) keeps the link
+/// manual.
 QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidCards", "ValidTgts"};
