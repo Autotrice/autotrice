@@ -3293,6 +3293,27 @@ void Server_Game::runCleanupHooks(GameEventStorage &ges)
                     }
                 }
             }
+            // The statics of an Effect (an emblem, or one lasting a turn), read after the battlefield ones.
+            for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(this, *library)) {
+                const rules::HandSizeStatic hs = rules::HandSizeStatic::parse(effect.ability);
+                if (!hs.isSupported() || !effect.controller) {
+                    continue;
+                }
+                const bool isSelf = effect.controller == player;
+                const bool affects = (hs.target == rules::HandSizeStatic::Player) ||
+                                     (hs.target == rules::HandSizeStatic::You && isSelf) ||
+                                     (hs.target == rules::HandSizeStatic::Opponent && !isSelf);
+                if (!affects) {
+                    continue;
+                }
+                if (hs.kind == rules::HandSizeStatic::SetUnlimited) {
+                    unlimitedHandSize = true;
+                } else if (hs.kind == rules::HandSizeStatic::SetFixed) {
+                    fixed = hs.value;
+                } else if (hs.kind == rules::HandSizeStatic::Raise) {
+                    delta += hs.value;
+                }
+            }
             if (!unlimitedHandSize) {
                 maxHandSize = qMax(0, fixed.value_or(MAXIMUM_HAND_SIZE) + delta);
             }
