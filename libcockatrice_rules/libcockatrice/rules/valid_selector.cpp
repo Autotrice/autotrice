@@ -368,6 +368,9 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "wasCastFromHand",
                                         "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
+                                        "!wasCastFromYourHand",
+                                        "wasCastFromExile",
+                                        "hasXCost",
                                         "IsCommander",
                                         "IsNotCommander",
                                         "ChosenType",
@@ -570,6 +573,21 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it from hand.
             m = !card.castFromKnown ? Match::Unknown
                 : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("!wasCastFromYourHand")) {
+            // Not cast from your hand. A card the server never saw cast (castFromKnown false) is Unknown, not "not cast
+            // from hand": the same rule as the positive form.
+            m = !card.castFromKnown                                             ? Match::Unknown
+                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::No
+                                                                                : Match::Yes;
+        } else if (prop == QLatin1String("wasCastFromExile")) {
+            m = !card.castFromKnown                         ? Match::Unknown
+                : card.castFromZone == QLatin1String("rfg") ? Match::Yes
+                                                            : Match::No;
+        } else if (prop == QLatin1String("hasXCost")) {
+            // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
+            m = !card.manaCostKnown                           ? Match::Unknown
+                : ManaCost::parse(card.manaCost).xCount() > 0 ? Match::Yes
+                                                              : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("Historic")) {
