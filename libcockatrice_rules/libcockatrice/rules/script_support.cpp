@@ -1496,11 +1496,10 @@ void checkChain(const CardFace &face,
             flow.remembers = true;
         }
     }
-    if ((ability.api == QLatin1String("ChangeZone") || ability.api == QLatin1String("Manifest") ||
-         ability.api == QLatin1String("ManifestDread")) &&
+    if (ability.api == QLatin1String("ChangeZone") &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
         targeted == 0) {
-        reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     if (ability.api == QLatin1String("ChangeZone")) {
         // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
@@ -1849,6 +1848,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         if (ability.api == QLatin1String("Dig") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedOwner")) {
             registeredReasons.removeAll(QStringLiteral("defined:Dig.TargetedOwner"));
+        }
+        if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) &&
+            hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
+            registeredReasons.removeAll(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
         if (ability.api == QLatin1String("Play") && svars &&

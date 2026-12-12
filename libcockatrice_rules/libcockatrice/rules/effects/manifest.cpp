@@ -19,8 +19,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen)
     // (TargetedController; the chain check in script_support.cpp insists that target exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-        if (ability.api == QLatin1String("Incubate") ||
-            (who != QLatin1String("You") && who != QLatin1String("TargetedController"))) {
+        if (ability.api == QLatin1String("Incubate") || who != QLatin1String("You")) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }
