@@ -2026,6 +2026,12 @@ QString hiddenPumpKeyword(const QString &keyword)
     if (text == QLatin1String("CARDNAME's power and toughness are switched")) {
         return QString::fromLatin1(kPumpSwitchPT);
     }
+    if (text == QLatin1String("CARDNAME must be blocked if able.")) {
+        return QString::fromLatin1(kPumpMustBeBlocked);
+    }
+    if (text == QLatin1String("All creatures able to block CARDNAME do so.")) {
+        return QString::fromLatin1(kPumpAllMustBlock);
+    }
     return {};
 }
 
