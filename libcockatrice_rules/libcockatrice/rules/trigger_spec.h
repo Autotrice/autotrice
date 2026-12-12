@@ -66,6 +66,8 @@ struct TriggerSpec
                           ///< triggers/ring_tempts.cpp)
         Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
         CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
+        CounterRemovedOnce, ///< counters of one kind were removed from a permanent (triggers/counter_added_once.cpp)
+        CounterRemoved, ///< one counter was removed from a permanent, noted once per counter (same file)
         ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
         Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
@@ -207,6 +209,7 @@ struct TriggerSpec
     /// CounterAddedOnce: `CounterType$` as the server names it ("+1/+1", "loyalty"); empty for any kind.
     QString counterType;
     /// CounterAdded: `CounterAmount$`, tested against the counters of that kind on the permanent once this one is on.
+    /// CounterRemoved: `NewCounterAmount$`, tested against the counters of that kind left once this one is gone.
     bool hasCounterAmount = false;
     ConditionCompare counterAmount;
     /// Clashed: `Won$ True` or `Won$ False`, narrowing to a win or a loss; `Any` (the default) matches either.
