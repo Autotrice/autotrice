@@ -401,7 +401,8 @@ bool isCounterApi(const QString &api)
 const QSet<QString> &computedAmountParams()
 {
     static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg",      "CounterNum", "NumAtt",
-                                         "NumDef",   "CharmNum",   "MinCharmNum", "Bolster",    "RevealNumber"};
+                                         "NumDef",   "CharmNum",   "MinCharmNum", "Bolster",    "RevealNumber",
+                                         "DividedAsYouChoose"};
     return params;
 }
 
