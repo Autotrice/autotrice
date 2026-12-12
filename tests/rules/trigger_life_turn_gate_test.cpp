@@ -92,12 +92,16 @@ TEST(TriggerNotActiveCaster, MatchesFromTheTurnFacts)
     const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
     ASSERT_NE(rule, nullptr);
     TriggerContext context;
+    context.turnPlayerKnown = true;
     context.casterIsController = false;
-    context.controllerIsTurnPlayer = true; // an opponent cast during the watcher's controller's turn
+    context.casterIsTurnPlayer = false; // an opponent cast on someone else's turn
     EXPECT_TRUE(rule->matches(spec, context));
-    context.controllerIsTurnPlayer = false; // the caster may be the turn player: not offered
+    context.casterIsTurnPlayer = true; // the caster has the turn
     EXPECT_FALSE(rule->matches(spec, context));
+    context.casterIsTurnPlayer = false;
+    context.turnPlayerKnown = false; // no active player known: not offered
+    EXPECT_FALSE(rule->matches(spec, context));
+    context.turnPlayerKnown = true;
     context.casterIsController = true; // the controller itself is not an opponent
-    context.controllerIsTurnPlayer = true;
     EXPECT_FALSE(rule->matches(spec, context));
 }

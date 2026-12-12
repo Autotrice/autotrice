@@ -18,15 +18,9 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.activator == Filter::Opponent && context.casterIsController)) {
         return false;
     }
-    // `.!Active`: the caster is not the turn player. The context holds only whether the watcher's controller is the
-    // turn player, so a caster who is not the controller is judged only when the controller is (then the caster is
-    // not); the other case could be any other player and, with the active player unknown, is not offered.
-    if (spec.activatorNotActive) {
-        const bool casterNotActive =
-            context.casterIsController ? !context.controllerIsTurnPlayer : context.controllerIsTurnPlayer;
-        if (!casterNotActive) {
-            return false;
-        }
+    // `.!Active`: the caster is not the turn player; with no known turn player nothing is offered.
+    if (spec.activatorNotActive && (!context.turnPlayerKnown || context.casterIsTurnPlayer)) {
+        return false;
     }
     // PlayerTurn$ / OpponentTurn$ are about the watcher's controller, as for Phase triggers.
     if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||

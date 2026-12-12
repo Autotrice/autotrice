@@ -286,9 +286,8 @@ TEST_F(TriggerLifeTurnGateTest, LifeGateOffersAtFortyButNotAtThirtyNine)
     EXPECT_EQ(offers(players[0]).size(), 1) << "GE40 holds at 40 life";
 
     setLife(players[0], 39);
-    game->setActivePhase(2);
     const int before = static_cast<int>(zone(players[0], ZoneNames::STACK)->getCards().size());
-    game->setActivePhase(1);
+    upkeepOf(0);
     EXPECT_EQ(static_cast<int>(zone(players[0], ZoneNames::STACK)->getCards().size()), before) << "not at 39";
 }
 
@@ -320,8 +319,7 @@ TEST_F(TriggerLifeTurnGateTest, LowLifeGateOffersOnlyWhenLow)
     upkeepOf(0);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "LE5 does not hold at 40";
     setLife(players[0], 5);
-    game->setActivePhase(2);
-    game->setActivePhase(1);
+    upkeepOf(0);
     EXPECT_EQ(offers(players[0]).size(), 1) << "LE5 holds at 5";
 }
 
@@ -354,9 +352,25 @@ TEST_F(TriggerLifeTurnGateTest, NotActiveCasterOnAnotherPlayersTurn)
     ASSERT_EQ(cast(players[1], "Test Bolt"), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
 
-    // A third player's cast: the server doesn't know whether that caster is the turn player, so no offer.
+    // A third player casting on that other player's turn is not the turn player either: both watchers offer.
     ASSERT_EQ(cast(players[2], "Test Bolt"), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).size(), 3);
+}
+
+TEST_F(TriggerLifeTurnGateTest, OpponentCastingOnAnotherOpponentsTurnOffersBothWatchers)
+{
+    startGame();
+    place(players[2], "Test Quiet Bell", ZoneNames::TABLE);
+    place(players[2], "Test Off Turn Bell", ZoneNames::TABLE);
+    game->setActivePlayer(1);
+
+    // Player A casts on player B's turn: neither is the watcher's controller C.
+    ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[2]).size(), 2);
+
+    // B casting on B's turn is the active player: no more offers.
+    ASSERT_EQ(cast(players[1], "Test Bolt"), Response::RespOk);
+    EXPECT_EQ(offers(players[2]).size(), 2);
 }
 
 } // namespace
