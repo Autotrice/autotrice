@@ -123,6 +123,13 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").unsupported.contains("keyword:Ward:PayLife<2>"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").unsupported.contains("param:RemoveAllAbilities"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").unsupported.contains("param:AtEOT"));
+    // ANIMATE-ATEOT: only with Duration$ Permanent, and only Sacrifice, Exile and Destroy.
+    EXPECT_TRUE(
+        parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Sacrifice").isSupported());
+    EXPECT_EQ(parse("AB$ Animate | Defined$ Self | Types$ Creature | AtEOT$ Exile | Duration$ Permanent").atEot,
+              TokenEffect::EndStep::Exile);
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Types$ Creature | Duration$ Permanent | AtEOT$ Hand")
+                    .unsupported.contains("param:AtEOT"));
     EXPECT_TRUE(parse("AB$ Animate | Types$ Creature").defineSelf); // no Defined$: the host card
     EXPECT_FALSE(parse("AB$ Animate | Defined$ Self | ValidTgts$ Creature | Types$ Creature").isSupported());
 }

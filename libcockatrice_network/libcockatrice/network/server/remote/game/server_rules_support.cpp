@@ -455,6 +455,13 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             facts.enteredThisTurn = true;
             facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
         }
+        // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
+        facts.attackedKnown = true;
+        if (history) {
+            facts.attackedThisTurn = !history->attackedPlayersBySource
+                                          .value(qMakePair(quintptr(card), card->getZoneChanges()))
+                                          .isEmpty();
+        }
     }
     bool attachmentsKnown = true;
     for (const Server_Card *attachment : card->getAttachedCards()) {

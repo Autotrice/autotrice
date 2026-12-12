@@ -1472,7 +1472,16 @@ void checkChain(const CardFace &face,
                                return line.startsWith(QLatin1String("DB$ Animate")) &&
                                       line.contains(QLatin1String("RememberObjects$ RememberedLKI"));
                            });
-    if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted &&
+    // PLAY-TARGETED: a `ValidTgts$` + `TgtZone$ Graveyard|Exile` Play casts the card the caster arrowed, not a
+    // remembered one (the same shape play.cpp accepts: no Defined$/Valid$/ValidZone$, no copy). Other forms keep the
+    // veto.
+    const QString playTgtZone = ability.param(QStringLiteral("TgtZone")).trimmed();
+    const bool playTargeted = ability.has(QStringLiteral("ValidTgts")) &&
+                              (playTgtZone == QLatin1String("Graveyard") || playTgtZone == QLatin1String("Exile")) &&
+                              !ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("Valid")) &&
+                              !ability.has(QStringLiteral("ValidZone")) &&
+                              ability.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True");
+    if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted && !playTargeted &&
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }

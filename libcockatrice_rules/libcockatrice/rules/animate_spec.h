@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "count_expr.h"
 #include "target_spec.h"
+#include "token_effect.h"
 #include "valid_selector.h"
 
 #include <QMap>
@@ -73,6 +74,9 @@ struct AnimateSpec
     /// manual.
     QStringList removeKeywords;
     Duration duration = EndOfTurn;
+    /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
+    /// beginning of the next end step (an EndStepDuty kept by Server_Game). Other values and other durations refuse.
+    TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
     QStringList triggers;
     /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
