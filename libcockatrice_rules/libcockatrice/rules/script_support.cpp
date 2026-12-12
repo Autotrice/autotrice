@@ -327,6 +327,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::LandPlayed:
         case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::CounterAdded:
+        case TriggerSpec::Event::CounterRemovedOnce:
+        case TriggerSpec::Event::CounterRemoved:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
@@ -355,9 +357,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
-    scope.hasTriggerAmount = event == TriggerSpec::Event::CounterAddedOnce ||
-                             event == TriggerSpec::Event::BecomeMonstrous ||
-                             event == TriggerSpec::Event::ChangesZoneAll;
+    scope.hasTriggerAmount =
+        event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
+        event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::ChangesZoneAll;
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
     scope.hasTriggeredNewCard =

@@ -1903,6 +1903,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
             event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
             event.kind == rules::TriggerSpec::Event::CounterAdded ||
+            event.kind == rules::TriggerSpec::Event::CounterRemovedOnce || // counters taken off (costs too)
+            event.kind == rules::TriggerSpec::Event::CounterRemoved ||
             event.kind == rules::TriggerSpec::Event::Transformed || event.kind == rules::TriggerSpec::Event::Scry ||
             event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
