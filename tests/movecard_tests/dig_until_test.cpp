@@ -107,6 +107,8 @@ const char *kScripts[][2] = {
      "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"digland",
      "Name:Test Dig Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land\n"},
+    {"digtwo", "Name:Test Dig Two\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | Amount$ 2 | "
+               "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
     {"digeach", "Name:Test Dig Each\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player | Valid$ Card.Land | "
                 "FoundDestination$ Exile | RevealedDestination$ Graveyard\n"},
     {"digopp", "Name:Test Dig Opp\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player.Opponent | Valid$ Land "
@@ -143,7 +145,7 @@ std::string makeDeck(int unscripted = 0)
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
     for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
-                             "Test Dig Land", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt",
+                             "Test Dig Land", "Test Dig Two", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt",
                              "Test Dig Shuffle", "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order",
                              "Test Dig Ctrl Order", "Test Dig Ctrl Shuffle", "Test Dig Ctrl Player Tgt"}) {
         deck.addCard(name, "main");
@@ -414,7 +416,10 @@ TEST_F(DigUntilTest, SupportCheck)
     // What stays manual, and why.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Defined$ TriggeredTarget"))
                     .contains(QStringLiteral("dig:player")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ 2"))
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ 2")), QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ X"))
+                    .contains(QStringLiteral("dig:amount")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ 0"))
                     .contains(QStringLiteral("dig:amount")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | FoundDestination$ PlanarDeck"))
                     .contains(QStringLiteral("dig:found-destination")));
@@ -666,6 +671,41 @@ TEST_F(DigUntilTest, FoundCardOntoTheBattlefieldAndTheRestToTheGraveyard)
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[2]), nullptr);
+}
+
+TEST_F(DigUntilTest, AmountTwoDigsUntilTheSecondMatchAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Two");
+    forestAt(players[0], 3);
+    {
+        // A second land lower down, at position 6.
+        Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 4; i < cards.size(); ++i) {
+            if (cards[i]->getName() == "Test Forest") {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, deck, 6, 0), Response::RespOk);
+                break;
+            }
+        }
+    }
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    EXPECT_NE(hand->getCard(before[3]), nullptr);
+    EXPECT_NE(hand->getCard(before[6]), nullptr);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    for (int i : {0, 1, 2, 4, 5}) {
+        EXPECT_NE(grave->getCard(before[i]), nullptr);
+    }
+    EXPECT_EQ(library(players[0]), before.mid(7)); // the dig stops at the second match
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_EQ(hand->getCard(before[3]), nullptr);
 }
 
 TEST_F(DigUntilTest, RandomOrderAsksNothingAndKeepsEveryCard)
