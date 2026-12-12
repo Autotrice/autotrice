@@ -17,6 +17,9 @@ namespace rules
  *
  * validCard is judged against the permanent whose ability triggers, validCause against the entering card; both from the
  * point of view of the static's controller.
+ *
+ * `S:Mode$ DisableTriggers` takes the same shape (ValidMode$ ChangesZone[,ChangesZoneAll] with Destination$ Battlefield
+ * or Origin$ Battlefield + Destination$ Graveyard, optional ValidCard$, Secondary$ True) and drops the offer instead.
  */
 struct PanharmoniconStatic
 {
@@ -31,7 +34,12 @@ struct PanharmoniconStatic
         Any      ///< no ValidMode$: every triggered ability of a ValidCard$ permanent
     };
     Mode mode = Mode::None;
-    bool isPanharmonicon = false; ///< the line is a Mode$ Panharmonicon static (supported or not)
+    bool isPanharmonicon = false; ///< the line is a Mode$ Panharmonicon or DisableTriggers static (supported or not)
+    /// Mode$ DisableTriggers: the inverse. A trigger the mode covers, whose watcher matches validCard and whose cause
+    /// matches validCause, is not offered at all (and is not doubled either). Only the entering and dying forms.
+    bool disable = false;
+    /// ValidCard$ named `inZoneBattlefield`: a card that already left the battlefield does not count.
+    bool watcherOnBattlefield = false;
     ValidSelector validCard;
     ValidSelector validCause;
     QStringList reasons;
