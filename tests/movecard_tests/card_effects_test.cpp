@@ -237,7 +237,8 @@ const char *kScripts[][2] = {
     {"blight", "Name:Test Blight\nManaCost:2 B\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddPower$ -1 | AddToughness$ -1\n"},
     {"mask", "Name:Test Mask\nManaCost:1 U\nTypes:Enchantment\n"
-             "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | SetColor$ Blue\n"},
+             "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 "
+             "| Condition$ TestNeverSupported\n"},
     {"rally", "Name:Test Rally\nManaCost:2 R\nTypes:Creature Human\nPT:1/1\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"shifter", "Name:Test Shifter\nManaCost:3\nTypes:Creature Shapeshifter\nPT:*/*\n"},
