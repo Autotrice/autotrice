@@ -106,7 +106,16 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game, const rules::CardScript
         if (!grant.supported()) {
             return; // a line the server can't read is manual: coverage names it
         }
-        const rules::Match match = walk.affects(line, grant.affected);
+        // A hand card belongs to its owner, who is the one "You" names: owner == controller of the source.
+        const bool mine = zone->getPlayer() == line.player;
+        rules::CardFacts facts = serverrules::factsOf(library, card, mine, line.source == card,
+                                                      line.source->getParentCard() == card, line.source);
+        facts.ownerKnown = true;
+        facts.youOwn = mine;
+        rules::Match match = grant.affected.matches(facts);
+        if (line.uncertain && match == rules::Match::Yes) {
+            match = rules::Match::Unknown;
+        }
         if (match == rules::Match::Unknown) {
             result.unknown = true;
         } else if (match == rules::Match::Yes) {

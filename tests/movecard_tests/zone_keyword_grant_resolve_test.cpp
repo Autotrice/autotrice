@@ -426,9 +426,14 @@ TEST_F(CyclingTest, OpponentsCardsAreNotGrantedCycling)
     startGame();
     ASSERT_NE(put(players[0], QStringLiteral("Test Own Grant")), nullptr);
     Server_Card *theirs = nullptr;
-    for (Server_Card *c : zone(players[1], ZoneNames::HAND)->getCards()) {
-        theirs = c;
-        break;
+    {
+        Server_CardZone *deck = zone(players[1], ZoneNames::DECK);
+        Server_CardZone *hand = zone(players[1], ZoneNames::HAND);
+        CardToMove move;
+        move.set_card_id(0);
+        GameEventStorage moved;
+        ASSERT_EQ(players[1]->moveCard(moved, deck, {&move}, hand, 0, 0), Response::RespOk);
+        theirs = hand->getCards().last();
     }
     ASSERT_NE(theirs, nullptr);
     EXPECT_FALSE(checkCycling(server.library, theirs).reason.isEmpty());
