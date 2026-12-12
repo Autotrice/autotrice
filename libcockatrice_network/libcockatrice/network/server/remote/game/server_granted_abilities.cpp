@@ -73,7 +73,69 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line, const rules::
     if (line.effect) {
         serverrules::markRemembered(facts, *line.effect, card);
     }
-    return affected.matches(facts);
+    const rules::Match match = affected.matches(facts);
+    // GRANT-STATIC: the grantor's own gate or selector was undecidable, so a Yes here is only a maybe.
+    return line.uncertain && match == rules::Match::Yes ? rules::Match::Unknown : match;
+}
+
+StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library)
+    : game(_game), library(_library)
+{
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
+                                              ? nullptr
+                                              : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
+                    continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
+                }
+                rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
+                if (grant.otherStatics) {
+                    grantors.append({player, source, face, &line, std::move(grant)});
+                }
+            }
+        }
+    }
+}
+
+QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
+{
+    QList<GrantedStatic> result;
+    const Server_CardZone *zone = receiver->getZone();
+    if (grantors.isEmpty() || !zone || zone->getName() != ZoneNames::TABLE || receiver->getFaceDown() ||
+        !serverrules::exists(receiver)) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, receiver);
+    for (const Grantor &grantor : grantors) {
+        // The outer line is the grantor's: its "You" is the grantor's controller, its "Self" the grantor.
+        const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
+        bool uncertain = false;
+        if (grantor.grant.condition.conditional) {
+            const rules::Match gate = walk.gate(outer, grantor.grant.condition);
+            if (gate == rules::Match::No) {
+                continue;
+            }
+            uncertain = gate == rules::Match::Unknown;
+        }
+        const rules::Match match = walk.affects(outer, grantor.grant.affected);
+        if (match == rules::Match::No) {
+            continue;
+        }
+        uncertain = uncertain || match == rules::Match::Unknown;
+        for (const QString &name : grantor.grant.statics) {
+            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, uncertain});
+        }
+    }
+    return result;
 }
 
 void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visit)
@@ -94,6 +156,26 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
                 if (rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     visit({player, source, face, &ability, nullptr});
+                }
+            }
+        }
+    }
+    // GRANT-STATIC: the statics other permanents grant. A granted line is its receiver's own: its source is the
+    // receiver and its controller the receiver's, while its names and SVars come from the grantor's face. It may
+    // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
+    if (const Server_CardZone *own = card->getZone(); own && own->getName() == ZoneNames::TABLE) {
+        const StaticGrants grants(game, library);
+        if (!grants.empty()) {
+            for (const Server_Player *player : players) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (!table) {
+                    continue;
+                }
+                for (const Server_Card *receiver : table->getCards()) {
+                    const QList<GrantedStatic> granted = grants.of(receiver);
+                    for (const GrantedStatic &entry : granted) {
+                        visit({player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain});
+                    }
                 }
             }
         }

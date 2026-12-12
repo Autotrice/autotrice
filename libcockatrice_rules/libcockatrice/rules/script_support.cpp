@@ -929,7 +929,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
             value.trimmed() != QLatin1String("-1") &&
             !(value.trimmed() == QLatin1String("1") && ability.api == QLatin1String("ChangeZone") &&
-              ability.has(QStringLiteral("AlternativeDecider")))) { // CHANGEZONE-V3: zone.cpp checks the rest
+              ability.has(QStringLiteral("AlternativeDecider"))) &&
+            !(ability.api == QLatin1String("ChangeZone") && isInteger(value.trimmed()) &&
+              value.trimmed().toInt() >= 1)) { // CHANGEZONE-V3: zone.cpp checks the rest; a fixed N from the top
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }
@@ -1384,6 +1386,9 @@ void checkChain(const CardFace &face,
         if (ability.has(QStringLiteral("VoteTiedAbility"))) {
             choices.append(ability.param(QStringLiteral("VoteTiedAbility")));
         }
+        // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives.
+        const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility"));
+        const ChainFlow before = flow;
         for (const QString &choice : choices) {
             const QString name = choice.trimmed();
             if (!face.svars.contains(name)) {
@@ -1396,7 +1401,7 @@ void checkChain(const CardFace &face,
             }
             int choiceTargeted = 0;
             bool choiceChosen = playerChosen;
-            ChainFlow choiceFlow = flow;
+            ChainFlow choiceFlow = oneChoice ? before : flow;
             checkChain(face, choiceLink, reasons, choiceTargeted, choiceChosen, choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
@@ -1413,6 +1418,16 @@ void checkChain(const CardFace &face,
         if (modes.isEmpty()) {
             reasons.append(QStringLiteral("param:%1.Choices").arg(ability.api));
         }
+        // Only one mode runs when a single mode is chosen once: mode 2 does not follow mode 1. Several choosers
+        // (GenericChoice Defined$) or modes can each run one, so those keep the growing flow.
+        const QString charmNum = ability.param(QStringLiteral("CharmNum"), QStringLiteral("1")).trimmed();
+        const QString minCharmNum = ability.param(QStringLiteral("MinCharmNum"), QStringLiteral("1")).trimmed();
+        const QString chooser = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        const bool oneMode = ability.api == QLatin1String("Charm")
+                                 ? (charmNum == QLatin1String("1") && minCharmNum == QLatin1String("1") &&
+                                    !ability.has(QStringLiteral("CanRepeatModes")))
+                                 : chooser == QLatin1String("You");
+        const ChainFlow before = flow;
         for (const QString &mode : modes) {
             const QString name = mode.trimmed();
             if (!face.svars.contains(name)) {
@@ -1421,7 +1436,7 @@ void checkChain(const CardFace &face,
             }
             int modeTargeted = 0;
             bool modeChosen = playerChosen;
-            ChainFlow modeFlow = flow;
+            ChainFlow modeFlow = oneMode ? before : flow;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, modeTargeted, modeChosen, modeFlow,
                        depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -1436,6 +1451,7 @@ void checkChain(const CardFace &face,
         // DICE-AND-COINS: like Charm modes, each result branch is checked on its own; the server rolls while it plans
         // the chain and splices in the one the result picks.
         const DiceSpec dice = DiceSpec::parse(ability);
+        const ChainFlow before = flow; // one result runs one branch
         for (const QString &name : dice.branchNames()) {
             if (!face.svars.contains(name)) {
                 reasons.append(QStringLiteral("svar-missing:") + name);
@@ -1443,7 +1459,7 @@ void checkChain(const CardFace &face,
             }
             int branchTargeted = 0;
             bool branchChosen = playerChosen;
-            ChainFlow branchFlow = flow;
+            ChainFlow branchFlow = before;
             checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, branchTargeted, branchChosen,
                        branchFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {

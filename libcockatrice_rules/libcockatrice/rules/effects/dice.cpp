@@ -177,7 +177,6 @@ void registerDiceChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = checkDice;
-    check.changesBoard = true;
     registry.add(QStringLiteral("RollDice"), check);
     registry.add(QStringLiteral("FlipCoin"), check);
 }
