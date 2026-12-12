@@ -335,6 +335,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_modes_5_test
   trigger_rolled_die_test
   trigger_zones_test
+  triggered_mana_spent_test
   triggered_source_counter_test
   turn_history_test
   turn_hooks_test
