@@ -157,6 +157,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_remember_combat_test
   effect_static_stackable_test
   effect_handsize_cleanup_test
+  disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
   enters_tapped_counters_test
