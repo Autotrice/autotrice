@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "defined_spec.h"
+#include "link_facts.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -113,6 +114,8 @@ struct LinkGate
     bool stateDependent = false;
     /// The selector reads control (`YouCtrl` ...): only a board change (GainControl counts as one) can alter it.
     bool controlDependent = false;
+    /// What the gate reads (F1-2). An earlier link that writes none of it can't change the gate's answer.
+    linkfacts::Reads reads;
     /// Why it can't be measured: `valid:<part>`, `defined:<form>`, or `param:<api>.Condition*` for the keys' own shape.
     QStringList reasons;
 
@@ -238,6 +241,14 @@ struct LinkGate
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
+        out.reads.facts = linkfacts::selectorFacts(present);
+        if (out.onBattlefield) {
+            out.reads.facts.bits |= linkfacts::Members; // counts the permanents on the battlefield
+        }
+        // "That creature" with no target of its own is last-known information if an earlier link moved it.
+        out.reads.onTargeted = !out.onBattlefield && !out.parentTarget &&
+                               out.defined.kind == DefinedSpec::Kind::Targeted &&
+                               !link.has(QStringLiteral("ValidTgts"));
         if (link.has(QStringLiteral("ConditionZone")) &&
             link.param(QStringLiteral("ConditionZone")).trimmed() != QLatin1String("Battlefield")) {
             out.reasons.append(prefix + QStringLiteral("ConditionZone"));

@@ -1,0 +1,307 @@
+#ifndef COCKATRICE_RULES_LINK_FACTS_H
+#define COCKATRICE_RULES_LINK_FACTS_H
+
+#include "card_script.h"
+#include "effect_registry.h"
+
+#include <QMap>
+#include <QRegularExpression>
+#include <QString>
+#include <QStringList>
+#include <QtGlobal>
+
+/**
+ * F1-2: what an earlier link of a chain writes and what a later link's condition reads. The condition is measured
+ * when the link is planned, before the earlier links have run, so it stands only when no earlier link writes a fact
+ * it reads. One table, used by the support check (script_support.cpp) and by the resolver (link_condition_gate.cpp),
+ * so a card is never offered and then refused, or the reverse.
+ *
+ * Anything unknown is conservative: an effect that is not in the table writes everything, a condition that can't be
+ * read reads everything. Damage and power or toughness changes kill creatures only at the next state check, after
+ * the whole chain, so they don't write the battlefield; leaving it does.
+ */
+namespace rules::linkfacts
+{
+
+enum Fact : quint32
+{
+    Members = 1u << 0,  ///< which permanents are on the battlefield
+    Control = 1u << 1,  ///< who controls them
+    Life = 1u << 2,     ///< life totals
+    Hand = 1u << 3,     ///< hand contents
+    Library = 1u << 4,  ///< library contents
+    Damage = 1u << 5,   ///< damage marked
+    Counters = 1u << 6, ///< counters of any kind (a kind named in Facts::kinds is narrower)
+    Power = 1u << 7,    ///< power and toughness
+    Keywords = 1u << 8, ///< keyword abilities
+    Tapped = 1u << 9,   ///< tapped or untapped
+    Combat = 1u << 10,  ///< attacking and blocking
+    Attach = 1u << 11,  ///< what is attached to what
+    Other = 1u << 12,   ///< anything else: zones other than those above, types, colours, names
+    AllFacts = (1u << 13) - 1,
+};
+
+struct Facts
+{
+    quint32 bits = 0;
+    QStringList kinds; ///< counter kinds, for a read or write narrower than Counters
+
+    [[nodiscard]] bool isEmpty() const
+    {
+        return bits == 0 && kinds.isEmpty();
+    }
+
+    void add(const Facts &other)
+    {
+        bits |= other.bits;
+        for (const QString &kind : other.kinds) {
+            if (!kinds.contains(kind)) {
+                kinds.append(kind);
+            }
+        }
+    }
+
+    static Facts everything()
+    {
+        Facts out;
+        out.bits = AllFacts;
+        return out;
+    }
+};
+
+/// Whether something that reads @p reads is disturbed by something that writes @p writes.
+inline bool overlaps(const Facts &reads, const Facts &writes)
+{
+    if ((reads.bits & writes.bits & ~static_cast<quint32>(Counters)) != 0) {
+        return true;
+    }
+    const bool readsCounters = (reads.bits & Counters) != 0 || !reads.kinds.isEmpty();
+    const bool writesCounters = (writes.bits & Counters) != 0 || !writes.kinds.isEmpty();
+    if (((reads.bits & Counters) != 0 && writesCounters) || ((writes.bits & Counters) != 0 && readsCounters)) {
+        return true;
+    }
+    for (const QString &kind : reads.kinds) {
+        if (writes.kinds.contains(kind)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// What a condition reads. @p onTargeted: it looks only at the chain's own targets, whose state before the earlier
+/// links ran is their last-known information, even if an earlier link moved them away.
+struct Reads
+{
+    Facts facts;
+    bool onTargeted = false;
+
+    static Reads everything()
+    {
+        Reads out;
+        out.facts = Facts::everything();
+        return out;
+    }
+};
+
+/// What the earlier links of a chain write.
+struct Writes
+{
+    Facts general;       ///< disturbs every read
+    Facts others;        ///< disturbs reads of anything but the chain's own targets (they only moved those)
+    int targetLinks = 0; ///< links that choose targets: with more than one, "the target" is ambiguous
+    bool any = false;    ///< some earlier link did something
+
+    /// APIs that write nothing a condition can read.
+    static bool isNeutral(const QString &api)
+    {
+        return api == QLatin1String("TargetOnly") || api == QLatin1String("ChoosePlayer") ||
+               api == QLatin1String("Cleanup") || api == QLatin1String("DamageResolve") ||
+               api == QLatin1String("Nothing");
+    }
+
+    void merge(const Writes &other)
+    {
+        general.add(other.general);
+        others.add(other.others);
+        targetLinks = qMax(targetLinks, other.targetLinks); // a sub-flow starts as a copy of this one
+        any = any || other.any;
+    }
+
+    /// The counter kind a PutCounter/RemoveCounter names; empty when it isn't a plain literal.
+    static QString counterKind(const ScriptAbility &link)
+    {
+        static const QRegularExpression plain(QStringLiteral("^[A-Z0-9_]+$"));
+        const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
+        return plain.match(kind).hasMatch() ? kind : QString();
+    }
+
+    void add(const ScriptAbility &link)
+    {
+        const QString &api = link.api;
+        if (isNeutral(api)) {
+            return;
+        }
+        any = true;
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            ++targetLinks;
+        }
+        Facts written;
+        if (api == QLatin1String("Draw")) {
+            written.bits = Hand | Library;
+        } else if (api == QLatin1String("Scry")) {
+            written.bits = Library;
+        } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
+            written.bits = Life;
+        } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
+            // Marked damage, life (lifelink), and loyalty or -1/-1 counters (planeswalkers, wither, infect).
+            written.bits = Damage | Life;
+            written.kinds = {QStringLiteral("LOYALTY"), QStringLiteral("M1M1")};
+        } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter")) {
+            const QString kind = counterKind(link);
+            if (kind.isEmpty()) {
+                written.bits = Counters;
+            } else {
+                written.kinds = {kind};
+                // +1/+1 and -1/-1 counters annihilate each other.
+                if (kind == QLatin1String("P1P1")) {
+                    written.kinds.append(QStringLiteral("M1M1"));
+                } else if (kind == QLatin1String("M1M1")) {
+                    written.kinds.append(QStringLiteral("P1P1"));
+                }
+            }
+        } else if (api == QLatin1String("Pump") || api == QLatin1String("PumpAll")) {
+            written.bits = Power | Keywords;
+        } else if (api == QLatin1String("Tap") || api == QLatin1String("Untap") || api == QLatin1String("TapAll") ||
+                   api == QLatin1String("UntapAll")) {
+            written.bits = Tapped;
+        } else if (movesOwnTargets(link)) {
+            // The chosen targets leave the battlefield: a condition about them uses their last-known state, but
+            // anything else on the battlefield changes. A destroyed permanent may regenerate: it stays, tapped, out of
+            // combat and without damage.
+            others.add(Facts::everything());
+            if (api == QLatin1String("Destroy")) {
+                written.bits = Tapped | Damage | Combat;
+            }
+            const QString destination = link.param(QStringLiteral("Destination")).trimmed();
+            if (destination == QLatin1String("Hand")) {
+                written.bits |= Hand;
+            } else if (destination == QLatin1String("Library")) {
+                written.bits |= Library;
+            }
+        } else {
+            written = Facts::everything();
+            // A registered effect that says it leaves the battlefield alone doesn't change who is on it.
+            const EffectCheck *registered = EffectRegistry::instance().find(api);
+            if (registered && !registered->changesBoard && api != QLatin1String("ChangeZone") &&
+                api != QLatin1String("Destroy") && api != QLatin1String("DestroyAll") &&
+                api != QLatin1String("Token") && api != QLatin1String("Sacrifice")) {
+                written.bits &= ~static_cast<quint32>(Members | Control);
+            }
+        }
+        general.add(written);
+    }
+
+    /// A ChangeZone from the battlefield, or a Destroy, of the targets this very link chose.
+    static bool movesOwnTargets(const ScriptAbility &link)
+    {
+        if (!link.has(QStringLiteral("ValidTgts"))) {
+            return false;
+        }
+        if (link.api == QLatin1String("Destroy")) {
+            return true;
+        }
+        if (link.api != QLatin1String("ChangeZone") ||
+            link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield")) {
+            return false;
+        }
+        const QString destination = link.param(QStringLiteral("Destination")).trimmed();
+        return destination == QLatin1String("Hand") || destination == QLatin1String("Library") ||
+               destination == QLatin1String("Graveyard") || destination == QLatin1String("Exile");
+    }
+};
+
+/// Whether the earlier links @p writes disturb what @p reads reads.
+inline bool conflicts(const Reads &reads, const Writes &writes)
+{
+    if (!writes.any) {
+        return false;
+    }
+    // With more than one targeting link, "the target" may be a card another link moved or changed.
+    if (reads.onTargeted && writes.targetLinks <= 1) {
+        return overlaps(reads.facts, writes.general);
+    }
+    Facts all = writes.general;
+    all.add(writes.others);
+    return overlaps(reads.facts, all);
+}
+
+/// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Terms the table doesn't know read everything.
+inline Facts selectorFacts(const QString &selector)
+{
+    Facts out;
+    static const QRegularExpression counters(QStringLiteral("counters_[A-Z]{2}\\d+_([A-Za-z0-9_]+)"));
+    static const QRegularExpression anyCounters(QStringLiteral("counters"));
+    QRegularExpressionMatchIterator it = counters.globalMatch(selector);
+    bool named = false;
+    while (it.hasNext()) {
+        const QString kind = it.next().captured(1);
+        named = true;
+        if (!out.kinds.contains(kind)) {
+            out.kinds.append(kind);
+        }
+    }
+    if (!named && anyCounters.match(selector).hasMatch()) {
+        out.bits |= Counters;
+    }
+    static const QRegularExpression power(QStringLiteral("[Pp]ower|[Tt]oughness"));
+    static const QRegularExpression other(QStringLiteral("inZone|[Ss]ick"));
+    if (power.match(selector).hasMatch() || other.match(selector).hasMatch()) {
+        // Static abilities can tie power, toughness and zone-dependent facts to anything (life, hand size, keywords).
+        return Facts::everything();
+    }
+    static const QRegularExpression tapped(QStringLiteral("[Tt]apped"));
+    static const QRegularExpression combat(QStringLiteral("[Aa]ttacking|[Bb]locking|[Bb]locked"));
+    static const QRegularExpression damaged(QStringLiteral("[Dd]amaged"));
+    static const QRegularExpression attached(QStringLiteral("[Aa]ttached|[Ee]nchanted|[Ee]quipped"));
+    static const QRegularExpression control(QStringLiteral("Ctrl|[Cc]ontroll"));
+    static const QRegularExpression keyword(QStringLiteral("(^|[.+,])with(out)?[A-Z]"));
+    if (tapped.match(selector).hasMatch()) {
+        out.bits |= Tapped;
+    }
+    if (combat.match(selector).hasMatch()) {
+        out.bits |= Combat;
+    }
+    if (damaged.match(selector).hasMatch()) {
+        out.bits |= Damage;
+    }
+    if (attached.match(selector).hasMatch()) {
+        out.bits |= Attach;
+    }
+    if (control.match(selector).hasMatch()) {
+        out.bits |= Control;
+    }
+    if (keyword.match(selector).hasMatch()) {
+        out.bits |= Keywords;
+    }
+    return out;
+}
+
+/// What a Branch's `BranchConditionSVar$` reads: a `Count$Valid <selector>` counts the battlefield; any other count
+/// can't be read here and reads everything.
+inline Reads branchReads(const ScriptAbility &branch, const QMap<QString, QString> &svars)
+{
+    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    const QString body = svars.value(name, name).trimmed();
+    const QString head = QStringLiteral("Count$Valid ");
+    if (!body.startsWith(head) || body.contains(QLatin1Char('/'))) {
+        return Reads::everything();
+    }
+    Reads out;
+    out.facts = selectorFacts(body.mid(head.size()));
+    out.facts.bits |= Members;
+    return out;
+}
+
+} // namespace rules::linkfacts
+
+#endif

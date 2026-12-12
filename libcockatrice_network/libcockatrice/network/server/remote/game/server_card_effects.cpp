@@ -61,6 +61,7 @@
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -1901,10 +1902,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that
             // holds.
+            // F1-2: it stands when no earlier link writes a fact the count reads (link_facts.h, as the support check).
+            rules::linkfacts::Writes earlierWrites;
             for (const rules::ScriptAbility &earlier : chain) {
-                if (earlier.api != QLatin1String("TargetOnly") && earlier.api != QLatin1String("ChoosePlayer") &&
-                    earlier.api != QLatin1String("Cleanup") && earlier.api != QLatin1String("DamageResolve") &&
-                    earlier.api != QLatin1String("Nothing")) {
+                earlierWrites.add(earlier);
+            }
+            const bool disturbed =
+                rules::linkfacts::conflicts(rules::linkfacts::branchReads(link, face.svars), earlierWrites);
+            for (const rules::ScriptAbility &earlier : chain) {
+                if (disturbed && !rules::linkfacts::Writes::isNeutral(earlier.api)) {
                     halted = true;
                     prompts.refusal =
                         QStringLiteral(
