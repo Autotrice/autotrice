@@ -6,6 +6,7 @@
 #include "static_condition.h"
 #include "valid_selector.h"
 
+#include <QList>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -94,8 +95,12 @@ struct LinkCondition
  */
 struct LinkGate
 {
-    bool present = false;      ///< the link carries a gate the generic reader owns
-    bool blessing = false;     ///< `Condition$ Blessing`: controller has the city's blessing
+    bool present = false;   ///< the link carries a gate the generic reader owns
+    bool blessing = false;  ///< `Condition$ Blessing`: controller has the city's blessing
+    bool turn = false;      ///< `ConditionPlayerTurn$`: whose turn it is, judged against the effect's controller
+    bool turnWanted = true; ///< `ConditionPlayerTurn$ True` (it is the controller's turn) or `False`
+    /// `ConditionManaSpent$ W U ...`: how many mana of each colour (W U B R G) the spell's cost must have spent.
+    QList<int> manaNeeded;
     bool hasPresence = false;  ///< ConditionPresent$/ConditionDefined$/ConditionCompare$/ConditionZone$
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
@@ -127,9 +132,38 @@ struct LinkGate
         return link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blessing");
     }
 
+    static bool hasTurnKey(const ScriptAbility &link)
+    {
+        return link.has(QStringLiteral("ConditionPlayerTurn"));
+    }
+
+    static bool hasManaSpentKey(const ScriptAbility &link)
+    {
+        return link.has(QStringLiteral("ConditionManaSpent"));
+    }
+
     static bool hasKeys(const ScriptAbility &link)
     {
-        return hasPresenceKeys(link) || hasBlessingCondition(link);
+        return hasPresenceKeys(link) || hasBlessingCondition(link) || hasTurnKey(link) || hasManaSpentKey(link);
+    }
+
+    /// The colours `ConditionManaSpent$` names, as counts in WUBRG order; an empty list when a word isn't a colour.
+    static QList<int> parseManaSpent(const QString &value)
+    {
+        static const QString letters = QStringLiteral("WUBRG");
+        QList<int> out(5, 0);
+        const QStringList words = value.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (words.isEmpty()) {
+            return {};
+        }
+        for (const QString &word : words) {
+            const int index = word.size() == 1 ? static_cast<int>(letters.indexOf(word.at(0))) : -1;
+            if (index < 0) {
+                return {};
+            }
+            ++out[index];
+        }
+        return out;
     }
 
     /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
@@ -154,6 +188,21 @@ struct LinkGate
         out.present = true;
         out.blessing = hasBlessingCondition(link);
         out.hasPresence = hasPresenceKeys(link);
+        const QString turnPrefix = QStringLiteral("param:%1.").arg(link.api);
+        if (hasTurnKey(link)) {
+            const QString turn = link.param(QStringLiteral("ConditionPlayerTurn")).trimmed();
+            out.turn = turn == QLatin1String("True") || turn == QLatin1String("False");
+            out.turnWanted = turn == QLatin1String("True");
+            if (!out.turn) {
+                out.reasons.append(turnPrefix + QStringLiteral("ConditionPlayerTurn"));
+            }
+        }
+        if (hasManaSpentKey(link)) {
+            out.manaNeeded = parseManaSpent(link.param(QStringLiteral("ConditionManaSpent")));
+            if (out.manaNeeded.isEmpty()) {
+                out.reasons.append(turnPrefix + QStringLiteral("ConditionManaSpent"));
+            }
+        }
         if (!out.hasPresence) {
             out.onBattlefield = false;
             return out;
@@ -220,6 +269,7 @@ struct LinkGate
         out.params.removeIf([](const QPair<QString, QString> &p) {
             return p.first == QLatin1String("ConditionPresent") || p.first == QLatin1String("ConditionDefined") ||
                    p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone") ||
+                   p.first == QLatin1String("ConditionPlayerTurn") || p.first == QLatin1String("ConditionManaSpent") ||
                    (p.first == QLatin1String("Condition") && p.second.trimmed() == QLatin1String("Blessing"));
         });
         return out;
