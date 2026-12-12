@@ -83,6 +83,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.intoPlayTapped) {
             reasons.append(QStringLiteral("param:Clone.IntoPlayTapped"));
         }
+        if (!spec.choiceZone.isEmpty()) {
+            reasons.append(QStringLiteral("param:Clone.ChoiceZone"));
+        }
         if (!targeted && spec.choices.isEmpty()) {
             reasons.append(QStringLiteral("source:Clone"));
         }

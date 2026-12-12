@@ -71,11 +71,11 @@ TEST(CopyTypes, EtbCloneExceptionsAreRead)
     EXPECT_TRUE(s.clone.removeSubTypes);
     EXPECT_EQ(s.clone.setCreatureTypes, QStringList{"Zombie"});
 
-    // Still manual: another card, a computed power, an added ability, a land from the graveyard.
+    // Still manual: another card, a computed power, an added ability, an unsupported choice zone.
     for (const char *line : {"DB$ Clone | Choices$ Creature | CloneTarget$ ParentTarget",
                              "DB$ Clone | Choices$ Creature | SetPower$ X",
                              "DB$ Clone | Choices$ Creature | AddAbilities$ ABMana",
-                             "DB$ Clone | Choices$ Land.Other | ChoiceZone$ Graveyard | IntoPlayTapped$ True"}) {
+                             "DB$ Clone | Choices$ Land.Other | ChoiceZone$ Exile"}) {
         face.svars.insert("DBCopy", line);
         EXPECT_FALSE(EtbCopySpec::parse(face).isReadable()) << line;
     }

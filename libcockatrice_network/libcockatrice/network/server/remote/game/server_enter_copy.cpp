@@ -67,13 +67,19 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
         const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
         const Server_CardZone *table = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
+            rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
+            if (grave) {
+                facts.ownerKnown = true;
+                facts.youOwn = player == controller;
+                facts.offBattlefield = true;
+            }
             if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
                 continue;
             }
             // A card in a graveyard is always its plain printed self; it only needs a script to be copied.
             const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
-            const bool copyable = grave ? (graveFace && graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
+            const bool copyable = grave ? (!card->getFaceDown() && card->getCopyOf().isEmpty() && graveFace &&
+                                           graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
                                         : effecthandlers::copyBlockReason(library, card).isEmpty();
             if (copyable) {
                 candidates.append(card);
@@ -411,9 +417,13 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         }
         bool blocked = false;
         const QList<Server_Card *> candidates = candidatesFor(game, *library, spec, controller, card, blocked);
+        const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
         if (candidates.isEmpty()) {
             if (blocked) {
-                refuse(game, controller, card, QStringLiteral("the server can't copy what is on the battlefield"), ges);
+                refuse(game, controller, card,
+                       grave ? QStringLiteral("the server can't copy what is in a graveyard")
+                             : QStringLiteral("the server can't copy what is on the battlefield"),
+                       ges);
             } else {
                 card->setEtbReplacementApplied(true); // nothing to copy: it stays what it is
             }
@@ -429,7 +439,9 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
         pending.spec.kind = PromptSpec::PickCards;
         pending.spec.min = spec.optional ? 0 : 1;
         pending.spec.max = 1;
-        pending.spec.text = QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
+        pending.spec.text = grave
+                                ? QStringLiteral("Choose a card in a graveyard for %1 to enter as a copy of").arg(card->getName())
+                                : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
         for (const Server_Card *candidate : candidates) {
             PromptOption o;
             o.key = keyOf(candidate);

@@ -170,6 +170,17 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
     EXPECT_EQ(tokenFlag.unsupported, (QStringList{"param:Clone.TokenTapped"}));
 }
 
+TEST(CloneSpec, ChoiceZoneGraveyardRejectedForNonEtbAbility)
+{
+    CardFace face;
+    face.name = QStringLiteral("Test Activated Clone");
+    face.abilities = {ScriptAbility::parse(QStringLiteral("AB$ Clone | Cost$ 2 | Choices$ Creature | ChoiceZone$ Graveyard"))};
+    const FaceSupport support = checkSupport(face);
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_FALSE(support.abilities[0].supported);
+    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("param:Clone.ChoiceZone")));
+}
+
 TEST(CopySpellAbilitySpec, TriggeredAndTargeted)
 {
     const CopySpec triggered = parseLine("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True | "
