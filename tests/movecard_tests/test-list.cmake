@@ -234,6 +234,7 @@ set(MOVECARD_STANDARD_TESTS
   must_block_test
   mutators_test
   ninjutsu_test
+  one_of_branches_resolve_test
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
