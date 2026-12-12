@@ -205,6 +205,7 @@ set(MOVECARD_STANDARD_TESTS
   keyword_statics_test
   kicker_test
   leave_mana_flip_trigger_test
+  library_count_test
   library_look_test
   library_position_n_test
   library_search_test
