@@ -50,7 +50,8 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
             result.unsupported.append(QStringLiteral("keyword:etbCounter.count"));
             return result;
         }
-    } else if (!countText.isEmpty() && CountExpr::parseAmount(countText, svars).isSupported()) {
+    } else if (!countText.isEmpty() && CountExpr::parseAmount(countText, svars).isSupported() &&
+               !CountExpr::parseAmount(countText, svars).usesLibraryCards()) {
         countExpr = countText;
     } else {
         result.unsupported.append(QStringLiteral("keyword:etbCounter.count"));
@@ -112,7 +113,8 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
             }
         }
         if (!understood || (checkSvar.isEmpty() && selfProps.isEmpty() && adamant.isEmpty()) ||
-            (!checkSvar.isEmpty() && !CountExpr::parseAmount(checkSvar, svars).isSupported())) {
+            (!checkSvar.isEmpty() && (!CountExpr::parseAmount(checkSvar, svars).isSupported() ||
+                                      CountExpr::parseAmount(checkSvar, svars).usesLibraryCards()))) {
             result.unsupported.append(QStringLiteral("keyword:etbCounter.condition"));
             return result;
         }

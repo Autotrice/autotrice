@@ -25,6 +25,7 @@ cockatrice_add_test(NAME blessing_rules_test SOURCES blessing_rules_test.cpp LIB
 cockatrice_add_test(NAME blessing_gates_test SOURCES blessing_gates_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME commander_pairing_test SOURCES commander_pairing_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME library_count_refusal_test SOURCES library_count_refusal_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME ability_reducecost_inline_test SOURCES ability_reducecost_inline_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME ability_grant_test SOURCES ability_grant_test.cpp LIBS libcockatrice_rules)

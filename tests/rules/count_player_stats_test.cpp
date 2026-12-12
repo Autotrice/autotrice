@@ -68,7 +68,8 @@ TEST(CountPlayerStats, UnfilledStaysUnknown)
     EXPECT_FALSE(eval("PlayerCountOpponents$HighestCardsInHand", empty).has_value());
     EXPECT_FALSE(eval("Count$YourCountersEnergy", empty).has_value());
     EXPECT_FALSE(eval("Count$Monarch.3.1", empty).has_value());
-    EXPECT_FALSE(rules::CountExpr::parse(QStringLiteral("Count$ValidLibrary Land.YouCtrl"), {}).isSupported());
+    EXPECT_TRUE(rules::CountExpr::parse(QStringLiteral("Count$ValidLibrary Land.YouCtrl"), {}).isSupported());
+    EXPECT_FALSE(eval("Count$ValidLibrary Land.YouCtrl", empty).has_value());
 }
 
 TEST(CountPlayerStats, HighestAnyLifeLost)

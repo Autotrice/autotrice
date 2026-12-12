@@ -48,7 +48,7 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
         amount = 1;
     } else if (!amountOk) {
         const CountExpr expr = CountExpr::parseAmount(amountText, svars);
-        if (!expr.isSupported()) {
+        if (!expr.isSupported() || expr.usesLibraryCards()) {
             out.unsupported << QStringLiteral("amount:%1").arg(amountText);
             return;
         }
