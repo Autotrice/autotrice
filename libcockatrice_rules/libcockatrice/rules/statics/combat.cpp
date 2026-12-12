@@ -31,7 +31,7 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
                     reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword$ ") + value);
                 }
             } else if (key == QLatin1String("EffectZone")) {
-                if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
+                if (value.trimmed() != QLatin1String("Battlefield")) {
                     reasons.append(QStringLiteral("static:IgnoreLandWalk:zone:") + value.trimmed());
                 }
             } else {

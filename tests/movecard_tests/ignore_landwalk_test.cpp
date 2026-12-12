@@ -15,6 +15,9 @@ TEST(IgnoreLandWalkTest, SupportReasons)
         return rules::checkSupport(script.faces.first()).vetoReasons;
     };
     EXPECT_TRUE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | Description$ x\n")).isEmpty());
+    EXPECT_TRUE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | EffectZone$ Battlefield\n")).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | EffectZone$ Command\n")).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | EffectZone$ Graveyard\n")).isEmpty());
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Flying\n")).isEmpty());
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk\n")).isEmpty());
     EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Forest | ValidCard$ Creature\n")).isEmpty());

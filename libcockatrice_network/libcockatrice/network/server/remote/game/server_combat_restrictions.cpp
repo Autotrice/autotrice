@@ -30,7 +30,7 @@ bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library,
     } else if (keyword.endsWith(QStringLiteral("walk")) && keyword.size() > 4) {
         type = keyword.left(keyword.size() - 4);
     }
-    if (type.isEmpty() || !game) {
+    if (type.isEmpty() || !game || !game->getAutomateCardEffects()) {
         return false;
     }
     for (Server_Player *player : serverrules::livePlayers(game)) {
@@ -40,6 +40,10 @@ bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library,
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
+                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield")) {
+                    continue;
+                }
                 if (ability.api == QLatin1String("IgnoreLandWalk") &&
                     ability.param(QStringLiteral("ValidKeyword")).trimmed() == QStringLiteral("Landwalk:") + type) {
                     return true;

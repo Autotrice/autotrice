@@ -111,6 +111,8 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"},
     {"shade", "Name:Test Shade\nManaCost:2 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
+    {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
+    {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Forest\n"},
     // Real Forge scripts: Saga Creatures (webatrice #133).
     {"summon_bahamut",
      "Name:Summon: Bahamut\n"
@@ -143,7 +145,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Wall", "Test Knight", "Test Walker", "Test Flyer", "Test Spider", "Test Ogre", "Test Shade",
-                              "Test Fog Bank", "Test Tapper", "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
+                              "Test Fog Bank", "Test Forestwalker", "Test Ignore Forest", "Test Tapper", "Test Vigil Tapper", "Summon: Bahamut", "Summon: Choco/Mog"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1092,4 +1094,31 @@ TEST_F(CombatTest, ABlockerThatLeavesDropsOutOfTheBlock)
     combat::cardLeft(game, left, 1, wall->getId());
     EXPECT_TRUE(game->getCombat().findAttack(0, bear->getId())->blockers.isEmpty());
     EXPECT_EQ(combatEventsOf(left).size(), 1);
+}
+
+TEST_F(CombatTest, IgnoreLandWalkSuppressesForestwalkEvasionIssueInCombat)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Forestwalker");
+    Server_Card *wall = put(players[1], "Test Wall");
+    put(players[1], "Forest");
+    attackAndAdvance({walker});
+
+    // Without IgnoreLandWalk, Forestwalk evasion issue is reported when Forest defends.
+    GameEventStorage blockedWithWalk;
+    ASSERT_EQ(block(players[1], wall, 0, walker->getId(), blockedWithWalk), Response::RespOk);
+    const auto withWalkEvents = combatEventsOf(blockedWithWalk);
+    ASSERT_EQ(withWalkEvents.size(), 1);
+    EXPECT_GT(withWalkEvents.first().combat().issue_size(), 0);
+
+    // Remove block, place Test Ignore Forest, and re-block: landwalk evasion issue is suppressed.
+    GameEventStorage unblocked;
+    ASSERT_EQ(block(players[1], wall, 0, walker->getId(), unblocked, false, true), Response::RespOk);
+    Server_Card *ignore = put(players[2], "Test Ignore Forest");
+    ASSERT_NE(ignore, nullptr);
+    GameEventStorage ignoredGes;
+    ASSERT_EQ(block(players[1], wall, 0, walker->getId(), ignoredGes), Response::RespOk);
+    const auto ignoredEvents = combatEventsOf(ignoredGes);
+    ASSERT_EQ(ignoredEvents.size(), 1);
+    EXPECT_EQ(ignoredEvents.first().combat().issue_size(), 0);
 }

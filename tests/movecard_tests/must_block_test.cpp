@@ -111,6 +111,9 @@ const char *kScripts[][2] = {
     {"snowwalker", "Name:Test Snow Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Snow\n"},
     {"snowcreature", "Name:Test Snow Creature\nManaCost:1 G\nTypes:Snow Creature Bear\nPT:2/2\n"},
     {"snowland", "Name:Test Snow Land\nTypes:Snow Land\n"},
+    {"ignoremountain",
+     "Name:Test Ignore Mountain\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain\n"},
 };
 
 QString realScript(const QString &file)
@@ -138,6 +141,7 @@ std::string makeDeck()
         deck.addCard("Test Snow Walker", "main");
         deck.addCard("Test Snow Creature", "main");
         deck.addCard("Test Snow Land", "main");
+        deck.addCard("Test Ignore Mountain", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -494,6 +498,40 @@ TEST_F(MustBlockTest, AutomationOffMeansNoIssue)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Lure Wall", ZoneNames::TABLE);
     EXPECT_EQ(issuesOf(bear, 0, 1, {}), QString());
+}
+
+TEST_F(MustBlockTest, IgnoreLandWalkCancelsMountainwalkInMustBlockAndRespectsPhasingAndFaceDown)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
+    put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    put(players[1], "Test Hills", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block"));
+
+    Server_Card *ignore = put(players[2], "Test Ignore Mountain", ZoneNames::TABLE);
+    ASSERT_NE(ignore, nullptr);
+    EXPECT_TRUE(issuesOf(walker, 0, 1, {}).contains("must block"));
+
+    ignore->setPhasedOut(true);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block"));
+    ignore->setPhasedOut(false);
+
+    ignore->setFaceDown(true);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block"));
+    ignore->setFaceDown(false);
+    EXPECT_TRUE(issuesOf(walker, 0, 1, {}).contains("must block"));
+
+    // Verify landwalkIgnored directly against IgnoreLandWalk keywords.
+    EXPECT_TRUE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Mountain")));
+    EXPECT_TRUE(landwalkIgnored(game, server.library, QStringLiteral("Mountainwalk")));
+    EXPECT_FALSE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Forest")));
+}
+
+TEST_F(MustBlockTest, IgnoreLandWalkRespectsAutomationOff)
+{
+    startGame(false);
+    put(players[2], "Test Ignore Mountain", ZoneNames::TABLE);
+    EXPECT_FALSE(landwalkIgnored(game, server.library, QStringLiteral("Landwalk:Mountain")));
 }
 
 } // namespace
