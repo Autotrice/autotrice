@@ -4,6 +4,7 @@
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_gap_recorder.h"
 #include "server_game.h"
 #include "server_cardzone.h"
@@ -566,7 +567,16 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
     QStringList problems;
     int typeIndex = 0;
     bool firstType = true;
-    for (const QString &line : face.keywords) {
+    // ZONE-KEYWORDS: the Cycling a static on the battlefield gives this card in hand, after its printed keywords.
+    QStringList lines = face.keywords;
+    if (typeChoice == 0 && card->getZone() && card->getZone()->getPlayer()) {
+        const GrantedKeywords granted = grantedHandKeywordsOf(card->getZone()->getPlayer()->getGame(), library, card);
+        lines.append(granted.keywords);
+        if (granted.unknown) {
+            problems << QStringLiteral("a keyword grant the server cannot decide");
+        }
+    }
+    for (const QString &line : lines) {
         const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
         if (spec.kind == rules::AltCastSpec::TypeCycling) {
             const int index = typeIndex++;

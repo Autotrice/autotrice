@@ -72,6 +72,15 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check.
+    const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability);
+    if (zoneGrant.present && !zoneGrant.supported()) {
+        for (const QString &why : zoneGrant.unsupported) {
+            if (why.startsWith(QLatin1String("zone-keyword:"))) {
+                reasons.append(why);
+            }
+        }
+    }
     // GOAD-STATIC: `Goad$ True` is read by the combat checks; anything else on the line is judged by its own reader.
     const GoadStatic goad = GoadStatic::parse(ability, face.svars);
     if (goad.present && !goad.supported()) {
@@ -149,6 +158,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // GoadStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
+        } else if (zoneGrant.supported() &&
+                   (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedZone") ||
+                    key == QLatin1String("EffectZone"))) {
+            continue; // ZoneKeywordGrant has checked these
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these

@@ -1,5 +1,6 @@
 #include "keyword_grant.h"
 
+#include "alt_cast_spec.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -138,6 +139,47 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
             result.unsupported.append(QStringLiteral("keyword:") + keyword);
         }
         result.keywords.append(keyword);
+    }
+    result.unsupported.removeDuplicates();
+    return result;
+}
+
+ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
+{
+    ZoneKeywordGrant result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("AddKeyword")) ||
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand")) {
+        return result;
+    }
+    result.present = true;
+    static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("param:EffectZone"));
+    }
+    const QString selector = continuousAffectedSelector(ability, result.unsupported);
+    if (!selector.isEmpty()) {
+        result.affected = ValidSelector::parse(selector);
+        for (const QString &part : result.affected.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+    }
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        const QString keyword = raw.trimmed();
+        if (keyword.isEmpty()) {
+            continue;
+        }
+        result.keywords.append(keyword);
+        const AltCastSpec spec = AltCastSpec::parse(keyword);
+        if (spec.kind != AltCastSpec::Cycling || !spec.isSupported()) {
+            result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
+        }
     }
     result.unsupported.removeDuplicates();
     return result;
