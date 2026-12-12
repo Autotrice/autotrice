@@ -369,6 +369,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
                                  event == TriggerSpec::Event::AttackerBlockedByCreature ||
                                  event == TriggerSpec::Event::AttackerUnblocked || event == TriggerSpec::Event::Blocks;
+    // TRIGGERED-BLOCKER: only the once-per-blocker mode names one blocker (AttackerBlocked is offered once for all).
+    scope.hasTriggeredBlocker = event == TriggerSpec::Event::AttackerBlockedByCreature;
     return scope;
 }
 

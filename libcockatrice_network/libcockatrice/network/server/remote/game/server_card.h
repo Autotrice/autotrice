@@ -100,6 +100,12 @@ struct TriggerEventRecord
     /// count at offer time. Z: n/a (on the offer token); R: no; U: yes (whole record).
     QPointer<Server_ArrowTarget> attacker;
     int attackerZoneChanges = -1;
+    /// TRIGGERED-BLOCKER: the one blocking creature an AttackerBlockedByCreature trigger is about, its zone count at
+    /// offer time and its controller then (kept after it leaves or changes control); null/-1 for every other mode.
+    /// Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QPointer<Server_ArrowTarget> blocker;
+    int blockerZoneChanges = -1;
+    int blockerController = -1;
     /// TRIGGERED-SOURCE: the object that dealt a DamageDone trigger's damage, and its zone count then (Defined$
     /// TriggeredSource*). Z: n/a (on the offer token); R: no; U: yes (whole record).
     QPointer<Server_ArrowTarget> damageSource;
@@ -114,6 +120,7 @@ struct TriggerEventRecord
     [[nodiscard]] Server_Card *spellPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
+    [[nodiscard]] Server_Card *blockerPtr() const;
     [[nodiscard]] Server_Card *damageSourcePtr() const;
     [[nodiscard]] Server_Card *damagedCardPtr() const;
     /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
@@ -1292,6 +1299,12 @@ inline Server_Card *TriggerEventRecord::attackerPtr() const
 {
     auto *seen = static_cast<Server_Card *>(attacker.data());
     return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
+}
+
+inline Server_Card *TriggerEventRecord::blockerPtr() const
+{
+    auto *seen = static_cast<Server_Card *>(blocker.data());
+    return seen && blockerZoneChanges >= 0 && seen->getZoneChanges() == blockerZoneChanges ? seen : nullptr;
 }
 
 inline Server_Card *TriggerEventRecord::damageSourcePtr() const
