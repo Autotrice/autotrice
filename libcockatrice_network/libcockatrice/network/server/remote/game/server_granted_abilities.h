@@ -4,6 +4,7 @@
 #include <QList>
 #include <QString>
 #include <functional>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -40,6 +41,46 @@ struct ContinuousStatic
     const rules::CardFace *face = nullptr; ///< the source's face: its SVars hold what the line names
     const rules::ScriptAbility *ability = nullptr;
     const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
+    /// GRANT-STATIC: the grantor's own gate or selector could not be decided, so a match is only Unknown.
+    bool uncertain = false;
+};
+
+/// GRANT-STATIC: a static another permanent grants to a receiver (`AddStaticAbility$`, keywords and P/T). The name and
+/// its SVars are read from the grantor's face; "Self", "You" and "Equipped" in the line mean the receiver's.
+struct GrantedStatic
+{
+    rules::ScriptAbility ability;
+    const rules::CardFace *face = nullptr; ///< the grantor's face
+    bool uncertain = false;                ///< the grantor's gate or selector can't be decided for this receiver
+};
+
+/// The statics other permanents grant, worked out from the live board. Built once per walk; it keeps only the outer
+/// lines, so it is empty (and free to ask) on a board with no `AddStaticAbility$` grantor.
+class StaticGrants
+{
+public:
+    StaticGrants(Server_Game *game, const rules::CardScriptLibrary &library);
+
+    [[nodiscard]] bool empty() const
+    {
+        return grantors.isEmpty();
+    }
+    /// The lines granted to @p receiver. The outer gate and selector are judged with the grantor as the source (a No
+    /// drops the line, an Unknown keeps it with `uncertain`). A face-down or phased-out receiver gets nothing.
+    [[nodiscard]] QList<GrantedStatic> of(const Server_Card *receiver) const;
+
+private:
+    struct Grantor
+    {
+        const Server_Player *player;
+        const Server_Card *source;
+        const rules::CardFace *face;
+        const rules::ScriptAbility *line;
+        rules::AbilityGrant grant;
+    };
+    Server_Game *game;
+    const rules::CardScriptLibrary &library;
+    QList<Grantor> grantors;
 };
 
 /**

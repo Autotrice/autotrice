@@ -75,8 +75,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const BlockCountGrant block = BlockCountGrant::parse(ability, face.svars);
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
                          (!grant.present || grantOk);
-    // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed; the server runs only a
-    // grant of mana abilities so far (S2, kManaGrantsRun), so every other grant keeps reporting its legacy reason.
+    // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the grants
+    // below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T: GRANT-STATIC); every
+    // other grant keeps reporting its legacy reason.
     const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
     // CONT-GRANTS-2: a grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
     const bool abilityGrantRuns =

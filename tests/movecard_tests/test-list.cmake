@@ -160,6 +160,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_remember_combat_test
   effect_static_stackable_test
   effect_handsize_cleanup_test
+  disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
   enters_tapped_counters_test
@@ -193,6 +194,7 @@ set(MOVECARD_STANDARD_TESTS
   generic_choice_test
   gift_test
   goad_defined_test
+  grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
   ignore_landwalk_test
@@ -205,6 +207,7 @@ set(MOVECARD_STANDARD_TESTS
   leave_mana_flip_trigger_test
   library_count_test
   library_look_test
+  library_position_n_test
   library_search_test
   life_end_test
   link_turn_mana_gate_test
@@ -236,6 +239,7 @@ set(MOVECARD_STANDARD_TESTS
   must_block_test
   mutators_test
   ninjutsu_test
+  one_of_branches_resolve_test
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
@@ -288,6 +292,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
   reveal_look_test
@@ -336,6 +341,7 @@ set(MOVECARD_STANDARD_TESTS
   token_attached_test
   token_attacking_test
   token_etb_test
+  token_order_test
   token_pump_test
   token_row_test
   trigger_attacker_dig_test

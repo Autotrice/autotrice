@@ -471,6 +471,9 @@ void offerTriggers(Server_Game *game,
         rules::PanharmoniconStatic spec;
     };
     QList<Doubler> doublers;
+    // DisableTriggers statics (the inverse): a trigger they cover is not offered at all. Same source rules as a
+    // doubler.
+    QList<Doubler> disablers;
     for (int w = 0; w < tableWatchers; ++w) {
         const Watcher &watcher = watchers[w];
         if (watcher.granted || watcher.zone != QLatin1String(ZoneNames::TABLE)) {
@@ -480,7 +483,7 @@ void offerTriggers(Server_Game *game,
         for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
             const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(ability);
             if (st.isSupported() && watcher.card) {
-                doublers.append({watcher.card.data(), watcher.controller, st});
+                (st.disable ? disablers : doublers).append({watcher.card.data(), watcher.controller, st});
             }
         }
     }
@@ -870,6 +873,81 @@ void offerTriggers(Server_Game *game,
                                                                        : gate == rules::Match::No) {
                         continue;
                     }
+                    // DisableTriggers: a zone change a static covers causes no trigger of a permanent it covers. Judged
+                    // before any doubling or once-per-event bookkeeping, so a disabled trigger leaves no trace and
+                    // never gains an extra copy. A ChangesZoneAll batch loses only the cards the static covers.
+                    QSet<int> disabledBatch;
+                    if (!disablers.isEmpty() && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
+                        rules::CardFacts watcherFacts;
+                        if (watcher.card) {
+                            watcherFacts = serverrules::factsOf(*library, watcher.card.data(), true);
+                        } else if (watcher.leaverCard >= 0) {
+                            watcherFacts = events[watcher.leaverEvent].batch.value(watcher.leaverCard).facts;
+                        } else {
+                            watcherFacts = events[watcher.leaverEvent].facts;
+                        }
+                        const bool isBatch = event.kind == rules::TriggerSpec::Event::ChangesZoneAll;
+                        const bool isMove = isBatch || event.kind == rules::TriggerSpec::Event::Entered ||
+                                            event.kind == rules::TriggerSpec::Event::Dies ||
+                                            event.kind == rules::TriggerSpec::Event::ZoneChanged;
+                        const QString table = ZoneNames::TABLE;
+                        const QString origin = event.kind == rules::TriggerSpec::Event::Dies ? table : event.originZone;
+                        const QString destination =
+                            event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
+                        for (const Doubler &disabler : disablers) {
+                            using PMode = rules::PanharmoniconStatic::Mode;
+                            const bool covers =
+                                (disabler.spec.mode == PMode::Entered && destination == table && origin != table) ||
+                                (disabler.spec.mode == PMode::Dying && origin == table &&
+                                 destination == QLatin1String(ZoneNames::GRAVE));
+                            if (!isMove || !covers || !watcherFacts.typesKnown ||
+                                (disabler.spec.watcherOnBattlefield && (!watcher.card || watcher.zone != table))) {
+                                continue;
+                            }
+                            rules::CardFacts watched = watcherFacts;
+                            watched.youControl = watcher.controller == disabler.controller;
+                            watched.isSource = watcher.card && watcher.card.data() == disabler.card;
+                            watched.sourceChosenKnown = true;
+                            watched.sourceChosenType = disabler.card->getChosenType();
+                            watched.sourceChosenColor = disabler.card->getChosenColor();
+                            if (disabler.spec.validCard.matches(watched) != rules::Match::Yes) {
+                                continue;
+                            }
+                            auto causeCovered = [&](rules::CardFacts cause, int causeController, bool isSelf) {
+                                cause.youControl = causeController == disabler.controller->getPlayerId();
+                                cause.isSource = isSelf;
+                                cause.sourceChosenKnown = true;
+                                cause.sourceChosenType = watched.sourceChosenType;
+                                cause.sourceChosenColor = watched.sourceChosenColor;
+                                return disabler.spec.validCause.matches(cause) == rules::Match::Yes;
+                            };
+                            if (isBatch) {
+                                for (int b = 0; b < event.batch.size(); ++b) {
+                                    const ZoneBatchCard &entry = event.batch[b];
+                                    if (causeCovered(entry.facts, entry.controllerId,
+                                                     entry.card && entry.card.data() == disabler.card)) {
+                                        disabledBatch.insert(b);
+                                    }
+                                }
+                            } else if (causeCovered(subjectFacts, subjectController, subject == disabler.card)) {
+                                disabledBatch.insert(-1); // the single cause
+                            }
+                        }
+                        if (disabledBatch.contains(-1)) {
+                            continue;
+                        }
+                        if (!disabledBatch.isEmpty()) {
+                            // Every card of the batch this trigger matches is disabled: nothing is left to trigger it.
+                            bool anyLeft = false;
+                            for (int b = 0; b < context.batch.size() && !anyLeft; ++b) {
+                                anyLeft = !disabledBatch.contains(b) &&
+                                          spec.validCard.matches(context.batch[b]) == rules::Match::Yes;
+                            }
+                            if (!anyLeft) {
+                                continue;
+                            }
+                        }
+                    }
                     int dealtAmount = -1; // the offer's own event amount, when it is not the event's
                     QString dealtKey;
                     if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
@@ -956,7 +1034,8 @@ void offerTriggers(Server_Game *game,
                     if (rule->subjectIsBatch) {
                         // Defined$ TriggeredCards: the batch cards this trigger's own ValidCards$ selector matched.
                         for (int b = 0; b < context.batch.size(); ++b) {
-                            if (spec.validCard.matches(context.batch[b]) == rules::Match::Yes) {
+                            if (!disabledBatch.contains(b) &&
+                                spec.validCard.matches(context.batch[b]) == rules::Match::Yes) {
                                 matchedBatch.append(b);
                             }
                         }

@@ -46,10 +46,14 @@ struct AbilityGrant
     /// STATION-ADDSTATIC: every AddStaticAbility$ line is one the server reads as the source's own static while its
     /// `Station$ N` threshold holds: keywords, P/T or land plays, on an `AffectedDefined$ Self` Station line.
     bool stationStatics = false;
+    /// GRANT-STATIC: every AddStaticAbility$ line is a keyword or P/T static (never land plays) the server reads as the
+    /// receiver's own static, on a line without `Station$`. The grantor's face holds the names and SVars; "Self",
+    /// "You" and "Equipped" in the granted line mean the receiver's.
+    bool otherStatics = false;
     /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
-    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics (mixed grants included).
-    /// AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where those SVars already
-    /// are.
+    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics or otherStatics (mixed
+    /// grants included). AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where
+    /// those SVars already are.
     bool runs = false;
 
     [[nodiscard]] bool supported() const
