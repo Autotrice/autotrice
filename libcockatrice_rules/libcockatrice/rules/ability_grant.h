@@ -51,9 +51,9 @@ struct AbilityGrant
     /// "You" and "Equipped" in the granted line mean the receiver's.
     bool otherStatics = false;
     /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
-    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics or otherStatics (mixed grants included).
-    /// AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where those SVars already
-    /// are.
+    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics or otherStatics (mixed
+    /// grants included). AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where
+    /// those SVars already are.
     bool runs = false;
 
     [[nodiscard]] bool supported() const

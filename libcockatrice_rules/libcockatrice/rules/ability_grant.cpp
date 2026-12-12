@@ -171,7 +171,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() && allHints;
     result.stationStatics = result.stationStatics && clean;
     result.otherStatics = result.otherStatics && clean;
-    result.runs = clean && (result.statics.isEmpty() || result.stationStatics || result.otherStatics) && everyAbility && !result.hintOnly &&
+    result.runs = clean && (result.statics.isEmpty() || result.stationStatics || result.otherStatics) && everyAbility &&
+                  !result.hintOnly &&
                   !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                       result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();

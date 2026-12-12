@@ -27,11 +27,10 @@ QStringList reasonsOf(const QString &body, const QString &types = QStringLiteral
 TEST(GrantStaticTest, KeywordAndPtGrantsToOthersRun)
 {
     // A keyword granted to Equipment (Rune), a P/T grant to commanders (Inspiring Leader) and one to Slivers (Sedge).
-    EXPECT_TRUE(reasonsOf(QStringLiteral(
-                              "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Equipment | "
-                              "AddStaticAbility$ ST\n"
-                              "SVar:ST:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | "
-                              "AddKeyword$ Flying\n"))
+    EXPECT_TRUE(reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Equipment | "
+                                         "AddStaticAbility$ ST\n"
+                                         "SVar:ST:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | "
+                                         "AddKeyword$ Flying\n"))
                     .isEmpty());
     EXPECT_TRUE(reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature.IsCommander+YouOwn | "
                                          "AddStaticAbility$ Buff\n"
@@ -69,10 +68,10 @@ TEST(GrantStaticTest, GrantBesideKeywordAndPtRuns)
 
 TEST(GrantStaticTest, NestedGrantStaysManual)
 {
-    const QStringList reasons = reasonsOf(QStringLiteral(
-        "S:Mode$ Continuous | Affected$ Creature | AddStaticAbility$ ST\n"
-        "SVar:ST:Mode$ Continuous | AffectedDefined$ Self | AddStaticAbility$ Inner\n"
-        "SVar:Inner:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying\n"));
+    const QStringList reasons =
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | AddStaticAbility$ ST\n"
+                                 "SVar:ST:Mode$ Continuous | AffectedDefined$ Self | AddStaticAbility$ Inner\n"
+                                 "SVar:Inner:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying\n"));
     EXPECT_FALSE(reasons.isEmpty());
 }
 
@@ -93,9 +92,10 @@ TEST(GrantStaticTest, LandPlayGrantToOthersStaysManual)
                                                          "SVar:ST:Mode$ Continuous | Affected$ You | "
                                                          "AdjustLandPlays$ 1\n"));
     EXPECT_FALSE(reasons.isEmpty());
-    const rules::CardFace face = faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | "
-                                                       "AddStaticAbility$ ST\n"
-                                                       "SVar:ST:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1\n"));
+    const rules::CardFace face =
+        faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Creature | "
+                              "AddStaticAbility$ ST\n"
+                              "SVar:ST:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1\n"));
     EXPECT_FALSE(rules::AbilityGrant::parse(face.statics.value(0), face).otherStatics);
 }
 

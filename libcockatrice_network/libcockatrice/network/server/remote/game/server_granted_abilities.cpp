@@ -78,7 +78,8 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line, const rules::
     return line.uncertain && match == rules::Match::Yes ? rules::Match::Unknown : match;
 }
 
-StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library) : game(_game), library(_library)
+StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library)
+    : game(_game), library(_library)
 {
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);

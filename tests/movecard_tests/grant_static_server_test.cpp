@@ -157,9 +157,9 @@ S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Creature
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Blade", "Test Rune",
-                             "Test Standard", "Test Hive", "Test Swamp Hive", "Test Gate Hive", "Test Fly Hive",
-                             "Test Mutator", "Swamp", "Swamp"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Sliver", "Test Sliver", "Test Blade", "Test Rune", "Test Standard",
+          "Test Hive", "Test Swamp Hive", "Test Gate Hive", "Test Fly Hive", "Test Mutator", "Swamp", "Swamp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -316,7 +316,6 @@ protected:
     }
 };
 
-
 TEST_F(GrantStaticServerTest, EquippedCreatureGetsTheRunesKeyword)
 {
     startGame();
@@ -348,10 +347,10 @@ TEST_F(GrantStaticServerTest, YouMeansTheReceiversController)
     Server_Card *sliverD = put(players[2], "Test Sliver", ZoneNames::TABLE);
     ASSERT_TRUE(sliverA && sliverE && bearB && bearC && sliverD);
     EXPECT_TRUE(recompute().isEmpty());
-    EXPECT_EQ(bearB->getPT(), QStringLiteral("4/2")); // both of player B's slivers give it +1/+0
+    EXPECT_EQ(bearB->getPT(), QStringLiteral("4/2"));   // both of player B's slivers give it +1/+0
     EXPECT_EQ(sliverA->getPT(), QStringLiteral("3/2")); // the other sliver only: "Other" is the receiver's
     EXPECT_EQ(sliverE->getPT(), QStringLiteral("3/2"));
-    EXPECT_EQ(bearC->getPT(), QStringLiteral("2/2")); // read as the grantor's "You" it would be 3/2
+    EXPECT_EQ(bearC->getPT(), QStringLiteral("2/2"));   // read as the grantor's "You" it would be 3/2
     EXPECT_EQ(sliverD->getPT(), QStringLiteral("2/2")); // nothing else of player C's
 }
 
