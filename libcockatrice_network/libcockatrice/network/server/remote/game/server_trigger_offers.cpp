@@ -613,7 +613,10 @@ void offerTriggers(Server_Game *game,
         context.mainPhaseCount = phaseCounts[e].second;
         context.produced = event.produced;
         context.counterType = event.counterType;
-        context.counterTotal = event.kind == rules::TriggerSpec::Event::CounterAdded ? event.eventAmount : 0;
+        context.counterTotal = event.kind == rules::TriggerSpec::Event::CounterAdded ||
+                                       event.kind == rules::TriggerSpec::Event::CounterRemoved
+                                   ? event.eventAmount
+                                   : 0;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
@@ -625,7 +628,13 @@ void offerTriggers(Server_Game *game,
             // Still on its mover's battlefield, and not itself an offer.
             Server_CardZone *table = subject ? subject->getZone() : nullptr;
             Server_Player *owner = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
-            if (!owner || table->getName() != QLatin1String(ZoneNames::TABLE) || subject->isOfferedTrigger()) {
+            // A counter taken off a face-up exiled card (suspend's time counters) is judged where the card sits.
+            const bool exileCounter = table && table->getName() == QLatin1String(ZoneNames::EXILE) && subject &&
+                                      !subject->getFaceDown() &&
+                                      (event.kind == rules::TriggerSpec::Event::CounterRemoved ||
+                                       event.kind == rules::TriggerSpec::Event::CounterRemovedOnce);
+            if (!owner || (table->getName() != QLatin1String(ZoneNames::TABLE) && !exileCounter) ||
+                subject->isOfferedTrigger()) {
                 continue;
             }
             subjectController = owner->getPlayerId();
