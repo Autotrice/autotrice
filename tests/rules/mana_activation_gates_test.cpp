@@ -41,9 +41,9 @@ TEST(ManaActivationGates, SorcerySpeedIsRefused)
     EXPECT_EQ(reasonsOf(QStringLiteral(" | SorcerySpeed$ True")), QStringList{QStringLiteral("param:SorcerySpeed")});
 }
 
-TEST(ManaActivationGates, PlayerTurnIsRefused)
+TEST(ManaActivationGates, PlayerTurnIsReadAsACondition)
 {
-    EXPECT_EQ(reasonsOf(QStringLiteral(" | PlayerTurn$ True")), QStringList{QStringLiteral("param:PlayerTurn")});
+    EXPECT_TRUE(reasonsOf(QStringLiteral(" | PlayerTurn$ True")).isEmpty());
 }
 
 TEST(ManaActivationGates, PlayerTurnWithLimitIsRefusedOnce)
