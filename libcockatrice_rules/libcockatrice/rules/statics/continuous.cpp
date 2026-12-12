@@ -76,7 +76,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const GoadStatic goad = GoadStatic::parse(ability, face.svars);
     if (goad.present && !goad.supported()) {
         for (const QString &why : goad.unsupported) {
-            if (!why.startsWith(QLatin1String("valid:")) && !reasons.contains(why)) { // the Affected$ loop reports those
+            if (!why.startsWith(QLatin1String("valid:")) &&
+                !reasons.contains(why)) { // the Affected$ loop reports those
                 reasons.append(why);
             }
         }

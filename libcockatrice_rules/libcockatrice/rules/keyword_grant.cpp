@@ -95,11 +95,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
     result.present = true;
 
     // Other readers judge CanBlock*, AddType, Set*, Add{Ability,Trigger}; gate keys are StaticCondition's.
-    static const QSet<QString> allowed = {"Affected",     "AffectedDefined", "AddKeyword", "AddPower",
-                                          "AddToughness", "AffectedZone",    "EffectZone", "AddType",
-                                          "SetPower",     "SetToughness",    "Station",    "CanBlockAmount",
-                                          "CanBlockAny",  "AddAbility",      "AddTrigger", "AddSVar",
-                                          "Goad"}; // Goad$: GoadStatic's
+    static const QSet<QString> allowed = {
+        "Affected",    "AffectedDefined", "AddKeyword", "AddPower",     "AddToughness", "AffectedZone",
+        "EffectZone",  "AddType",         "SetPower",   "SetToughness", "Station",      "CanBlockAmount",
+        "CanBlockAny", "AddAbility",      "AddTrigger", "AddSVar",      "Goad"}; // Goad$: GoadStatic's
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge.
         const bool staticGrant = param.first == QLatin1String("AddStaticAbility");

@@ -235,7 +235,8 @@ QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
                 return;
             }
             const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
-            if (!goad.supported() || (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
+            if (!goad.supported() ||
+                (goad.condition.conditional && walk.gate(line, goad.condition) != rules::Match::Yes) ||
                 walk.affects(line, goad.affected) != rules::Match::Yes) {
                 return;
             }
