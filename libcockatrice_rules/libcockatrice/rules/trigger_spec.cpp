@@ -3,9 +3,26 @@
 #include "trigger_mode.h"
 
 #include <QHash>
+#include <QRegularExpression>
 
 namespace rules
 {
+
+bool lifeGateCompare(const ScriptAbility &trigger, QString *compare)
+{
+    if (trigger.param(QStringLiteral("LifeTotal")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    static const QRegularExpression literal(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)-?\\d+$"));
+    const QString amount = trigger.param(QStringLiteral("LifeAmount")).trimmed();
+    if (!literal.match(amount).hasMatch()) {
+        return false;
+    }
+    if (compare) {
+        *compare = amount;
+    }
+    return true;
+}
 
 namespace
 {
@@ -177,6 +194,24 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             copy.params.append({QStringLiteral("Condition"), words.first()});
             present.append(words.first());
         }
+    }
+    // `LifeTotal$ You | LifeAmount$ <op><n>` on a Phase trigger: your life total compared with a number, the same
+    // count `Count$YourLifeTotal` reads. A gate that already uses its first expression puts it in the second.
+    QString lifeCompare;
+    if (spec.event == TriggerSpec::Event::Phase && lifeGateCompare(trigger, &lifeCompare)) {
+        const bool first = !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"));
+        if (first) {
+            copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$YourLifeTotal")});
+            copy.params.append({QStringLiteral("SVarCompare"), lifeCompare});
+        } else if (!copy.has(QStringLiteral("CheckSecondSVar")) && !copy.has(QStringLiteral("SecondSVarCompare"))) {
+            copy.params.append({QStringLiteral("CheckSecondSVar"), QStringLiteral("Count$YourLifeTotal")});
+            copy.params.append({QStringLiteral("SecondSVarCompare"), lifeCompare});
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.LifeTotal"));
+            spec.phaseReady = false;
+        }
+        present.append(QStringLiteral("LifeTotal"));
+        present.append(QStringLiteral("LifeAmount"));
     }
     // `Revolt$ True`: a permanent its controller had lost this turn, judged where the offer is made. Every event kind
     // reaches that check in the offer loop except a spell's own SpellCast trigger (judged on the stack, with the gate
