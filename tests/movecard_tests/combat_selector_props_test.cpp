@@ -80,7 +80,6 @@ public:
     }
 };
 
-
 class ScriptedServer : public FakeServer
 {
 public:
