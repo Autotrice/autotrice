@@ -3999,7 +3999,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (api == QLatin1String("PutCounterAll")) {
                 const QString valid = link.param(QStringLiteral("ValidCards"));
                 const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+                if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
                 for (Server_Player *p : players) {
+                    if (targeted && p != target.player) {
+                        continue; // "each creature target player controls"
+                    }
                     Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                     for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                         if (!serverrules::exists(permanent)) {
@@ -4317,7 +4323,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 break;
             }
         } else if ((api == QLatin1String("Pump") && (targeted || link.has(QStringLiteral("Defined")))) ||
-                   (api == QLatin1String("PumpAll") && !targeted)) {
+                   (api == QLatin1String("PumpAll"))) {
             resolvearms::ArmOutcome outcome;
             const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {

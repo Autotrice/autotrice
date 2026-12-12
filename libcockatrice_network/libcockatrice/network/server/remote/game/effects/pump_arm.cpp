@@ -324,7 +324,13 @@ QString planPumpArm(PlanArmContext &arm,
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
+            return QStringLiteral("this spell targets a card, not a player");
+        }
         for (Server_Player *p : players) {
+            if (targeted && p != target.player) {
+                continue; // "creatures target player controls"
+            }
             for (const QString &zoneName : pumpZones) {
                 Server_CardZone *zone = p->getZones().value(zoneName);
                 for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {

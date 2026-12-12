@@ -233,7 +233,26 @@ TEST_F(TapUntapAllTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ UntapAll | ValidCards$ Land.YouCtrl")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ TapAll")),
               QStringList{QStringLiteral("valid:TapAll.nothing-valid")});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature | ValidTgts$ Player")).isEmpty());
+    // W20: "all <valid> target player controls" is supported; a card target is not.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature | ValidTgts$ Player")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TapAll | ValidCards$ Land | ValidTgts$ Opponent")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature | ValidTgts$ Creature.attacking"))
+            .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ PumpAll | ValidTgts$ Player | ValidCards$ Creature | NumAtt$ +1 | NumDef$ +1")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "SP$ PumpAll | ValidTgts$ Creature | ValidCards$ Creature | NumAtt$ +1"))
+                     .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ PutCounterAll | ValidTgts$ Player | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 1")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounterAll | ValidTgts$ Creature | ValidCards$ "
+                                                       "Creature | CounterType$ P1P1 | CounterNum$ 1"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ UntapAll | ValidCards$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.Paired")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("TapAll")), nullptr);
