@@ -321,6 +321,7 @@ set(MOVECARD_STANDARD_TESTS
   tap_untap_all_test
   tap_untap_chosen_test
   tap_untap_defined_test
+  targets_defined_controller_test
   target_damage_source_test
   target_keywords_test
   target_only_test

@@ -630,6 +630,28 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("TargetsForEachPlayer") && ability.has(QStringLiteral("ValidTgts")) &&
+            takesSeveralTargets(ability.api)) {
+            // At most one target per player: read like TargetsWithDifferentControllers when the targets are read.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("TargetsWithDefinedController") && ability.api != QLatin1String("ChangeZone") &&
+            ability.has(QStringLiteral("ValidTgts"))) {
+            // Every target is controlled by the named player. The server resolves the player from the offered
+            // trigger's record when it reads the targets (readLinkTargets), so a form that needs a trigger record is
+            // accepted only where this trigger's event fills it; ChangeZone checks its own (zone_move_spec).
+            const QString who = value.trimmed();
+            const PlayerSpec named = PlayerSpec::parse(who);
+            const bool pure = named.kind == PlayerSpec::Kind::You || named.kind == PlayerSpec::Kind::Opponents ||
+                              named.kind == PlayerSpec::Kind::Each;
+            if (!(pure || (named.usesTriggered() && definedPlayerSupported(who, triggerScope)))) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         if ((key == QLatin1String("TargetsWithSameController") ||
              key == QLatin1String("TargetsWithDifferentControllers")) &&
             takesSeveralTargets(ability.api)) {
