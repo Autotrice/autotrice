@@ -91,6 +91,10 @@ public:
 
 const char *kScripts[][2] = {
     {"manifest", "Name:Test Manifester\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ 2\n"},
+    {"manifestx", "Name:Test Manifest X\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ X\nSVar:X:Number$3\n"},
+    {"manifestzero", "Name:Test Manifest Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
+    {"incubatex", "Name:Test Incubate X\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ X\nSVar:X:Number$4\n"},
+    {"incubatezero", "Name:Test Incubate Zero\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"dread", "Name:Test Dread\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ManifestDread\n"},
     {"incubate", "Name:Test Incubate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 3\n"},
     // Its front face would draw a card on entering: a face-down entry must not trigger it.
@@ -121,6 +125,10 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Herald", "main");
     }
+    deck.addCard("Test Manifest X", "main");
+    deck.addCard("Test Manifest Zero", "main");
+    deck.addCard("Test Incubate X", "main");
+    deck.addCard("Test Incubate Zero", "main");
     deck.addCard("Test Exile Manifest", "main");
     deck.addCard("Test Exile Manifest", "main");
     deck.addCard("Test Exile Dread", "main");
@@ -546,3 +554,41 @@ TEST_F(ManifestTest, TargetedControllerEdgeCasesRefuseOrNoOpCleanly)
 }
 
 } // namespace
+
+TEST_F(ManifestTest, ManifestWithAComputedAmountManifestsThatManyAndZeroIsRefused)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Manifest X", ZoneNames::STACK);
+    Server_Card *none = put(players[0], "Test Manifest Zero", ZoneNames::STACK);
+    const int library = sizeOf(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(faceDownOf(players[0]).size(), 3);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library - 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    GameEventStorage zero;
+    // The handler refuses an amount under 1: nothing changes and the spell is left for the player.
+    EXPECT_NE(resolve(players[0], none, zero), Response::RespOk);
+    EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
+}
+
+TEST_F(ManifestTest, IncubateWithAComputedAmountGetsThatManyCountersAndZeroIsRefused)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Incubate X", ZoneNames::STACK), ges), Response::RespOk);
+    QList<Server_Card *> made;
+    for (Server_Card *c : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (!c->getTokenScript().isEmpty()) {
+            made.append(c);
+        }
+    }
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(plus(made[0]), 4);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    GameEventStorage zero;
+    EXPECT_NE(resolve(players[0], put(players[0], "Test Incubate Zero", ZoneNames::STACK), zero), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::TABLE), 0);
+}
