@@ -416,8 +416,13 @@ TEST_F(ManaEffectTest, RestrictedManaIsAddedWithANotice)
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
             const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
-            noticed = noticed || (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
-                                  notice.card_name() == "Test Rimebound");
+            const bool ours = notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
+                              notice.card_name() == "Test Rimebound";
+            noticed = noticed || ours;
+            if (ours) {
+                EXPECT_EQ(notice.reason(), "the mana was added; spend it only on spells with mana value 4 or more "
+                                           "(the server does not check this yet)");
+            }
         }
     }
     EXPECT_TRUE(noticed) << "the restriction is not tracked, so the players are told";

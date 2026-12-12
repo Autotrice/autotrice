@@ -1,0 +1,125 @@
+#ifndef COCKATRICE_RULES_RESTRICTED_MANA_H
+#define COCKATRICE_RULES_RESTRICTED_MANA_H
+
+#include "cost_payment.h"
+#include "valid_selector.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+/**
+ * Restricted mana (`RestrictValid$` on a Mana effect): the parsed restriction, and a pure ledger of floating lots.
+ * Pure (no server types). allows() answers No only when sure: anything unreadable, unknown or doubtful is Unknown,
+ * because a later slice blocks a payment on No.
+ */
+namespace rules
+{
+
+/// What a payment is for.
+struct SpendPurpose
+{
+    enum Kind
+    {
+        Spell,
+        Ability,
+        TurnFaceUp,
+        Foretell,
+        Other, ///< not said: every restriction answers Unknown
+    };
+    Kind kind = Other;
+    CardFacts facts;            ///< the spell, or the ability's source
+    bool onBattlefield = false; ///< Ability: the source is a permanent
+};
+
+/// One parsed `RestrictValid$`: comma-separated terms, `Spell[.props]` or `Activated[.props]`.
+class ManaRestriction
+{
+public:
+    static ManaRestriction parse(const QString &text);
+
+    /// False when at least one term was not understood (allows() then never answers a sure No on its own).
+    [[nodiscard]] bool isReadable() const
+    {
+        return readable;
+    }
+    /// Terms are ORed: any Yes is Yes; else any Unknown or unreadable term is Unknown; else No.
+    /// The lot's chosen type and colour are read from purpose.facts.sourceChosen*.
+    [[nodiscard]] Match allows(const SpendPurpose &purpose) const;
+    /// "creature spells", "spells with mana value 4 or more"; the raw text in quotes for anything else.
+    [[nodiscard]] QString describe() const;
+    [[nodiscard]] const QString &text() const
+    {
+        return raw;
+    }
+
+    struct Prop
+    {
+        enum Kind
+        {
+            Battlefield,
+            ExtraType, ///< a type word ValidSelector lacks
+            Selector,
+            ChosenType,
+            ChosenColor,
+        };
+        Kind kind = Selector;
+        QString name;
+        bool negated = false;
+        ValidSelector selector; ///< Selector: `Card.<name>`
+    };
+    struct Term
+    {
+        bool isSpell = false;
+        bool readable = false;
+        QList<Prop> props;
+        QString raw;
+    };
+
+private:
+    QString raw;
+    bool readable = false;
+    QList<Term> terms;
+};
+
+/// Mana of one type that may be spent only as its restriction allows.
+struct ManaLot
+{
+    int type = 0; ///< index in ManaPool (WUBRGC)
+    int count = 0;
+    ManaRestriction restriction;
+    QString sourceName;
+    QString chosenType, chosenColor; ///< the source's choices when the mana was made
+    [[nodiscard]] bool sameKind(const ManaLot &other) const;
+};
+
+/// One player's lots. Invariant: per type, lots total no more than the counter; counter minus lots is free mana.
+class RestrictedMana
+{
+public:
+    void add(const ManaLot &lot); ///< merges with an identical lot
+    /// Drops lots of @p type beyond @p counterValue: the newest first (free mana goes first by being the remainder).
+    void clamp(int type, int counterValue);
+    /// Free mana plus lots answering Yes (plus Unknown lots when @p includeUnknown).
+    [[nodiscard]] ManaPool usable(const ManaPool &counters, const SpendPurpose &purpose, bool includeUnknown) const;
+    /// Spends @p spend: per type matching lots (oldest first), then free mana, then Unknown lots, then non-matching
+    /// ones. Returns the lots taken (to put back on undo). @p counters is the pool before the spend.
+    QList<ManaLot> take(const ManaPool &spend, const ManaPool &counters, const SpendPurpose &purpose);
+    /// Undo of a tap: removes these lots. False, and nothing changes, when one is not there in full.
+    bool remove(const QList<ManaLot> &lots);
+    void clear();
+    [[nodiscard]] const QList<ManaLot> &lots() const
+    {
+        return held;
+    }
+    [[nodiscard]] int total(int type) const;
+
+    static Match lotAllows(const ManaLot &lot, const SpendPurpose &purpose);
+
+private:
+    QList<ManaLot> held;
+};
+
+} // namespace rules
+
+#endif
