@@ -327,7 +327,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             hasDefined = true;
             if (value == QLatin1String("Self")) {
                 spec.defineSelf = true;
-            } else if (value == QLatin1String("Targeted")) {
+            } else if (value == QLatin1String("Targeted") || value == QLatin1String("ParentTarget")) {
                 spec.defineTargeted = true; // a target an earlier link of the chain chose
             } else if (value == QLatin1String("Remembered")) {
                 spec.defineRemembered = true; // script_support wants an earlier link that remembers
