@@ -41,6 +41,17 @@ bool countIsComputable(const CopySpec &spec)
            !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
 }
 
+/// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
+bool targetsOnlyTokens(const CopySpec &spec)
+{
+    for (const QString &part : spec.validTgts.split(QLatin1Char(','))) {
+        if (!part.section(QLatin1Char('.'), 1).split(QLatin1Char('+')).contains(QLatin1String("token"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     const QMap<QString, QString> none;
@@ -74,6 +85,10 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         }
         if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
+        }
+        // The handler never copies a targeted token, so a computed number of such copies is always made by hand.
+        if (spec.numCopiesIsExpr && targetsOnlyTokens(spec)) {
+            reasons.append(QStringLiteral("source:CopyPermanent.token"));
         }
         // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
         // player-targeted forms stay manual.

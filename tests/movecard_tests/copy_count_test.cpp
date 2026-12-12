@@ -97,6 +97,8 @@ const char *kScripts[][2] = {
     {"kick", "Name:Test Kick Copy\nK:Kicker:5\n" TARGET_COPY "SVar:X:Count$Kicked.5.1\n"},
     {"board", "Name:Test Board Copy\n" TARGET_COPY "SVar:X:Count$Valid Creature\n"},
     {"damage", "Name:Test Damage Copy\n" TARGET_COPY "SVar:X:TriggerCount$DamageAmount\n"},
+    {"target", "Name:Test Target Copy\n" TARGET_COPY "SVar:X:Count$Compare Y GE1.2.1\nSVar:Y:Targeted$Valid Bear\n"},
+    {"cat", "Name:Test Cat\nManaCost:1 G\nTypes:Creature Cat\nPT:2/2\n"},
     {"none", "Name:Test Missing Copy\n" TARGET_COPY},
     {"named", "Name:Test Named Copy\nManaCost:X U\nTypes:Instant\n"
               "A:SP$ CopyPermanent | DefinedName$ Test Bear | NumCopies$ X\nSVar:X:Count$xPaid\n"},
@@ -111,8 +113,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test X Copy", "Test Kick Copy", "Test Board Copy", "Test Damage Copy",
-                             "Test Missing Copy", "Test Named Copy", "Test Populate", "Test Doubler", "Test Bear"}) {
+    for (const char *name :
+         {"Test X Copy", "Test Kick Copy", "Test Board Copy", "Test Damage Copy", "Test Missing Copy",
+          "Test Named Copy", "Test Populate", "Test Doubler", "Test Bear", "Test Target Copy", "Test Cat"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -343,6 +346,11 @@ TEST_F(CopyCountTest, SupportCheck)
     }
     // Through another SVar the trigger value is still seen.
     EXPECT_TRUE(reasons(targeted, {{"X", "SVar$Y/Plus.1"}, {"Y", "TriggerCount$DamageAmount"}}).contains(tag));
+    // The server doesn't copy a targeted token.
+    const QMap<QString, QString> paid{{"X", "Count$xPaid"}};
+    EXPECT_EQ(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl | NumCopies$ X", paid),
+              QStringList("source:CopyPermanent.token"));
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature.!token+YouCtrl | NumCopies$ X", paid).isEmpty());
     // A value of the target needs a target.
     EXPECT_TRUE(
         reasons("DB$ CopyPermanent | Defined$ Self | NumCopies$ X", {{"X", "Targeted$CardPower"}}).contains(tag));
@@ -397,6 +405,18 @@ TEST_F(CopyCountTest, TheBoardIsCountedOnceBeforeTheTokensExist)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Bear", ZoneNames::TABLE);
     expectCopiesAndUndo(cast("Test Board Copy", bear), 2);
+}
+
+TEST_F(CopyCountTest, TheTargetDecidesTheNumber)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *cat = put(players[0], "Test Cat", ZoneNames::TABLE);
+    expectCopiesAndUndo(cast("Test Target Copy", bear), 2);
+    Server_Card *spell = cast("Test Target Copy", cat);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Cat"), 1);
 }
 
 TEST_F(CopyCountTest, NamedCopiesAndPopulateReadIt)
