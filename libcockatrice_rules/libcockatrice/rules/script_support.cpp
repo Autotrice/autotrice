@@ -1151,8 +1151,8 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     if (how != QLatin1String("True") && how != QLatin1String("AllReplaced")) {
         return false;
     }
-    static const QSet<QString> followers = {"Cleanup",  "PutCounter", "PutCounterAll", "RemoveCounter", "GainLife",
-                                            "LoseLife", "DealDamage", "Pump",          "Draw"};
+    static const QSet<QString> followers = {"Cleanup",  "Nothing",  "PutCounter", "PutCounterAll", "RemoveCounter",
+                                            "GainLife", "LoseLife", "DealDamage", "Pump",          "Draw"};
     static const QSet<QString> reads = {"Remembered$Amount", "Remembered$CardManaCost"};
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
@@ -1252,17 +1252,19 @@ void checkChain(const CardFace &face,
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
-        ability.api != QLatin1String("DamageResolve")) {
+        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing")) {
         flow.earlier = ability.api.toLower();
     }
     if (flow.earlierNotToken.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
-        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Token")) {
+        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing") &&
+        ability.api != QLatin1String("Token")) {
         flow.earlierNotToken = ability.api.toLower();
     }
     if (flow.earlierNotMove.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
-        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("ChangeZone")) {
+        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Nothing") &&
+        ability.api != QLatin1String("ChangeZone")) {
         flow.earlierNotMove = ability.api.toLower();
     }
     {

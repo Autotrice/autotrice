@@ -119,11 +119,13 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         const QString &api = links.at(i).api;
         const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
-                                          api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+                                          api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve") &&
+                                          api != QLatin1String("Nothing"));
         nonMoveEarlier =
             nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
                                api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
-                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve") &&
+                               api != QLatin1String("Nothing"));
         static const QSet<QString> boardApis = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
                                                 "DealDamage", "DamageAll", "Sacrifice"};
         boardChangedEarlier =
@@ -156,7 +158,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
                     const QString &api = links.at(i).api;
                     if (api != QLatin1String("Token") && api != QLatin1String("TargetOnly") &&
                         api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
-                        api != QLatin1String("DamageResolve")) {
+                        api != QLatin1String("DamageResolve") && api != QLatin1String("Nothing")) {
                         onlyTokensEarlier = false;
                         break;
                     }
