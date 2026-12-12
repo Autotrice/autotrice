@@ -178,7 +178,8 @@ bool takesDefinedCards(const QString &api)
 bool definedAllowsValid(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
-           api == QLatin1String("Detain") || api == QLatin1String("Explore");
+           api == QLatin1String("Detain") || api == QLatin1String("Explore") ||
+           api == QLatin1String("MultiplyCounter");
 }
 
 /// Players a non-targeted effect may name with Defined$.

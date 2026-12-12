@@ -256,6 +256,9 @@ QString resolveCards(const rules::DefinedSpec &spec,
             for (Server_Player *player : ctx.players) {
                 Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (!serverrules::exists(permanent)) {
+                        continue;
+                    }
                     const rules::Match m = spec.selector.matches(
                         serverrules::factsOf(*ctx.library, permanent, player == ctx.caster,
                                              ctx.sourcePermanent && permanent == ctx.sourcePermanent,

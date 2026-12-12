@@ -106,6 +106,15 @@ const char *kScripts[][2] = {
                 "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"validdoubler",
+     "Name:Test Valid Doubler\nManaCost:3 G\nTypes:Sorcery\n"
+     "A:SP$ MultiplyCounter | Defined$ Valid Creature.YouCtrl | CounterType$ P1P1 | Multiplier$ 2\n"},
+    {"artifact", "Name:Test Idol\nManaCost:2\nTypes:Artifact\n"},
+    {"counterwatch",
+     "Name:Test Counter Watch\nManaCost:2 G\nTypes:Enchantment\n"
+     "T:Mode$ CounterAdded | ValidCard$ Creature.YouCtrl | CounterType$ P1P1 | TriggerZones$ Battlefield | "
+     "Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -117,6 +126,9 @@ std::string makeDeck()
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Valid Doubler", "main");
+    deck.addCard("Test Idol", "main");
+    deck.addCard("Test Counter Watch", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -393,6 +405,14 @@ TEST_F(MultiplyCounterTest, SupportCheck)
                     .contains(QStringLiteral("counter:MultiplyCounter.type")));
 }
 
+TEST_F(MultiplyCounterTest, DefinedValidSelectorSupported)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MultiplyCounter | Defined$ Valid Creature.YouCtrl | CounterType$ P1P1")),
+              QStringList{});
+}
+
 TEST_F(MultiplyCounterTest, DoublesEveryKindAndUndoes)
 {
     startGame();
@@ -474,6 +494,64 @@ TEST_F(MultiplyCounterTest, AddedCountersPassTheReplacementLayer)
     EXPECT_EQ(countOf(bear, "+1/+1"), 9);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "+1/+1"), 3);
+}
+
+TEST_F(MultiplyCounterTest, DefinedValidMultipliesOnlyControlledExistingCreaturesAndUndoes)
+{
+    startGame();
+    Server_Card *bear1 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear2 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *phasedBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
+    Server_Card *oppBear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Counter Watch", ZoneNames::TABLE);
+
+    setCounter(players[0], bear1, "+1/+1", 3);
+    setCounter(players[0], bear1, "charge", 2);
+    setCounter(players[0], bear2, "+1/+1", 2);
+    setCounter(players[0], phasedBear, "+1/+1", 4);
+    setCounter(players[0], idol, "+1/+1", 2);
+    setCounter(players[1], oppBear, "+1/+1", 5);
+    phasedBear->setPhasedOut(true);
+
+    Server_Card *spell = put(players[0], "Test Valid Doubler", ZoneNames::STACK);
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(resolveCmd, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ges.sendToGame(game);
+
+    auto countOfferedTriggers = [&]() {
+        int offered = 0;
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                ++offered;
+            }
+        }
+        return offered;
+    };
+
+    EXPECT_EQ(countOf(bear1, "+1/+1"), 6);
+    EXPECT_EQ(countOf(bear1, "charge"), 2);
+    EXPECT_EQ(countOf(bear2, "+1/+1"), 4);
+    EXPECT_EQ(countOf(phasedBear, "+1/+1"), 4); // phased-out permanent skipped
+    EXPECT_EQ(countOf(idol, "+1/+1"), 2);       // non-creature artifact excluded
+    EXPECT_EQ(countOf(oppBear, "+1/+1"), 5);    // opponent's creature excluded
+    EXPECT_EQ(countOfferedTriggers(), 5);
+
+    GameCommand undoCmd;
+    undoCmd.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->processGameCommand(undoCmd, rc, undoGes), Response::RespOk);
+    undoGes.sendToGame(game);
+    EXPECT_EQ(countOfferedTriggers(), 0);
+    EXPECT_EQ(countOf(bear1, "+1/+1"), 3);
+    EXPECT_EQ(countOf(bear1, "charge"), 2);
+    EXPECT_EQ(countOf(bear2, "+1/+1"), 2);
+    EXPECT_EQ(countOf(phasedBear, "+1/+1"), 4);
+    EXPECT_EQ(countOf(idol, "+1/+1"), 2);
+    EXPECT_EQ(countOf(oppBear, "+1/+1"), 5);
 }
 
 } // namespace
