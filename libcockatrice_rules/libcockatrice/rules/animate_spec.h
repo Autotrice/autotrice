@@ -66,6 +66,9 @@ struct AnimateSpec
     /// `Types$ ChosenType`: the type the source permanent chose (ChooseType, Server_Card::chosenType) is added. The
     /// server reads it when the Animate resolves, after the Choose link has stored it.
     bool chosenType = false;
+    /// `Colors$ ChosenColor`: the colour the source permanent chose (ChooseColor, Server_Card::chosenColor) is added to
+    /// `colors`. The server reads it when the Animate resolves, after the Choose link has stored it.
+    bool chosenColor = false;
     QStringList colors; ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
