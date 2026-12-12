@@ -1038,28 +1038,51 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (bonusPicks.isEmpty() && !ability.choose && ability.xCounter.isEmpty()) {
         bonusPicks = choice; // the ability picks nothing itself, so a plain answer is the bonus pick
     }
-    for (const bool type : reflectedKinds) {
-        QString kinds;
+    auto kindsFor = [&](bool type) {
+        QString k;
         for (const QChar c : produced) {
-            if (!kinds.contains(c) && (type || c != QLatin1Char('C'))) {
-                kinds.append(c);
+            if (!k.contains(c) && (type || c != QLatin1Char('C'))) {
+                k.append(c);
             }
         }
+        return k;
+    };
+    const bool prefixBonus = ability.choose || !ability.xCounter.isEmpty();
+    for (int bi = 0; bi < reflectedKinds.size(); ++bi) {
+        const QString kinds = kindsFor(reflectedKinds[bi]);
         if (kinds.size() > 1) {
             if (bonusPicks.isEmpty()) {
+                int sameKindsCount = 0;
+                for (int j = bi; j < reflectedKinds.size(); ++j) {
+                    if (kindsFor(reflectedKinds[j]) == kinds) {
+                        ++sameKindsCount;
+                    }
+                }
                 // BONUS-PICK: ask which type; the answer comes back as `bonus:X` beside the ability's own picks.
+                const int trigDmg = ability.taps && !serverrules::losesIntrinsicAbilities(library, card)
+                                        ? selfTapTriggerDamage(chosen.script->faces[chosen.face])
+                                        : 0;
                 ManaTapResult r;
                 r.status = ManaTapResult::NeedsChoice;
                 for (const QChar c : kinds) {
-                    r.options << QString(c);
+                    const QString optStr = prefixBonus ? (QStringLiteral("bonus:") + c) : QString(c);
+                    r.options << optStr;
                     ManaChoiceOption opt;
                     opt.abilityIndex = abilityIndex;
                     opt.abilityKey = isGranted(ability) ? ability.source : QString();
-                    opt.mana = QString(c);
+                    opt.mana = optStr;
                     opt.amount = 1;
+                    opt.selfDamage = ability.selfDamage;
+                    opt.lifeCost = ability.lifeCost;
+                    opt.sacrificesSelf = ability.sacrificesSelf;
+                    opt.triggerDamage = trigDmg;
+                    opt.sacrificeCost =
+                        ability.sacValid.isEmpty()
+                            ? QString()
+                            : (ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription);
                     r.detailedOptions.append(opt);
                 }
-                r.amount = 1;
+                r.amount = sameKindsCount;
                 r.abilityIndex = abilityIndex;
                 r.abilityKey = isGranted(ability) ? ability.source : QString();
                 r.restricted = ability.restricted;
