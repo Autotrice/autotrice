@@ -1654,7 +1654,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         if (pending.spec.declinesOffer) {
             // OFFER-TARGET: declining the target of an offered trigger declines the trigger; the ability token leaves
             // the stack and nothing else changes.
-            effectsupport::withdrawOffers(game, {{pending.casterId, pending.cardId}}, ges);
+            effectsupport::withdrawOffers(game, {{pending.casterId, pending.cardId}}, ges, true);
         }
         return Response::RespOk;
     }
