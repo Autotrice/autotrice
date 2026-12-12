@@ -382,6 +382,45 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+/// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker` on @p facts, the
+/// facts of battlefield card @p card. Each stays unknown unless the reference it reads is a permanent on a battlefield
+/// (a source that died or left combat has no entry to read) and the blocks are settled. @p triggerAttacker is the
+/// attacker of an offered attack or block trigger, null for any other resolve.
+void fillCombatRelations(rules::CardFacts &facts,
+                         const Server_Card *card,
+                         const Server_Card *source,
+                         const Server_Card *triggerAttacker,
+                         const CombatState &combat)
+{
+    if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
+        return; // blockers are still being chosen
+    }
+    auto onBattlefield = [](const Server_Card *c) {
+        return c && c->getZone() && c->getZone()->getPlayer() &&
+               c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+    };
+    auto keyOf = [](const Server_Card *c) { return qMakePair(c->getZone()->getPlayer()->getPlayerId(), c->getId()); };
+    if (!onBattlefield(card)) {
+        return;
+    }
+    if (onBattlefield(source)) {
+        const CombatAttack *sourceAttack = combat.findAttack(keyOf(source).first, keyOf(source).second);
+        facts.blockingSourceKnown = true;
+        facts.blockingSource = sourceAttack && sourceAttack->blockers.contains(keyOf(card));
+        const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
+        facts.blockedBySourceKnown = true;
+        facts.blockedBySource = cardAttack && cardAttack->blockers.contains(keyOf(source));
+    }
+    if (onBattlefield(triggerAttacker)) {
+        // An attacker that has left combat has no entry: unknown rather than "nothing blocks it".
+        if (const CombatAttack *attack =
+                combat.findAttack(keyOf(triggerAttacker).first, keyOf(triggerAttacker).second)) {
+            facts.blockingTriggeredAttackerKnown = true;
+            facts.blockingTriggeredAttacker = attack->blockers.contains(keyOf(card));
+        }
+    }
+}
+
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
                          bool youControl,
@@ -875,6 +914,11 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                if (source && source->getZone() && source->getZone()->getPlayer() &&
+                    source->getZone()->getPlayer()->getGame()) {
+                    fillCombatRelations(facts, card, source, nullptr,
+                                        source->getZone()->getPlayer()->getGame()->getCombat());
+                }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());
             }

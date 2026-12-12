@@ -23,21 +23,13 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
-namespace effectsupport
-{
-// Defined in effect_support.cpp (not in its header): fills the source-relative combat facts of a battlefield card.
-void fillCombatRelations(rules::CardFacts &facts,
-                         const Server_Card *card,
-                         const Server_Card *source,
-                         const Server_Card *triggerAttacker,
-                         const CombatState &combat);
-} // namespace effectsupport
 
 namespace
 {
@@ -202,13 +194,13 @@ protected:
     rules::CardFacts relations(const Server_Card *card, const Server_Card *source, const Server_Card *trigger = nullptr)
     {
         rules::CardFacts facts = serverrules::factsOf(server.library, card, card->getZone()->getPlayer() == players[0]);
-        effectsupport::fillCombatRelations(facts, card, source, trigger, game->getCombat());
+        serverrules::fillCombatRelations(facts, card, source, trigger, game->getCombat());
         return facts;
     }
 
     static rules::Match test(const char *selector, const rules::CardFacts &facts)
     {
-        return rules::ValidSelector::parse(selector).matches(facts);
+        return rules::ValidSelector::parse(selector, false, false, true).matches(facts);
     }
 };
 
@@ -216,13 +208,32 @@ TEST_F(CombatSelectorPropsTest, PropertiesParse)
 {
     for (const char *s : {"Creature.blocked", "Creature.blockingSource", "Creature.blockedBySource",
                           "Creature.blockingTriggeredAttacker"}) {
-        EXPECT_TRUE(rules::ValidSelector::parse(s).unsupported.isEmpty()) << s;
+        const bool refs = QString(s) != "Creature.blocked";
+        // blocked is filled by factsOf everywhere; the three references only where the board fills them.
+        EXPECT_EQ(rules::ValidSelector::parse(s).unsupported.isEmpty(), !refs) << s;
+        EXPECT_TRUE(rules::ValidSelector::parse(s, false, false, true).unsupported.isEmpty()) << s;
     }
     const rules::CardFacts none;
     EXPECT_EQ(test("Card.blocked", none), rules::Match::Unknown);
     EXPECT_EQ(test("Card.blockingSource", none), rules::Match::Unknown);
     EXPECT_EQ(test("Card.blockedBySource", none), rules::Match::Unknown);
     EXPECT_EQ(test("Card.blockingTriggeredAttacker", none), rules::Match::Unknown);
+}
+
+TEST(CombatSelectorRefusals, PathsThatCannotFillTheReferencesStayManual)
+{
+    using rules::ScriptAbility;
+    const auto refused = [](const char *line) {
+        return !rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty();
+    };
+    // Targets, mass effects, a Defined$ list and a static's Affected$ / IsPresent$ read facts the server doesn't fill.
+    EXPECT_TRUE(refused("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.blockingSource"));
+    EXPECT_TRUE(refused("AB$ DealDamage | Cost$ T | ValidTgts$ Creature.blockedBySource | NumDmg$ 1"));
+    EXPECT_TRUE(refused("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource"));
+    EXPECT_TRUE(refused("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource"));
+    EXPECT_TRUE(refused("DB$ Sacrifice | Defined$ TriggeredDefendingPlayer | SacValid$ Creature.blockingTriggeredAttacker"));
+    // blocked is filled by factsOf, so a target of it works.
+    EXPECT_FALSE(refused("SP$ Destroy | ValidTgts$ Creature.blocked"));
 }
 
 TEST_F(CombatSelectorPropsTest, TwoBlockersOnTheSourceBothCountAndAnotherAttackersBlockerDoesNot)

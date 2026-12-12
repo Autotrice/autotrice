@@ -180,7 +180,10 @@ class ValidSelector
 {
 public:
     /// @p allowY also accepts `powerLTY`-style tests (CANT-BLOCK-BY); other X readers compute SVar X only.
-    static ValidSelector parse(const QString &text, bool allowX = false, bool allowY = false);
+    /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker`: only a caller
+    /// whose facts come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown
+    /// answer may pass it; everywhere else they stay unsupported, so the ability is reported manual.
+    static ValidSelector parse(const QString &text, bool allowX = false, bool allowY = false, bool allowCombatRefs = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.

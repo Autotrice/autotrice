@@ -89,9 +89,13 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
     EXPECT_EQ(test("Creature.blocked", c), Match::No);
     c.blocked = true;
     EXPECT_EQ(test("Creature.blocked", c), Match::Yes);
-    EXPECT_EQ(test("Creature.blockingSource", c), Match::Unknown);
-    EXPECT_EQ(test("Creature.blockedBySource", c), Match::Unknown);
-    EXPECT_EQ(test("Creature.blockingTriggeredAttacker", c), Match::Unknown);
+    for (const char *ref : {"Creature.blockingSource", "Creature.blockedBySource", "Creature.blockingTriggeredAttacker"}) {
+        // Unsupported unless the caller opts in, so an ability reading them anywhere else stays manual.
+        EXPECT_FALSE(ValidSelector::parse(ref).isSupported()) << ref;
+        const ValidSelector opted = ValidSelector::parse(ref, false, false, true);
+        EXPECT_TRUE(opted.isSupported()) << ref;
+        EXPECT_EQ(opted.matches(c), Match::Unknown) << ref; // the facts carry no reference
+    }
     EXPECT_EQ(test("Creature.nonToken", c), Match::Yes);
     EXPECT_EQ(test("Creature.!token", c), Match::Yes);
     EXPECT_EQ(test("Creature.token", c), Match::No);
