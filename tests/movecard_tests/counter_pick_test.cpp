@@ -109,8 +109,17 @@ const char *kScripts[][2] = {
                 "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any\n"},
     {"toggle", "Name:Test Toggle\nManaCost:U\nTypes:Sorcery\n"
                "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 1\n"},
+    {"toggleplus", "Name:Test Toggle Plus\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"toggletwo", "Name:Test Toggle Two\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterType$ OIL | CounterNum$ 2\n"},
     {"togglepick", "Name:Test Toggle Pick\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | CounterNum$ 1\n"},
+    {"doubler", "Name:Test Counter Doubler\nManaCost:2 G\nTypes:Enchantment\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
+                "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+                "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -118,7 +127,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Strip", "Test Strip", "Test Strip One", "Test Mover", "Test Keeper", "Test Shifter",
-                                  "Test Toggle", "Test Toggle Pick"}) {
+                                  "Test Toggle", "Test Toggle", "Test Toggle Plus", "Test Toggle Two",
+                                  "Test Toggle Pick", "Test Toggle Pick", "Test Counter Doubler"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -440,6 +450,8 @@ TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ 1")),
               QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ Any | CounterNum$ 1")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterNum$ 1")),
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2"))
@@ -447,10 +459,34 @@ TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | ValidTgts$ Permanent | EachExistingCounter$ True | CounterNum$ 1"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | CounterType$ OIL | CounterNum$ 1")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ All | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ EachNotOn | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ P1P1,M1M1 | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ExistingCounter | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ChosenFromList | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ EachFromSource | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ ENERGY | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | TargetMax$ 2 | CounterType$ OIL | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Player | CounterType$ OIL | CounterNum$ 1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ All"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterType$ OIL | CounterNum$ Any"))
+                     .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("AddOrRemoveCounter")), nullptr);
 }
 
-TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemove)
+TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemoveAndRemoveUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -468,9 +504,24 @@ TEST_F(CounterPickTest, AddOrRemoveFixedKindAsksAddOrRemove)
     EXPECT_EQ(countOf(bear, "oil"), 3); // put one on
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "oil"), 2);
+
+    // Resolve again and choose Remove ({1}), then undo back to 2.
+    Server_Card *bear2 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear2, "oil", 1);
+    Server_Card *spell2 = put(players[0], "Test Toggle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell2, bear2), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    const Event_PromptRequest ask2 = requestOf(ges2);
+    ASSERT_EQ(ask2.prompt().options_size(), 2);
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[0], ask2.prompt().prompt_id(), {1}, done2), Response::RespOk);
+    EXPECT_EQ(countOf(bear2, "oil"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear2, "oil"), 1);
 }
 
-TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKind)
+TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKindAndUndoes)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -490,6 +541,61 @@ TEST_F(CounterPickTest, AddOrRemoveRemovesTheChosenKind)
     ASSERT_EQ(answer(players[0], modeAsk.prompt().prompt_id(), {1}, done), Response::RespOk);
     EXPECT_EQ(countOf(bear, "oil"), 0);
     EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 1);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+}
+
+TEST_F(CounterPickTest, AddOrRemoveEdgeCasesAndNegativePromptAndReplacement)
+{
+    startGame();
+    // 1. Fixed kind with fewer counters than CounterNum$ adds without prompting.
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "oil", 1);
+    Server_Card *addTwo = put(players[0], "Test Toggle Two", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], addTwo, bear), Response::RespOk);
+    GameEventStorage gesTwo;
+    ASSERT_EQ(resolve(players[0], addTwo, gesTwo), Response::RespOk) << refusalOf(gesTwo).toStdString();
+    EXPECT_EQ(requestOf(gesTwo).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(bear, "oil"), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "oil"), 1);
+
+    // 2. Unfixed CounterType$ on a permanent with zero counters resolves as a clean no-op without prompting.
+    Server_Card *blankBear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *pickBlank = put(players[0], "Test Toggle Pick", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], pickBlank, blankBear), Response::RespOk);
+    GameEventStorage gesBlank;
+    ASSERT_EQ(resolve(players[0], pickBlank, gesBlank), Response::RespOk) << refusalOf(gesBlank).toStdString();
+    EXPECT_EQ(requestOf(gesBlank).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(blankBear, "oil"), 0);
+    EXPECT_EQ(countOf(blankBear, "+1/+1"), 0);
+
+    // 3. Unfixed CounterType$ on a permanent with one kind skips kind prompt, asks add/remove, and rejects invalid option.
+    Server_Card *oneKindBear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], oneKindBear, "+1/+1", 1);
+    Server_Card *pickOne = put(players[0], "Test Toggle Pick", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], pickOne, oneKindBear), Response::RespOk);
+    GameEventStorage gesOne;
+    ASSERT_EQ(resolve(players[0], pickOne, gesOne), Response::RespOk) << refusalOf(gesOne).toStdString();
+    const Event_PromptRequest modeOnly = requestOf(gesOne);
+    EXPECT_NE(modeOnly.prompt().prompt_id(), 0u);
+    EXPECT_EQ(modeOnly.prompt().options_size(), 2);
+    GameEventStorage badAns;
+    EXPECT_EQ(answer(players[0], modeOnly.prompt().prompt_id(), {9}, badAns), Response::RespContextError);
+    EXPECT_EQ(countOf(oneKindBear, "+1/+1"), 1);
+
+    // 4. Add path passes through the AddCounter replacement layer and undoes cleanly.
+    Server_Card *repBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Counter Doubler", ZoneNames::TABLE);
+    Server_Card *plusSpell = put(players[0], "Test Toggle Plus", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], plusSpell, repBear), Response::RespOk);
+    GameEventStorage gesPlus;
+    ASSERT_EQ(resolve(players[0], plusSpell, gesPlus), Response::RespOk) << refusalOf(gesPlus).toStdString();
+    EXPECT_EQ(requestOf(gesPlus).prompt().prompt_id(), 0u);
+    EXPECT_EQ(countOf(repBear, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(repBear, "+1/+1"), 0);
 }
 
 TEST_F(CounterPickTest, RemoveAnyAsksForTheKindAndUndoes)

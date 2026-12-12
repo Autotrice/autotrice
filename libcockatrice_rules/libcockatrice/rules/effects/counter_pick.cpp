@@ -8,6 +8,7 @@
 // targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets). Anything else
 // says why it stays manual.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -47,6 +48,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         QStringList out = checkLinkParams(ability, addOrRemoveAllowed, playerChosen, svars);
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
         if (type == QLatin1String("All") || type == QLatin1String("EachNotOn") ||
+            type == QLatin1String("ExistingCounter") || type == QLatin1String("ChosenFromList") ||
+            type == QLatin1String("EachFromSource") || type.contains(QLatin1Char(',')) ||
+            !playerCounterName(type).isEmpty() ||
             (ability.has(QStringLiteral("CounterType")) && type.isEmpty())) {
             out.append(QStringLiteral("counter:AddOrRemoveCounter.type"));
         }

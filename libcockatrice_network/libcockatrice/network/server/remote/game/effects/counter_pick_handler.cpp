@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -221,6 +222,9 @@ public:
                 target = {subjects.first().card, subjects.first().controller};
                 self = {};
             }
+            if (link.api == QLatin1String("AddOrRemoveCounter") && !target.card && link.has(QStringLiteral("ValidTgts"))) {
+                return {}; // TargetMin$ 0 chosen with no targets: nothing happens (do not fall back to self)
+            }
             from = target.card ? target : self;
             if (!from.card) {
                 return QStringLiteral("the permanent to take counters from is not on the battlefield; do it by hand");
@@ -288,8 +292,22 @@ public:
                 }
                 remove = keys.value(0) == QLatin1String("remove");
             }
+            int delta = remove ? count : -count;
+            if (!remove && ctx.library) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, from.card)) {
+                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                }
+                const int landing = effectsupport::replacedCounterCount(
+                    *ctx.library, ctx.players, from.card,
+                    qobject_cast<const Server_Player *>(from.controller), kind, count, ctx.caster);
+                if (landing <= 0) {
+                    return {};
+                }
+                delta = -landing;
+            }
             out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, nullptr, nullptr,
-                                                                   QMap<QString, int>{{kind, remove ? count : -count}}));
+                                                                   QMap<QString, int>{{kind, delta}}));
             return {};
         }
         if (!move && rememberPut && !anyNum && !allNum) {
