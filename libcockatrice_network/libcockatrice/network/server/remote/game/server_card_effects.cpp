@@ -6055,9 +6055,12 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     // KW-SUSPEND: a card in exile has no client command for counters; set it directly.
                     Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
                     if (Server_Card *held = holder ? holder->getCard(step.cardId) : nullptr) {
-                        (void)mutators::setCardCounter(ges, p->getPlayerId(), holder, held, step.counterId,
-                                                       step.counterType,
-                                                       qMax(0, held->getCounter(step.counterId) - step.delta));
+                        const int curId =
+                            step.counterType.isEmpty() ? step.counterId : held->counterIdForType(step.counterType);
+                        if (curId >= 0) {
+                            (void)mutators::setCardCounter(ges, p->getPlayerId(), holder, held, curId, step.counterType,
+                                                           qMax(0, held->getCounter(curId) - step.delta));
+                        }
                     }
                     break;
                 }
@@ -6072,7 +6075,10 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     } else {
                         cmd.set_counter_type(step.counterType.toStdString());
                     }
-                    cmd.set_counter_value(qMax(0, c->getCounter(step.counterId) - step.delta));
+                    const int curId =
+                        step.counterType.isEmpty() ? step.counterId : c->counterIdForType(step.counterType);
+                    const int cur = curId >= 0 ? c->getCounter(curId) : 0;
+                    cmd.set_counter_value(qMax(0, cur - step.delta));
                     ResponseContainer rc(0);
                     p->cmdSetCardCounter(cmd, rc, ges);
                 }
