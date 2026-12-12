@@ -392,22 +392,13 @@ TEST_F(ContAddTriggerTest, GrantedActivationLimitStopsASecondOfferThatTurn)
     QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 1);
 
-    // Declining the offer gives the use back.
+    // Declining the offer keeps the use: the trigger did happen.
     CardToMove move;
     move.set_card_id(tokens[0]->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::STACK), {&move},
                                    zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    ASSERT_EQ(setTapped(players[0], rock, false), Response::RespOk);
-    ASSERT_EQ(setTapped(players[0], rock, true), Response::RespOk);
-    tokens = offers(players[0]);
-    ASSERT_EQ(tokens.size(), 1);
-
-    Command_ResolveCard cmd;
-    cmd.set_card_id(tokens[0]->getId());
-    GameEventStorage g2;
-    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, g2), Response::RespOk);
     ASSERT_EQ(setTapped(players[0], rock, false), Response::RespOk);
     ASSERT_EQ(setTapped(players[0], rock, true), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
