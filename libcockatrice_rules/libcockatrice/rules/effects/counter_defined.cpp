@@ -172,7 +172,8 @@ QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChose
     const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
     if (kind.isEmpty() || kind.contains(QLatin1Char(',')) || kind == QLatin1String("Any") ||
         kind == QLatin1String("All") || kind == QLatin1String("ExistingCounter") ||
-        !playerCounterName(kind).isEmpty()) {
+        kind == QLatin1String("ChosenFromList") || kind == QLatin1String("EachFromSource") ||
+        kind == QLatin1String("EachNotOn") || !playerCounterName(kind).isEmpty()) {
         reasons.append(QStringLiteral("counter:RemoveCounterAll.type"));
     }
     bool ok = false;

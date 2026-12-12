@@ -234,7 +234,10 @@ public:
                 const int delta = entry.card->getCounter(counterId) - before;
                 if (delta != 0) {
                     ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::CardCounter;
+                    undoStep.kind = type.isEmpty() ? ResolveUndoStep::CardCounter : ResolveUndoStep::Handler;
+                    if (undoStep.kind == ResolveUndoStep::Handler) {
+                        undoStep.handler = QStringLiteral("CounterDefined");
+                    }
                     undoStep.playerId = entry.controller->getPlayerId();
                     undoStep.cardId = entry.card->getId();
                     undoStep.counterId = counterId;
@@ -466,7 +469,14 @@ public:
         const bool allKinds = link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True");
         const bool allOfKind = link.param(QStringLiteral("AllCounters")).trimmed() == QLatin1String("True");
         const QString kind = allKinds ? QString() : link.param(QStringLiteral("CounterType")).trimmed();
-        const int number = (allKinds || allOfKind) ? -1 : link.param(QStringLiteral("CounterNum")).trimmed().toInt();
+        int number = -1;
+        if (!allKinds && !allOfKind) {
+            bool ok = false;
+            number = link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+            if (!ok || number < 1) {
+                return QStringLiteral("this effect has no counter amount the server can read");
+            }
+        }
         const QString valid = link.param(QStringLiteral("ValidCards"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         if (!selector.unsupported.isEmpty()) {
@@ -476,8 +486,8 @@ public:
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                if (!serverrules::exists(permanent) || permanent->getFaceDown()) {
-                    continue; // phased out, or face down (never matches)
+                if (!serverrules::exists(permanent)) {
+                    continue; // phased out
                 }
                 const rules::Match m = selector.matches(serverrules::factsOf(
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
@@ -489,12 +499,23 @@ public:
                     continue;
                 }
                 bool holds = false;
-                for (auto it = permanent->getCounters().cbegin(); it != permanent->getCounters().cend(); ++it) {
-                    holds = holds || (it.value() > 0 && (kind.isEmpty() || permanent->getCounterType(it.key()) ==
-                                                                               Server_Card::normalizeCounterType(kind)));
+                if (kind.isEmpty()) {
+                    for (auto it = permanent->getCounters().cbegin(); it != permanent->getCounters().cend(); ++it) {
+                        if (it.value() > 0) {
+                            holds = true;
+                            break;
+                        }
+                    }
+                } else {
+                    const int id = permanent->counterIdForType(kind);
+                    holds = id >= 0 && permanent->getCounter(id) > 0;
                 }
                 if (!holds) {
                     continue;
+                }
+                if (ctx.isLeaving && ctx.isLeaving(permanent)) {
+                    return QStringLiteral("%1 is leaving the battlefield; remove its counters by hand")
+                        .arg(nameOf(permanent));
                 }
                 if (entries.size() >= kMaxChoices * 5) {
                     return QStringLiteral("too many permanents hold counters; remove them by hand");
@@ -732,18 +753,38 @@ public:
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
         if (!permanent) {
-            return QStringLiteral("a monstrous permanent is no longer on the battlefield");
+            return step.delta != 0
+                       ? QStringLiteral("a permanent whose counters changed is no longer on the battlefield")
+                       : QStringLiteral("a monstrous permanent is no longer on the battlefield");
         }
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
-            permanent->setMonstrous(false);
+        Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        if (!permanent) {
+            return;
         }
+        if (step.delta != 0) {
+            const int id = step.counterType.isEmpty() ? step.counterId : permanent->counterIdForType(step.counterType);
+            const int current = id >= 0 ? permanent->getCounter(id) : 0;
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(step.cardId);
+            if (step.counterType.isEmpty()) {
+                cmd.set_counter_id(step.counterId);
+            } else {
+                cmd.set_counter_type(step.counterType.toStdString());
+            }
+            cmd.set_counter_value(qMax(0, current - step.delta));
+            ResponseContainer rc(0);
+            p->cmdSetCardCounter(cmd, rc, ges);
+            return;
+        }
+        permanent->setMonstrous(false);
     }
 };
 
