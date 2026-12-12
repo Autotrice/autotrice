@@ -383,6 +383,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.triggeredCard = facts;
         }
     }
+    // TriggeredCard$CastTotalManaSpent: read live from the spell that set a SpellCast trigger off. CostPayer recorded
+    // the mana on it, and Server_Card drops it once the spell leaves the stack for anywhere but a battlefield, so a
+    // manual cast or a spell that is already gone leaves it unknown and the effect stays manual.
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const Server_Card *cast = ctx.spell->getOfferedEventSpell();
+        if (cast && !cast->getManaSpent().isEmpty()) {
+            int total = 0;
+            for (const int spent : cast->getManaSpent()) {
+                total += spent;
+            }
+            board.triggeredSpellManaSpent = total;
+        }
+    }
     // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
     const auto liveFacts = [&](const Server_Card *card) -> std::optional<rules::CardFacts> {
         if (!card || card->getFaceDown() || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {

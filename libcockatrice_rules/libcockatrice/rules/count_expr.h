@@ -62,6 +62,10 @@ struct BoardView
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
+    /// The total mana spent to cast the spell that set a SpellCast trigger off (`TriggeredCard$CastTotalManaSpent`);
+    /// unset when the server cannot read it (a manual cast, or the spell has left the stack), so the amount stays
+    /// manual.
+    std::optional<int> triggeredSpellManaSpent;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).

@@ -360,6 +360,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "!modified"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
+                                             "attackedThisTurn",
+                                             "!attackedThisTurn",
                                              "equipped",
                                              "Attached",
                                              "!equipped",
@@ -461,6 +463,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             // THIS-TURN-ENTERED: it entered its current zone this turn (from @p from when named).
             const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
             m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("attackedThisTurn") || prop == QLatin1String("!attackedThisTurn")) {
+            m = !card.attackedKnown ? Match::Unknown
+                : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
+                                                                                         : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {

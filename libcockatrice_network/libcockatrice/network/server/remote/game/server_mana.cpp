@@ -141,6 +141,16 @@ bool isGranted(const rules::ManaAbility &ability)
     return ability.source.startsWith(QLatin1String("G:"));
 }
 
+/// MANA-ACTIVATION-LIMIT: the key a scripted ability's activations are counted under on its permanent (the `A:` index,
+/// the same one an ability's own `ActivationLimit$` uses; a line is either a mana ability or not, so they never share
+/// one). -1 for an ability that has no such index (a basic land type's, a granted line's).
+int activationIndexOf(const rules::ManaAbility &ability)
+{
+    bool ok = false;
+    const int index = ability.source.startsWith(QLatin1String("A:")) ? ability.source.mid(2).toInt(&ok) : -1;
+    return ok ? index : -1;
+}
+
 QString counterNameFor(QChar letter)
 {
     switch (letter.toLatin1()) {
@@ -672,6 +682,12 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
             game->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
         }
     }
+    if (checked.record.limitIndex >= 0) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
+            card->addActivation(checked.record.limitIndex, checked.record.limitEpoch);
+        }
+    }
     if (checked.record.xRemoved > 0) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
@@ -754,6 +770,14 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (ability.exhaust && card->isExhausted(ability.source)) {
         // EXHAUST-MANA (CR 702.177): once per object; play by hand still works.
         return refused(QStringLiteral("%1 already used that exhaust ability").arg(card->getName()));
+    }
+    const int limitIndex = activationIndexOf(ability);
+    if (ability.activationLimit > 0 && limitIndex >= 0 &&
+        card->getActivationCount(limitIndex, game->getTurnEpoch()) >= ability.activationLimit) {
+        // MANA-ACTIVATION-LIMIT: like any ability's `ActivationLimit$`; play by hand still works.
+        return refused(QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
+                           .arg(card->getName())
+                           .arg(ability.activationLimit));
     }
     const QString changer = manaChangingPermanent(game, library);
     if (!changer.isEmpty()) {
@@ -1143,6 +1167,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.exhaustKey = ability.source;
         record.exhaustZoneChanges = card->getZoneChanges();
     }
+    if (ability.activationLimit > 0 && limitIndex >= 0) {
+        record.limitIndex = limitIndex;
+        record.limitEpoch = game->getTurnEpoch();
+        record.limitZoneChanges = card->getZoneChanges();
+    }
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int spent = manaPlan.payment.spend.at(i);
         if (spent > 0) {
@@ -1168,7 +1197,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.amount = produced.size();
     r.restricted = ability.restricted;
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.sacValid.isEmpty() || ability.exhaust ||
-                  !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty();
+                  ability.activationLimit > 0 || !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() ||
+                  !ability.counterCostType.isEmpty();
     r.produced = produced;
     r.record = record;
     return r;
@@ -1288,7 +1318,8 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             const rules::ManaAbility &a = abilities[i];
             // MANA-SAC: a `Sac<1/Valid>` ability stays in: it sacrifices nothing until the player picks what.
             // STORAGE-MANA: `{1}, remove X counters` asks before it removes anything, so it stays in too.
-            if (plainTapOnly && ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exhaust)) {
+            if (plainTapOnly &&
+                ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exhaust || a.activationLimit > 0)) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));
@@ -1391,7 +1422,7 @@ QList<ManaSource> ManaTapper::sources() const
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
                 !ability.sacValid.isEmpty() || !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust ||
-                !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty()) {
+                ability.activationLimit > 0 || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty()) {
                 continue; // life, damage, mana, a sacrifice or a once-only use is never spent by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
@@ -1570,6 +1601,16 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         // EXHAUST-MANA: undo gives the use back. A sacrificed permanent returns as a new object with nothing used.
         if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
             card->unexhaust(record.exhaustKey, record.exhaustZoneChanges);
+        }
+    }
+    if (record.limitIndex >= 0) {
+        // MANA-ACTIVATION-LIMIT: undo gives the use back, unless the permanent has been through a zone since (a new
+        // object, whose count started at nothing) or the turn has changed (the count was already cleared).
+        if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
+            if (card->getZoneChanges() == record.limitZoneChanges &&
+                card->getActivationCount(record.limitIndex, record.limitEpoch) > 0) {
+                card->addActivation(record.limitIndex, record.limitEpoch, -1);
+            }
         }
     }
     for (Server_Card *card : toUntap) {

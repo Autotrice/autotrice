@@ -16,6 +16,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_test
   animate_triggers_test
   animate_abilities_test
+  animate_ateot_test
   api_small_1_test
   api_small_2_test
   api_small_3_test
@@ -33,6 +34,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  becomes_target_valiant_test
   behold_exile_test
   blessing_gates_server_test
   blocking_selector_test
@@ -203,10 +205,12 @@ set(MOVECARD_STANDARD_TESTS
   library_look_test
   library_search_test
   life_end_test
+  link_turn_mana_gate_test
   lki_paid_test
   lock_token_script_test
   loselife_targeted_test
   madness_test
+  mana_activation_limit_test
   mana_eachcolor_test
   mana_defined_player_test
   mana_effect_test
@@ -249,6 +253,7 @@ set(MOVECARD_STANDARD_TESTS
   play_pay_cost_test
   play_replace_graveyard_test
   play_permission_test
+  play_targeted_veto_test
   play_valid_exiled_test
   player_forms_server_test
   player_order_test
@@ -310,6 +315,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   tap_anynumber_explore_test
+  tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
   tap_untap_chosen_test
@@ -336,6 +342,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_modes_5_test
   trigger_rolled_die_test
   trigger_zones_test
+  triggered_mana_spent_test
   triggered_source_counter_test
   turn_history_test
   turn_hooks_test

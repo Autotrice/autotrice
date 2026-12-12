@@ -1,6 +1,8 @@
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
 // ValidTarget$ is judged against the permanent; ValidSource$ only for who controls the source (SpellAbility.YouCtrl
-// or .OppCtrl). A player as target, Spell-only sources and FirstTime$ / Valiant$ keep the trigger manual.
+// or .OppCtrl). A player as target, Spell-only sources, FirstTime$ and any Valiant$ other than True keep the trigger
+// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control) is a once-a-turn limit,
+// counted per offer like ActivationLimit$ 1 (a declined offer gives its use back, a small deviation).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -15,8 +17,12 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     using Filter = TriggerSpec::PlayerFilter;
     spec.event = TriggerSpec::Event::BecomesTarget;
-    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesTarget"),
-                             {"ValidTarget", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"});
+    QSet<QString> known = {"ValidTarget", "ValidSource", "Execute", "TriggerZones", "OptionalDecider"};
+    if (trigger.param(QStringLiteral("Valiant")).trimmed() == QLatin1String("True")) {
+        known.insert(QStringLiteral("Valiant"));
+        spec.activationLimit = 1;
+    }
+    eventparams::checkParams(trigger, spec, QStringLiteral("BecomesTarget"), known);
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
     spec.selfOnly = target == QLatin1String("Card.Self");
     spec.validCard = eventparams::cardSelector(target, spec, QStringLiteral("ValidTarget"));
