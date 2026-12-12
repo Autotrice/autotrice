@@ -176,6 +176,10 @@ minpasswordlength = 6
 ; account activated. Default true.
 ;requireemailactivation=true
 
+; How many times an hour one IP address, and separately one account, may ask for the activation e-mail again
+; (Command_ResendActivation, before login). Each resend issues a fresh token. 0 turns the limit off. Default 3.
+;maxactivationresendsperhour=3
+
 ; Set this number to the maximum number of accounts any one user can use to create new accounts
 ; using the same email address. 0 = Unlimited number of accounts (default).
 ;maxaccountsperemail=0

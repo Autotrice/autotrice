@@ -380,6 +380,36 @@ bool Servatrice_DatabaseInterface::addActivationEmail(const QString &userName)
     return execSqlQuery(query);
 }
 
+QStringList Servatrice_DatabaseInterface::getInactiveUserNamesByEmail(const QString &email)
+{
+    QStringList names;
+    if (!checkSql()) {
+        return names;
+    }
+    QSqlQuery *query = prepareQuery("select name from {prefix}_users where active=0 and lower(email)=lower(:email)");
+    query->bindValue(":email", email);
+    if (!execSqlQuery(query)) {
+        return names;
+    }
+    while (query->next()) {
+        names.append(query->value(0).toString());
+    }
+    return names;
+}
+
+QString Servatrice_DatabaseInterface::getInactiveUserName(const QString &user)
+{
+    if (!checkSql()) {
+        return {};
+    }
+    QSqlQuery *query = prepareQuery("select name from {prefix}_users where active=0 and name=:name");
+    query->bindValue(":name", user);
+    if (!execSqlQuery(query) || !query->next()) {
+        return {};
+    }
+    return query->value(0).toString();
+}
+
 bool Servatrice_DatabaseInterface::activateUser(const QString &userName, const QString &token)
 {
     if (!checkSql()) {
