@@ -18,6 +18,10 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.activator == Filter::Opponent && context.casterIsController)) {
         return false;
     }
+    // `.!Active`: the caster is not the turn player; with no known turn player nothing is offered.
+    if (spec.activatorNotActive && (!context.turnPlayerKnown || context.casterIsTurnPlayer)) {
+        return false;
+    }
     // PlayerTurn$ / OpponentTurn$ are about the watcher's controller, as for Phase triggers.
     if ((spec.turn == TriggerSpec::TurnFilter::YourTurn && !context.controllerIsTurnPlayer) ||
         (spec.turn == TriggerSpec::TurnFilter::OpponentTurn && context.controllerIsTurnPlayer)) {
@@ -62,6 +66,21 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     return true;
 }
 
+/// parseSpellCast, then the `.!Active` caster words it leaves as unsupported.
+void parseSpellCastActive(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    parseSpellCast(trigger, spec);
+    const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
+    const bool any = who == QLatin1String("Player.!Active");
+    const bool opponent = who == QLatin1String("Opponent.!Active") || who == QLatin1String("Player.Opponent+!Active");
+    if (!any && !opponent) {
+        return;
+    }
+    spec.unsupported.removeAll(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
+    spec.activator = opponent ? TriggerSpec::PlayerFilter::Opponent : TriggerSpec::PlayerFilter::Any;
+    spec.activatorNotActive = true;
+}
+
 } // namespace
 
 void registerSpellCastTrigger(TriggerModeRegistry &registry)
@@ -69,7 +88,7 @@ void registerSpellCastTrigger(TriggerModeRegistry &registry)
     TriggerMode mode;
     mode.name = QStringLiteral("SpellCast");
     mode.apis = {QStringLiteral("SpellCast"), QStringLiteral("SpellCastOrCopy")};
-    mode.parse = parseSpellCast;
+    mode.parse = parseSpellCastActive;
     mode.checksChain = true;
 
     TriggerEventRule cast;

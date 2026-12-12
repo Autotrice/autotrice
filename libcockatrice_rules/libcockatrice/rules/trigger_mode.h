@@ -24,6 +24,8 @@ struct TriggerContext
     CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
+    bool casterIsTurnPlayer = false;        ///< SpellCast events: the caster is the player whose turn it is
+    bool turnPlayerKnown = false;           ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
     QList<SpellFacts> castHistory;          ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent = false;          ///< SpellCast events: a target of the spell was just chosen (TargetsValid$ triggers only)
     SpellTargetFacts spellTarget;           ///< SpellCast target events: that target, as the watcher sees it

@@ -357,6 +357,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
+  trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
   trigger_modes_4_test
   trigger_modes_5_test

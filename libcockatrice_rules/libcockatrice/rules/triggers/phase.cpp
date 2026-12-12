@@ -33,7 +33,9 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "WerewolfTransformCondition",
                                              "WerewolfUntransformCondition",
                                              "Revolt",
-                                             "Delirium"};
+                                             "Delirium",
+                                             "LifeTotal",
+                                             "LifeAmount"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -45,6 +47,12 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + key);
             ready = false;
         }
+    }
+    // LifeTotal$ You with a literal LifeAmount$ is read by the shared gate (parseGate); any other form stays manual.
+    if ((trigger.has(QStringLiteral("LifeTotal")) || trigger.has(QStringLiteral("LifeAmount"))) &&
+        !lifeGateCompare(trigger)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:Phase.LifeTotal"));
+        ready = false;
     }
     // Forge spells the end step "End of Turn" and "End Of Turn".
     static const QHash<QString, int> phases = {{"Upkeep", 1},       {"Draw", 2},        {"Main1", 3},

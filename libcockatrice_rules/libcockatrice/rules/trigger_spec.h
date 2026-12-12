@@ -178,6 +178,9 @@ struct TriggerSpec
     bool singleTarget = false;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
+    /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
+    /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
+    bool activatorNotActive = false;
     /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with
     /// activePlayer.
     enum class TurnFilter
@@ -248,6 +251,10 @@ struct TriggerSpec
 
     static TriggerSpec parse(const ScriptAbility &trigger);
 };
+
+/// A Phase trigger's `LifeTotal$ You | LifeAmount$ <op><number>`: true when the pair is that shape (a literal compare
+/// on your own life). @p compare receives the `GE5` text. The shared gate judges it as `Count$YourLifeTotal`.
+bool lifeGateCompare(const ScriptAbility &trigger, QString *compare = nullptr);
 
 } // namespace rules
 

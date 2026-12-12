@@ -700,6 +700,8 @@ void offerTriggers(Server_Game *game,
             }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
+                context.turnPlayerKnown = event.turnPlayerId >= 0;
+                context.casterIsTurnPlayer = event.turnPlayerId >= 0 && event.controllerId == event.turnPlayerId;
                 context.spell.card.youControl = context.casterIsController;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 context.castHistory = event.castHistory;
@@ -1122,6 +1124,8 @@ void offerTriggers(Server_Game *game,
         context.spell.card.isSource = true;
         context.spell.card.youControl = true;
         context.casterIsController = true;
+        context.turnPlayerKnown = event.turnPlayerId >= 0;
+        context.casterIsTurnPlayer = event.turnPlayerId >= 0 && caster->getPlayerId() == event.turnPlayerId;
         context.controllerIsTurnPlayer = caster->getPlayerId() == event.turnPlayerId;
         context.castHistory = event.castHistory;
         for (rules::SpellFacts &past : context.castHistory) {
