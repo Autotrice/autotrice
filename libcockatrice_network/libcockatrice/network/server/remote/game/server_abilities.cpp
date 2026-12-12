@@ -155,12 +155,23 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       GameEventStorage &ges,
                                       bool payCost);
 
+/// TAP-POWER-VALUE reader, defined in libcockatrice_rules statics/combat.cpp (the support check uses the same one).
+namespace rules
+{
+namespace statics
+{
+bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons);
+} // namespace rules
+
 QString crewCandidates(Server_Player *player,
                        const rules::CardScriptLibrary &library,
                        const Server_Card *vehicle,
                        int needed,
                        QList<CrewCandidate> &out)
 {
+    // Crew and Saddle share this payment; the paid kind is the source's: a Mount is saddled, anything else crewed.
+    const rules::CardFacts sourceFacts = serverrules::factsOf(library, vehicle, true, false);
+    const int kind = sourceFacts.types.contains(QStringLiteral("Mount")) ? 2 : 1;
     static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
     out.clear();
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
@@ -182,8 +193,29 @@ QString crewCandidates(Server_Player *player,
         if (!facts.powerKnown) {
             return QStringLiteral("can't tell %1's power; crew by hand").arg(c->getName());
         }
-        out.append({c, qMax(0, facts.power)});
-        available += qMax(0, facts.power);
+        // TAP-POWER-VALUE: a face-up creature's own `Mode$ TapPowerValue` statics for this kind of payment.
+        int power = facts.power;
+        int bonus = 0;
+        bool useToughness = false;
+        if (const rules::CardFace *face = serverrules::faceOf(library, c)) {
+            for (const rules::ScriptAbility &ability : face->statics) {
+                int kinds = 0;
+                int add = 0;
+                bool toughness = false;
+                QStringList unread;
+                if (ability.api == QLatin1String("TapPowerValue") &&
+                    rules::statics::readTapPowerValue(ability, kinds, toughness, add, unread) && (kinds & kind)) {
+                    bonus += add;
+                    useToughness = useToughness || toughness;
+                }
+            }
+        }
+        if (useToughness) {
+            power = facts.toughness;
+        }
+        power = qMax(0, power + bonus);
+        out.append({c, power});
+        available += power;
     }
     if (available < needed) {
         return QStringLiteral("your untapped creatures have total power %1; crewing needs %2").arg(available).arg(needed);
