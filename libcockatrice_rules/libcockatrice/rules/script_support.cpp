@@ -565,7 +565,8 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-             key == QLatin1String("PresentZone") ||
+             key == QLatin1String("PresentZone") || key == QLatin1String("PlayerTurn") ||
+             key == QLatin1String("OpponentTurn") ||
              (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
             // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
             const StaticCondition gate = StaticCondition::parseParams(ability);
@@ -2123,6 +2124,14 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.reasons.append(QStringLiteral("param:%1.Activation").arg(ability.api));
         }
     }
+    // ACTIVATION-WORD: PlayerTurn$ / OpponentTurn$ are judged by the activation gate (StaticCondition::parseParams),
+    // which only an activated ability's own activation reads. A granted or animated line (nothing reads its gate) and
+    // checkSupport's own check (which drops these when the whole gate parses) both start from this reason.
+    for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("OpponentTurn")}) {
+        if (ability.has(key)) {
+            r.reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+        }
+    }
     return r;
 }
 
@@ -2444,7 +2453,23 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 entry.reasons.append(giftReasons);
             }
-            entry.reasons.append(ActivationRestriction::parse(a).reasons);
+            QStringList restrictionReasons = ActivationRestriction::parse(a).reasons;
+            if (a.kind == QLatin1String("AB")) {
+                // ACTIVATION-WORD: the server enforces the gate when the ability is activated, and skips a gate it
+                // can't parse. So these keys stop being reasons only when the whole gate parses and measures.
+                const StaticCondition gate = StaticCondition::parseParams(a);
+                if (gate.conditional && gate.isSupported() && gate.unmeasurable(face.svars).isEmpty()) {
+                    for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("OpponentTurn")}) {
+                        restrictionReasons.removeAll(QStringLiteral("param:%1.%2").arg(a.api, key));
+                    }
+                    const QString word = a.param(QStringLiteral("Activation")).trimmed();
+                    if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
+                        word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
+                        restrictionReasons.removeAll(QStringLiteral("param:%1.Activation").arg(a.api));
+                    }
+                }
+            }
+            entry.reasons.append(restrictionReasons);
         }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);

@@ -292,6 +292,45 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
             result.reasons.append(QStringLiteral("condition:") + name);
         }
     }
+    if (ability.kind == QLatin1String("AB")) {
+        // ACTIVATION-WORD: an activated ability's `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ <word>` name
+        // the same conditions as `Condition$`. Only `AB$` lines read them (the server judges the gate when the
+        // ability is activated); a spell, trigger or static carrying them keeps them unread. One named condition fits
+        // a line, so a second, different one makes the gate unsupported.
+        const auto name = [&](const QString &key, const QString &condition) {
+            result.conditional = true;
+            if (result.named.isEmpty() || result.named == condition) {
+                result.named = condition;
+            } else {
+                result.reasons.append(QStringLiteral("param:") + key);
+            }
+        };
+        const auto isTrue = [&](const QString &key) {
+            return ability.param(key).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        };
+        for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("OpponentTurn")}) {
+            if (!ability.has(key)) {
+                continue;
+            }
+            if (isTrue(key)) {
+                name(key, key == QLatin1String("PlayerTurn") ? QStringLiteral("PlayerTurn")
+                                                             : QStringLiteral("NotPlayerTurn"));
+            } else {
+                result.conditional = true;
+                result.reasons.append(QStringLiteral("param:") + key);
+            }
+        }
+        if (ability.has(QStringLiteral("Activation"))) {
+            const QString word = ability.param(QStringLiteral("Activation")).trimmed();
+            if (word == QLatin1String("Threshold") || word == QLatin1String("Delirium") ||
+                word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
+                name(QStringLiteral("Activation"), word);
+            } else if (word != QLatin1String("Blessing")) { // Blessing is judged by ActivationRestriction
+                result.conditional = true;
+                result.reasons.append(QStringLiteral("param:Activation"));
+            }
+        }
+    }
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (isOtherConditionKey(key)) {
