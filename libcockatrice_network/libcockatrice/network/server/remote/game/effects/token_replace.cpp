@@ -72,6 +72,15 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
 namespace
 {
 
+/// Counts stop at a fixed maximum far above the 100 token cap, so many multipliers can't overflow an int and wrap
+/// to a small number: a capped result is still refused by the cap check.
+constexpr qint64 MAX_TOKEN_COUNT = 1000000;
+
+int clampCount(qint64 n)
+{
+    return int(qMin(n, MAX_TOKEN_COUNT));
+}
+
 /// The tokens of one creation event: how many of each token script (the whole event, every batch).
 struct TokenEvent
 {
@@ -174,17 +183,18 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     auto apply = [&](const TokenEvent &event, const TokenLine &line) {
         TokenEvent next = event;
         const auto &amount = line.spec.tokenAmount;
-        int matching = 0;
+        qint64 matching = 0;
         for (auto it = next.counts.begin(); it != next.counts.end(); ++it) {
             if (it.value() > 0 && matchOf(line, it.key()) == rules::Match::Yes) {
                 matching += it.value();
                 if (amount.addScript.isEmpty()) {
-                    it.value() *= amount.factor;
+                    it.value() = clampCount(qint64(it.value()) * amount.factor);
                 }
             }
         }
         if (!amount.addScript.isEmpty()) {
-            next.counts[amount.addScript] += amount.addAmount > 0 ? amount.addAmount : matching;
+            int &added = next.counts[amount.addScript];
+            added = clampCount(qint64(added) + (amount.addAmount > 0 ? qint64(amount.addAmount) : matching));
             next.adderUsed = true;
         }
         return next;
@@ -241,7 +251,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         return QStringLiteral("%1 adds a token to tokens that enter with special instructions; create them by hand")
             .arg(firstHolder);
     }
-    int total = before;
+    qint64 total = before;
     for (int n : chosen.counts) {
         total += n;
     }
@@ -259,7 +269,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
     }
     plan.tokens = tokens;
-    plan.total = total;
+    plan.total = int(total);
     return {};
 }
 

@@ -100,6 +100,8 @@ const char *kScripts[][2] = {
     {"took", "Name:Test Took\nManaCost:2 G\nTypes:Creature Halfling\nPT:1/1\nR:Event$ CreateToken | ActiveZones$ "
              "Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken | "
              "TokenScript$ c_a_food_sac | Amount$ 1\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:3 W\nTypes:Enchantment\nR:Event$ CreateToken | ActiveZones$ Battlefield | "
+                "ValidToken$ Card.YouCtrl | ReplaceWith$ Double\nSVar:Double:DB$ ReplaceToken | Type$ Amount\n"},
     {"helm", "Name:Test Helm\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ "
              "Battlefield | ValidPlayer$ You | ValidToken$ Artifact | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | "
              "Type$ AddToken | TokenScript$ g_1_1_saproling | Amount$ 2\n"},
@@ -116,6 +118,9 @@ std::string makeDeck()
     for (const char *name : {"Anointed Procession"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 40; ++i) {
+        deck.addCard("Test Doubler", "main");
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
@@ -332,6 +337,19 @@ TEST_F(TokenOrderTest, CapCountsTheBestOrder)
     // 49 Clues: Fang first makes 49 + 51 = 100 tokens, Helm first 49 + 53 = 102. The best order is over the cap.
     Server_Card *spell = put(players[0], "Test Many Clues", ZoneNames::STACK);
     EXPECT_EQ(resolve(players[0], spell), Response::RespContextError);
+    EXPECT_EQ(tokenCount(players[0]), 0);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+}
+
+TEST_F(TokenOrderTest, FortyDoublersAreRefusedWithoutOverflow)
+{
+    NEED_REAL_SCRIPTS();
+    startGame();
+    for (int i = 0; i < 40; ++i) {
+        put(players[0], "Test Doubler", ZoneNames::TABLE);
+    }
+    Server_Card *spell = put(players[0], "Test Two Clues", ZoneNames::STACK);
+    EXPECT_EQ(resolve(players[0], spell), Response::RespContextError); // more than 100 tokens
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
