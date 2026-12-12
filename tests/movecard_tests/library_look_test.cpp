@@ -96,6 +96,8 @@ const char *kScripts[][2] = {
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ "
             "Draw | Defined$ You | NumCards$ 1\n"},
     {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
+    {"surveilx", "Name:Test Surveil X\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$3\n"},
+    {"surveilzero", "Name:Test Surveil Zero\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ X\nSVar:X:Number$2/Minus.2\n"},
     {"sleight",
      "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
     {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | "
@@ -129,7 +131,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile",
+         {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Surveil X", "Test Surveil Zero", "Test Sleight", "Test Dig Exile",
           "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped",
           "Test Dig May Look", "Test Dig Targeted"}) {
         deck.addCard(name, "main");
@@ -780,4 +782,35 @@ TEST_F(LibraryLookTest, DigChoserTargetedAsksTheTargetedPlayerAndUndoes)
     EXPECT_EQ(library(players[1]), targetBefore);
     EXPECT_EQ(oppHand->getCards().size(), oppHandBefore);
     EXPECT_TRUE(oppGrave->getCards().isEmpty());
+}
+
+TEST_F(LibraryLookTest, SurveilWithAComputedAmountLooksAtThatManyCards)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Surveil X");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest look = requestOf(ges);
+    ASSERT_EQ(look.prompt().options_size(), 3);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], look.prompt().prompt_id(), {2}, second), Response::RespOk);
+    const Event_PromptRequest order = requestOf(second); // the two cards left stay on top: put them in order
+    ASSERT_EQ(order.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), before.size() - 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // the spell and the one sent there
+}
+
+TEST_F(LibraryLookTest, SurveilWithAComputedAmountOfZeroIsRefused)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Surveil Zero");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk); // the handler refuses an amount under 1
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(library(players[0]), before);
 }
