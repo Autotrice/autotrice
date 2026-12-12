@@ -420,7 +420,12 @@ namespace
 /// @p face supplies the SVars the line names (the grantor's, for a granted line).
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
 {
-    static const QStringList vetoed = {QStringLiteral("Activation"), QStringLiteral("ActivationZone")};
+    // MANA-ACTIVATION-GATES: the mana path reads none of these limits (who may activate, in which phases, at sorcery
+    // speed, on whose turn), so a line carrying one stays manual rather than run with the limit ignored. InstantSpeed$
+    // is not listed: it only widens timing, and the server has no priority model to enforce it against.
+    static const QStringList vetoed = {QStringLiteral("Activation"),   QStringLiteral("ActivationZone"),
+                                       QStringLiteral("Activator"),    QStringLiteral("ActivationPhases"),
+                                       QStringLiteral("SorcerySpeed"), QStringLiteral("PlayerTurn")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs

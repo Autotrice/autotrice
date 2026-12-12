@@ -126,3 +126,4 @@ cockatrice_add_test(NAME effect_triggered_card_remember_test SOURCES effect_trig
 cockatrice_add_test(NAME unspent_mana_static_test SOURCES unspent_mana_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME phase_revolt_delirium_spec_test SOURCES phase_revolt_delirium_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME color_static_test SOURCES color_static_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME mana_activation_gates_test SOURCES mana_activation_gates_test.cpp LIBS libcockatrice_rules)
