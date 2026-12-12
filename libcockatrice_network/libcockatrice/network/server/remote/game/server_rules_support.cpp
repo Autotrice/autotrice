@@ -427,6 +427,20 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             }
         }
     }
+    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+        // COMBAT-SELECTOR-PROPS: `blocked` is an attacker blockers were declared for; it stays true when they leave.
+        // Before the blocks are confirmed an attacker's state isn't settled, so it stays unknown then.
+        const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
+        const CombatAttack *own = card->getAttacking()
+                                      ? combat.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())
+                                      : nullptr;
+        if (!own) {
+            facts.blockedKnown = true;
+        } else if (combat.getBlockersConfirmed()) {
+            facts.blockedKnown = true;
+            facts.blocked = own->blocked;
+        }
+    }
     // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
     if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
         facts.nameKnown = true;

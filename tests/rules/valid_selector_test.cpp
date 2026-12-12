@@ -84,6 +84,14 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
     EXPECT_EQ(test("Creature.blocking", c), Match::No);
     c.blocking = true;
     EXPECT_EQ(test("Creature.blocking", c), Match::Yes);
+    EXPECT_EQ(test("Creature.blocked", c), Match::Unknown); // COMBAT-SELECTOR-PROPS: needs the combat state
+    c.blockedKnown = true;
+    EXPECT_EQ(test("Creature.blocked", c), Match::No);
+    c.blocked = true;
+    EXPECT_EQ(test("Creature.blocked", c), Match::Yes);
+    EXPECT_EQ(test("Creature.blockingSource", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.blockedBySource", c), Match::Unknown);
+    EXPECT_EQ(test("Creature.blockingTriggeredAttacker", c), Match::Unknown);
     EXPECT_EQ(test("Creature.nonToken", c), Match::Yes);
     EXPECT_EQ(test("Creature.!token", c), Match::Yes);
     EXPECT_EQ(test("Creature.token", c), Match::No);

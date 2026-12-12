@@ -71,6 +71,18 @@ struct CardFacts
     bool blocking = false;
     bool unblockedKnown = false; ///< KW-NINJUTSU: unblocked is meaningful (set from the server's combat state)
     bool unblocked = false;      ///< an attacking creature no blockers were declared for
+    /// COMBAT-SELECTOR-PROPS: `blocked`: an attacking creature blockers were declared for (stays true after they leave).
+    bool blockedKnown = false;
+    bool blocked = false;
+    /// `blockingSource`: the card blocks the ability's source; `blockedBySource`: the source blocks the card;
+    /// `blockingTriggeredAttacker`: the card blocks the attacker that set the trigger off. Each Known flag is set only
+    /// by a caller that has that reference and can read the combat state.
+    bool blockingSourceKnown = false;
+    bool blockingSource = false;
+    bool blockedBySourceKnown = false;
+    bool blockedBySource = false;
+    bool blockingTriggeredAttackerKnown = false;
+    bool blockingTriggeredAttacker = false;
     bool tokenKnown = false;    ///< isToken is meaningful
     bool isToken = false;
     /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server did

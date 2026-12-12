@@ -359,6 +359,10 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "attacking",
                                         "blocking",
                                         "unblocked",
+                                        "blocked",
+                                        "blockingSource",
+                                        "blockedBySource",
+                                        "blockingTriggeredAttacker",
                                         "DefenderCtrl",
                                         "nonToken",
                                         "!token",
@@ -535,6 +539,14 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             m = card.attacking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("unblocked")) {
             m = !card.unblockedKnown ? Match::Unknown : card.unblocked ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blocked")) {
+            m = !card.blockedKnown ? Match::Unknown : card.blocked ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockingSource")) {
+            m = !card.blockingSourceKnown ? Match::Unknown : card.blockingSource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockedBySource")) {
+            m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
+            m = !card.blockingTriggeredAttackerKnown ? Match::Unknown : card.blockingTriggeredAttacker ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
