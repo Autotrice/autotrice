@@ -327,6 +327,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::LandPlayed:
         case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::CounterAdded:
+        case TriggerSpec::Event::CounterRemovedOnce:
+        case TriggerSpec::Event::CounterRemoved:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
@@ -355,9 +357,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
-    scope.hasTriggerAmount = event == TriggerSpec::Event::CounterAddedOnce ||
-                             event == TriggerSpec::Event::BecomeMonstrous ||
-                             event == TriggerSpec::Event::ChangesZoneAll;
+    scope.hasTriggerAmount =
+        event == TriggerSpec::Event::CounterAddedOnce || event == TriggerSpec::Event::CounterRemovedOnce ||
+        event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::ChangesZoneAll;
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
     scope.hasTriggeredNewCard =
@@ -2104,6 +2106,25 @@ QString hiddenPumpKeyword(const QString &keyword)
     return {};
 }
 
+/// PUMP-COMBAT-KW: Infect and Wither, `Landwalk:<basic type>` and `Toxic:N`. Combat reads a granted keyword like a
+/// printed one (combatKeywordsOf): Infect/Wither damage to creatures is refused for the players, Infect poisons a
+/// player, Toxic is sent by hand, and a landwalk is an advisory issue; the parameter stays in the string.
+static bool combatParamKeyword(const QString &keyword)
+{
+    if (keyword == QLatin1String("Infect") || keyword == QLatin1String("Wither")) {
+        return true;
+    }
+    if (keyword.startsWith(QLatin1String("Landwalk:"))) {
+        static const QSet<QString> basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+        return basics.contains(keyword.mid(9));
+    }
+    if (keyword.startsWith(QLatin1String("Toxic:"))) {
+        static const QRegularExpression amount(QStringLiteral("^[1-9][0-9]*$"));
+        return amount.match(keyword.mid(6)).hasMatch();
+    }
+    return false;
+}
+
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
     static const QSet<QString> simple = {"Flying", "Trample", "Deathtouch", "Lifelink", "First Strike", "Double Strike",
@@ -2121,7 +2142,7 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
             if (!result.contains(hidden)) {
                 result.append(hidden);
             }
-        } else if (simple.contains(keyword)) {
+        } else if (simple.contains(keyword) || combatParamKeyword(keyword)) {
             if (!result.contains(keyword)) {
                 result.append(keyword);
             }

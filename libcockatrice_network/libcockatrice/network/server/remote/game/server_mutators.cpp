@@ -81,6 +81,11 @@ bool setCardCounter(GameEventStorage &ges,
                     bool raiseTrigger)
 {
     const int before = card->getCounter(counterId);
+    // The kind is read first: a counter taken down to nothing forgets its name.
+    QString kindBefore = card->getCounterType(counterId);
+    if (kindBefore.isEmpty()) {
+        kindBefore = Server_Card::canonicalCounterType(counterId);
+    }
     Event_SetCardCounter event;
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
@@ -111,6 +116,23 @@ bool setCardCounter(GameEventStorage &ges,
         for (int i = 1; i <= added; ++i) {
             game->noteCardEvent(rules::TriggerSpec::Event::CounterAdded, card, -1, nullptr, QString(), kind,
                                 before + i);
+        }
+    }
+    // CounterRemovedOnce / CounterRemoved: the one place a counter comes off, so a removal paid as a cost (a mana
+    // ability's SubCounter, a loyalty cost) counts too. A face-up exiled card (suspend's time counters) also notes it;
+    // a face-down card, an offer, a copy (raiseTrigger false) and a permanent leaving (never through here) do not.
+    if (raiseTrigger && game && game->getAutomateCardEffects() && card->getCounter(counterId) < before &&
+        (zone->getName() == QLatin1String(ZoneNames::TABLE) || zone->getName() == QLatin1String(ZoneNames::EXILE)) &&
+        !card->getFaceDown() && !card->isOfferedTrigger()) {
+        const QString &kind = kindBefore;
+        const int left = card->getCounter(counterId);
+        game->noteCardEvent(rules::TriggerSpec::Event::CounterRemovedOnce, card, -1, nullptr, QString(), kind,
+                            before - left); // TriggerCount$Amount
+        // Mode$ CounterRemoved fires once per counter; each carries the count of that kind left after it.
+        const int removed = qMin(before - left, 50);
+        for (int i = 1; i <= removed; ++i) {
+            game->noteCardEvent(rules::TriggerSpec::Event::CounterRemoved, card, -1, nullptr, QString(), kind,
+                                before - i);
         }
     }
     return true;
