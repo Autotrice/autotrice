@@ -547,7 +547,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     if (recipient && getPhaseStops(recipient->getPlayerId()) != 0) {
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
-    if (automateCardEffects && (!effectStatics.isEmpty() || !endStepDuties.isEmpty())) {
+    if (automateCardEffects && (!effectStatics.isEmpty() || !endStepDuties.isEmpty() || !getEotBuffs().isEmpty())) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             for (const QString &effectText :
                  serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {

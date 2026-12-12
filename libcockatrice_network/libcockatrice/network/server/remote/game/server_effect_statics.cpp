@@ -316,6 +316,23 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         }
         lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
     }
+    // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        const QString source = buff.sourceName.isEmpty() ? QStringLiteral("(effect)") : buff.sourceName;
+        if (buff.combatFog) {
+            lines.append(QStringLiteral("%1: all combat damage this turn is prevented").arg(source));
+        }
+        if (buff.goadedBy >= 0) {
+            Server_Player *owner =
+                qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            const Server_Card *goaded = table ? table->getCard(buff.targetCardId) : nullptr;
+            if (goaded) {
+                lines.append(QStringLiteral("%1: goaded (attacks each combat if able, and not the goader if able)")
+                                 .arg(goaded->getName()));
+            }
+        }
+    }
     for (const EndStepDuty &duty : game->getEndStepDuties()) {
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(duty.playerId, nullptr));
         Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
