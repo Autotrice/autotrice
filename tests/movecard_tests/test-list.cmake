@@ -192,6 +192,7 @@ set(MOVECARD_STANDARD_TESTS
   generic_choice_test
   gift_test
   goad_defined_test
+  grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
   ignore_landwalk_test

@@ -120,8 +120,13 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     // AddStaticAbility$: one pass only, a granted static may not itself grant abilities.
     result.statics = namesOf(ability, QStringLiteral("AddStaticAbility"));
-    result.stationStatics = !result.statics.isEmpty() && ability.has(QStringLiteral("Station")) &&
+    const bool hasStation = ability.has(QStringLiteral("Station"));
+    result.stationStatics = !result.statics.isEmpty() && hasStation &&
                             ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+    // GRANT-STATIC: no Station$, and only the battlefield (a static granted from another zone is not walked).
+    result.otherStatics = !result.statics.isEmpty() && !hasStation &&
+                          ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() ==
+                              QLatin1String("Battlefield");
     for (const QString &name : result.statics) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
         if (!line.isValid()) {
@@ -132,6 +137,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         }
         result.stationStatics = result.stationStatics && line.isValid() && readAsLiveStatic(line);
+        // Land plays are read from the source's own live statics only, so a granted one would be ignored.
+        result.otherStatics = result.otherStatics && line.isValid() && readAsLiveStatic(line) &&
+                              !line.has(QStringLiteral("AdjustLandPlays"));
     }
     result.addSvars = namesOf(ability, QStringLiteral("AddSVar"));
     for (const QString &name : result.addSvars) {
@@ -162,7 +170,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.hintOnly =
         clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() && allHints;
     result.stationStatics = result.stationStatics && clean;
-    result.runs = clean && (result.statics.isEmpty() || result.stationStatics) && everyAbility && !result.hintOnly &&
+    result.otherStatics = result.otherStatics && clean;
+    result.runs = clean && (result.statics.isEmpty() || result.stationStatics || result.otherStatics) && everyAbility && !result.hintOnly &&
                   !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                       result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();

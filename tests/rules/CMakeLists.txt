@@ -27,6 +27,7 @@ cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS 
 cockatrice_add_test(NAME ability_reducecost_inline_test SOURCES ability_reducecost_inline_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME ability_grant_test SOURCES ability_grant_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME grant_static_test SOURCES grant_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME grant_addtrigger_test SOURCES grant_addtrigger_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_zone_grant_test SOURCES effect_zone_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME continuous_effect_zone_test SOURCES continuous_effect_zone_test.cpp LIBS libcockatrice_rules)
