@@ -1,0 +1,21 @@
+/** @file ignore_landwalk_test.cpp
+*  @brief `Mode$ IgnoreLandWalk` is a supported static; only `ValidKeyword$ Landwalk:X` is read.
+*  @ingroup Tests
+*/
+
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+TEST(IgnoreLandWalkTest, SupportReasons)
+{
+    auto reasons = [](const QString &scriptText) {
+        const auto script = rules::CardScript::parse(QStringLiteral("Name:Test Unit\nTypes:Artifact\n") + scriptText);
+        return rules::checkSupport(script.faces.first()).vetoReasons;
+    };
+    EXPECT_TRUE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Mountain | Description$ x\n")).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Flying\n")).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk\n")).isEmpty());
+    EXPECT_FALSE(reasons(QStringLiteral("S:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Forest | ValidCard$ Creature\n")).isEmpty());
+}

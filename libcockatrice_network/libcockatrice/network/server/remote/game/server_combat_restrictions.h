@@ -4,6 +4,7 @@
 #include "server_combat.h"
 
 #include <QList>
+#include <QString>
 
 class Server_Game;
 class Server_Card;
@@ -30,6 +31,10 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
+
+/// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`, `Mountainwalk`)
+/// blockable as though they didn't have it.
+bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword);
 
 /// Whether a `Mode$ CanAttackDefender` static (condition holding, attacker matching) lets @p attacker, controlled by
 /// @p attackerPlayerId, attack despite the defender keyword. Only battlefield statics of face-up permanents count.

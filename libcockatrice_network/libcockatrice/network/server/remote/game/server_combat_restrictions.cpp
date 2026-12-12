@@ -20,6 +20,36 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
+/// IGNORE-LANDWALK: whether a face-up permanent's `Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:X` lets creatures with
+/// @p keyword (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it.
+bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword)
+{
+    QString type;
+    if (keyword.startsWith(QStringLiteral("Landwalk:"))) {
+        type = keyword.mid(9).trimmed();
+    } else if (keyword.endsWith(QStringLiteral("walk")) && keyword.size() > 4) {
+        type = keyword.left(keyword.size() - 4);
+    }
+    if (type.isEmpty() || !game) {
+        return false;
+    }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        for (const Server_Card *source : serverrules::permanentsOf(player)) {
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api == QLatin1String("IgnoreLandWalk") &&
+                    ability.param(QStringLiteral("ValidKeyword")).trimmed() == QStringLiteral("Landwalk:") + type) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 namespace
 {
 
@@ -72,7 +102,7 @@ bool evasionAllowsBlock(const rules::CardScriptLibrary &library, const Server_Ca
                     }
                 }
             }
-            if (type.isEmpty()) {
+            if (type.isEmpty() || landwalkIgnored(defender->getGame(), library, keyword)) {
                 continue;
             }
             for (const Server_Card *land : serverrules::permanentsOf(defender)) {

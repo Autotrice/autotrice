@@ -19,6 +19,30 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         }
         return true;
     }
+    if (ability.api == QLatin1String("IgnoreLandWalk")) {
+        // IGNORE-LANDWALK: "creatures with <landwalk> can be blocked as though they didn't have it": the server stops
+        // reporting that landwalk as an evasion (and as unblockable for must-block). Only `ValidKeyword$ Landwalk:X`.
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key)) {
+                continue;
+            }
+            if (key == QLatin1String("ValidKeyword")) {
+                if (!value.trimmed().startsWith(QLatin1String("Landwalk:"))) {
+                    reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword$ ") + value);
+                }
+            } else if (key == QLatin1String("EffectZone")) {
+                if (value.trimmed() != QLatin1String("Battlefield") && value.trimmed() != QLatin1String("Command")) {
+                    reasons.append(QStringLiteral("static:IgnoreLandWalk:zone:") + value.trimmed());
+                }
+            } else {
+                reasons.append(QStringLiteral("static:IgnoreLandWalk:param:") + key);
+            }
+        }
+        if (!ability.has(QStringLiteral("ValidKeyword"))) {
+            reasons.append(QStringLiteral("static:IgnoreLandWalk:ValidKeyword"));
+        }
+        return true;
+    }
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     if (const CombatRestriction combat = CombatRestriction::parse(ability); combat.isSupported() &&
