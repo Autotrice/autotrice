@@ -89,6 +89,12 @@ const char *kScripts[][2] = {
     {"twist", "Name:Test Twist\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Card | Origin$ "
               "Hand,Graveyard | Destination$ Library | Shuffle$ True | UseAllOriginZones$ True | SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw\n"},
+    {"recall", "Name:Test Recall\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ ChangeZoneAll | ValidTgts$ Player | ChangeType$ Creature | UseAllOriginZones$ True | "
+               "Origin$ Battlefield | Destination$ Hand\n"},
+    {"falseorigin", "Name:Test False Origin\nManaCost:1 U\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZoneAll | ChangeType$ Creature.YouOwn | UseAllOriginZones$ False | "
+                    "Origin$ Battlefield | Destination$ Hand\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -100,6 +106,9 @@ std::string makeDeck()
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (const char *name : {"Test Recall", "Test False Origin"}) {
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -183,11 +192,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -291,6 +305,40 @@ TEST_F(ZoneAllHandTest, EveryHandAndGraveyardIsShuffledIntoTheirLibrariesThenDra
     }
     EXPECT_EQ(count(players[0], ZoneNames::DECK), total[0] - 1); // everything went in, one card was drawn
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError); // a shuffle can't be undone
+}
+
+TEST_F(ZoneAllHandTest, SingleOriginUseAllOriginZonesExecutesAndUndoesAndFalseStaysRefused)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int p1HandBefore = count(players[1], ZoneNames::HAND);
+
+    Server_Card *spell = put(players[0], "Test Recall", ZoneNames::STACK);
+    {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(players[1]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1); // caster's creature untouched
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0); // target player's creature bounced
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), p1HandBefore + 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), p1HandBefore);
+
+    // UseAllOriginZones$ False stays refused cleanly without moving anything.
+    Server_Card *bad = put(players[0], "Test False Origin", ZoneNames::STACK);
+    EXPECT_NE(resolve(players[0], bad), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
 }
 
 } // namespace

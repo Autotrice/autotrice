@@ -1,6 +1,6 @@
 set(HEADERS libcockatrice/rules/class_spec.h libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec.h libcockatrice/rules/attach_spec.h libcockatrice/rules/choose_spec.h
             libcockatrice/rules/card_script.h
-            libcockatrice/rules/card_script_library.h libcockatrice/rules/combat_restriction.h libcockatrice/rules/static_condition.h
+            libcockatrice/rules/card_script_library.h libcockatrice/rules/combat_restriction.h libcockatrice/rules/attack_restrict.h libcockatrice/rules/static_condition.h
             libcockatrice/rules/commander_pairing.h libcockatrice/rules/cost.h libcockatrice/rules/cost_modifier.h
             libcockatrice/rules/control_spec.h libcockatrice/rules/copy_spec.h libcockatrice/rules/cost_payment.h
             libcockatrice/rules/count_expr.h libcockatrice/rules/defined_spec.h libcockatrice/rules/player_spec.h libcockatrice/rules/effect_registry.h libcockatrice/rules/effects/effect_static.h libcockatrice/rules/effects/add_phase.h
