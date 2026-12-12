@@ -82,6 +82,7 @@ cockatrice_add_test(NAME copy_spec_triggeredcards_test SOURCES copy_triggeredcar
 cockatrice_add_test(NAME copy_remembered_test SOURCES copy_remembered_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_defined_name_test SOURCES copy_defined_name_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME dice_amount_test SOURCES dice_amount_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME one_of_branches_test SOURCES one_of_branches_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_setcolor_rules_test SOURCES copy_setcolor_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_types_rules_test SOURCES copy_types_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME etb_other_counter_rules_test SOURCES etb_other_counter_test.cpp LIBS libcockatrice_rules)
