@@ -324,14 +324,15 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
 
 /// CHANGEZONE-V6: `TargetsWithDefinedController$` on a targeted move: the targets must be in the named player's zone
 /// (controlled, or owned for a card outside the battlefield). The named player is a player form or a Triggered* form;
-/// whether the chain has a triggered player is checked where the chain is (checkChain). `ParentTarget` stays manual.
+/// whether the chain has a triggered player is checked where the chain is (checkChain).
+/// `ParentTarget` names the players the earlier link targeted (checkChain needs that link).
 QStringList targetsControllerReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("TargetsWithDefinedController"))) {
         return {};
     }
     const QString who = ability.param(QStringLiteral("TargetsWithDefinedController")).trimmed();
-    if (PlayerSpec::parse(who).kind == PlayerSpec::Kind::Unsupported) {
+    if (who != QLatin1String("ParentTarget") && PlayerSpec::parse(who).kind == PlayerSpec::Kind::Unsupported) {
         return {QStringLiteral("param:ChangeZone.TargetsWithDefinedController")};
     }
     return {};

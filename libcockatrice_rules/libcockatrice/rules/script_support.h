@@ -124,6 +124,10 @@ bool changesTypes(const ScriptAbility &ability);
 inline constexpr const char *kPumpCantBlock = "can't block";
 inline constexpr const char *kPumpNoUntap = "doesn't untap during its controller's next untap step";
 inline constexpr const char *kPumpSwitchPT = "power and toughness switched";
+/// `HIDDEN CARDNAME must be blocked if able.` and `HIDDEN All creatures able to block CARDNAME do so.`: advisory
+/// combat requirements on the attacker (server_combat_restrictions.cpp).
+inline constexpr const char *kPumpMustBeBlocked = "must be blocked if able";
+inline constexpr const char *kPumpAllMustBlock = "all creatures able to block it do so";
 /// The normalised name of a `HIDDEN ...` Pump keyword the server models, or empty for any other keyword.
 QString hiddenPumpKeyword(const QString &keyword);
 

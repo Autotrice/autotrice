@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -150,6 +151,28 @@ bool menaceHasPartner(Server_Game *game,
         }
     }
     return false;
+}
+
+/// PUMP-MUST-BE-BLOCKED: whether @p blocker is able to block @p attacker: untapped, face up, a creature that isn't
+/// barred by a Pump's can't-block or suspected, passes evasion, and has a menace partner when one is needed.
+bool ableToBlock(Server_Game *game,
+                 const rules::CardScriptLibrary &library,
+                 const CombatAttack &attack,
+                 const Server_Card *attacker,
+                 const Server_Card *blocker,
+                 int defenderPlayerId,
+                 const QSet<QPair<int, int>> &blocking)
+{
+    if (blocker->getTapped() || blocker->getFaceDown() || blocker->isSuspected()) {
+        return false;
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, blocker, true, false);
+    if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature")) ||
+        combatKeywordsOf(library, blocker).contains(QString::fromLatin1(rules::kPumpCantBlock))) {
+        return false;
+    }
+    return evasionAllowsBlock(library, attacker, blocker) &&
+           menaceHasPartner(game, library, attack, attacker, blocker, defenderPlayerId, blocking);
 }
 
 struct Context
@@ -978,6 +1001,67 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 }
                 ctx.add(buff.targetPlayerId, blocker->getId(),
                         QStringLiteral("%1 must block %2 if able").arg(nameOf(blocker), nameOf(attacker)));
+            }
+        }
+    }
+
+    // PUMP-MUST-BE-BLOCKED: an attacker a Pump gave `must be blocked if able` or `all creatures able to block it do
+    // so` (EndOfTurnBuff keywords). Advisory like the requirements above. One able blocker satisfies the first; the
+    // second flags each able creature that isn't blocking it. A creature blocking another attacker that has either
+    // requirement is excused.
+    if (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        QSet<QPair<int, int>> blocking;
+        QSet<QPair<int, int>> required;
+        QSet<QPair<int, int>> wantsAll;
+        for (const CombatAttack &a : attacks) {
+            for (const auto &b : a.blockers) {
+                blocking.insert(b);
+            }
+            const Server_Card *attacker = cardOf(game, a.attackerPlayerId, a.attackerCardId);
+            if (!attacker) {
+                continue;
+            }
+            const QStringList keywords = combatKeywordsOf(library, attacker);
+            const QPair<int, int> key{a.attackerPlayerId, a.attackerCardId};
+            if (keywords.contains(QString::fromLatin1(rules::kPumpMustBeBlocked))) {
+                required.insert(key);
+            }
+            if (keywords.contains(QString::fromLatin1(rules::kPumpAllMustBlock))) {
+                required.insert(key);
+                wantsAll.insert(key);
+            }
+        }
+        for (const CombatAttack &attack : attacks) {
+            const QPair<int, int> key{attack.attackerPlayerId, attack.attackerCardId};
+            const Server_Card *attacker = required.contains(key) ? cardOf(game, key.first, key.second) : nullptr;
+            auto *defender =
+                attacker ? qobject_cast<Server_Player *>(game->getPlayers().value(attack.defenderPlayerId, nullptr))
+                         : nullptr;
+            if (!defender) {
+                continue;
+            }
+            bool anyAble = false;
+            for (const Server_Card *blocker : serverrules::permanentsOf(defender)) {
+                bool excused = false;
+                for (const CombatAttack &other : attacks) {
+                    excused = excused ||
+                              (&other != &attack && required.contains({other.attackerPlayerId, other.attackerCardId}) &&
+                               other.blockers.contains({attack.defenderPlayerId, blocker->getId()}));
+                }
+                if (excused ||
+                    !ableToBlock(game, library, attack, attacker, blocker, attack.defenderPlayerId, blocking)) {
+                    continue;
+                }
+                anyAble = true;
+                if (wantsAll.contains(key) && !attack.blockers.contains({attack.defenderPlayerId, blocker->getId()})) {
+                    ctx.add(attack.defenderPlayerId, blocker->getId(),
+                            QStringLiteral("%1 must block %2 if able (all creatures able to block it do so)")
+                                .arg(nameOf(blocker), nameOf(attacker)));
+                }
+            }
+            if (anyAble && attack.blockers.isEmpty() && !wantsAll.contains(key)) {
+                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                        QStringLiteral("%1 must be blocked if able").arg(nameOf(attacker)));
             }
         }
     }
