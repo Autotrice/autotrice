@@ -439,7 +439,8 @@ void collectGap(void *context, const QString &code, const QString &detail)
 }
 } // namespace
 
-TEST_F(ManaEffectTest, FaceDownSourceShowsNoRestrictionText)
+// A face-down spell has no readable script, so it stays manual; the refusal must not show its restriction either.
+TEST_F(ManaEffectTest, FaceDownSpellIsRefusedAndShowsNoRestrictionText)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Rimebound", ZoneNames::STACK);
@@ -451,22 +452,19 @@ TEST_F(ManaEffectTest, FaceDownSourceShowsNoRestrictionText)
     QStringList gaps;
     {
         rules::GapHandlerScope scope(&collectGap, &gaps);
-        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespContextError);
     }
-    bool noticed = false;
+    EXPECT_EQ(pool(players[0], "r"), 0);
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
             const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
-            if (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
-                noticed = true;
-                EXPECT_EQ(notice.card_name(), "a face-down card");
-                EXPECT_EQ(notice.reason().find("mana value"), std::string::npos) << notice.reason();
-                EXPECT_EQ(notice.reason().find("Spell."), std::string::npos) << notice.reason();
+            EXPECT_EQ(notice.card_name().find("Rimebound"), std::string::npos) << notice.card_name();
+            for (const char *secret : {"Rimebound", "mana value", "Spell.", "cmc"}) {
+                EXPECT_EQ(notice.reason().find(secret), std::string::npos) << notice.reason();
             }
         }
     }
-    EXPECT_TRUE(noticed);
     for (const QString &gap : gaps) {
         EXPECT_FALSE(gap.contains(QStringLiteral("cmc"))) << gap.toStdString();
     }
