@@ -215,11 +215,11 @@ Match notType(Match m)
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
-/// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless` and `MultiColor`.
+/// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless`, `MultiColor`, and `MonoColor`.
 bool isColorProp(const QString &prop)
 {
     static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
-    static const QSet<QString> words = {"MultiColor", "Colorless"};
+    static const QSet<QString> words = {"MultiColor", "Colorless", "MonoColor"};
     return words.contains(prop) || names.contains(prop) ||
            (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
 }
@@ -232,6 +232,9 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
     const int count = card.colors.size();
     if (prop == QLatin1String("MultiColor")) {
         return count >= 2 ? Match::Yes : Match::No;
+    }
+    if (prop == QLatin1String("MonoColor")) {
+        return count == 1 ? Match::Yes : Match::No;
     }
     if (prop == QLatin1String("Colorless")) {
         return count == 0 ? Match::Yes : Match::No;

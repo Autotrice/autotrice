@@ -197,6 +197,23 @@ TEST(ValidSelectorColor, PositiveColorsAndColorless)
     EXPECT_EQ(test("Creature.nonWhite", c), Match::Yes);
 }
 
+TEST(ValidSelectorColor, MonoColor)
+{
+    CardFacts c = creature(1, 1, 1);
+    // colorsKnown = false -> Match::Unknown
+    EXPECT_EQ(test("Creature.MonoColor", c), Match::Unknown);
+    // colors = {} (colorless) -> Match::No
+    c.colorsKnown = true;
+    c.colors = {};
+    EXPECT_EQ(test("Creature.MonoColor", c), Match::No);
+    // colors = {"White"} -> Match::Yes
+    c.colors = {"White"};
+    EXPECT_EQ(test("Creature.MonoColor", c), Match::Yes);
+    // colors = {"White", "Blue"} -> Match::No
+    c.colors = {"White", "Blue"};
+    EXPECT_EQ(test("Creature.MonoColor", c), Match::No);
+}
+
 TEST(ValidSelectorNumeric, EqualsX)
 {
     CardFacts c = creature(1, 1, 3);
