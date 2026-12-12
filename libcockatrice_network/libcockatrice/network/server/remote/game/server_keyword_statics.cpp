@@ -93,6 +93,33 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     return result;
 }
 
+GrantedKeywords grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    GrantedKeywords result;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!game || !zone || zone->getName() != ZoneNames::HAND || card->getFaceDown()) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
+        if (!grant.supported()) {
+            return; // a line the server can't read is manual: coverage names it
+        }
+        const rules::Match match = walk.affects(line, grant.affected);
+        if (match == rules::Match::Unknown) {
+            result.unknown = true;
+        } else if (match == rules::Match::Yes) {
+            for (const QString &keyword : grant.keywords) {
+                if (!result.keywords.contains(keyword)) {
+                    result.keywords.append(keyword);
+                }
+            }
+        }
+    });
+    return result;
+}
+
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
     for (Server_Player *player : serverrules::livePlayers(game)) {

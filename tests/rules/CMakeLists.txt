@@ -132,3 +132,4 @@ cockatrice_add_test(NAME phase_revolt_delirium_spec_test SOURCES phase_revolt_de
 cockatrice_add_test(NAME color_static_test SOURCES color_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME restricted_mana_test SOURCES restricted_mana_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME mana_activation_gates_test SOURCES mana_activation_gates_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_keyword_grant_test SOURCES zone_keyword_grant_test.cpp LIBS libcockatrice_rules)

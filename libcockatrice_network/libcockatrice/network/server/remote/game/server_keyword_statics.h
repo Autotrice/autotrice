@@ -30,6 +30,14 @@ struct GrantedKeywords
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /**
+ * ZONE-KEYWORDS: the `Cycling:<cost>` keywords the battlefield's `AffectedZone$ Hand` statics give @p card while it is
+ * in its owner's hand (empty for a card anywhere else or face down). Computed from the live board on every call and
+ * never stored, so the grant ends the moment its source leaves. A grant or selector the server can't decide sets
+ * `unknown`.
+ */
+GrantedKeywords grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
  * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
  * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
  * clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and going, Pump grants

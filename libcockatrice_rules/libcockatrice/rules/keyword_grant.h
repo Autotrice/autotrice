@@ -40,6 +40,27 @@ struct KeywordGrant
     static KeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
+/**
+ * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` line grants to
+ * the cards in a player's hand. Only plain `Cycling:<cost>` is read: the server asks for it when the card is cycled
+ * (granted keywords of the card in that zone, computed on every call, never stored). Every other keyword (TypeCycling,
+ * Flashback, Unearth, Miracle, ...), other zone, gate, or extra parameter leaves the line unsupported with a
+ * `zone-keyword:<keyword>` or `param:<key>` reason. `EffectZone$` may only be Battlefield (the default).
+ */
+struct ZoneKeywordGrant
+{
+    bool present = false;     ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand
+    ValidSelector affected;   ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
+    QStringList keywords;     ///< each keyword as written, e.g. "Cycling:2 W"
+    QStringList unsupported;  ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty() && !keywords.isEmpty();
+    }
+    static ZoneKeywordGrant parse(const ScriptAbility &ability);
+};
+
 /// The selector a Continuous static's `Affected$` / `AffectedDefined$` (Self, Enchanted, Equipped) names; empty
 /// with a reason appended to @p unsupported when the form is not readable.
 QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported);
