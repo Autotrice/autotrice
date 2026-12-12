@@ -127,6 +127,10 @@ struct CardFacts
     /// the current turn, and the zone it came from (`table`, `grave`, `hand`, `deck`, `rfg`, `stack`, `command`; empty
     /// when it did not move this turn). enteredKnown is false where the server's per-card record is not read.
     bool enteredKnown = false;
+    /// ATTACKED-THIS-TURN: `attackedThisTurn`: the card was declared as an attacker this turn (read from
+    /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
+    bool attackedKnown = false;
+    bool attackedThisTurn = false;
     bool enteredThisTurn = false;
     QString enteredFromZone;
     /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written

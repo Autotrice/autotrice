@@ -9,6 +9,59 @@ namespace rules
 namespace statics
 {
 
+/// TAP-POWER-VALUE: `Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle[,Activated.Saddle+Mount] | ValidCard$
+/// Card.Self | Value$ <integer>|Toughness`. A creature pays Crew and/or Saddle as though its power were Value greater,
+/// or as though its toughness were its power. The one reader both the support check (here) and the server's crew
+/// payment use (server_abilities.cpp declares it); @p kinds gets bit 1 for Crew and bit 2 for Saddle. Returns false,
+/// with @p reasons filled, for any form that is not read (Station, `Value$ X`, another ValidCard, ...).
+bool readTapPowerValue(const ScriptAbility &ability, int &kinds, bool &toughness, int &bonus, QStringList &reasons)
+{
+    kinds = 0;
+    toughness = false;
+    bonus = 0;
+    const size_t before = size_t(reasons.size());
+    for (const auto &[key, value] : ability.params) {
+        if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key) ||
+            key == QLatin1String("ValidSA") || key == QLatin1String("ValidCard") || key == QLatin1String("Value")) {
+            continue;
+        }
+        if (key == QLatin1String("EffectZone")) {
+            if (value.trimmed() != QLatin1String("Battlefield")) {
+                reasons.append(QStringLiteral("static:TapPowerValue:zone:") + value.trimmed());
+            }
+        } else {
+            reasons.append(QStringLiteral("static:TapPowerValue:param:") + key);
+        }
+    }
+    for (const QString &part : ability.param(QStringLiteral("ValidSA")).split(QLatin1Char(','))) {
+        const QString sa = part.trimmed();
+        if (sa == QLatin1String("Activated.Crew+Vehicle")) {
+            kinds |= 1;
+        } else if (sa == QLatin1String("Activated.Saddle+Mount")) {
+            kinds |= 2;
+        } else {
+            reasons.append(QStringLiteral("static:TapPowerValue:ValidSA$ ") + sa);
+        }
+    }
+    if (kinds == 0 && size_t(reasons.size()) == before) {
+        reasons.append(QStringLiteral("static:TapPowerValue:ValidSA"));
+    }
+    if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        reasons.append(QStringLiteral("static:TapPowerValue:ValidCard$ ") + ability.param(QStringLiteral("ValidCard")));
+    }
+    const QString value = ability.param(QStringLiteral("Value")).trimmed();
+    bool numeric = false;
+    const int amount = value.toInt(&numeric);
+    if (value == QLatin1String("Toughness")) {
+        toughness = true;
+    } else if (numeric && amount >= 0 && amount <= 1000) {
+        bonus = amount;
+    } else {
+        reasons.append(QStringLiteral("static:TapPowerValue:Value$ ") + value);
+    }
+    return size_t(reasons.size()) == before;
+}
+
 /// CombatRestriction (CR-S2, COMBAT-RESTRICT-2).
 bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
@@ -17,6 +70,13 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         for (const QString &reason : AttackRestrict::parse(ability).reasons) {
             reasons.append(QStringLiteral("static:AttackRestrict:") + reason);
         }
+        return true;
+    }
+    if (ability.api == QLatin1String("TapPowerValue")) {
+        int kinds = 0;
+        int bonus = 0;
+        bool toughness = false;
+        readTapPowerValue(ability, kinds, toughness, bonus, reasons);
         return true;
     }
     if (ability.api == QLatin1String("IgnoreLandWalk")) {

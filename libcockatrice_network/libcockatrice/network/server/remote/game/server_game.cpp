@@ -1349,6 +1349,16 @@ void Server_Game::noteSacrificed(int playerId, int ownerId, const rules::CardFac
 
 void Server_Game::noteCardEntered(const QObject *card, const QString &from)
 {
+    // ATEOT-LEFT: a permanent that left the battlefield is a new object when it comes back (the card keeps its id and
+    // pointer within one player's zones), so the end-step duties made for it are dropped here, where every move to
+    // another zone is noted. A move between two battlefields (a change of controller) is not noted, so its duty stays.
+    if (from == ZoneNames::TABLE) {
+        for (int i = endStepDuties.size() - 1; i >= 0; --i) {
+            if (endStepDuties[i].card == card) {
+                endStepDuties.removeAt(i);
+            }
+        }
+    }
     if (automateCardEffects) {
         editTurnHistory().entered.insert(reinterpret_cast<quintptr>(card), from);
     }
