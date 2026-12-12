@@ -15,6 +15,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_half_pt_test
   animate_remembered_test
   animate_test
+  animate_parent_target_test
   animate_triggers_test
   animate_abilities_test
   animate_ateot_test

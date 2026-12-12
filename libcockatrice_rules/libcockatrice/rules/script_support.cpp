@@ -1168,6 +1168,7 @@ struct ChainFlow
 {
     QString hand;
     QString board;
+    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -1575,11 +1576,19 @@ void checkChain(const CardFace &face,
             }
         }
     }
+    if (ability.api == QLatin1String("Animate") &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget") &&
+        (!flow.parentTargets || targeted != 1 || ability.has(QStringLiteral("ValidTgts")))) {
+        // ParentTarget is the parent link's own target: only a lone targeting link right before this one is certain to
+        // be the permanent the animate resolves as its target.
+        reasons.append(QStringLiteral("defined:Animate.ParentTarget"));
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
 
     const QString sub = ability.param(QStringLiteral("SubAbility"));
+    flow.parentTargets = ability.has(QStringLiteral("ValidTgts"));
     if (sub.isEmpty()) {
         return;
     }
