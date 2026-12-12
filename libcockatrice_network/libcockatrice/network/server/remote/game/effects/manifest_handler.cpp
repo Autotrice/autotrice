@@ -204,7 +204,22 @@ public:
         if (ctx.targeted || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        Server_CardZone *deck = ctx.caster->getZones().value(ZoneNames::DECK);
+        // MANIFEST-PLAYER: `DefinedPlayer$ TargetedController` is whoever controlled the parent link's single target
+        // (read at plan time, before an exile or the like moves it); the default is the caster.
+        Server_Player *player = ctx.caster;
+        const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        if (who == QLatin1String("TargetedController")) {
+            if (ctx.parentTargets.size() != 1 || !ctx.parentTargetController) {
+                return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
+            }
+            player = ctx.parentTargetController;
+            if (player->getConceded()) {
+                return {};
+            }
+        } else if (!who.isEmpty() && who != QLatin1String("You")) {
+            return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
+        }
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         if (!deck) {
             return QStringLiteral("no library to manifest from");
         }
@@ -227,7 +242,7 @@ public:
         if (dread && looked.size() == 2) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = player->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
             prompt.text =
@@ -236,7 +251,7 @@ public:
                 PromptOption o;
                 o.key = QString::number(top[i]->getId());
                 o.label = top[i]->getName();
-                o.playerId = ctx.caster->getPlayerId();
+                o.playerId = player->getPlayerId();
                 o.zoneName = ZoneNames::DECK;
                 o.cardId = i; // the hidden library is addressed by position
                 prompt.options.append(o);
@@ -256,7 +271,7 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ManifestEffect>(ctx.caster, looked, manifested, graveyard));
+        out.effects.append(std::make_shared<ManifestEffect>(player, looked, manifested, graveyard));
         return {};
     }
 
