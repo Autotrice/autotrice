@@ -100,11 +100,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
                                           "SetPower",     "SetToughness",    "Station",    "CanBlockAmount",
                                           "CanBlockAny",  "AddAbility",      "AddTrigger", "AddSVar"};
     for (const auto &param : ability.params) {
-        // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
-        const bool stationGrant =
-            param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
+        // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge.
+        const bool staticGrant = param.first == QLatin1String("AddStaticAbility");
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !stationGrant) {
+            !StaticCondition::isGateKey(param.first) && !staticGrant) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }

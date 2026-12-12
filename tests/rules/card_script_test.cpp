@@ -290,7 +290,7 @@ TEST(ScriptSupport, ReplacementOrNonAdditiveStaticVetoesTheWholeFace)
 {
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1"));
-    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddStaticAbility$ Foo"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo"));
     face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.vetoed);
@@ -340,7 +340,7 @@ TEST(ScriptSupport, ScopedVetoesClassifyStaticsAndReplacementsConservatively)
         EXPECT_FALSE(s.abilities[0].supported);
     }
     // Unsupported AddType$ / SetPower$ / unknown static mode vetoes both ETB and abilities.
-    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddStaticAbility$ Foo",
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo",
                              "Mode$ Continuous | Affected$ Land | AddType$ Island | Condition$ Custom",
                              "Mode$ Frobnicate | Affected$ Creature"}) {
         CardFace face;
@@ -1326,13 +1326,13 @@ TEST(PtStaticParse, AdditiveAnthem)
 
 TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
 {
-    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | AddStaticAbility$ Foo",
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | Bogus$ Foo",
                              "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ TestNeverSupported",
                              "Mode$ Continuous | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddStaticAbility$ Foo"}) {
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Bogus$ Foo"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
     }
 }
@@ -1731,7 +1731,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     // not characteristic-defining: setting P/T is layer 7b (SET-PT-STATION); beside a color change it is also supported
     EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1").isEmpty());
     EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetColor$ Blue").isEmpty());
-    EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddStaticAbility$ Foo")
+    EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo")
                     .contains("static-param:Continuous.SetPower"));
 }
 
@@ -1751,7 +1751,7 @@ TEST(ScriptSupport, ContinuousStaticReasons)
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | AddPower$ 1"));
-    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddStaticAbility$ Foo"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.vetoReasons.contains("valid:Paired"));
     EXPECT_TRUE(s.vetoReasons.contains("zone:Continuous.AffectedZone.Hand"));

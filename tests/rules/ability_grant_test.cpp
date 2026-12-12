@@ -164,7 +164,9 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
     EXPECT_TRUE(checkStaticLine(t, t.statics.value(0)).isEmpty());
     const CardFace s = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
                             "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n");
-    EXPECT_EQ(checkStaticLine(s, s.statics.value(0)), QStringList({"static-param:Continuous.AddStaticAbility"}));
+    // GRANT-STATIC: a keyword or P/T static granted to other permanents runs (the server reads it as theirs).
+    EXPECT_TRUE(grantOf(s).otherStatics);
+    EXPECT_TRUE(checkStaticLine(s, s.statics.value(0)).isEmpty());
 }
 
 TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)

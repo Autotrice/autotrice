@@ -95,6 +95,7 @@ void recomputePtStatics(Server_Game *game,
         const rules::CardFace *face;
         QList<rules::ScriptAbility> statics;
         const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
+        bool uncertain = false; ///< GRANT-STATIC: the grantor's gate or selector can't be decided
     };
     QList<Holder> holders;
     for (Server_Player *player : players) {
@@ -107,6 +108,21 @@ void recomputePtStatics(Server_Game *game,
                 (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
                 holders.append({player, card, face, liveStaticsOf(card, *face)});
+            }
+        }
+    }
+    // GRANT-STATIC: a static another permanent grants is the receiver's own (its "Self" and "You" are the receiver's);
+    // the grantor's face holds the SVars the line names.
+    if (const StaticGrants grants(game, library); !grants.empty()) {
+        for (Server_Player *player : players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (!table) {
+                continue;
+            }
+            for (const Server_Card *card : table->getCards()) {
+                for (const GrantedStatic &entry : grants.of(card)) {
+                    holders.append({player, card, entry.face, {entry.ability}, nullptr, entry.uncertain});
+                }
             }
         }
     }
@@ -125,6 +141,7 @@ void recomputePtStatics(Server_Game *game,
             std::optional<rules::BoardView> board;
             for (const rules::ScriptAbility &ability : holder.statics) {
                 Resolved resolved{rules::PtStatic::parse(ability, face->svars)};
+                resolved.known = !holder.uncertain;
                 if (resolved.ptStatic.kind == rules::PtStatic::None ||
                     resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
                     continue;

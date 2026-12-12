@@ -130,9 +130,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     }
     const QSet<QString> &allowed = result.defining ? definingKeys : sets ? setKeys : additiveKeys;
     for (const auto &[key, value] : ability.params) {
-        // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
-        const bool stationGrant =
-            key == QLatin1String("AddStaticAbility") && !result.defining && ability.has(QStringLiteral("Station"));
+        // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge (never on a defining static).
+        const bool stationGrant = key == QLatin1String("AddStaticAbility") && !result.defining;
         // CDA-CONDITION: a defining static may also carry a `Condition$` gate, read the same as an additive one.
         const bool gate = StaticCondition::isGateKey(key);
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant) {
