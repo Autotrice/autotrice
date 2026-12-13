@@ -3250,7 +3250,7 @@ bool drawLineMayApply(const rules::ScriptAbility &line, const Server_Player *con
     if (line.api != QLatin1String("Draw") && line.api != QLatin1String("DrawCards")) {
         return false;
     }
-    if (line.param(QStringLiteral("Number")) == QLatin1String("GE2")) {
+    if (line.param(QStringLiteral("Number")).trimmed() == QLatin1String("GE2")) {
         return false; // "draw two or more cards": this is one draw
     }
     if (line.has(QStringLiteral("ValidCause"))) {
@@ -3260,7 +3260,7 @@ bool drawLineMayApply(const rules::ScriptAbility &line, const Server_Player *con
         !line.param(QStringLiteral("ActivePhases")).contains(QLatin1String("End"), Qt::CaseInsensitive)) {
         return false;
     }
-    const QString validPlayer = line.param(QStringLiteral("ValidPlayer"));
+    const QString validPlayer = line.param(QStringLiteral("ValidPlayer")).trimmed();
     const bool holderIsMonarch = controller == monarch;
     if (validPlayer == QLatin1String("You") && !holderIsMonarch) {
         return false;
