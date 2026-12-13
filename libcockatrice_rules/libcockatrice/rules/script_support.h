@@ -144,6 +144,10 @@ inline constexpr const char *kPlayerProtectionKeyword = "Protection from everyth
 /// for the duration (damage to the player is prevented). Any other player-subject pump stays manual.
 bool isPlayerProtectionPump(const ScriptAbility &ability);
 
+/// PLAYER-HEXPROOF-2: true for `Pump | Defined$ You (or Player) | KW$ Hexproof (and/or Shroud)`: the player(s) gain
+/// that keyword for the duration. A separate helper, so protection (which also stops damage) is not widened.
+bool isPlayerKeywordPump(const ScriptAbility &ability);
+
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);
 
