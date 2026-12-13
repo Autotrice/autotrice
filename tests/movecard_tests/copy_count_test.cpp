@@ -346,10 +346,9 @@ TEST_F(CopyCountTest, SupportCheck)
     }
     // Through another SVar the trigger value is still seen.
     EXPECT_TRUE(reasons(targeted, {{"X", "SVar$Y/Plus.1"}, {"Y", "TriggerCount$DamageAmount"}}).contains(tag));
-    // The server doesn't copy a targeted token.
+    // A targeted token is copied too, and so is a computed number of them.
     const QMap<QString, QString> paid{{"X", "Count$xPaid"}};
-    EXPECT_EQ(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl | NumCopies$ X", paid),
-              QStringList("source:CopyPermanent.token"));
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl | NumCopies$ X", paid).isEmpty());
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature.!token+YouCtrl | NumCopies$ X", paid).isEmpty());
     // A value of the target needs a target.
     EXPECT_TRUE(

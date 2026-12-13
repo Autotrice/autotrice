@@ -220,7 +220,10 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         }
         return true;
     }
-    if (allowSelf && pick.kind == AltCostPick::Sacrifice && selector == QLatin1String("CARDNAME")) {
+    // `Sac<1/CARDNAME>` and, for an ability activated from the hand, `Discard<1/CARDNAME>` ("Discard this card": the
+    // channel cards, Gideon's Memorial): the source pays for itself.
+    if (allowSelf && (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard) &&
+        selector == QLatin1String("CARDNAME")) {
         pick.self = true;
         return true;
     }
