@@ -217,7 +217,6 @@ private:
     QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
-    void clearEffectStaticsAtTurnEnd();
     /// D2 DURATION-EFFECTS: what the turn-ended hooks need to know about the change in progress. They run after
     /// activePlayer already holds the incoming player, so setActivePlayer captures the outgoing player and the number
     /// of the turn that is ending before it changes either.
@@ -233,11 +232,6 @@ private:
     SbaState sbaState; ///< what the advisory state-based actions remember between commands (server_sba.h)
     Server_TurnHooks turnHooks;
     void registerTurnHooks();
-    void clearEotBuffsAtTurnEnd();
-    void clearUntilNextTurnAtTurnStart();
-    /// ALT-S2: exiles every permanent that came back with Unearth (the beginning of the end step, or the turn's end
-    /// when the end step was skipped). Automation off: nothing.
-    void exileUnearthed();
     /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
     void runDuties(DutyMoment moment);
     static constexpr int MAX_RESOLVE_HISTORY = 10;
@@ -252,6 +246,9 @@ private:
     bool endStepHandled = false;
     void runEndStepHooks();
     QList<EndStepDuty> endStepDuties; ///< TOKEN-ATEOT: see EndStepDuty
+    /// Unearth duties whose permanent left the battlefield: runDuties takes one up again if an undo put that very
+    /// object back (same zone-change count), and drops it when the card is gone.
+    QList<EndStepDuty> departedUnearths;
     /// Bit n set once phase n's triggers were offered this turn, so going back to a phase doesn't offer it again.
     /// Reset in setActivePlayer, like endStepHandled. Which permanents trigger is read from the board each time.
     int offeredPhasesThisTurn = 0;
@@ -911,6 +908,8 @@ public:
     {
         return endStepDuties;
     }
+    /// EndStepDuty::source of the exile that comes with Unearth (CR 702.84a), and the reason of its notice.
+    static constexpr char UNEARTH_DUTY[] = "unearth";
     void addEndStepDuty(EndStepDuty duty);
     void removeEndStepDuty(int playerId, int cardId);
     /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).
@@ -1023,6 +1022,12 @@ public:
     {
         return turnNumber;
     }
+    /// D5 DURATION-SWEEP: ends every timed effect that is over at @p moment: until-end-of-turn buffs, effect statics
+    /// and delayed triggers, and (after a TurnStart sweep) control gained for a turn. Each group that ends is announced
+    /// in one notice and sent before the next ends, so @p ges comes back empty. TurnEnd and TurnStart are swept from
+    /// the turn hooks, in that order, and include the seats of departed players the change passed over
+    /// (turnEndMoments / turnStartMoments). EndOfCombat: see serverrules::expireEndOfCombatEffects.
+    void sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges);
     /// The moments at which the turn that just ended ended, in order: the outgoing player's turn, then the turn of
     /// every departed seat passed over (CR 800.4m: it would have begun and is over at once). Valid inside turn hooks.
     QList<serverrules::DurationMoment> turnEndMoments() const

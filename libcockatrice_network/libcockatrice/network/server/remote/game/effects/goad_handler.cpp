@@ -1,10 +1,10 @@
 // Goad: the resolve side. The support side is libcockatrice/rules/effects/goad.cpp.
 //
 // A goaded creature attacks each combat if able and attacks a player other than the goader if able (CR 701.15). The
-// goad is an EndOfTurnBuff (goadedBy) on the permanent, kept until the goader's next turn begins (Duration::untilTurnOf,
-// ended by Server_Game::clearUntilNextTurnAtTurnStart) and dropped when the permanent leaves the battlefield. Combat
-// declarations are advisory: combatRestrictionIssues (server_combat_restrictions.cpp) reports a goaded creature that
-// doesn't attack, or that attacks the goader while another opponent could be attacked. Undo removes the buff.
+// goad is an EndOfTurnBuff (goadedBy) on the permanent, kept until the goader's next turn begins
+// (Duration::untilTurnOf, ended by Server_Game::sweepDurations) and dropped when the permanent leaves the battlefield.
+// Combat declarations are advisory: combatRestrictionIssues (server_combat_restrictions.cpp) reports a goaded creature
+// that doesn't attack, or that attacks the goader while another opponent could be attacked. Undo removes the buff.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"

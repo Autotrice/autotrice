@@ -441,6 +441,13 @@ static bool builtInGuardable(const ScriptAbility &ability, const QMap<QString, Q
         return false;
     }
     for (const auto &pair : ability.params) {
+        // A condition on the spell's target (Targeted, TargetedController, ParentTarget, ThisTargetedCard ...) reads a
+        // card an earlier link may have moved. The guard would read it in its new zone (a destroyed tapped creature is
+        // untapped in the graveyard) instead of as it was when it left (CR 608.2h), so it stays manual.
+        if (pair.first.startsWith(QLatin1String("ConditionDefined")) &&
+            pair.second.contains(QLatin1String("Target"), Qt::CaseInsensitive)) {
+            return false;
+        }
         const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars.value(pair.second.trimmed());
         if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {

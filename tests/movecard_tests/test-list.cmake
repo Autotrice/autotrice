@@ -188,6 +188,7 @@ set(MOVECARD_STANDARD_TESTS
   duration_host_leaves_test
   duration_duties_test
   duration_order_test
+  duration_sweep_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test
@@ -462,6 +463,7 @@ set(MOVECARD_STANDARD_TESTS
   descend_spent_gate_resolve_test
   turn_hooks_test
   undo_fidelity_test
+  unearth_timing_test
   unless_nonmana_test
   unless_pays_test
   unpreventable_effects_test
