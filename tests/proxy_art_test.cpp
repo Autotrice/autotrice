@@ -65,7 +65,7 @@ TEST(ProxyArt, RefusesTheWrongSize)
 TEST(ProxyArt, RefusesWhatIsNotAPngOrJpeg)
 {
     EXPECT_EQ(prepare(QByteArray("hello, this is not an image")).rejection, Rejection::NotAnImage);
-    EXPECT_EQ(prepare(encode(card(), "BMP")).rejection, Rejection::NotAnImage);
+    EXPECT_EQ(prepare(encode(card(Qt::red, 64, 64), "BMP")).rejection, Rejection::NotAnImage);
     EXPECT_EQ(prepare(QByteArray()).rejection, Rejection::NotAnImage);
     // PNG magic bytes in front of garbage.
     EXPECT_EQ(prepare(QByteArray("\x89PNG\r\n\x1a\n", 8) + QByteArray(4096, 'x')).rejection, Rejection::NotAnImage);
