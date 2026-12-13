@@ -334,8 +334,8 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     const bool targeted = chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer");
     const bool same = chooser == owner || (you && owner.isEmpty() && !targetsPlayersOnly(ability));
     // W21-9 ZONE-CHOOSER: a chooser who is exactly one player the link already knows: one of the trigger's players, or
-    // the player the source is attached to. `DefendingPlayer` is Forge's spelling of the attacked player, read only next
-    // to the same player as DefinedPlayer$. "An opponent" and a chosen or remembered player stay manual.
+    // the player the source is attached to. `DefendingPlayer` is Forge's spelling of the attacked player, read only
+    // next to the same player as DefinedPlayer$. "An opponent" and a chosen or remembered player stay manual.
     const bool named = PlayerSpec::parse(chooser).usesTriggered() || attachedPlayerForm(chooser) ||
                        (chooser == QLatin1String("DefendingPlayer") &&
                         PlayerSpec::parse(owner).kind == PlayerSpec::Kind::TriggeredDefendingPlayer);
