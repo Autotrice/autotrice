@@ -11,9 +11,13 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
+#include "defined_choosers.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -97,7 +101,14 @@ public:
 
         // The creatures that must block: the target, or the cards Defined$ names.
         QList<EffectTarget> blockers;
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (link.has(QStringLiteral("Choices"))) {
+            if (const QString reason = planChoice(link, ctx, attackers, blockers); !reason.isEmpty()) {
+                return reason;
+            }
+            if (blockers.isEmpty()) {
+                return {}; // nothing to choose from, or the answer is still to come
+            }
+        } else if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard) {
                 if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
                     return {}; // "up to one target creature" with none chosen
@@ -136,6 +147,91 @@ public:
                 out.effects.append(std::make_shared<GrantEffect>(ctx.game, buff));
             }
         }
+        return {};
+    }
+
+    /// W24-10 MUSTBLOCK-CHOICES: `Choices$ <selector> | Chooser$ TriggeredDefendingPlayer`: the defending player picks
+    /// one of the permanents the selector lists (`DefenderCtrl` means that player's own), who must block. One
+    /// candidate is taken without asking, none does nothing. With a question open @p blockers stays empty.
+    QString planChoice(const rules::ScriptAbility &link,
+                       const EffectPlanContext &ctx,
+                       const QList<EffectTarget> &attackers,
+                       QList<EffectTarget> &blockers) const
+    {
+        const QString valid = link.param(QStringLiteral("Choices")).trimmed();
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        Server_Player *chooser = nullptr;
+        const QString chooserText = link.param(QStringLiteral("Chooser")).trimmed();
+        if (!ctx.library || !selector.isSupported() ||
+            (chooserText != QLatin1String("TriggeredDefendingPlayer") &&
+             chooserText != QLatin1String("DefendingPlayer"))) {
+            return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
+        }
+        if (const QString reason = effecthandlers::chooserFor(link, ctx, ctx.caster, chooser); !reason.isEmpty()) {
+            return reason;
+        }
+        if (chooser->getConceded()) {
+            return {};
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = chooser->getPlayerId();
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a creature that must block %1")
+                          .arg(attackers.size() == 1 && attackers.first().card ? nameOf(attackers.first().card)
+                                                                               : QStringLiteral("the attacker"));
+        QMap<QString, EffectTarget> byKey;
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(
+                    *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                facts.defenderKnown = true; // the chooser is the defending player of this attack
+                facts.defenderCtrl = p == chooser;
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 is %2; choose it by hand").arg(nameOf(card), valid);
+                }
+                if (m != rules::Match::Yes) {
+                    continue;
+                }
+                bool isAttacker = false;
+                for (const EffectTarget &attacker : attackers) {
+                    isAttacker = isAttacker || attacker.card == card;
+                }
+                if (isAttacker) {
+                    continue;
+                }
+                PromptOption o;
+                o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(card->getId());
+                o.label = nameOf(card);
+                o.playerId = p->getPlayerId();
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = card->getId();
+                prompt.options.append(o);
+                byKey.insert(o.key, {nullptr, card, p});
+            }
+        }
+        if (prompt.options.isEmpty()) {
+            return {};
+        }
+        QString chosenKey = prompt.options.first().key;
+        if (prompt.options.size() > 1) {
+            QStringList keys;
+            if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                return {}; // asked: the resolver reports the question
+            }
+            chosenKey = keys.first();
+        }
+        if (!byKey.contains(chosenKey)) {
+            return QStringLiteral("the chosen creature is no longer there; choose it by hand");
+        }
+        blockers.append(byKey.value(chosenKey));
         return {};
     }
 
