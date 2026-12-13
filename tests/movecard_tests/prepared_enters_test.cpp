@@ -427,7 +427,7 @@ TEST_F(PreparedEntersTest, PutOntoTheBattlefieldEntersPreparedForItsOwnerOnly)
     EXPECT_TRUE(reportedPrepared(fox)) << "clients are told with ServerInfo_Card.prepared";
     bool found = false;
     noticeAbout(ges, "by hand", found);
-    EXPECT_TRUE(found) << "the copy is cast by hand, and the log says so";
+    EXPECT_FALSE(found) << "the copy is cast by the server now (PREPARED-3): no by-hand notice";
     GameEventStorage others;
     Server_Card *theirs = enter(players[2], "Test Plain", others);
     ASSERT_NE(theirs, nullptr);
