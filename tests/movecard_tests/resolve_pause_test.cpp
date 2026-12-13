@@ -100,6 +100,14 @@ const char *kScripts[][2] = {
      "Destination$ Hand | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBPick\nSVar:DBPick:DB$ Discard | Defined$ "
      "TargetedOwner | NumCards$ 1 | Mode$ TgtChoose\n"},
+    {"barrow",
+     "Name:Test Barrow\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Creature | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"kiln",
+     "Name:Test Kiln\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Artifact | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"witness",
      "Name:Test Witness\nManaCost:1 W\nTypes:Enchantment\nT:Mode$ ChangesZone | Origin$ Any | Destination$ "
      "Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain | "
@@ -113,8 +121,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Recoil", "Test Levy", "Test Study", "Test Witness", "Test Rock", "Test Leaf", "Test Bear"}) {
+    for (const char *name : {"Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
+                             "Test Rock", "Test Leaf", "Test Bear"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -239,11 +247,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *card : to->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -553,6 +566,63 @@ TEST_F(ResolvePauseTest, TriggersWaitForTheLastPart)
     EXPECT_EQ(offerOn(players[0]), nullptr) << "undo withdraws the trigger with the spell";
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
     EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+}
+
+/// The caster may not start another resolve in the middle of this one, and undo must not reach back past it.
+TEST_F(ResolvePauseTest, NothingResolvesOrIsUndoneWhilePaused)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Levy", ZoneNames::STACK); // an earlier resolve undo could reach
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr) << "its only creature was the token";
+    ASSERT_TRUE(game->hasResolveHistory());
+    Server_Card *other = put(players[0], "Test Levy", ZoneNames::STACK);
+    recoilTheLeaf(ges);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    const int promptId = pending->promptId;
+    EXPECT_EQ(resolve(players[0], other, ges), Response::RespContextError);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->promptId, promptId);
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Levy"}) << "the earlier spell is untouched";
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+}
+
+/// The late sacrifice is redirected as an immediate one is.
+TEST_F(ResolvePauseTest, SacrificeFollowsAGraveyardReplacement)
+{
+    startGame();
+    put(players[0], "Test Barrow", ZoneNames::TABLE);
+    const int bearId = put(players[0], "Test Bear", ZoneNames::TABLE)->getId();
+    Server_Card *spell = put(players[0], "Test Levy", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(answer(players[0], bearId, ges), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::EXILE), QStringList{"Test Bear"});
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Levy"});
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(names(players[0], ZoneNames::EXILE).isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Barrow", "Test Bear"}));
+}
+
+/// A redirected discard is left to the players, late or not: no card is put into the wrong zone.
+TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
+{
+    startGame();
+    put(players[2], "Test Kiln", ZoneNames::TABLE);
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int rockId = named(players[1], ZoneNames::HAND, "Test Rock")->getId();
+    GameEventStorage late;
+    EXPECT_EQ(answer(players[1], rockId, late), Response::RespContextError);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+    EXPECT_TRUE(names(players[1], ZoneNames::GRAVE).isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
+    EXPECT_EQ(partialNotices(late), 1);
 }
 
 } // namespace
