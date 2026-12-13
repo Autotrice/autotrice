@@ -136,6 +136,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_removed_test
   counter_targeting_test
   crew_test
+  crime_trigger_test
   cumulative_upkeep_test
   cycle_offer_test
   cycling_test
@@ -217,6 +218,7 @@ set(MOVECARD_STANDARD_TESTS
   foretell_test
   forget_played_test
   freeform_position_test
+  fully_unlock_test
   deck_foil_test
   gain_control_test
   gap_guard_test
@@ -433,6 +435,7 @@ set(MOVECARD_STANDARD_TESTS
   descend_spent_gate_resolve_test
   turn_hooks_test
   undo_fidelity_test
+  unless_nonmana_test
   unless_pays_test
   unprompted_after_test
   venture_test
