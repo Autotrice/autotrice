@@ -478,7 +478,9 @@ public:
                 card->setPtOverride(true);
             }
         } else {
-            moveCards(ges, owner, grave, {card}, to, x, enterFace);
+            // Whoever receives the card moves it: only a card a player moves onto their own battlefield is noted as
+            // entered, which its enters triggers and replacements need.
+            moveCards(ges, enterer, grave, {card}, to, x, enterFace);
         }
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
@@ -810,7 +812,8 @@ public:
         const QString name = card->getName();
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
-        moveCards(ges, owner, from, {card}, to, x, enterFace); // enterFace: a card returned transformed shows its back
+        // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
+        moveCards(ges, enterer, from, {card}, to, x, enterFace); // enterFace: a card returned transformed shows its back
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
             // of its own: moving the card back off the battlefield clears them.
