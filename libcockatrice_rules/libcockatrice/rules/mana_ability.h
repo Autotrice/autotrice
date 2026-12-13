@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "cost.h"
 #include "count_expr.h"
+#include "restricted_mana.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -33,6 +34,9 @@ struct ManaAbility
     /// time.
     bool chosenColor = false;
     bool restricted = false; ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
+    /// The parsed `RestrictValid$` (F4-S2): the auto-payer uses the source only for what it allows; an unreadable one
+    /// answers Unknown, so the source is never auto-paid. Meaningful when @c restricted.
+    ManaRestriction restriction;
     int lifeCost = 0;        ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0;      ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
     /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names,
