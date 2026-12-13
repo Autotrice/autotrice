@@ -343,6 +343,7 @@ set(MOVECARD_STANDARD_TESTS
   staples1_test
   state_trigger_test
   station_test
+  static_trigger_noop_test
   storage_mana_test
   storm_test
   suspend_prereq_test
