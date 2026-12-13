@@ -269,6 +269,7 @@ set(MOVECARD_STANDARD_TESTS
   play_replace_graveyard_test
   play_permission_test
   play_targeted_veto_test
+  play_until_next_end_step_test
   play_valid_exiled_test
   player_forms_server_test
   player_order_test

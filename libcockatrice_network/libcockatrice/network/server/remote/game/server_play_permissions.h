@@ -40,6 +40,7 @@ enum class PlayDuration
     UntilYourNextTurn = 2,      ///< ends when the permitted player's next turn begins
     WhileSource = 3,            ///< lasts while the source card stays where it was
     UntilEndOfYourNextTurn = 4, ///< ends when the permitted player's next turn ends (IMPULSE)
+    UntilYourNextEndStep = 5,   ///< ends as the permitted player's next end step begins (PlayPermission::lapseEpoch)
 };
 
 /// One permission, derived or stored.
@@ -58,6 +59,7 @@ struct PlayPermission
     int limitGroup = 0;           ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
     QPointer<QObject> card;       ///< the granted Server_Card, set with limitGroup to see where it went
     bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
+    int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
@@ -151,6 +153,11 @@ int maxLandPlays(Server_Game *game, int playerId);
 /// Everything @p playerId may play from another zone right now: statics read from the board plus stored grants that
 /// are still valid (card still in its zone, source still in place, duration not over). Expired grants are dropped.
 QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId);
+
+/// UntilYourNextEndStep: the turn (Server_Game::getTurnHistoryEpoch) whose end step ends a permission @p playerId is
+/// given now. The current turn when it is theirs and its end step has not begun; else the turn of their next
+/// turn as the seat order, queued extra turns and skipped turns predict it (pruneExpired corrects a wrong guess).
+int endStepEpochFor(Server_Game *game, int playerId);
 
 /// MAYPLAY-FREE: true when @p spell, now on the stack after being cast from its @ref Server_Card::getCastFromZone,
 /// was playable by @p casterId through a permanent static with `MayPlayWithoutManaCost$ True` (the card is read as
