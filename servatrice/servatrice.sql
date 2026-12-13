@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS `cockatrice_schema_version` (
   PRIMARY KEY  (`version`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
 
-INSERT INTO cockatrice_schema_version VALUES(42);
+INSERT INTO cockatrice_schema_version VALUES(43);
 
 -- users and user data tables
 CREATE TABLE IF NOT EXISTS `cockatrice_users` (
@@ -423,6 +423,15 @@ CREATE TABLE IF NOT EXISTS `cockatrice_admin_log` (
   PRIMARY KEY  (`id`),
   KEY `target_name` (`target_name`),
   KEY `created_at` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cockatrice_proxy_art` (
+  `id` varchar(40) NOT NULL,
+  `owner_id` int(7) unsigned zerofill NOT NULL,
+  `card_name` varchar(200) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY  (`id`, `owner_id`),
+  KEY `owner_id` (`owner_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `cockatrice_audit` (
