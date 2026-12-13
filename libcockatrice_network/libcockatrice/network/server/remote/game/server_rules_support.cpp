@@ -1,7 +1,5 @@
 #include "server_rules_support.h"
 
-#include <libcockatrice/rules/animate_spec.h>
-
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
@@ -13,6 +11,7 @@
 #include <QHash>
 #include <QSet>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -661,10 +660,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
         // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
-        if (const Server_CardZone *zone = card->getZone(); !card->getFaceDown() && !grantingTypes &&
-                                                           !keywordWalkActive() && zone && zone->getPlayer() &&
-                                                           zone->getName() == ZoneNames::TABLE &&
-                                                           zone->getPlayer()->getGame()) {
+        if (const Server_CardZone *zone = card->getZone();
+            !card->getFaceDown() && !grantingTypes && !keywordWalkActive() && zone && zone->getPlayer() &&
+            zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
             bool unknown = false;
             facts.keywords = combatKeywordsOf(library, card, &unknown);
             facts.keywordsIncomplete = unknown;

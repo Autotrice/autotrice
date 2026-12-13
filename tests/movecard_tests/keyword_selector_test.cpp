@@ -116,9 +116,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Eagle", "Test Anthem", "Test Anthem", "Test Favor",
-                             "Test Gale", "Test Loop A", "Test Loop B", "Test Warding", "Test Plummet",
-                             "Test Plummet", "Test Gust", "Test Watcher"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Eagle", "Test Anthem", "Test Anthem", "Test Favor", "Test Gale",
+          "Test Loop A", "Test Loop B", "Test Warding", "Test Plummet", "Test Plummet", "Test Gust", "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -464,9 +464,9 @@ TEST_F(KeywordSelectorTest, KeywordLoopIsUnknown)
     bool unknown = false;
     combatKeywordsOf(server.library, eagle, &unknown);
     EXPECT_TRUE(unknown);
-    EXPECT_EQ(match("Creature.withReach", eagle), rules::Match::Yes); // in the list it is, so Yes
+    EXPECT_EQ(match("Creature.withReach", eagle), rules::Match::Yes);         // in the list it is, so Yes
     EXPECT_EQ(match("Creature.withVigilance", eagle), rules::Match::Unknown); // each one's keyword feeds the other
-    EXPECT_EQ(match("Creature.withReach", bear), rules::Match::No);       // nothing starts the loop for it
+    EXPECT_EQ(match("Creature.withReach", bear), rules::Match::No);           // nothing starts the loop for it
 }
 
 TEST_F(KeywordSelectorTest, OtherZonesPrinted)

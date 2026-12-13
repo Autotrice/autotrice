@@ -1,16 +1,15 @@
 #include "server_keyword_statics.h"
 
 #include "server_card.h"
-#include "server_cardzone.h"
-#include "server_effect_statics.h"
-#include "server_granted_abilities.h"
-#include "server_combat.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_combat.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
-#include <optional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -19,6 +18,7 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
@@ -158,8 +158,9 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
         for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
             const Server_CardZone *zone = player->getZones().value(name);
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *face =
-                    (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
+                const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
+                                                  ? nullptr
+                                                  : serverrules::faceOf(library, source);
                 if (!face) {
                     continue;
                 }
