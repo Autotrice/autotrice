@@ -3240,6 +3240,92 @@ void Server_Game::clearAllCitysBlessing(GameEventStorage &ges)
     }
 }
 
+namespace
+{
+/// MONARCH-DRAW: whether the replacement line @p line, held by a card @p controller controls, could change a single
+/// draw made by the monarch in the end step. Only a line that provably cannot apply says no; anything the server does
+/// not read (Hellbent, CheckSVar, Optional, a chosen player) counts as "could apply" so the draw stays with the player.
+bool drawLineMayApply(const rules::ScriptAbility &line, const Server_Player *controller, const Server_Player *monarch)
+{
+    if (line.api != QLatin1String("Draw") && line.api != QLatin1String("DrawCards")) {
+        return false;
+    }
+    if (line.param(QStringLiteral("Number")).trimmed() == QLatin1String("GE2")) {
+        return false; // "draw two or more cards": this is one draw
+    }
+    if (line.has(QStringLiteral("ValidCause"))) {
+        return false; // a cause the end-step draw does not have (Cycling)
+    }
+    if (line.has(QStringLiteral("ActivePhases")) &&
+        !line.param(QStringLiteral("ActivePhases")).contains(QLatin1String("End"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    const QString validPlayer = line.param(QStringLiteral("ValidPlayer")).trimmed();
+    const bool holderIsMonarch = controller == monarch;
+    if (validPlayer == QLatin1String("You") && !holderIsMonarch) {
+        return false;
+    }
+    if ((validPlayer == QLatin1String("Opponent") || validPlayer == QLatin1String("Player.Opponent")) &&
+        holderIsMonarch) {
+        return false;
+    }
+    if (line.param(QStringLiteral("PresentZone")) == QLatin1String("Library") &&
+        line.param(QStringLiteral("PresentCompare")) == QLatin1String("EQ0") &&
+        line.param(QStringLiteral("IsPresent")) == QLatin1String("Card.YouOwn") && controller) {
+        const Server_CardZone *library = controller->getZones().value(ZoneNames::DECK);
+        if (library && !library->getCards().isEmpty()) {
+            return false; // "while your library has no cards in it"
+        }
+    }
+    return true;
+}
+
+/// MONARCH-DRAW: a card whose replacement could change the monarch's end-step draw, or nullptr. A face-up battlefield
+/// permanent or an effect with a Draw line that may apply (drawLineMayApply), or a card in the monarch's graveyard with
+/// Dredge N while the library holds N cards. Interim helper until draws go through the replacement layer.
+const Server_Card *
+monarchDrawReplacer(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *monarch)
+{
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (card->getFaceDown() || card->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, card);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                if (drawLineMayApply(line, controller, monarch)) {
+                    return card;
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &line : source.lines) {
+            if (drawLineMayApply(line, source.controller, monarch)) {
+                return source.card;
+            }
+        }
+    }
+    const Server_CardZone *deck = monarch->getZones().value(ZoneNames::DECK);
+    const Server_CardZone *graveyard = monarch->getZones().value(ZoneNames::GRAVE);
+    for (const Server_Card *card : graveyard ? graveyard->getCards() : QList<Server_Card *>()) {
+        const rules::CardFace *face = serverrules::faceOf(library, card);
+        for (const QString &keyword : face ? face->keywords : QStringList()) {
+            if (!keyword.startsWith(QLatin1String("Dredge:"))) {
+                continue;
+            }
+            bool ok = false;
+            const int n = keyword.mid(7).split(QLatin1Char(' ')).first().toInt(&ok);
+            if (!ok || (deck && deck->getCards().size() >= n)) {
+                return card; // unreadable counts as "could apply"
+            }
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
 void Server_Game::runEndStepHooks()
 {
     endStepHandled = true;
@@ -3255,6 +3341,24 @@ void Server_Game::runEndStepHooks()
         return;
     }
     GameEventStorage ges;
+    // MONARCH-DRAW (CR 121.6, 614.11, 726): a replacement that could apply leaves the draw to the player, and the
+    // empty-library announcement with it (a Laboratory Maniac style line would turn that draw into a win).
+    if (automateCardEffects) {
+        const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+        if (const Server_Card *replacer = library ? monarchDrawReplacer(this, *library, monarch) : nullptr) {
+            gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), replacer->getName(), {},
+                              QStringLiteral("Draw"), QStringLiteral("a replacement may change the end-step draw"),
+                              QStringLiteral("monarch"));
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            notice.set_card_name("Monarch draw");
+            notice.set_reason(
+                QStringLiteral("%1 may change this draw; draw by hand").arg(replacer->getName()).toStdString());
+            ges.enqueueGameEvent(notice, monarchId);
+            ges.sendToGame(this);
+            return;
+        }
+    }
     if (deck->getCards().isEmpty()) {
         // Rule 704.5b / 724.2: attempting the monarch's end-step draw from an empty library loses the game.
         // Announced rather than enforced, matching life/poison/commander-damage loss checks.

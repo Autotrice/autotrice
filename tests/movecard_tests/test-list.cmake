@@ -70,6 +70,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
+  host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
   changezone_leave_exile_test
@@ -140,6 +141,7 @@ set(MOVECARD_STANDARD_TESTS
   cycling_test
   damage_amount_test
   damage_amount_trigger_test
+  damage_amount_forms_test
   damage_counter_history_counts_test
   damage_plus_replacement_test
   damage_dealt_once_test
@@ -186,6 +188,7 @@ set(MOVECARD_STANDARD_TESTS
   disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
+  enter_counters_replacement_test
   enters_tapped_counters_test
   equip_effect_test
   etb_copy_test
@@ -193,6 +196,7 @@ set(MOVECARD_STANDARD_TESTS
   etb_counters_test
   event_triggers_test
   exchange_life_test
+  life_totals_replacement_test
   exhaust_test
   evoke_test
   filter_mana_test
@@ -235,6 +239,7 @@ set(MOVECARD_STANDARD_TESTS
   library_count_test
   library_look_test
   library_position_n_test
+  monarch_draw_test
   library_search_test
   life_end_test
   link_facts_resolve_test
@@ -350,6 +355,7 @@ set(MOVECARD_STANDARD_TESTS
   sacrificed_link_gate_test
   saddle_test
   saga_chapters_test
+  sba_lethal_damage_test
   sba_test
   scry_default_test
   search_each_test
@@ -372,6 +378,7 @@ set(MOVECARD_STANDARD_TESTS
   storm_test
   suspend_prereq_test
   suspend_test
+  taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
   tap_power_value_test

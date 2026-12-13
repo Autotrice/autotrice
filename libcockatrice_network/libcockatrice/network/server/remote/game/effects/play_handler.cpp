@@ -195,6 +195,7 @@ public:
                     exiledRecord.insert(QStringLiteral("sourceCard"),
                                         qulonglong(reinterpret_cast<quintptr>(entry.sourceCard)));
                     exiledRecord.insert(QStringLiteral("permanent"), entry.permanent);
+                    exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
                     break;
                 }
             }
@@ -680,6 +681,7 @@ public:
             entry.sourceCard = reinterpret_cast<const Server_Card *>(
                 quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
             entry.exiledWith = true;
+            entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
             entry.permanent = record.value(QStringLiteral("permanent")).toBool();
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             game->addEffectStatic(entry);
