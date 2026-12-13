@@ -40,11 +40,46 @@ QString stripDamagedBy(const QString &valid, bool &found)
     return props.isEmpty() ? valid.left(dot) : valid.left(dot + 1) + props.join(QLatin1Char('+'));
 }
 
+/// `Phase$` as Cockatrice phase numbers: a comma list of steps, each a name or an `A->B` range (first to last, in turn
+/// order). False when a name is unknown or a range runs backwards; @p out is then unspecified. Forge writes the
+/// steps "Declare Attackers", "Declare Blockers", "Combat Damage" and "End of Turn" with spaces.
+bool parseEventPhases(const QString &text, QList<int> &out)
+{
+    static const QHash<QString, int> numbers = {
+        {"Untap", 0},           {"Upkeep", 1},     {"Draw", 2},        {"Main1", 3},
+        {"BeginCombat", 4},     {"Declare Attackers", 5}, {"Declare Blockers", 6}, {"First Strike Damage", 7},
+        {"Combat Damage", 7},   {"EndCombat", 8},  {"Main2", 9},       {"End of Turn", 10},
+        {"End Of Turn", 10}};
+    const auto number = [&](const QString &name, int &value) {
+        const auto found = numbers.constFind(name.trimmed());
+        if (found == numbers.constEnd()) {
+            return false;
+        }
+        value = *found;
+        return true;
+    };
+    out.clear();
+    for (const QString &part : text.split(QLatin1Char(','))) {
+        const QStringList ends = part.split(QStringLiteral("->"));
+        int first = 0;
+        int last = 0;
+        if (ends.size() > 2 || !number(ends.first(), first) || !number(ends.last(), last) || last < first) {
+            return false;
+        }
+        for (int phase = first; phase <= last; ++phase) {
+            if (!out.contains(phase)) {
+                out.append(phase);
+            }
+        }
+    }
+    return !out.isEmpty();
+}
+
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {"Destination",     "ValidCard",    "Origin", "Execute",
                                         "OptionalDecider", "TriggerZones", "Static",
-                                        "TriggerController"};
+                                        "TriggerController",    "Phase"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -53,6 +88,13 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         if (!known.contains(key)) {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.") + key);
         }
+    }
+    // Phase$: the card moves only while the game is in one of those phases; the server compares the current phase
+    // when it makes the offer (server_trigger_offers.cpp). A name it can't place keeps the trigger manual.
+    if (trigger.has(QStringLiteral("Phase")) &&
+        !parseEventPhases(trigger.param(QStringLiteral("Phase")), spec.eventPhases)) {
+        spec.eventPhases.clear();
+        spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.Phase"));
     }
     const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
     const QString origin = trigger.param(QStringLiteral("Origin"), QStringLiteral("Any")).trimmed();

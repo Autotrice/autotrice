@@ -884,6 +884,13 @@ void offerTriggers(Server_Game *game,
                 if (!watcher.granted && watcher.effectId < 0 && !spec.watchesFrom(watcher.zone)) {
                     continue;
                 }
+                // ChangesZone `Phase$`: the card moved while the game is in one of those phases. A phase cannot end
+                // with this trigger waiting on the stack (CR 500.2), so the intervening-if of "if it's your main
+                // phase" (CR 603.4) holds again when it resolves and needs no second check.
+                if (spec.matches(event.kind) && !spec.eventPhases.isEmpty() &&
+                    !spec.eventPhases.contains(game->getActivePhase())) {
+                    continue;
+                }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false

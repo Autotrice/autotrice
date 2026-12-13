@@ -31,7 +31,9 @@ bool afterReason(const QStringList &reasons)
     return false;
 }
 
-const QString kDraw = QStringLiteral("DB$ Draw | ConditionPresent$ %1 | ConditionCompare$ GE1");
+// F1-5: a plain Draw behind a writer is now guarded at step time, so the probe asks (Optional$), which keeps it manual
+// and shows whether the fact conflicts.
+const QString kDraw = QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ %1 | ConditionCompare$ GE1");
 } // namespace
 
 TEST(LinkFacts, DamageDoesNotChangeSubtypeCount)
@@ -118,7 +120,7 @@ TEST(LinkFacts, MovedTargetsAreLastKnownButTheBoardIsNot)
 {
     const QString bounce = QStringLiteral("SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
                                           "Destination$ Hand | SubAbility$ B");
-    const QString about = QStringLiteral("DB$ GainLife | LifeAmount$ 2 | ConditionDefined$ Targeted | "
+    const QString about = QStringLiteral("DB$ GainLife | Optional$ True | LifeAmount$ 2 | ConditionDefined$ Targeted | "
                                          "ConditionPresent$ %1");
     EXPECT_FALSE(afterReason(reasonsOf(bounce, {{"B", about.arg("Card.tapped")}})));
     EXPECT_TRUE(afterReason(reasonsOf(bounce, {{"B", kDraw.arg("Dragon.YouCtrl")}})));
@@ -132,7 +134,7 @@ TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
     const QString branch = QStringLiteral("DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GT0 | "
                                           "TrueSubAbility$ T | FalseSubAbility$ F");
     const QMap<QString, QString> svars = {{"X", "Count$Valid Demon.YouCtrl"},
-                                          {"T", "DB$ GainLife | LifeAmount$ 2"},
+                                          {"T", "DB$ GainLife | Optional$ True | LifeAmount$ 2"},
                                           {"F", "DB$ LoseLife | LifeAmount$ 2"}};
     EXPECT_FALSE(afterReason(reasonsOf(QStringLiteral("SP$ Draw | SubAbility$ Br"), [&] {
         auto m = svars;

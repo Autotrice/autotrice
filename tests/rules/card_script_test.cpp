@@ -392,11 +392,13 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
 
 TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 {
-    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
-                             "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
+    for (const char *line :
+         {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
+          "Protection:Card.Black:black:Card.CardUID_HostCardUID",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
+          "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
@@ -1136,7 +1138,7 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"), QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ ExileCombat"), QStringList{"token-param:AtEOT"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});

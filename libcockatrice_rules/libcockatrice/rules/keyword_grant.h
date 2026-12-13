@@ -37,7 +37,11 @@ struct KeywordGrant
     }
 
     /// @p svars resolves `CheckSVar$ X` (the face's SVars); without them a gated grant is unsupported.
-    static KeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+    /// @p battlefieldStatic: the line is a permanent's own `S:` line, so the parameterised keywords the server reads
+    /// live from the board (isGrantableParamKeyword) are accepted. Animate's `Keywords$` and an Effect's statics keep
+    /// the plain-keyword rule.
+    static KeywordGrant
+    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool battlefieldStatic = false);
 };
 
 /**
@@ -49,10 +53,10 @@ struct KeywordGrant
  */
 struct ZoneKeywordGrant
 {
-    bool present = false;     ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand
-    ValidSelector affected;   ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
-    QStringList keywords;     ///< each keyword as written, e.g. "Cycling:2 W"
-    QStringList unsupported;  ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
+    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand
+    ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
+    QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
+    QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
 
     [[nodiscard]] bool supported() const
     {
@@ -71,6 +75,23 @@ bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord);
 /// Whether every zone `EffectZone$` names is one the server reads keyword and ability grant hosts from:
 /// Battlefield, Graveyard, Exile.
 bool effectZonesWalked(const ScriptAbility &ability);
+
+/**
+ * GRANT-PARAM-KEYWORDS: the parameterised keywords a permanent's `AddKeyword$` may grant, because the server reads the
+ * granted keyword exactly as the printed one (combatKeywordsOf): `Protection from <colour|everything|each color>`,
+ * `Protection:<ValidCard>[:<text>]` (no trailing exception: a fourth section stays manual),
+ * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf), `Landwalk:<land type>`
+ * and `Ward:PayLife<N>`. Fixed-mana Ward is isFixedWard's.
+ */
+bool isGrantableParamKeyword(const QString &keyword);
+
+/// `Protection:Card.ChosenColor[:text]`: grantedKeywordsOf turns it into `Protection from <colour>` for each grantor.
+bool isChosenColorProtection(const QString &keyword);
+
+/// What grantedKeywordsOf lists when protection can't be decided (colour not chosen yet, a lose-all-abilities effect
+/// that may apply): a bare `Protection`, which ProtectionSpec::allIn reads as an unreadable line, so the server answers
+/// Unknown and leaves it to the players.
+inline constexpr const char *kProtectionUnknownKeyword = "Protection";
 
 /// `Ward:2` or `Ward:{1}{U}`: a ward with a fixed mana cost (shown, not enforced by the server).
 bool isFixedWard(const QString &keyword);
