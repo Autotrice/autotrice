@@ -446,6 +446,9 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.hasManaCost = shape.hasMana;
     mana.manaCost = shape.mana;
     mana.restricted = ability.has(QStringLiteral("RestrictValid"));
+    if (mana.restricted) {
+        mana.restriction = ManaRestriction::parse(ability.param(QStringLiteral("RestrictValid")).trimmed());
+    }
     for (const QString &key : vetoed) {
         if (ability.has(key)) {
             mana.unsupported << QStringLiteral("param:%1").arg(key);
@@ -460,12 +463,9 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         } else {
             mana.unsupported << QStringLiteral("param:ActivationLimit");
         }
-        // A limited ability that is also gated by whose turn it is, or that adds restricted mana, stays manual: the
-        // mana path reads neither.
-        for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("RestrictValid")}) {
-            if (ability.has(key)) {
-                mana.unsupported << QStringLiteral("param:%1").arg(key);
-            }
+        // A limited ability that is also gated by whose turn it is stays manual: the mana path does not read it.
+        if (ability.has(QStringLiteral("PlayerTurn"))) {
+            mana.unsupported << QStringLiteral("param:PlayerTurn");
         }
     }
     if (ability.has(QStringLiteral("Exhaust"))) {

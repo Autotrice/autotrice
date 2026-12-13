@@ -347,7 +347,9 @@ public:
             isDig ? QStringLiteral("DigNum")
                   : (api == QLatin1String("Scry") ? QStringLiteral("ScryNum") : QStringLiteral("Amount"));
         int count = 0;
-        bool ok = effectsupport::amountOf(link, countKey, ctx, &count);
+        // A Scry without ScryNum$ is scry 1; the other counts have to be written out.
+        const QString fallback = api == QLatin1String("Scry") ? QStringLiteral("1") : QString();
+        bool ok = effectsupport::amountOf(link, countKey, ctx, &count, fallback);
         // A computed Dig count may come to nothing ("the rest of them" after taking the only one).
         if (!ok || count < (isDig ? 0 : 1)) {
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);

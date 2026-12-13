@@ -1,5 +1,5 @@
-// LosesGame, WinsGame, SetLife and Poison: the support side. The resolve side is game/effects/life_end_handler.cpp in
-// the network library.
+// LosesGame, WinsGame, SetLife, Poison and ExchangeLife: the support side. The resolve side is
+// game/effects/life_end_handler.cpp in the network library.
 //
 // All four act on players: `Defined$` (You when absent) or a player `ValidTgts$`. LosesGame and WinsGame never end the
 // game themselves; the handler only posts a notice and offers a concede. SetLife needs `LifeAmount$` and Poison `Num$`,
@@ -18,6 +18,9 @@ namespace
 QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    if (ability.api == QLatin1String("ExchangeLife")) {
+        allowed.remove(QStringLiteral("Defined"));
+    }
     QString amountKey;
     if (ability.api == QLatin1String("SetLife")) {
         amountKey = QStringLiteral("LifeAmount");
@@ -27,6 +30,17 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
         allowed.insert(amountKey);
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.api == QLatin1String("ExchangeLife")) {
+        // You and one target player, or exactly two target players: the server can't resolve any other count.
+        const QString min = ability.param(QStringLiteral("TargetMin")).trimmed();
+        const QString max = ability.param(QStringLiteral("TargetMax")).trimmed();
+        const bool pair = min == QLatin1String("2") && max == QLatin1String("2");
+        const bool single =
+            (min.isEmpty() || min == QLatin1String("1")) && (max.isEmpty() || max == QLatin1String("1"));
+        if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) || !(pair || single)) {
+            reasons.append(QStringLiteral("targets:many"));
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty()) {
@@ -60,7 +74,7 @@ void registerLifeEndChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkLifeEnd;
     check.changesBoard = false;
-    for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison"}) {
+    for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison", "ExchangeLife"}) {
         registry.add(QString::fromLatin1(api), check);
     }
 }

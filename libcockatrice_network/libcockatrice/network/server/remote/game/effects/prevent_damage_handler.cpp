@@ -7,6 +7,7 @@
 // damage to a player use it too); manual damage never passes through a shield.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -108,11 +109,19 @@ public:
             return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand").arg(card ? nameOf(card) : QString());
         }
         const QString text = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
-        bool ok = false;
-        const int number = text.toInt(&ok);
-        const int amount = text == QLatin1String("All") ? EndOfTurnBuff::kPreventAll : number;
-        if (amount < 1 || (text != QLatin1String("All") && !ok)) {
-            return QStringLiteral("the amount to prevent is not a plain number; prevent the damage by hand");
+        int amount = EndOfTurnBuff::kPreventAll;
+        if (text != QLatin1String("All")) {
+            bool literal = false;
+            text.toInt(&literal);
+            // The count is worked out here, once; the shield keeps that number. A literal below 1 is refused, a
+            // computed 0 (or less) just makes no shield.
+            if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
+                (literal && amount < 1)) {
+                return QStringLiteral("the amount to prevent can't be worked out; prevent the damage by hand");
+            }
+            if (amount < 1) {
+                return {};
+            }
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, card, controller, qMin(amount, EndOfTurnBuff::kPreventAll), source));

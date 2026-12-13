@@ -161,7 +161,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Pump") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("MultiplyCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
-           api == QLatin1String("Phases") || api == QLatin1String("Detain");
+           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -1184,6 +1184,7 @@ struct ChainFlow
     bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
+    bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
@@ -1191,6 +1192,29 @@ struct ChainFlow
     QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
 };
+
+/// COST-PAID-LKI: the server records the facts of the cards an activated ability's cost sacrifices only when the cost
+/// has exactly one Sac/Discard/Return part and it is a Sac the pick reader accepts (server_mana.cpp, abilityPicked).
+/// A spell's sacrifice isn't recorded.
+static bool costRecordsSacrifice(const ScriptAbility &ability)
+{
+    if (ability.kind != QLatin1String("AB") || !ability.has(QStringLiteral("Cost"))) {
+        return false;
+    }
+    int picks = 0;
+    const CostPart *sac = nullptr;
+    const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
+    for (const CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
+            part.kind == QLatin1String("Return")) {
+            ++picks;
+            sac = part.kind == QLatin1String("Sac") ? &part : nullptr;
+        }
+    }
+    AltCostPick pick;
+    QStringList why;
+    return picks == 1 && sac && AltCostPick::fromAbilityCostPart(*sac, pick, why);
+}
 
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
 /// library predictions don't see this draw. So only links that read how many (or the mana values) may follow, or a
@@ -1275,6 +1299,9 @@ void checkChain(const CardFace &face,
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
             if (disturbed || xMayChange) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
+            }
+            if (gate.sacrificed && !flow.sacRecorded) {
+                reasons.append(QStringLiteral("defined:Sacrificed"));
             }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers) {
                 reasons.append(QStringLiteral("condition:Remembered-without-producer"));
@@ -1940,6 +1967,19 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
             }
         }
+        // TAP-GOAD-DEFINED-CONTROLLER: the family checks without the trigger, so it refuses "targets controlled by the
+        // triggered defending player / triggered target". The server reads that one player from the offered trigger
+        // (namedTargetController) when it reads the targets, so the form stands when this trigger's event fills it.
+        // Only the two single-player forms; an activated ability or spell has an empty scope and keeps the reason.
+        if ((ability.api == QLatin1String("Tap") || ability.api == QLatin1String("Goad")) &&
+            ability.has(QStringLiteral("ValidTgts"))) {
+            const QString who = ability.param(QStringLiteral("TargetsWithDefinedController")).trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            if ((kind == PlayerSpec::Kind::TriggeredDefendingPlayer || kind == PlayerSpec::Kind::TriggeredTarget) &&
+                definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("param:%1.TargetsWithDefinedController").arg(ability.api));
+            }
+        }
         // DIG-TRIGGERED-TARGET: "exile the top cards of that player's library". Only when every card looked at goes to
         // that player's exile or graveyard: nobody has to choose, and nothing crosses to another player.
         if (ability.api == QLatin1String("Dig") && triggerScope.hasTriggeredTarget &&
@@ -2583,6 +2623,7 @@ FaceSupport checkSupport(const CardFace &face)
         int targeted = 0;
         bool playerChosen = false;
         ChainFlow flow;
+        flow.sacRecorded = costRecordsSacrifice(a);
         // GIFT: a spell with `K:Gift` reads the promised player, the gift gate and Count$PromisedGift; its GiftAbility
         // chain runs first when the gift is promised, so it is judged with the spell.
         TriggerScope giftScope;
