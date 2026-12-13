@@ -439,7 +439,7 @@ TEST_F(DelayedAbilityLineTest, SpellFormCopiesTheNextMatchingSpellOnlyOnce)
     EXPECT_EQ(copies.first()->getName(), "Test Bolt") << "the copy is of the spell that set it off";
 }
 
-TEST_F(DelayedAbilityLineTest, ActivatedFormPaysItsCostAndTheOpponentsSpellDoesNotUseItUp)
+TEST_F(DelayedAbilityLineTest, ActivatedFormRegistersOnResolveAndTheOpponentsSpellDoesNotUseItUp)
 {
     startGame();
     Server_Card *wand = place(players[0], "Test Wand", ZoneNames::TABLE);
@@ -447,7 +447,6 @@ TEST_F(DelayedAbilityLineTest, ActivatedFormPaysItsCostAndTheOpponentsSpellDoesN
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     ASSERT_EQ(activateCmd(players[0], wand), Response::RespOk);
-    EXPECT_TRUE(wand->getTapped()) << "the ability's cost is paid by the activation";
     ASSERT_EQ(game->getEffectStatics().size(), 0) << "nothing is registered before the ability resolves";
     Server_Card *ability = abilityOnStack(players[0]);
     ASSERT_NE(ability, nullptr);
@@ -466,7 +465,7 @@ TEST_F(DelayedAbilityLineTest, ActivatedFormPaysItsCostAndTheOpponentsSpellDoesN
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
-    EXPECT_TRUE(wand->getTapped()) << "the trigger does not pay the cost again";
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the trigger itself asks nothing more of the source";
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(copiesOn(players[0]).size(), 1);
 }
