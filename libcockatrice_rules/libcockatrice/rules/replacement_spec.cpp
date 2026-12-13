@@ -758,6 +758,40 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
     return out;
 }
 
+/// LIFE-GAIN-REPLACE: a permanent's `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$
+/// <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ LifeGained | VarValue$
+/// ReplaceCount$LifeGained/Plus.<N>|Twice`. Anything else (a condition, another player, a non-literal amount, another
+/// body) is not read.
+static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LifeGainAmount &out)
+{
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "AILogic",     "Description"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GainLife") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"VarName", "VarValue"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ReplaceEffect") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("VarName")).trimmed() != QLatin1String("LifeGained")) {
+        return false;
+    }
+    const QString value = face.svars.value(body.param(QStringLiteral("VarValue")).trimmed()).trimmed();
+    if (value == QLatin1String("ReplaceCount$LifeGained/Twice")) {
+        out.multiplier = 2;
+        return true;
+    }
+    static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$LifeGained/Plus\\.([1-9]\\d*)$"));
+    const QRegularExpressionMatch m = plus.match(value);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    bool ok = false;
+    out.add = m.captured(1).toInt(&ok);
+    return ok && out.add <= 1000;
+}
+
 /// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage, adds or
 /// prevents a literal N of it, or raises an amount below the holder's power to that power. Sets @p out and returns true
 /// only when the filters and the body are understood.
@@ -1062,6 +1096,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseDamageAmount(face, line, spec.damageAmount)) {
         spec.kind = DamageAmountLine;
+        return spec;
+    }
+
+    if (parseLifeGainAmount(face, line, spec.lifeGain)) {
+        spec.kind = LifeGainAmountLine;
         return spec;
     }
 
