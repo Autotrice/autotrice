@@ -539,7 +539,7 @@ TEST_F(LifeGainReplaceTest, AltCostOpponentGainUndoExact)
     EXPECT_EQ(life(players[1]), 40);
 }
 
-TEST_F(LifeGainReplaceTest, UndoOfPaidAndLostLifeIsExactWithADoublerOut)
+TEST_F(LifeGainReplaceTest, UndoOfLostLifeIsExactWithADoublerOut)
 {
     startGame();
     table(players[0], "Test Twice");
@@ -548,6 +548,12 @@ TEST_F(LifeGainReplaceTest, UndoOfPaidAndLostLifeIsExactWithADoublerOut)
     EXPECT_EQ(life(players[0]), 37);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(LifeGainReplaceTest, UndoOfPaidLifeIsExactWithADoublerOut)
+{
+    startGame();
+    table(players[0], "Test Twice");
     Server_Card *spell = put(players[0], "Test Pay Alt", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(pay(players[0], spell, ges), Response::RespOk);
