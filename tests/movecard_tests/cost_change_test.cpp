@@ -165,6 +165,7 @@ std::string makeDeck(bool withBanner)
                              "Test King",
                              "Test Targeted Reducer",
                              "Otawara, Soaring City",
+                             "Gideon's Memorial",
                              "Test Petal",
                              "Test Edict",
                              "Test Mass Sac",
@@ -190,6 +191,9 @@ std::string makeDeck(bool withBanner)
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Plains", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -490,8 +494,9 @@ TEST_F(CostChangeTest, AbilityOwnReduceCostCountsTheBoardAndIsShown)
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
-    EXPECT_EQ(planned.response.base_cost(), "3 U Discard<1/CARDNAME>");
-    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+    // The discard is the card itself (paid as it is discarded), so the cost shown is the mana alone.
+    EXPECT_EQ(planned.response.base_cost(), "3 U");
+    EXPECT_EQ(planned.response.cost(), "2 U");
     EXPECT_EQ(planned.response.adjustments_size(), 1);
 }
 
@@ -534,7 +539,71 @@ TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
     GameEventStorage preview;
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
-    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.cost(), "2 U");
+}
+
+/// DanFLewis/webatrice#278: Gideon's Memorial's "{1}{W}, Discard this card: 4 damage to target attacking or blocking
+/// creature" is activated from the hand (ActivationZone$ Hand), after its mana ability, and the card discards itself as
+/// part of the payment instead of leaving the whole cost to be paid by hand.
+TEST_F(CostChangeTest, RealGideonsMemorialActivatesFromTheHandAndDiscardsItself)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/g/gideons_memorial.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("g/gideons_memorial.txt", QString::fromUtf8(f.readAll()));
+    server.library.addScript("plains", "Name:Plains\nTypes:Basic Land Plains\nA:AB$ Mana | Cost$ T | Produced$ W\n");
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *memorial = put(p, "Gideon's Memorial", ZoneNames::HAND);
+    Server_Card *plains1 = put(p, "Plains");
+    Server_Card *plains2 = put(p, "Plains");
+    ASSERT_TRUE(memorial && plains1 && plains2);
+    Command_ActivateAbility act;
+    act.set_card_id(memorial->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk) << "the hand ability can be activated";
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+
+    GameEventStorage preview;
+    Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_FALSE(planned.hasIssueContaining("pay by hand")) << "the discard is paid by the card itself";
+
+    GameEventStorage paying;
+    Paid paid = pay(p, stack.last(), paying, Pay{.sources = {plains1->getId(), plains2->getId()}});
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().contains(memorial)) << "discarded as the cost";
+    EXPECT_FALSE(zone(p, ZoneNames::HAND)->getCards().contains(memorial));
+}
+
+/// The self-discard is only for a card activated from the hand: a "Discard this card" ability can't be paid by a copy
+/// that is somewhere else.
+TEST_F(CostChangeTest, MemorialManaAbilityStaysOnTheBattlefield)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/g/gideons_memorial.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("g/gideons_memorial.txt", QString::fromUtf8(f.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *memorial = put(p, "Gideon's Memorial", ZoneNames::HAND);
+    ASSERT_NE(memorial, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(memorial->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(act, rc, ges), Response::RespOk)
+        << "its mana ability works only on the battlefield";
 }
 
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
