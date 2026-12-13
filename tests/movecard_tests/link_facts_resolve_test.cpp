@@ -345,15 +345,10 @@ TEST_F(LinkFactsTest, BouncedUntappedTargetSkipsTheGain)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// F1-5 (#1069) made the parser accept this form (a plain GainLife behind the Destroy is "guardable"), and the server
-// then resolves it: the bear dies, and the gain is skipped because the guard reads the bear in the graveyard, untapped,
-// although it was tapped when it died (CR 608.2h). The condition of a link that reads the spell's target must stay
-// manual (script_support.cpp builtInGuardable and guardedWhenReached: refuse when ConditionDefined$ names Targeted).
-// That file belongs to the open PRs counter-targets-rest (#1079) and resolve-pause, so the test is skipped until the
-// parser change lands there.
+// F1-5 (#1069) let the parser accept a plain GainLife behind the Destroy, and the guard then read the bear in the
+// graveyard, untapped, although it was tapped when it died (CR 608.2h). A condition on the spell's target stays manual.
 TEST_F(LinkFactsTest, DestroyThenTappedStaysManual)
 {
-    GTEST_SKIP() << "waiting for builtInGuardable to refuse ConditionDefined$ Targeted (script_support.cpp, #1079)";
     EXPECT_TRUE(afterReason(reasonsOf(server.library, "Test Smite")));
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
