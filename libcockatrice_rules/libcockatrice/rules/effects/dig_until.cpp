@@ -4,9 +4,10 @@
 // revealed cards go to the bottom of the library (in a random order when the script says so, otherwise in an order that
 // player picks), the graveyard or exile. A card that says "reveal" shows its cards to everyone, so these cards are
 // public. `ValidTgts$ Player|Opponent` digs a targeted player's library; `Shuffle$ True` shuffles it afterwards (no
-// undo). `RememberFound$` / `RememberRevealed$` feed `Defined$ Remembered`. Trigger-named players,
-// `Amount$ N` (a literal) digs until N cards match, `NoMoveRevealed$`, imprinting, control changes and the other destinations stay manual and
-// report `param:` / `dig:` reasons.
+// undo). `GainControl$ True` puts the found card onto the caster's battlefield, whoever's library it came from; only
+// the battlefield can change controllers, so it needs `FoundDestination$ Battlefield`. `RememberFound$` /
+// `RememberRevealed$` feed `Defined$ Remembered`. `Amount$ N` (a literal) digs until N cards match. Trigger-named
+// players, `NoMoveRevealed$`, imprinting and the other destinations stay manual and report `param:` / `dig:` reasons.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -34,7 +35,8 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
                                           "Defined",
                                           "Tapped",
                                           "ValidTgts",
-                                          "Shuffle"};
+                                          "Shuffle",
+                                          "GainControl"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // DIG-VALIDTGTS: `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
     // can't also name cards or sit beside a Defined$. DIG-SHUFFLE: `Shuffle$ True` shuffles that library afterwards.
@@ -78,6 +80,11 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
         (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") ||
          found != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:DigUntil.Tapped"));
+    }
+    if (ability.has(QStringLiteral("GainControl")) &&
+        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+         found != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:DigUntil.GainControl"));
     }
     const QString rest = ability.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
     if (rest != QLatin1String("Library") && rest != QLatin1String("Graveyard") && rest != QLatin1String("Exile")) {
