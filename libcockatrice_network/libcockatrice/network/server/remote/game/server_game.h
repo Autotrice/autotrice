@@ -235,9 +235,6 @@ private:
     void registerTurnHooks();
     void clearEotBuffsAtTurnEnd();
     void clearUntilNextTurnAtTurnStart();
-    /// ALT-S2: exiles every permanent that came back with Unearth (the beginning of the end step, or the turn's end
-    /// when the end step was skipped). Automation off: nothing.
-    void exileUnearthed();
     /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
     void runDuties(DutyMoment moment);
     static constexpr int MAX_RESOLVE_HISTORY = 10;
@@ -252,6 +249,9 @@ private:
     bool endStepHandled = false;
     void runEndStepHooks();
     QList<EndStepDuty> endStepDuties; ///< TOKEN-ATEOT: see EndStepDuty
+    /// Unearth duties whose permanent left the battlefield: runDuties takes one up again if an undo put that very
+    /// object back (same zone-change count), and drops it when the card is gone.
+    QList<EndStepDuty> departedUnearths;
     /// Bit n set once phase n's triggers were offered this turn, so going back to a phase doesn't offer it again.
     /// Reset in setActivePlayer, like endStepHandled. Which permanents trigger is read from the board each time.
     int offeredPhasesThisTurn = 0;
@@ -911,6 +911,8 @@ public:
     {
         return endStepDuties;
     }
+    /// EndStepDuty::source of the exile that comes with Unearth (CR 702.84a), and the reason of its notice.
+    static constexpr char UNEARTH_DUTY[] = "unearth";
     void addEndStepDuty(EndStepDuty duty);
     void removeEndStepDuty(int playerId, int cardId);
     /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).

@@ -1367,7 +1367,10 @@ void Server_Game::noteCardEntered(const QObject *card, const QString &from)
     if (from == ZoneNames::TABLE) {
         for (int i = endStepDuties.size() - 1; i >= 0; --i) {
             if (endStepDuties[i].card == card) {
-                endStepDuties.removeAt(i);
+                const EndStepDuty duty = endStepDuties.takeAt(i);
+                if (duty.source == QLatin1String(UNEARTH_DUTY)) {
+                    departedUnearths.append(duty); // an undo may bring the same object back
+                }
             }
         }
     }
@@ -2651,7 +2654,6 @@ bool Server_Game::kickParticipant(int playerId)
 void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
-    turnHooks.addTurnEnded([](Server_Game &game) { game.exileUnearthed(); });
     // D4: an end step that never came (the turn went straight on) still does what it was due to do, once. Before
     // clearEffectStaticsAtTurnEnd lets what was made during the end step wait for the next one.
     turnHooks.addTurnEnded([](Server_Game &game) { game.runDuties(DutyMoment::TurnEnded); });
@@ -2659,11 +2661,6 @@ void Server_Game::registerTurnHooks()
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearUntilNextTurnAtTurnStart(); });
     turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
-    turnHooks.addPhaseBegan([](Server_Game &game, int, int toPhase) {
-        if (toPhase >= END_PHASE) {
-            game.exileUnearthed();
-        }
-    });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
     });
@@ -2673,55 +2670,54 @@ void Server_Game::registerTurnHooks()
 
 void Server_Game::runDuties(DutyMoment moment)
 {
-    if (!automateCardEffects || !gameStarted || endStepDuties.isEmpty()) {
+    if (!automateCardEffects || !gameStarted) {
         return;
+    }
+    // An unearthed permanent that left and was put back by an undo is the same object: its exile is still to come.
+    for (int i = departedUnearths.size() - 1; i >= 0; --i) {
+        if (endStepDutyCard(departedUnearths[i])) {
+            endStepDuties.append(departedUnearths.takeAt(i));
+        } else if (departedUnearths[i].object.isNull()) {
+            departedUnearths.removeAt(i);
+        }
+    }
+    if (endStepDuties.isEmpty()) {
+        return;
+    }
+    // ALT-S2: the exile of an unearthed permanent is announced as such. Who was waiting for one is noted first, because
+    // the card has a new id, and perhaps another player's zone, once it is exiled.
+    struct Unearthed
+    {
+        QPointer<Server_Card> card;
+        int controllerId;
+        int cardId;
+        QString name;
+    };
+    QList<Unearthed> unearthed;
+    for (const EndStepDuty &duty : endStepDuties) {
+        Server_Player *controller = nullptr;
+        Server_Card *card = duty.source == QLatin1String(UNEARTH_DUTY) ? endStepDutyCard(duty, &controller) : nullptr;
+        if (card) {
+            unearthed.append({card, controller->getPlayerId(), card->getId(),
+                              card->getFaceDown() ? QString() : card->getName()});
+        }
     }
     GameEventStorage ges;
     runEndStepDuties(this, ges, moment);
+    for (const Unearthed &entry : unearthed) {
+        const Server_CardZone *zone = entry.card ? entry.card->getZone() : nullptr;
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::EXILE)) {
+            continue; // not due yet, or left to the player
+        }
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
+        notice.set_card_id(entry.cardId);
+        notice.set_card_name(entry.name.toStdString());
+        notice.set_zone_name(ZoneNames::EXILE);
+        notice.set_reason(UNEARTH_DUTY);
+        ges.enqueueGameEvent(notice, entry.controllerId);
+    }
     ges.sendToGame(this);
-}
-
-void Server_Game::exileUnearthed()
-{
-    if (!automateCardEffects) {
-        return;
-    }
-    GameEventStorage ges;
-    bool any = false;
-    for (Server_AbstractParticipant *participant : getParticipants().values()) {
-        auto *player = qobject_cast<Server_Player *>(participant);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_CardZone *exile = player ? player->getZones().value(ZoneNames::EXILE) : nullptr;
-        if (!table || !exile) {
-            continue;
-        }
-        QList<Server_Card *> unearthed;
-        for (Server_Card *card : table->getCards()) {
-            if (card->isUnearthed()) {
-                unearthed.append(card);
-            }
-        }
-        for (Server_Card *card : unearthed) {
-            const QString name = card->getFaceDown() ? QString() : card->getName();
-            const int cardId = card->getId();
-            CardToMove move;
-            move.set_card_id(cardId);
-            if (mutators::moveCard(player, ges, table, {&move}, exile, 0, 0) != Response::RespOk) {
-                continue;
-            }
-            any = true;
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
-            notice.set_card_id(cardId);
-            notice.set_card_name(name.toStdString());
-            notice.set_zone_name(ZoneNames::EXILE);
-            notice.set_reason("unearth");
-            ges.enqueueGameEvent(notice, player->getPlayerId());
-        }
-    }
-    if (any) {
-        ges.sendToGame(this);
-    }
 }
 
 void Server_Game::clearEotBuffsAtTurnEnd()
