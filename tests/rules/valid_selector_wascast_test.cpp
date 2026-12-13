@@ -21,7 +21,7 @@ CardFacts spell(bool castKnown, const QString &zone, bool youControl)
 
 TEST(ValidSelectorWasCast, Supported)
 {
-    for (const char *text : {"Card.wasCast", "Card.Self+wasCast", "Card.wasCastByYou+Self", "Spell.wasCastByYou",
+    for (const char *text : {"Card.wasCast", "Card.Self+wasCast", "Card.wasCastByYou+Self", "Instant.wasCastByYou",
                              "Card.wasCastFromYourGraveyard", "Card.Self+wasCastFromYourGraveyardByYou",
                              "Card.!wasCast", "Card.YouCtrl+wasCastFromGraveyard"}) {
         EXPECT_TRUE(ValidSelector::parse(QString::fromLatin1(text)).isSupported()) << text;
