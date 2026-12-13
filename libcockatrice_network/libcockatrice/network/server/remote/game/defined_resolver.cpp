@@ -356,6 +356,12 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().attackerController);
             }
             return {};
+        case Kind::TriggeredBlockerController:
+            // The controller recorded with this trigger when the block was declared, never the blocker's current one.
+            if (offer) {
+                byId(offer->getOfferedEvent().blockerController);
+            }
+            return {};
         case Kind::TriggeredTarget:
             if (offer) {
                 byId(offer->getOfferedEvent().damagedPlayer);

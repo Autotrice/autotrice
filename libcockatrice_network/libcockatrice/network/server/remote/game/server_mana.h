@@ -42,7 +42,8 @@ struct ManaRecord
     int limitIndex = -1;
     int limitEpoch = -1;
     int limitZoneChanges = 0;
-    /// PayCost: the permanents tapped for mana as part of the payment, and the life paid.
+    /// PayCost: the permanents tapped for mana as part of the payment, and the life paid. TapForMana (MANA-TAPX): the
+    /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
     int lifePaid = 0;
@@ -127,7 +128,9 @@ struct ManaChoiceOption
     int lifeCost = 0;
     bool sacrificesSelf = false;
     int triggerDamage = 0;
-    QString sacrificeCost; ///< MANA-SAC: the cost also sacrifices another permanent matching this (empty: no)
+    /// MANA-SAC: the cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
+    /// then starts with "untapped".
+    QString sacrificeCost;
 };
 
 /// What a tap for mana did or why it did not.
@@ -143,7 +146,8 @@ struct ManaTapResult
     QString reason;
     QStringList options;       ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
-    /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice; send one back.
+    /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice (MANA-TAPX: that
+    /// its `tapXType<1/Valid>` cost may tap); send one back.
     QList<int> sacrificeCandidates;
     int amount = 0;
     int abilityIndex = 0;
@@ -210,8 +214,8 @@ public:
     /// without a purpose no restricted source is listed.
     QList<ManaSource> sources(const rules::SpendPurpose *purpose = nullptr) const;
 
-    /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices (Command_TapForMana::sacrifice_card_id); -1: not chosen,
-    /// so check() answers NeedsChoice with the candidates.
+    /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices, or a `tapXType<1/Valid>` cost taps
+    /// (Command_TapForMana::sacrifice_card_id); -1: not chosen, so check() answers NeedsChoice with the candidates.
     void setSacrificeChoice(int cardId)
     {
         sacrificeChoice = cardId;
@@ -229,6 +233,10 @@ private:
 
     /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
     QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
+
+    /// MANA-TAPX: the untapped permanents on the player's battlefield @p ability's `tapXType<1/Valid>` cost may tap
+    /// (never @p source when the cost also has `T`). Summoning sickness does not matter (CR 302.6).
+    QList<Server_Card *> tapCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 
     Server_Game *game;
     Server_Player *player;

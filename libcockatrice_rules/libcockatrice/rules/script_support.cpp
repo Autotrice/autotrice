@@ -211,6 +211,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredDefendingPlayer;
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
+        case PlayerSpec::Kind::TriggeredBlockerController:
+            return scope.hasTriggeredBlocker;
         case PlayerSpec::Kind::TriggeredTarget:
         case PlayerSpec::Kind::OppNonTriggeredTarget:
             return scope.hasTriggeredTarget;
@@ -1715,10 +1717,73 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     statics::checkContinuous(face, ability, reasons);
 }
 
+/// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card
+/// that left exile, on a line about exile cards the source holds. The server drops an exile link by itself once its card has
+/// left exile (pruneEffectStatics), so there is nothing to run and no reason to keep the card manual.
+bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
+{
+    static const QSet<QString> lineKeys = {"Origin",  "Destination",        "ValidCard", "Static",
+                                           "Execute", "TriggerDescription", "Secondary"};
+    if (trigger.api != QLatin1String("ChangesZone") || trigger.param(QStringLiteral("Static")).trimmed() != "True" ||
+        trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile")) {
+        return false;
+    }
+    const QString destination = trigger.param(QStringLiteral("Destination")).trimmed();
+    if (!destination.isEmpty() && destination != QLatin1String("Any")) {
+        return false;
+    }
+    for (const auto &param : trigger.params) {
+        if (!lineKeys.contains(param.first)) {
+            return false;
+        }
+    }
+    // Card.IsRemembered or Card.IsImprinted, plus ExiledWithSource or ExiledWithSourceLKI, in either order.
+    const QStringList valid = trigger.param(QStringLiteral("ValidCard")).trimmed().split(QLatin1Char('.'));
+    if (valid.size() != 2 || valid[0] != QLatin1String("Card")) {
+        return false;
+    }
+    const QStringList props = valid[1].split(QLatin1Char('+'));
+    if (props.size() != 2) {
+        return false;
+    }
+    const auto isHeld = [](const QString &p) { return p == "IsRemembered" || p == "IsImprinted"; };
+    const auto isFromSource = [](const QString &p) { return p == "ExiledWithSource" || p == "ExiledWithSourceLKI"; };
+    if (!((isHeld(props[0]) && isFromSource(props[1])) || (isFromSource(props[0]) && isHeld(props[1])))) {
+        return false;
+    }
+    // The chain: Cleanup links, or Bookkeeping links that only forget the triggered card; at least one forget.
+    ScriptAbility link = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+    bool forgets = false;
+    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+        if (link.api == QLatin1String("Bookkeeping") && link.kind == QLatin1String("DB")) {
+            for (const auto &param : link.params) {
+                const bool forget = param.first == QLatin1String("ForgetObjects") ||
+                                    param.first == QLatin1String("ForgetImprinted");
+                if (forget && param.second.trimmed() == QLatin1String("TriggeredCard")) {
+                    forgets = true;
+                } else if (param.first != QLatin1String("SubAbility")) {
+                    return false;
+                }
+            }
+        } else if (link.api != QLatin1String("Cleanup")) {
+            return false;
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return forgets;
+        }
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
+}
+
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
 void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringList &reasons, bool remembers = false)
 {
+    if (staticTriggerIsNoop(face, trigger)) {
+        return;
+    }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
     // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
@@ -1803,8 +1868,10 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
             }
             link = ScriptAbility::parse(face.svars.value(next));
         }
-        reasons.append(QStringLiteral("trigger-param:ChangesZone.Static"));
-        return;
+        // The static reason stays, and the chain is still judged so the dump shows its real blockers.
+        if (!reasons.contains(QStringLiteral("trigger-param:ChangesZone.Static"))) {
+            reasons.append(QStringLiteral("trigger-param:ChangesZone.Static"));
+        }
     }
     int targeted = 0;
     bool playerChosen = false;
@@ -2059,6 +2126,18 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // MANA-TRIGGERED-PLAYER: `Mana | Defined$ TriggeredPlayer` credits the event's player where the trigger fills it.
         if (ability.api == QLatin1String("Mana") && triggerScope.hasTriggeredPlayer) {
             registeredReasons.removeAll(QStringLiteral("defined:Mana.TriggeredPlayer"));
+        }
+        // TRIGGERED-PLAYER-DEFINED: Poison, RevealHand, Reveal and SkipPhase read one triggered player through the
+        // resolver; it stands only where the trigger names that player, and never beside the link's own ValidTgts$.
+        if ((ability.api == QLatin1String("Poison") || ability.api == QLatin1String("RevealHand") ||
+             ability.api == QLatin1String("Reveal") || ability.api == QLatin1String("SkipPhase")) &&
+            !ability.has(QStringLiteral("ValidTgts"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            if ((who == QLatin1String("TriggeredTarget") || who == QLatin1String("TriggeredDefendingPlayer") ||
+                 who == QLatin1String("TriggeredCardController")) &&
+                definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
+            }
         }
         // TOKEN-AMOUNT-EXPR: a fixed-token API's computed amount (`Investigate | Num$X`) stands when the board or
         // trigger fills every value the amount reads, the same gate `Token | TokenAmount$` uses.
