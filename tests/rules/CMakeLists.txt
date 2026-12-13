@@ -99,6 +99,7 @@ cockatrice_add_test(NAME copy_types_rules_test SOURCES copy_types_test.cpp LIBS 
 cockatrice_add_test(NAME etb_other_counter_rules_test SOURCES etb_other_counter_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_gate_spec_test SOURCES set_state_gate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME turn_face_down_spec_test SOURCES turn_face_down_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
