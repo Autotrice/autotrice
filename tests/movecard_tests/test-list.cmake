@@ -61,6 +61,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   cda_condition_test
   change_targets_test
+  change_zone_forget_targets_test
   change_zone_forget_test
   changezone_attached_to_test
   changezone_attacking_return_test
@@ -301,6 +302,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  proliferate_replacement_test
   proliferate_test
   protection_choices_test
   protection_test
@@ -333,6 +335,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_mana_effect_test
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test

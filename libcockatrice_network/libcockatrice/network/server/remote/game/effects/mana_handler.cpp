@@ -1,5 +1,6 @@
 // Mana (SP$ Mana / DB$ Mana): the resolve side. The support side is libcockatrice/rules/effects/mana.cpp. The
-// controller's pool gets the mana as plain mana; undo takes it back while it is still in the pool.
+// receiver's pool gets the mana; mana with a RestrictValid$ also becomes lots in the receiver's restricted-mana ledger
+// (as ManaTapper does for a mana ability), and undo takes both back while the mana is still unspent.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -15,6 +16,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/restricted_mana.h>
+
+#include <QVariantMap>
 
 using effecthandlers::findLivePlayer;
 
@@ -34,15 +37,47 @@ void addToPool(Server_Player *player, int counterId, int delta, GameEventStorage
     }
 }
 
+QVariantMap lotToVariant(const rules::ManaLot &lot)
+{
+    QVariantMap map;
+    map.insert(QStringLiteral("type"), lot.type);
+    map.insert(QStringLiteral("count"), lot.count);
+    map.insert(QStringLiteral("restriction"), lot.restriction.text());
+    map.insert(QStringLiteral("sourceName"), lot.sourceName);
+    map.insert(QStringLiteral("chosenType"), lot.chosenType);
+    map.insert(QStringLiteral("chosenColor"), lot.chosenColor);
+    return map;
+}
+
+QList<rules::ManaLot> lotsOf(const ResolveUndoStep &step)
+{
+    QList<rules::ManaLot> lots;
+    for (const QVariant &entry : step.data.value(QStringLiteral("lots")).toList()) {
+        const QVariantMap map = entry.toMap();
+        rules::ManaLot lot;
+        lot.type = map.value(QStringLiteral("type")).toInt();
+        lot.count = map.value(QStringLiteral("count")).toInt();
+        lot.restriction = rules::ManaRestriction::parse(map.value(QStringLiteral("restriction")).toString());
+        lot.sourceName = map.value(QStringLiteral("sourceName")).toString();
+        lot.chosenType = map.value(QStringLiteral("chosenType")).toString();
+        lot.chosenColor = map.value(QStringLiteral("chosenColor")).toString();
+        lots.append(lot);
+    }
+    return lots;
+}
+
 class AddManaEffect : public PlannedEffect
 {
 public:
     AddManaEffect(Server_Player *_player,
                   QString _letters,
                   QString _restrictedBy = QString(),
-                  QString _restriction = QString())
+                  QString _restriction = QString(),
+                  QString _chosenType = QString(),
+                  QString _chosenColor = QString())
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
-          restriction(std::move(_restriction))
+          restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
+          chosenColor(std::move(_chosenColor))
     {
     }
 
@@ -58,6 +93,25 @@ public:
         if (deltas.isEmpty()) {
             return;
         }
+        // The lots the receiver gets, made now: the source may leave or change before the mana is spent.
+        QVariantList lotList;
+        QList<rules::ManaLot> lots;
+        if (!restrictedBy.isNull()) {
+            for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                rules::ManaLot lot;
+                lot.type = i;
+                lot.count = static_cast<int>(letters.count(rules::ManaPool::letter(i)));
+                lot.restriction = rules::ManaRestriction::parse(restriction);
+                lot.sourceName = restrictedBy;
+                lot.chosenType = chosenType;
+                lot.chosenColor = chosenColor;
+                if (lot.count > 0 && deltas.contains(ManaTapper::counterIdFor(player, rules::ManaPool::letter(i)))) {
+                    lots.append(lot);
+                    lotList << lotToVariant(lot);
+                }
+            }
+            player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left must not revive
+        }
         QVariantList flat;
         for (auto it = deltas.cbegin(); it != deltas.cend(); ++it) {
             addToPool(player, it.key(), it.value(), ges);
@@ -68,8 +122,15 @@ public:
         step.handler = kFamily;
         step.playerId = player->getPlayerId();
         step.data.insert(QStringLiteral("pool"), flat);
+        if (!lotList.isEmpty()) {
+            step.data.insert(QStringLiteral("lots"), lotList);
+        }
         undoSteps.append(step);
-        if (!restrictedBy.isNull()) {
+        for (const rules::ManaLot &lot : lots) {
+            player->restrictedMana().add(lot);
+        }
+        // Only a restriction the server can't read is left to the players; a readable one is enforced by the ledger.
+        if (!restrictedBy.isNull() && !rules::ManaRestriction::parse(restriction).isReadable()) {
             // The gap detail is the raw restriction; none for a face-down source, so nothing of its face shows.
             rules::reportGap(QStringLiteral("manual:mana-restriction"), restriction);
             Event_GameLogNotice notice;
@@ -92,6 +153,7 @@ private:
     QString letters;
     QString restrictedBy; ///< null: unrestricted mana; otherwise the source's name for the restriction notice
     QString restriction;  ///< the raw `RestrictValid$`; empty when the source is face down
+    QString chosenType, chosenColor; ///< the source's choices, copied when the effect runs
 };
 
 class ManaHandler : public EffectHandler
@@ -206,16 +268,21 @@ public:
                 }
             }
         }
-        QString restrictedBy, restriction;
+        QString restrictedBy, restriction, chosenType, chosenColor;
         if (link.has(QStringLiteral("RestrictValid"))) {
             const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             restrictedBy = source ? effecthandlers::nameOf(source) : QStringLiteral("");
             if (!source || !source->getFaceDown()) {
                 restriction = link.param(QStringLiteral("RestrictValid")).trimmed();
             }
+            if (source) {
+                chosenType = source->getChosenType();
+                chosenColor = source->getChosenColor();
+            }
         }
         for (Server_Player *receiver : receivers) {
-            out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction));
+            out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
+                                                           chosenColor));
         }
         return {};
     }
@@ -233,6 +300,14 @@ public:
                 return QStringLiteral("the mana is no longer in the pool");
             }
         }
+        const QList<rules::ManaLot> lots = lotsOf(step);
+        if (!lots.isEmpty()) {
+            // The restricted mana this effect made must still be in the ledger, or undo would take free mana instead.
+            rules::RestrictedMana after = player->restrictedMana();
+            if (!after.remove(lots)) {
+                return QStringLiteral("the mana is no longer in the pool");
+            }
+        }
         return {};
     }
 
@@ -240,6 +315,7 @@ public:
     {
         Server_Player *player = findLivePlayer(game, step.playerId);
         const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+        player->restrictedMana().remove(lotsOf(step)); // checked above; before the counters fall and clamp the ledger
         for (int i = 0; i + 1 < flat.size(); i += 2) {
             addToPool(player, flat[i].toInt(), -flat[i + 1].toInt(), ges);
         }
