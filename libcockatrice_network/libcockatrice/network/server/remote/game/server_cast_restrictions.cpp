@@ -268,16 +268,16 @@ QString castRestriction(Server_Game *game,
             }
             // Only the caster's earlier spells that match ValidCard$ count; one that can't be told apart doesn't.
             priorCasts = 0;
-            const rules::TurnCast *last = nullptr;
             for (const rules::TurnCast &cast : history->casts) {
                 if (cast.casterId == casterId &&
                     (!p.spec.hasCard || p.spec.card.matches(cast.spell.card) == rules::Match::Yes)) {
                     ++priorCasts;
-                    last = &cast;
                 }
             }
-            if (alreadyCounted && last == &history->casts.last() && priorCasts > 0) {
-                --priorCasts; // the spell being paid for is the newest cast and is already in the history
+            if (alreadyCounted && priorCasts > 0) {
+                // The spell being paid for matched ValidCard$ (cardMatches above) and was recorded when it reached the
+                // stack, wherever it now sits among later casts; take it out so it isn't its own second spell.
+                --priorCasts;
             }
 
             if (priorCasts < p.spec.numLimit) {

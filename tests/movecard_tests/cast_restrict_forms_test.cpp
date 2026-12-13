@@ -350,6 +350,41 @@ TEST_F(CastFormsTest, NoncreatureCastLimitCountsOnlyMatchingSpellsOfThatPlayer)
     EXPECT_TRUE(castRefusal(players[2], boltC).isEmpty());
 }
 
+TEST_F(CastFormsTest, CastLimitPaymentIgnoresLaterCastsByOthers)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Silence", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *boltA = place(players[1], "Test Bolt", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *boltB = place(players[1], "Test Bolt", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *response = place(players[2], "Test Bolt", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_TRUE(boltA && boltB && response);
+    castByHand(players[1], boltA);
+    castByHand(players[2], response); // a response before P1 pays
+    EXPECT_TRUE(castRefusal(players[1], boltA, true).isEmpty()) << "P1's payment after P2's response";
+    EXPECT_FALSE(castRefusal(players[1], boltB).isEmpty()) << "a second matching spell is still refused";
+}
+
+TEST_F(CastFormsTest, CastLimitPaymentIgnoresLaterNonMatchingCast)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Silence", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *boltA = place(players[1], "Test Bolt", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_TRUE(boltA && bear);
+    castByHand(players[1], boltA);
+    castByHand(players[1], bear); // does not match ValidCard$, and is now the newest cast
+    EXPECT_TRUE(castRefusal(players[1], boltA, true).isEmpty());
+}
+
+TEST_F(CastFormsTest, CastLimitPaymentWithNoRecordedCastsIsAccepted)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Silence", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *boltA = place(players[1], "Test Bolt", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(boltA, nullptr);
+    EXPECT_TRUE(castRefusal(players[1], boltA, true).isEmpty()) << "nothing recorded this turn: no crash, no refusal";
+}
+
 TEST_F(CastFormsTest, OnlyTheActivePlayerMayActivateNonManaAbilities)
 {
     startGame();
