@@ -171,11 +171,26 @@ QString playerKeywordRefusal(Server_Game *game,
             return QStringLiteral("%1 gives that player protection").arg(entry.card->getName());
         }
     }
-    // Until end of turn: "Protection from everything" kept by a resolved Pump on the player.
+    // A resolved Pump keeps its keyword on the player (card id -1) for its duration.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == -1 &&
-            buff.addKeywords.contains(QString::fromLatin1(rules::kPlayerProtectionKeyword))) {
-            return QStringLiteral("that player has protection from everything this turn");
+        if (buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != -1 ||
+            (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
+            continue;
+        }
+        // "this turn" would be wrong for an until-your-next-turn buff, so the message follows the duration.
+        const QString until = buff.duration.kind == Duration::Kind::EndOfTurn ? QStringLiteral("this turn")
+                              : buff.duration.kind == Duration::Kind::UntilPlayerTurn
+                                  ? QStringLiteral("until the next turn of player %1").arg(buff.duration.playerId)
+                                  : QStringLiteral("for now");
+        if (buff.addKeywords.contains(QString::fromLatin1(rules::kPlayerProtectionKeyword))) {
+            return QStringLiteral("that player has protection from everything %1").arg(until);
+        }
+        // CR 702.18a shroud stops everyone; CR 702.11c hexproof only the opponents of its player.
+        if (buff.addKeywords.contains(QStringLiteral("Shroud"))) {
+            return QStringLiteral("that player has shroud %1").arg(until);
+        }
+        if (opponent && buff.addKeywords.contains(QStringLiteral("Hexproof"))) {
+            return QStringLiteral("that player has hexproof %1").arg(until);
         }
     }
     return {};

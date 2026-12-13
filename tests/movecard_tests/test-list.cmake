@@ -163,6 +163,7 @@ set(MOVECARD_STANDARD_TESTS
   destroy_remember_test
   devour_test
   dice_coins_test
+  dig_multiple_test
   dig_until_gain_control_test
   dig_until_test
   discard_any_number_test
@@ -315,6 +316,7 @@ set(MOVECARD_STANDARD_TESTS
   play_until_next_end_step_test
   play_valid_exiled_test
   player_forms_server_test
+  player_hexproof_effect_test
   player_hexproof_test
   player_order_test
   player_protection_test
@@ -391,6 +393,7 @@ set(MOVECARD_STANDARD_TESTS
   staples1_test
   state_trigger_test
   station_test
+  static_gate_server_test
   static_trigger_noop_test
   storage_mana_test
   storm_test
