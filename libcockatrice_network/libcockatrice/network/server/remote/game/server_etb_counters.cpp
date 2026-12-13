@@ -159,7 +159,6 @@ void applyEtbCounters(Server_Game *game,
         for (const QString &keyword : face.keywords) {
             if (rules::EtbPrepared::parse(keyword, face.svars).isValid()) {
                 card->setPrepared(true);
-                announcePrepared(ges, controller, card);
                 break;
             }
         }
