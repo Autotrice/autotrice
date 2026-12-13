@@ -1112,6 +1112,9 @@ public:
 private:
     void skipped(GameEventStorage &ges, const QString &why) const
     {
+        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {},
+                          kind == SacrificeSelf ? QStringLiteral("Sacrifice") : QStringLiteral("Discard"), why,
+                          QStringLiteral("resolve"));
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         notice.set_card_name(cardName.toStdString());
