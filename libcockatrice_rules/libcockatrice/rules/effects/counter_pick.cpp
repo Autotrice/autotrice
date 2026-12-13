@@ -1,6 +1,7 @@
 // RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
+// RemoveCounter | UpTo$ True with a fixed CounterNum$ N (any kind or one fixed kind) is ours too: zero to N counters.
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
 // amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
 // every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
@@ -28,6 +29,13 @@ bool isWordNum(const ScriptAbility &ability)
 {
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
     return num == QLatin1String("All") || num == QLatin1String("Any");
+}
+
+/// RemoveCounter | UpTo$ True: the player takes zero to CounterNum$ counters (a fixed number) off one permanent.
+bool upToTrue(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("RemoveCounter") &&
+           ability.param(QStringLiteral("UpTo")).trimmed() == QLatin1String("True");
 }
 
 /// RemoveCounter | RememberRemoved$ True (the only form of RememberRemoved this family takes over).
@@ -71,7 +79,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     }
     const bool move = ability.api == QLatin1String("MoveCounter");
     static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",
-                                                "ValidTgts",   "TargetMin",  "TargetMax", "RememberRemoved"};
+                                                "ValidTgts",   "TargetMin",  "TargetMax", "RememberRemoved",
+                                                "UpTo"};
     static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
@@ -83,7 +92,19 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
     }
     // One permanent at a time: the word amounts, and a remembered removal (one remembered count).
-    if (!move && (anyNum || allNum || rememberRemovedTrue(ability)) &&
+    if (!move && ability.has(QStringLiteral("UpTo")) && !upToTrue(ability)) {
+        reasons.append(QStringLiteral("param:RemoveCounter.UpTo")); // only UpTo$ True is understood
+    }
+    if (!move && upToTrue(ability)) {
+        // A fixed number only (the prompt's top is min(counters there, N)); no word amount, no remembered count.
+        bool ok = false;
+        const int fixed = num.toInt(&ok);
+        if (!ok || fixed <= 0 || anyNum || allNum || rememberRemovedTrue(ability)) {
+            reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
+            reasons.append(QStringLiteral("param:RemoveCounter.UpTo"));
+        }
+    }
+    if (!move && (anyNum || allNum || upToTrue(ability) || rememberRemovedTrue(ability)) &&
         ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
         reasons.append(QStringLiteral("param:RemoveCounter.TargetMax"));
     }
@@ -155,7 +176,7 @@ void registerCounterPickChecks(EffectRegistry &registry)
     check.checkWithSvars = checkCounterPick;
     check.applies = [](const ScriptAbility &ability) {
         return ability.api == QLatin1String("MoveCounter") || ability.api == QLatin1String("AddOrRemoveCounter") ||
-               isAnyKind(ability) || isWordNum(ability) ||
+               isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
                // True is ours; `False` stays with the built-in table; any other value is refused here with a reason.
                (ability.has(QStringLiteral("RememberRemoved")) &&
                 ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False"));

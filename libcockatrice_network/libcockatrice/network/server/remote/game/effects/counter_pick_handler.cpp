@@ -114,6 +114,13 @@ struct Permanent
     Server_AbstractPlayer *controller = nullptr;
 };
 
+/// RemoveCounter | UpTo$ True (zero to a fixed number of counters, any kind or one fixed kind).
+bool isUpTo(const rules::ScriptAbility &link)
+{
+    return link.api == QLatin1String("RemoveCounter") &&
+           link.param(QStringLiteral("UpTo")).trimmed() == QLatin1String("True");
+}
+
 class CounterPickHandler : public EffectHandler
 {
 public:
@@ -136,7 +143,8 @@ public:
     bool handles(const rules::ScriptAbility &link) const override
     {
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
-        return link.api == QLatin1String("MoveCounter") || link.api == QLatin1String("AddOrRemoveCounter") ||
+        return link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
+               link.api == QLatin1String("AddOrRemoveCounter") ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
                num == QLatin1String("All") || num == QLatin1String("Any") ||
                (link.api == QLatin1String("RemoveCounter") &&
@@ -147,6 +155,7 @@ public:
     {
         const bool move = link.api == QLatin1String("MoveCounter");
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
+        const bool upTo = isUpTo(link);
         const bool anyNum = num == QLatin1String("Any");
         const bool allNum = !move && num == QLatin1String("All");
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
@@ -154,6 +163,10 @@ public:
         const bool rememberPut =
             move ? link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True")
                  : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
+        if (upTo && (anyNum || allNum || rememberPut ||
+                     link.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1"))) {
+            return QStringLiteral("this \"up to\" removal takes a fixed number from one permanent; do it by hand");
+        }
         int count = 0;
         if (!anyNum && !allNum &&
             (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
@@ -330,7 +343,7 @@ public:
                 return {};
             }
         }
-        if (anyNum || allNum) {
+        if (anyNum || allNum || upTo) {
             QMap<QString, int> candidates;
             if (wanted == QLatin1String("Any") || wanted == QLatin1String("All")) {
                 candidates = available;
@@ -352,6 +365,9 @@ public:
                     ctx.remembered->produced = true;
                 }
                 return {};
+            }
+            if (upTo) {
+                totalAvailable = qMin(totalAvailable, count); // zero to N, never more than are there
             }
             if (allNum) {
                 kinds = candidates;
@@ -375,7 +391,7 @@ public:
                     PromptOption option;
                     option.key = it.key();
                     option.label = it.key();
-                    option.max = it.value();
+                    option.max = upTo ? qMin(it.value(), count) : it.value();
                     option.suggested = (nonZero && first) ? 1 : 0;
                     first = false;
                     spec.options.append(option);
