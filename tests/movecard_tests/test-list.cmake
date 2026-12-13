@@ -62,6 +62,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   cda_condition_test
   change_targets_test
+  change_zone_forget_targets_test
   change_zone_forget_test
   changezone_attached_to_test
   changezone_attacking_return_test
@@ -301,6 +302,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  proliferate_replacement_test
   proliferate_test
   protection_choices_test
   protection_test
@@ -333,6 +335,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_mana_effect_test
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test
@@ -390,6 +393,7 @@ set(MOVECARD_STANDARD_TESTS
   token_order_test
   token_pump_test
   token_row_test
+  token_unread_test
   trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
@@ -406,6 +410,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_face_down_test
   turn_history_test
   turn_hooks_test
   undo_fidelity_test
