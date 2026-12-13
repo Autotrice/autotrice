@@ -431,7 +431,13 @@ static QString conditionTextOf(const ScriptAbility &ability)
 /// re-read (Remembered cards, a computed amount the handler works out when planning, Optional$).
 static bool guardedWhenReached(const CardFace &face, const ScriptAbility &ability)
 {
-    if (!EffectRegistry::instance().find(ability.api)) {
+    // The server resolves the plain forms of these outside their registered handlers (which take only special forms),
+    // so no guard exists for them.
+    const auto plainFormOutsideHandler = [](const QString &api) {
+        return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
+               api == QLatin1String("Token") || api == QLatin1String("Draw");
+    };
+    if (!EffectRegistry::instance().find(ability.api) || plainFormOutsideHandler(ability.api)) {
         return false;
     }
     const QString condition = conditionTextOf(ability);
@@ -449,7 +455,7 @@ static bool guardedWhenReached(const CardFace &face, const ScriptAbility &abilit
             continue;
         }
         if (condition.isEmpty() || conditionTextOf(current) != condition ||
-            !EffectRegistry::instance().find(current.api)) {
+            !EffectRegistry::instance().find(current.api) || plainFormOutsideHandler(current.api)) {
             return false;
         }
     }

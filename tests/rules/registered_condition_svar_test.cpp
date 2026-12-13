@@ -90,6 +90,17 @@ TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsReadWhenTheStepRuns)
     EXPECT_EQ(alone(kApis[1][1], "Count$ValidGraveyard Card.YouOwn$CardTypes"), QStringList{});
 }
 
+TEST(RegisteredConditionSvar, APlainCounterLinkIsNotGuarded)
+{
+    // The server resolves a plain PutCounter / RemoveCounter outside its handlers, so nothing re-reads the gate.
+    CardFace face;
+    face.svars.insert("Gate", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+                              "ConditionPresent$ Creature.YouCtrl | PresentCompare$ GE3");
+    const QStringList reasons = checkAbilityChain(face, ScriptAbility::parse("DB$ Token | TokenScript$ w_1_1_soldier | "
+                                                                             "SubAbility$ Gate"));
+    EXPECT_TRUE(hasReason(reasons, "condition:after-"));
+}
+
 TEST(RegisteredConditionSvar, ARememberedCountIsRefused)
 {
     for (const auto &[api, link] : kApis) {

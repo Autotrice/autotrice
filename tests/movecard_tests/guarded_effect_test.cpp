@@ -457,27 +457,22 @@ TEST_F(GuardedEffectTest, AConditionPresentGateIsMeasuredWhenTheStepRuns)
 }
 
 /// The planning-time question of the design: a registered family's ConditionCheckSVar$ behind a draw. Read when the
-/// chain is planned the hand is empty and nothing would happen; read when the step runs it holds the two new cards.
+/// chain is planned the hand is still empty and nothing would happen; read when the step runs it holds two.
 TEST_F(GuardedEffectTest, ARegisteredFamilyConditionIsNotReadBeforeTheEarlierStepRuns)
 {
     startGame();
     Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
-    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
-    {
-        const QList<Server_Card *> held = hand->getCards();
-        QList<CardToMove> moves(held.size());
-        QList<const CardToMove *> pointers;
-        for (int i = 0; i < held.size(); ++i) {
-            moves[i].set_card_id(held[i]->getId());
-            pointers.append(&moves[i]);
-        }
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, hand, pointers, grave, 0, 0), Response::RespOk);
-    }
-    ASSERT_TRUE(hand->getCards().isEmpty());
+    const int before = int(hand->getCards().size());
     int clues = 0;
-    ENTER_AND_RESOLVE(players[0], "Test Sleuth", sleuth)
-    (void)sleuth;
+    Server_Card *sleuth = enter(players[0], "Test Sleuth");
+    ASSERT_NE(sleuth, nullptr);
+    ASSERT_EQ(int(hand->getCards().size()), 0) << "the script's threshold assumes an empty hand";
+    ASSERT_EQ(before, 0);
+    {
+        Server_Card *offer = offerOn(players[0]);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    }
     for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
         clues += card->getName() == QLatin1String("Clue Token") ? 1 : 0;
     }
