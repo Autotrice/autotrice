@@ -244,6 +244,22 @@ bool publicPick(const ScriptAbility &ability)
            (destination == QLatin1String("Battlefield") || destination == QLatin1String("Exile"));
 }
 
+/// W21-9 ZONE-CHOOSER: a player named by what the source is attached to (a Curse's enchanted player, an Aura's or
+/// Equipment's controller or owner). Each names exactly one player, or nobody when the source isn't attached.
+bool attachedPlayerForm(const QString &who)
+{
+    switch (PlayerSpec::parse(who).kind) {
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::EnchantedOwner:
+        case PlayerSpec::Kind::EquippedController:
+        case PlayerSpec::Kind::EquippedOwner:
+            return true;
+        default:
+            return false;
+    }
+}
+
 /// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted pick or search: each named player picks from their own zone. The
 /// forms are the ones that need no trigger record (W13: also Targeted, TargetedPlayer, ParentTarget) (You, Player,
 /// Opponent, Player.Opponent, Player.Other) and the targeted spell's or permanent's controller; another player's pick
@@ -260,7 +276,7 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
         "Targeted", "TargetedPlayer", "ParentTarget"};
     const bool others = who != QLatin1String("You");
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
-    const bool chained = PlayerSpec::parse(who).usesTriggered();
+    const bool chained = PlayerSpec::parse(who).usesTriggered() || attachedPlayerForm(who);
     if (!(forms.contains(who) || chained) ||
         (others && (ability.has(QStringLiteral("Imprint")) ||
                     (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged")))))) {
@@ -317,7 +333,13 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     const bool you = chooser == QLatin1String("You");
     const bool targeted = chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer");
     const bool same = chooser == owner || (you && owner.isEmpty() && !targetsPlayersOnly(ability));
-    if (ownOnly ? !same : !(same || you || targeted)) {
+    // W21-9 ZONE-CHOOSER: a chooser who is exactly one player the link already knows: one of the trigger's players, or
+    // the player the source is attached to. `DefendingPlayer` is Forge's spelling of the attacked player, read only
+    // next to the same player as DefinedPlayer$. "An opponent" and a chosen or remembered player stay manual.
+    const bool named = PlayerSpec::parse(chooser).usesTriggered() || attachedPlayerForm(chooser) ||
+                       (chooser == QLatin1String("DefendingPlayer") &&
+                        PlayerSpec::parse(owner).kind == PlayerSpec::Kind::TriggeredDefendingPlayer);
+    if (ownOnly ? !same : !(same || you || targeted || named)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }
     return {};

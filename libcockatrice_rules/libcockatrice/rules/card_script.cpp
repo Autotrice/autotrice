@@ -1,10 +1,11 @@
 #include "card_script.h"
 
-#include <QSet>
-#include <algorithm>
-
 #include "class_spec.h"
 #include "dice_spec.h"
+#include "effects/effect_static.h"
+
+#include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -304,8 +305,8 @@ ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QS
         {QStringLiteral("PutCounter"), {QStringLiteral("PutCounterAll"), QStringLiteral("ValidCards")}},
         {QStringLiteral("ChangeZone"), {QStringLiteral("ChangeZoneAll"), QStringLiteral("ChangeType")}},
     };
-    static const QStringList kTargetKeys = {QStringLiteral("ValidTgts"), QStringLiteral("TgtPrompt"),
-                                            QStringLiteral("TargetMin"), QStringLiteral("TargetMax"),
+    static const QStringList kTargetKeys = {QStringLiteral("ValidTgts"),    QStringLiteral("TgtPrompt"),
+                                            QStringLiteral("TargetMin"),    QStringLiteral("TargetMax"),
                                             QStringLiteral("TargetUnique"), QStringLiteral("TargetType")};
     ScriptAbility out;
     if (!spell.isValid() || spell.kind != QLatin1String("SP")) {
@@ -535,8 +536,7 @@ CardScript CardScript::parse(const QString &text)
                 }
             }
             QString reason;
-            const ScriptAbility each =
-                spells == 1 ? overloadedSpell(*spell, face.svars, reason) : ScriptAbility();
+            const ScriptAbility each = spells == 1 ? overloadedSpell(*spell, face.svars, reason) : ScriptAbility();
             if (!each.isValid()) {
                 break;
             }
@@ -737,6 +737,25 @@ CardScript CardScript::parse(const QString &text)
                                              "SuspendCast$ True | ConditionCheckSVar$ SuspendTime | "
                                              "ConditionSVarCompare$ EQ0"));
             break;
+        }
+    }
+    // DELAYED-ABILITY-LINE: an `AB$` / `SP$ DelayedTrigger` line registers its trigger when the ability resolves. The
+    // trigger offer path reads the trigger line back as an SVar of the face, so the trigger part of the line (without
+    // its cost, targets and SubAbility chain) is stored under a synthetic name. Equal lines share one SVar.
+    for (CardFace &face : script.faces) {
+        QStringList texts;
+        for (const ScriptAbility &ability : std::as_const(face.abilities)) {
+            const QString text = delayedAbilityLineText(ability);
+            if (!text.isEmpty() && !texts.contains(text)) {
+                texts << text;
+            }
+        }
+        for (int i = 0; i < texts.size(); ++i) {
+            QString name = QStringLiteral("DelayedAbilityLine%1").arg(i == 0 ? QString() : QString::number(i));
+            while (face.svars.contains(name) && face.svars.value(name) != texts[i]) {
+                name += QLatin1Char('_');
+            }
+            face.svars.insert(name, texts[i]);
         }
     }
     return script;

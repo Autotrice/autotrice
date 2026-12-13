@@ -1,11 +1,15 @@
 #ifndef SERVER_COMBAT_H
 #define SERVER_COMBAT_H
 
+#include "server_card_effects.h"
+#include "server_effect_statics.h"
+
 #include <QList>
 #include <QMap>
 #include <QPair>
 #include <QSet>
 #include <QString>
+#include <memory>
 
 class Command_ConfirmCombat;
 class Command_DeclareAttacker;
@@ -216,6 +220,65 @@ public:
     bool clear();
     void fillInfo(ServerInfo_Combat *info) const;
 };
+
+/// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
+/// phase) did, kept with the deal's ResolveRecord so the deal can still be undone. Taken before the first hop; the
+/// hops fill in the rest. When something besides the step change happened, `blockedBy` says what and undo refuses.
+struct CombatAdvance
+{
+    struct Flag
+    {
+        int playerId = -1;
+        int cardId = -1;
+        int zoneChanges = 0;
+    };
+    struct ExpiredStatic
+    {
+        int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
+        EffectStatic entry;
+    };
+    struct ExpiredBuff
+    {
+        int index = 0;
+        EndOfTurnBuff buff;
+    };
+    int phaseBefore = -1;
+    int phaseAfter = -1;
+    int activePlayer = -1;
+    int turnEpoch = -1;
+    int offeredPhases = 0; ///< Server_Game::offeredPhasesThisTurn before the hops
+    int stopsNotified = 0; ///< and stopsNotifiedThisTurn
+    CombatState combat;    ///< the whole combat before the hops
+    QList<Flag> attacking; ///< permanents that carried the attacking flag before the hops
+    QList<ExpiredStatic> statics;
+    QList<ExpiredBuff> buffs;
+    QString blockedBy; ///< non-empty: undo is refused with this reason
+    bool finished = false;
+    QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
+    QString flagsAfter, combatAfter; ///< attacking flags and the combat after the hops
+    QString ptBefore, ptAfter;       ///< derived power/toughness (only compared when no effect expired)
+    QMap<int, QString> effectFlagsBefore, effectFlagsAfter; ///< fired/armed state of every effect, by id
+    std::shared_ptr<const rules::TurnHistory> historyBefore, historyAfter;
+};
+
+namespace combatadvance
+{
+/// Before the first automatic hop out of the combat damage step: starts the capture when the last resolve is the
+/// combat damage deal that put the game here (null otherwise). Marks the deal's snapshot unusable when an earlier
+/// capture of it already ended (a hop that was held and finished later).
+std::shared_ptr<CombatAdvance> begin(Server_Game *game);
+/// After the last hop of one autoPassSteps run: records what the hops left and whether they did only the step change.
+void finish(Server_Game *game, CombatAdvance &advance);
+/// Records the effects an expiry is about to remove (called by expireEndOfCombatEffects).
+void noteExpired(Server_Game *game,
+                 CombatAdvance &advance,
+                 const QList<int> &staticIds,
+                 const QList<EndOfTurnBuff> &buffs);
+/// The reason the deal can't be undone after the hops (empty: it can). Changes nothing.
+QString check(Server_Game *game, const CombatAdvance &advance);
+/// Puts the game back as it was before the hops: phase, combat, attacking flags, expired effects.
+void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges);
+} // namespace combatadvance
 
 /// Combat commands and the hooks that keep the combat state in step with the board. Every function
 /// that changes the state sends an Event_CombatChanged snapshot through @p ges.
