@@ -98,6 +98,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
+    departedCopyOf = copyOf; // AU1-LKI: the reset runs before the move counts, so this is the leaving event's count
+    departedZoneChanges = zoneChanges;
     copyOf.clear();
     copyMods = {};
     etbReplacementApplied = false;
