@@ -3,8 +3,9 @@
 // as one by AttachSpec::equipAsAbility) are automated here. CURSE-ATTACH: a plain single-target Attach whose
 // ValidTgts is a player (a Curse's synthetic `K:Enchant:Player`/`Enchant:Opponent`) is automated too, attaching to
 // the player directly; anything shaped beyond a plain single target stays manual. ATTACH-MOVE: the activated
-// `AB$ Attach` that moves the targeted Aura (`Object$ Targeted | Choices$ Creature | Move$ True`, Crown of the Ages) is automated; a `Choices$` the
-// server can't judge ("same controller", "shares a type") or an object an earlier link moves stays manual.
+// `AB$ Attach` that moves the targeted Aura (`Object$ Targeted | Choices$ Creature | Move$ True`, Crown of the Ages)
+// is automated; a `Choices$` the server can't judge ("same controller", "shares a type") or an object an earlier link
+// moves stays manual.
 // ATTACH-NONSPELL: a `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
 // the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
