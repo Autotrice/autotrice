@@ -3014,12 +3014,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 cost.parts = rest;
                 altPickSpec = pick;
                 if (pick.self) {
+                    // Sacrificed from the battlefield, or discarded from the hand it was activated from.
+                    const bool discard = pick.kind == rules::AltCostPick::Discard;
                     Server_Card *source = spell->getOfferedTriggerSource();
-                    Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
-                    if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
-                        return refusedPayment(result,
-                                              QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand")
-                                                  .arg(result.cardName));
+                    Server_CardZone *home =
+                        player->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
+                    if (!source || !home || home->getCard(source->getId()) != source) {
+                        const QString where =
+                            discard ? QStringLiteral("%1 isn't in your hand to discard: pay by hand")
+                                    : QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand");
+                        return refusedPayment(result, where.arg(result.cardName));
                     }
                     altChosen << source->getId();
                 } else {

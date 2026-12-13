@@ -125,6 +125,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
+  counter_remove_up_to_test
   counter_removed_test
   counter_targeting_test
   crew_test
@@ -214,6 +215,7 @@ set(MOVECARD_STANDARD_TESTS
   grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
+  guarded_effect_test
   ignore_landwalk_test
   immediate_trigger_play_test
   immediate_trigger_remember_test
