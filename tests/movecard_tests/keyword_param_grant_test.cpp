@@ -149,12 +149,12 @@ const char *kScripts[][2] = {
     {"wings", "Name:Test Wings\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
      "Creature.White | AddKeyword$ Flying\n"},
     {"strikewings", "Name:Test Strike Wings\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
-     "Creature.withFirst Strike | AddKeyword$ Flying\n"},
+     "Creature.withVigilance | AddKeyword$ Flying\n"},
     {"flyerguard", "Name:Test Flyer Guard\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
      "Creature.withFlying | AddKeyword$ Protection from red\n"},
     {"walkerguard", "Name:Test Walker Guard\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
      "Creature.withoutFlying | AddKeyword$ Protection from red\n"},
-    {"striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Bear\nPT:2/2\nK:First Strike\n"},
+    {"striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Bear\nPT:2/2\nK:Vigilance\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
