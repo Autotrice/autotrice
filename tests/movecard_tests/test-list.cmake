@@ -413,6 +413,7 @@ set(MOVECARD_STANDARD_TESTS
   vote_test
   wheels_test
   x_paid_test
+  zero_amount_looks_test
   zone_all_defined_test
   zone_all_exile_test
   zone_all_hand_test

@@ -351,8 +351,11 @@ public:
         const QString fallback = api == QLatin1String("Scry") ? QStringLiteral("1") : QString();
         bool ok = effectsupport::amountOf(link, countKey, ctx, &count, fallback);
         // A computed Dig count may come to nothing ("the rest of them" after taking the only one).
-        if (!ok || count < (isDig ? 0 : 1)) {
+        if (!ok || count < 0) {
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
+        }
+        if (count == 0 && !isDig) {
+            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b, 701.25b)
         }
         if (count > kMaxLook) {
             return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")

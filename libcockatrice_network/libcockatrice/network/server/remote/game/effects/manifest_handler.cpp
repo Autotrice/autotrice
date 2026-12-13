@@ -171,6 +171,9 @@ public:
         tokenStep.playerId = caster->getPlayerId();
         tokenStep.createdTokenIds.append(token->getId());
         undoSteps.append(tokenStep);
+        if (amount < 1) {
+            return; // incubate 0: the Incubator token with no counters (CR 701.53a)
+        }
         Command_SetCardCounter cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(token->getId());
@@ -226,7 +229,7 @@ public:
         const bool dread = link.api == QLatin1String("ManifestDread");
         int amount = 1;
         if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
-                       amount < 1)) {
+                       amount < 0)) { // a computed 0 manifests nothing
             return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
         }
         const QList<Server_Card *> top = deck->getCards().mid(0, dread ? 2 : amount);
@@ -329,7 +332,7 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1) {
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Incubate with a computed amount is not resolved by the server yet");
         }
         if (!ctx.library->findToken(kIncubatorScript)) {
