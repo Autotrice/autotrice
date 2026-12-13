@@ -83,7 +83,7 @@ TEST(RestrictedMana, CommaMeansAnyTerm)
 
 TEST(RestrictedMana, UnreadableTermIsUnknownNotNo)
 {
-    for (const char *text : {"Static.isTurnFaceUp", "CantCastNonArtifactSpells", "", "Spell.Equip", "Spell.YouCtrl",
+    for (const char *text : {"Static.isTurnFaceUp", "Spell.YouDontOwn", "", "Spell.Equip", "Spell.YouCtrl",
                              "Spell.Other", "Spell.Creature+powerGE4X", "Activated.Creature+Foo bar"}) {
         EXPECT_FALSE(ManaRestriction::parse(text).isReadable()) << text;
         EXPECT_EQ(allows(text, spell({"Creature"})), Match::Unknown) << text;
@@ -229,4 +229,175 @@ TEST(RestrictedMana, RemoveUndoesATapAndRefusesWhenGone)
     EXPECT_EQ(r.total(4), 1) << "a refused remove changes nothing";
     r.clear();
     EXPECT_EQ(r.total(4), 0);
+}
+
+// ---- MANA-FACTS: the kick, X, the zone a spell came from, and a few cost words ----
+
+namespace
+{
+SpendPurpose cast(const QStringList &types, const char *from)
+{
+    SpendPurpose p = spell(types);
+    p.facts.castFromKnown = from != nullptr;
+    if (from) {
+        p.facts.castFromZone = QString::fromLatin1(from);
+    }
+    p.facts.youControl = true;
+    return p;
+}
+} // namespace
+
+TEST(RestrictedManaFacts, KickedIsYesNoOrUnknown)
+{
+    SpendPurpose p = spell({"Instant"});
+    EXPECT_EQ(allows("Spell.Kicked", p), Match::Unknown) << "the kick was not said";
+    p.facts.kickedKnown = true;
+    p.facts.kicked = true;
+    EXPECT_EQ(allows("Spell.Kicked", p), Match::Yes);
+    p.facts.kicked = false;
+    EXPECT_EQ(allows("Spell.Kicked", p), Match::No);
+    EXPECT_TRUE(ManaRestriction::parse("Spell.Kicked").isReadable());
+    EXPECT_EQ(allows("Spell.Kicked", ability({"Artifact"}, true)), Match::No) << "an ability is not a kicked spell";
+}
+
+TEST(RestrictedManaFacts, XCostOfASpellReadsThePrintedCost)
+{
+    SpendPurpose p = spell({"Creature"});
+    EXPECT_EQ(allows("Spell.hasXCost", p), Match::Unknown);
+    p.facts.manaCostKnown = true;
+    p.facts.manaCost = QStringLiteral("X G");
+    EXPECT_EQ(allows("Spell.hasXCost", p), Match::Yes);
+    EXPECT_EQ(allows("Spell.Creature+hasXCost", p), Match::Yes);
+    EXPECT_EQ(allows("Spell.!hasXCost", p), Match::No);
+    p.facts.manaCost = QStringLiteral("2 G");
+    EXPECT_EQ(allows("Spell.hasXCost", p), Match::No);
+    EXPECT_EQ(allows("Spell.Creature+hasXCost", p), Match::No);
+    EXPECT_EQ(allows("Spell.!hasXCost", p), Match::Yes);
+}
+
+TEST(RestrictedManaFacts, NonColorlessWithoutXCost)
+{
+    SpendPurpose p = spell({"Sorcery"});
+    p.facts.manaCostKnown = true;
+    p.facts.manaCost = QStringLiteral("2 G");
+    EXPECT_EQ(allows("Spell.nonColorless+!hasXCost", p), Match::Unknown) << "colours not known";
+    p.facts.colorsKnown = true;
+    p.facts.colors = {QStringLiteral("Green")};
+    EXPECT_EQ(allows("Spell.nonColorless+!hasXCost", p), Match::Yes);
+    p.facts.manaCost = QStringLiteral("X G");
+    EXPECT_EQ(allows("Spell.nonColorless+!hasXCost", p), Match::No);
+    p.facts.manaCost = QStringLiteral("3");
+    p.facts.colors.clear();
+    EXPECT_EQ(allows("Spell.nonColorless+!hasXCost", p), Match::No);
+}
+
+TEST(RestrictedManaFacts, CostContainsXAndC)
+{
+    SpendPurpose p = spell({"Instant"});
+    EXPECT_EQ(allows("CostContainsX", p), Match::Unknown);
+    p.costKnown = true;
+    p.costHasX = true;
+    EXPECT_EQ(allows("CostContainsX", p), Match::Yes);
+    p.costHasX = false;
+    EXPECT_EQ(allows("CostContainsX", p), Match::No);
+    SpendPurpose a = ability({"Artifact"}, true);
+    a.costKnown = true;
+    a.costHasX = true;
+    EXPECT_EQ(allows("CostContainsX", a), Match::Yes) << "abilities count too";
+    EXPECT_EQ(allows("CostContainsC", p), Match::Unknown);
+    p.costColorlessKnown = true;
+    EXPECT_EQ(allows("CostContainsC", p), Match::No);
+    p.costHasColorless = true;
+    EXPECT_EQ(allows("CostContainsC", p), Match::Yes);
+    SpendPurpose other = p;
+    other.kind = SpendPurpose::Other;
+    EXPECT_EQ(allows("CostContainsX", other), Match::Unknown);
+    EXPECT_EQ(allows("CostContainsC", other), Match::Unknown);
+}
+
+TEST(RestrictedManaFacts, CastFromZoneTerms)
+{
+    EXPECT_EQ(allows("Spell.wasCastFromYourGraveyard", cast({"Creature"}, "grave")), Match::Yes);
+    EXPECT_EQ(allows("Spell.wasCastFromYourGraveyard", cast({"Creature"}, "hand")), Match::No);
+    EXPECT_EQ(allows("Spell.wasCastFromYourGraveyard", cast({"Creature"}, nullptr)), Match::Unknown);
+    EXPECT_EQ(allows("Spell.wasCastFromGraveyard", cast({"Creature"}, "grave")), Match::Yes);
+    EXPECT_EQ(allows("Spell.wasCastFromExile", cast({"Creature"}, "rfg")), Match::Yes);
+    EXPECT_EQ(allows("Spell.wasCastFromExile", cast({"Creature"}, "hand")), Match::No);
+    EXPECT_EQ(allows("Spell.!wasCastFromYourHand", cast({"Creature"}, "hand")), Match::No);
+    EXPECT_EQ(allows("Spell.!wasCastFromYourHand", cast({"Creature"}, "command")), Match::Yes);
+    EXPECT_EQ(allows("Spell.!wasCastFromYourHand", cast({"Creature"}, nullptr)), Match::Unknown);
+    EXPECT_EQ(allows("CantCastSpellFromHand", cast({"Creature"}, "hand")), Match::No);
+    EXPECT_EQ(allows("CantCastSpellFromHand", cast({"Creature"}, "grave")), Match::Yes);
+    EXPECT_EQ(allows("CantCastSpellFromHand", cast({"Creature"}, nullptr)), Match::Unknown);
+    EXPECT_EQ(allows("CantCastSpellFromHand", ability({"Artifact"}, true)), Match::Yes);
+}
+
+TEST(RestrictedManaFacts, FlashbackNeedsTheGraveyardAndTheKeyword)
+{
+    SpendPurpose p = cast({"Instant"}, "grave");
+    p.facts.keywordsKnown = true;
+    p.facts.keywords = {QStringLiteral("Flashback:2 R")};
+    EXPECT_EQ(allows("Spell.wasCastFromGraveyard+withFlashback", p), Match::Yes);
+    p.facts.keywords.clear();
+    EXPECT_EQ(allows("Spell.wasCastFromGraveyard+withFlashback", p), Match::Unknown) << "flashback may be granted";
+    EXPECT_EQ(allows("Spell.wasCastFromGraveyard+withFlashback", cast({"Instant"}, "hand")), Match::No);
+}
+
+TEST(RestrictedManaFacts, BareWordsAboutSpellsAndAbilities)
+{
+    EXPECT_EQ(allows("CantCastNonArtifactSpells", spell({"Artifact", "Creature"})), Match::Yes);
+    EXPECT_EQ(allows("CantCastNonArtifactSpells", spell({"Creature"})), Match::No);
+    EXPECT_EQ(allows("CantCastNonArtifactSpells", ability({"Creature"}, true)), Match::Yes);
+    SpendPurpose unknownTypes = spell({});
+    unknownTypes.facts.typesKnown = false;
+    EXPECT_EQ(allows("CantCastNonArtifactSpells", unknownTypes), Match::Unknown);
+    EXPECT_EQ(allows("nonSpell", ability({"Creature"}, true)), Match::Yes);
+    EXPECT_EQ(allows("nonSpell", spell({"Creature"})), Match::No);
+    SpendPurpose other = spell({"Creature"});
+    other.kind = SpendPurpose::Other;
+    for (const char *word : {"nonSpell", "CantCastNonArtifactSpells", "CantCastSpellFromHand", "Spell.Kicked"}) {
+        EXPECT_EQ(allows(word, other), Match::Unknown) << word;
+    }
+}
+
+TEST(RestrictedManaFacts, ColoursDevoidAndOutlaws)
+{
+    SpendPurpose p = spell({"Creature", "Pirate"});
+    EXPECT_EQ(allows("Spell.numColorsEQ3", p), Match::Unknown);
+    p.facts.colorsKnown = true;
+    p.facts.colors = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black")};
+    EXPECT_EQ(allows("Spell.numColorsEQ3", p), Match::Yes);
+    p.facts.colors.removeLast();
+    EXPECT_EQ(allows("Spell.numColorsEQ3", p), Match::No);
+    EXPECT_EQ(allows("Spell.withDevoid", p), Match::Unknown);
+    p.facts.keywordsKnown = true;
+    EXPECT_EQ(allows("Spell.withDevoid", p), Match::No);
+    p.facts.keywords = {QStringLiteral("Devoid")};
+    EXPECT_EQ(allows("Spell.withDevoid", p), Match::Yes);
+    EXPECT_EQ(allows("Spell.Outlaw", p), Match::Yes);
+    EXPECT_EQ(allows("Spell.Outlaw", spell({"Creature", "Elf"})), Match::No);
+    EXPECT_EQ(allows("Spell.nonOutlaw", spell({"Creature", "Elf"})), Match::Yes);
+}
+
+TEST(RestrictedManaFacts, DescribeSaysTheNewTermsInWords)
+{
+    EXPECT_EQ(ManaRestriction::parse("Spell.Kicked").describe(), "kicked spells");
+    EXPECT_EQ(ManaRestriction::parse("Spell.hasXCost").describe(), "spells with X in their cost");
+    EXPECT_EQ(ManaRestriction::parse("Spell.wasCastFromYourGraveyard").describe(), "spells cast from your graveyard");
+    EXPECT_EQ(ManaRestriction::parse("CantCastSpellFromHand").describe(), "anything except a spell cast from hand");
+    EXPECT_EQ(ManaRestriction::parse("CantCastNonArtifactSpells").describe(),
+              "anything except a nonartifact spell");
+    EXPECT_EQ(ManaRestriction::parse("nonSpell").describe(), "anything but a spell");
+    EXPECT_EQ(ManaRestriction::parse("CostContainsX").describe(), "a cost that contains {X}");
+    EXPECT_EQ(ManaRestriction::parse("Spell.Creature+hasXCost").describe(), "creature spells with X in their cost");
+}
+
+TEST(RestrictedManaFacts, LeftUnreadable)
+{
+    for (const char *text : {"Static.Creature", "Spell.Equip", "Spell.ClassLevelUp", "Spell.PowerUp",
+                             "Spell.CumulativeUpkeep", "CantPayGenericCosts", "Spell.IsRemembered",
+                             "Spell.withFreerunning", "Spell.Disturb", "Spell.NoAbilities", "Spell.YouDontOwn"}) {
+        EXPECT_FALSE(ManaRestriction::parse(text).isReadable()) << text;
+        EXPECT_EQ(allows(text, spell({"Creature"})), Match::Unknown) << text;
+    }
 }

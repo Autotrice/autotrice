@@ -3168,6 +3168,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // MANA-FACTS: the cost as it stands before X is chosen, for restrictions about what the cost contains.
+    const bool printedCostHasX = cost.mana.xCount() > 0;
+    bool printedCostHasColorless = false;
+    bool printedCostColorlessSure = true;
+    for (const rules::ManaShard &shard : cost.mana.shards) {
+        if (shard.kind == rules::ManaShard::Colorless) {
+            printedCostHasColorless = true;
+        } else if (shard.colors.contains(QLatin1Char('C'))) {
+            printedCostColorlessSure = false; // a hybrid with {C}: not worded as {C} alone
+        }
+    }
     constexpr int kMaxX = 1000000;
     if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
         const int maxX = kMaxX / cost.mana.xCount();
@@ -3290,16 +3301,55 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         } else {
             purpose.kind = rules::SpendPurpose::Spell;
             if (spell->getFaceDown()) {
-                // A face-down spell is a colourless creature spell with mana value 0; its face stays hidden.
+                // A face-down spell is a colourless creature spell with mana value 0; its face stays hidden. It has
+                // no mana cost, no X, no kicker and no abilities, whatever the card is.
                 purpose.facts.youControl = true;
                 purpose.facts.typesKnown = true;
                 purpose.facts.types = {QStringLiteral("Creature")};
                 purpose.facts.cmcKnown = true;
                 purpose.facts.cmc = 0;
+                purpose.facts.manaCostKnown = true;
+                purpose.facts.colorsKnown = true;
+                purpose.facts.keywordsKnown = true;
+                purpose.facts.kickedKnown = true;
+                purpose.facts.kicked = false;
+                purpose.facts.castFromKnown = !spell->getCastFromZone().isEmpty();
+                purpose.facts.castFromZone = spell->getCastFromZone();
+                purpose.costKnown = true;
+                purpose.costHasX = false;
             } else {
-                purpose.facts = serverrules::spellFactsOf(*library, spell, true).card;
+                const rules::SpellFacts spellFacts = serverrules::spellFactsOf(*library, spell, true);
+                purpose.facts = spellFacts.card;
+                if (spellFacts.colorsKnown) {
+                    purpose.facts.colorsKnown = true; // the spell's own colours, characteristic-defining ones included
+                    purpose.facts.colors = spellFacts.colors;
+                }
+                // MANA-FACTS: the kick comes from this request (the card records it only once paid). Not said on a
+                // spell that has a kicker is unknown: the payer may still kick.
+                purpose.facts.kickedKnown = false;
+                purpose.facts.kicked = false;
+                if (spellFace) {
+                    if (request.hasKicks && costProblems.isEmpty() && result.kickCharged) {
+                        purpose.facts.kickedKnown = true;
+                        purpose.facts.kicked = result.kicksValue > 0;
+                    } else if (!request.hasKicks) {
+                        bool kickerLine = false;
+                        for (const QString &line : spellFace->keywords) {
+                            const QString word = line.trimmed();
+                            kickerLine = kickerLine || word.startsWith(QLatin1String("Kicker")) ||
+                                         word.startsWith(QLatin1String("Multikicker"));
+                        }
+                        purpose.facts.kickedKnown = !kickerLine;
+                    }
+                }
             }
         }
+        purpose.costKnown = purpose.costKnown || costProblems.isEmpty();
+        if (!spell->getFaceDown()) {
+            purpose.costHasX = printedCostHasX;
+        }
+        purpose.costColorlessKnown = purpose.costKnown && printedCostColorlessSure && !spell->getFaceDown();
+        purpose.costHasColorless = printedCostHasColorless;
     }
     rules::RestrictedMana ledger = player->restrictedMana(); // a copy: a preview changes nothing
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
