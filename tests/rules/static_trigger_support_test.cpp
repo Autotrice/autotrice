@@ -1,6 +1,6 @@
 /** @file static_trigger_support_test.cpp
- *  @brief W22-5 slice 1: which `Static$ True` ChangesZone lines the support check treats as doing nothing (forget a card
- *         that left exile, or Cleanup), and that every other chain still reports its own blockers.
+ *  @brief W22-5 slice 1: which `Static$ True` ChangesZone lines the support check treats as doing nothing (forget a
+ *         card that left exile, or Cleanup), and that every other chain still reports its own blockers.
  *  @ingroup Tests
  */
 
@@ -13,7 +13,7 @@ using namespace rules;
 namespace
 {
 
-/// Support reasons of the one trigger on a face whose Execute$ SVar is @p chain (a name per `SVar:` pair, DBForget first).
+/// Support reasons of the one trigger on a face with the given SVars, each written `Name:DB$ Api | ...`.
 QStringList reasonsFor(const QString &line, const QStringList &svars)
 {
     CardFace face;

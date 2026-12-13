@@ -1688,8 +1688,8 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
     statics::checkContinuous(face, ability, reasons);
 }
 
-/// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card that
-/// left exile, on a line about exile cards the source holds. The server drops an exile link by itself once its card has
+/// A `Static$ True` ChangesZone line that does nothing in this game: a Bookkeeping chain that only forgets the card
+/// that left exile, on a line about exile cards the source holds. The server drops an exile link by itself once its card has
 /// left exile (pruneEffectStatics), so there is nothing to run and no reason to keep the card manual.
 bool staticTriggerIsNoop(const CardFace &face, const ScriptAbility &trigger)
 {

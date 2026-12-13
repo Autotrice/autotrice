@@ -318,22 +318,44 @@ TEST_F(StaticTriggerNoopTest, TheCardIsSupportedWithTheForgetLineIgnored)
     }
 }
 
-TEST_F(StaticTriggerNoopTest, ACardForgottenOnLeavingExileIsNotReturnedAndNoOfferIsMade)
+TEST_F(StaticTriggerNoopTest, NoOfferIsMade)
+{
+    startGame();
+    jail(put(players[1], "Test Bear", ZoneNames::TABLE));
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    Server_Card *bear = players[1]->getZones().value(ZoneNames::EXILE)->getCards().first();
+    // The exiled card leaves exile by a command, as a client would send it: the static line makes no offer.
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(players[1]->getPlayerId());
+    move->set_start_zone(ZoneNames::EXILE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(bear->getId());
+    move->set_target_player_id(players[1]->getPlayerId());
+    move->set_target_zone(ZoneNames::HAND);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->processGameCommand(command, rc, ges), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 0);
+    EXPECT_EQ(offerOn(players[0]), nullptr);
+    EXPECT_EQ(offerOn(players[1]), nullptr);
+    EXPECT_EQ(offerOn(players[2]), nullptr);
+}
+
+TEST_F(StaticTriggerNoopTest, ForgottenCardIsNotReturnedAfterLeavingExile)
 {
     startGame();
     Server_Card *jailer = jail(put(players[1], "Test Bear", ZoneNames::TABLE));
-    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
-    // The exiled card leaves exile by a manual move: the static line makes no offer.
     Server_CardZone *exile = players[1]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
     CardToMove move;
     move.set_card_id(exile->getCards().first()->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[1]->moveCard(ges, exile, {&move}, players[1]->getZones().value(ZoneNames::HAND), 0, 0),
               Response::RespOk);
-    EXPECT_EQ(offerOn(players[1]), nullptr);
-    EXPECT_EQ(offerOn(players[0]), nullptr);
-    // The source then leaves: it has nothing left to return.
     const int handBefore = count(1, ZoneNames::HAND);
+    // The source then leaves: the card is no longer in exile, so there is nothing to return.
     die(players[0], jailer);
     Server_Card *offer = offerOn(players[0]);
     if (offer) {
