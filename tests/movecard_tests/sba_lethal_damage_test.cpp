@@ -13,7 +13,6 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -24,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
@@ -119,6 +119,7 @@ const char *kScripts[][2] = {
     {"dirge", "Name:Test Dirge\nManaCost:2\nTypes:Creature Spirit\nPT:2/2\n"
               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
               "Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"brute", "Name:Test Brute\nManaCost:3\nTypes:Creature Giant\nPT:3/3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -126,7 +127,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Giant", "Test Shield", "Test Bear", "Test Bear", "Test Bear", "Test Rock",
-                             "Test Warden", "Test Banner", "Test Lord", "Test Sweep", "Test Dirge"}) {
+                             "Test Warden", "Test Banner", "Test Lord", "Test Sweep", "Test Dirge", "Test Brute"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -418,7 +419,9 @@ TEST_F(LethalTest, ToughnessDroppingBelowMarkedDamageDestroysTheCreature)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     ASSERT_EQ(pt(bear), "3/3");
     setDamage(players[1], bear, 2);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
@@ -431,8 +434,11 @@ TEST_F(LethalTest, SeveralDieTogetherAsOneUndoUnitAndUndoRestoresDamage)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *a = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(a, nullptr);
     Server_Card *b = put(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(b, nullptr);
     setDamage(players[1], a, 2);
     setDamage(players[2], b, 2);
     removeBanner(players[0], banner);
@@ -441,7 +447,7 @@ TEST_F(LethalTest, SeveralDieTogetherAsOneUndoUnitAndUndoRestoresDamage)
     ASSERT_TRUE(game->hasResolveHistory());
     EXPECT_EQ(game->lastResolveRecord().steps.size(), 1);
     GameEventStorage ges;
-    ASSERT_EQ(undo(players[0], ges), Response::RespOk);
+    ASSERT_EQ(undo(players[1], ges), Response::RespOk); // the record belongs to the first creature's controller
     ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     Server_Card *back = zone(players[1], ZoneNames::TABLE)->getCards().first();
     EXPECT_EQ(back->getDamage(), 2);
@@ -459,6 +465,7 @@ TEST_F(LethalTest, MinusCounterDestroysADamagedCreature)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     setDamage(players[0], bear, 1);
     counter(players[0], bear, "-1/-1", 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
@@ -468,6 +475,7 @@ TEST_F(LethalTest, UntilEndOfTurnPumpEndingWithTheDamageDoesNotKill)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Giant", bear, ges), Response::RespOk);
     ASSERT_EQ(pt(bear), "5/5");
@@ -486,7 +494,9 @@ TEST_F(LethalTest, IndestructibleStaysWithOneNotice)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
     setDamage(players[1], rock, 2);
     auto ges = removeBanner(players[0], banner);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Rock"), 1);
@@ -502,7 +512,9 @@ TEST_F(LethalTest, RegenerationShieldSavesIt)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[1], "Test Shield", bear, ges), Response::RespOk);
     setDamage(players[1], bear, 2);
@@ -515,7 +527,9 @@ TEST_F(LethalTest, UntrustedToughnessIsLeftAlone)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *warden = put(players[1], "Test Warden", ZoneNames::TABLE);
+    ASSERT_NE(warden, nullptr);
     setDamage(players[1], warden, 2);
     removeBanner(players[0], banner);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Warden"), 1);
@@ -525,7 +539,9 @@ TEST_F(LethalTest, HandSetDamageAndAutomationOffDoNothing)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     setDamage(players[1], bear, 3); // lethal to the 3/3 only by hand, not from a toughness drop
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     removeBanner(players[0], banner);
@@ -535,7 +551,9 @@ TEST_F(LethalTest, HandSetDamageAndAutomationOffDoNothing)
     game = nullptr;
     startGame(false);
     Server_Card *banner2 = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner2, nullptr);
     Server_Card *bear2 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear2, nullptr);
     setDamage(players[1], bear2, 2);
     removeBanner(players[0], banner2);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
@@ -546,6 +564,7 @@ TEST_F(LethalTest, SweeperKillsTheLordAndTheCreatureItWasKeepingAlive)
     startGame();
     put(players[0], "Test Lord", ZoneNames::TABLE);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     ASSERT_EQ(pt(bear), "3/3");
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Sweep", nullptr, ges), Response::RespOk);
@@ -569,6 +588,7 @@ TEST_F(LethalTest, HandSetToughnessIsLeftAloneLikeZeroToughness)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
     setDamage(players[0], bear, 1);
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
@@ -586,10 +606,76 @@ TEST_F(LethalTest, DiesTriggerIsOfferedOnce)
 {
     startGame();
     Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
     Server_Card *dirge = put(players[1], "Test Dirge", ZoneNames::TABLE);
+    ASSERT_NE(dirge, nullptr);
     setDamage(players[1], dirge, 2);
     auto ges = removeBanner(players[0], banner);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Dirge"), 1);
     EXPECT_EQ(noticeCount(*ges, Event_GameLogNotice::TRIGGER_OFFERED), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::STACK, "Test Dirge"), 1);
+}
+
+TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheSameStep)
+{
+    startGame();
+    Server_Card *brute = put(players[0], "Test Brute", ZoneNames::TABLE); // 4/4 under the lord
+    ASSERT_NE(brute, nullptr);
+    Server_Card *lord = put(players[1], "Test Lord", ZoneNames::TABLE);
+    ASSERT_NE(lord, nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE); // 3/3 under the lord
+    ASSERT_NE(bear, nullptr);
+    Server_Card *dirge = put(players[1], "Test Dirge", ZoneNames::TABLE); // 3/3 under the lord
+    ASSERT_NE(dirge, nullptr);
+    ASSERT_EQ(pt(bear), "3/3");
+    const int bruteId = brute->getId();
+    const int bearId = bear->getId();
+    game->setActivePhase(5);
+    {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(bruteId);
+        cmd.set_defender_player_id(1);
+        cmd.set_defender_card_id(-1);
+        GameEventStorage ges;
+        ResponseContainer arc(0);
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, arc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, arc, ges), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    {
+        GameEventStorage ges;
+        ResponseContainer brc(0);
+        for (Server_Card *blocker : {lord, bear}) {
+            Command_DeclareBlocker cmd;
+            cmd.set_card_id(blocker->getId());
+            cmd.set_attacker_player_id(0);
+            cmd.set_attacker_card_id(bruteId);
+            ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, brc, ges), Response::RespOk);
+        }
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, brc, ges), Response::RespOk);
+    }
+    // The brute's 4 damage goes 2 to the lord (lethal) and 2 to the bear (not lethal while the lord pumps it).
+    GameEventStorage dealt;
+    GameCommand dealCommand;
+    dealCommand.MutableExtension(Command_DealCombatDamage::ext);
+    ASSERT_EQ(send(players[0], dealCommand, dealt), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Lord"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Dirge"), 1);
+
+    // The kill the lord's death caused is its own undo unit on top of the combat damage unit: one undo brings the
+    // bear back with its damage, and it is not killed again.
+    GameEventStorage u;
+    ASSERT_EQ(undo(players[1], u), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Lord"), 1);
+    ASSERT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bearId)->getDamage(), 2);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
 }

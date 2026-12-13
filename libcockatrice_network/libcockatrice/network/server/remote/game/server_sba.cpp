@@ -565,7 +565,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
-            // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
+        // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
         QList<creaturedamage::Damaged> lethal;
         if (!afterUndo) {
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
