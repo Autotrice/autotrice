@@ -43,7 +43,8 @@ struct UnlessSpec
     QStringList unsupported;     ///< why the server does not automate it, as `unless:...` reasons
     /// UNLESS-COSTS: UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
-    /// UNLESS-COSTS: the cost is one non-mana part (`Discard<N/V>`, `Sac<N/V>`, `PayLife<N>`, `DamageYou<N>`) with a
+    /// UNLESS-COSTS: the cost is one non-mana part (`Discard<N/V>`, `Sac<N/V>`, `PayLife<N>`, `DamageYou<N>`, and for
+    /// UNLESS-W24-6 `SubCounter<N/T>`, `AddCounter<N/T/CARDNAME>`, `Return<N/V>`, `ExileFromGrave<N/V>`) with a
     /// literal amount and no mana. The payer pays it through paymentLink(), which the resolver runs before the effect.
     bool hasPart = false;
     CostPart part;

@@ -33,6 +33,8 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTapsForManaTrigger(*this);
     registerTurnFaceUpTrigger(*this);
     registerUnlockDoorTrigger(*this);
+    registerCommitCrimeTrigger(*this);
+    registerFullyUnlockTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
     registerAlwaysTrigger(*this);
     registerLibraryLookTriggers(*this);
