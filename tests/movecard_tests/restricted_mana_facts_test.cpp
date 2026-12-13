@@ -113,7 +113,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:1/1\nK:Flash\n"},
     {"bolt", "Name:Test Bolt\nManaCost:G\nTypes:Instant\nA:SP$ DealDamage | Cost$ G | NumDmg$ 1\n"},
     {"gem", "Name:Test Gem\nManaCost:G\nTypes:Artifact\nK:Flash\n"},
-    {"xspell", "Name:Test Xspell\nManaCost:X G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"xspell", "Name:Test Xspell\nManaCost:X G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$xPaid\n"},
     {"kspell", "Name:Test Kspell\nManaCost:G\nTypes:Instant\nK:Kicker:1\nA:SP$ DealDamage | NumDmg$ 1\n"},
     {"pump", "Name:Test Pump\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n"},
     {"kicklot", "Name:Test Kicklot\nManaCost:2\nTypes:Artifact\n"
@@ -514,11 +514,7 @@ TEST_F(FactsTest, NonArtifactSpellManaStillPaysAbilities)
     Server_Card *bear = cast(QStringLiteral("Test Bear"), ZoneNames::HAND);
     GameEventStorage ges;
     EXPECT_FALSE(pay(players[0], bear, ges, {.green = 1}).response.paid());
-    Server_Card *gem = cast(QStringLiteral("Test Gem"), ZoneNames::HAND);
-    GameEventStorage gemGes;
-    EXPECT_TRUE(pay(players[0], gem, gemGes, {.green = 1}).response.paid());
-    // An ability: the lot floats again and pays it.
-    floatLot(QStringLiteral("Test Artlot"));
+    // An ability: the same lot pays it, with no warning.
     Server_Card *pump = put(players[0], QStringLiteral("Test Pump"));
     Command_ActivateAbility act;
     act.set_card_id(pump->getId());
@@ -532,6 +528,17 @@ TEST_F(FactsTest, NonArtifactSpellManaStillPaysAbilities)
     const Paid paid = pay(players[0], token, payGes, {});
     EXPECT_TRUE(paid.response.paid());
     EXPECT_FALSE(hasIssue(paid, QStringLiteral("pays only")));
+    EXPECT_EQ(lotted(players[0]), 0);
+}
+
+TEST_F(FactsTest, NonArtifactSpellManaPaysAnArtifactSpell)
+{
+    startGame();
+    floatLot(QStringLiteral("Test Artlot"));
+    Server_Card *gem = cast(QStringLiteral("Test Gem"), ZoneNames::HAND);
+    GameEventStorage ges;
+    const Paid paid = pay(players[0], gem, ges, {});
+    EXPECT_TRUE(paid.response.paid()) << "an artifact spell: a sure Yes, spent by auto-pay";
     EXPECT_EQ(lotted(players[0]), 0);
 }
 
