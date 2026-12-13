@@ -62,15 +62,13 @@ TEST(PreparedEntersSpec, OtherAttributesAndOtherReplacementsAreNotThisLine)
     EXPECT_FALSE(EtbPrepared::parse("ETBReplacement:Other:Missing", {}).present);
 }
 
-TEST(PreparedEntersSpec, TheCardStillReportsTheCastCopyReason)
+TEST(PreparedEntersSpec, TheCardNoLongerReportsTheCastCopyReason)
 {
     const CardScript script = fox("DB$ AlterAttribute | Attributes$ Prepared");
     const FaceSupport back = checkSupport(script.faces[1]);
-    bool named = false;
     for (const AbilitySupport &a : back.abilities) {
-        named = named || a.reasons.contains("prepared:cast-copy");
+        EXPECT_FALSE(a.reasons.contains("prepared:cast-copy"));
     }
-    EXPECT_TRUE(named);
 }
 
 } // namespace

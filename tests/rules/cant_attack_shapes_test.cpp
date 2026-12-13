@@ -33,7 +33,8 @@ TEST(CantAttackShapes, SupportedShapes)
           "Mode$ CantAttack,CantBlock | ValidCard$ Card.Self | IsPresent$ Card | PresentZone$ Exile | "
           "PresentCompare$ LT7",
           "Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ controlsEnchantment,Permanent.enchanted",
-          "Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Card_GE7"}) {
+          "Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Card_GE7",
+          "Mode$ CantAttack | ValidCard$ Creature.namedA,Creature.Self"}) { // named is read (SELECTOR-COMPARE)
         const CombatRestriction restriction = parse(line);
         EXPECT_TRUE(restriction.isSupported()) << line << ": " << restriction.reasons.join(';').toStdString();
     }
@@ -42,8 +43,7 @@ TEST(CantAttackShapes, SupportedShapes)
 TEST(CantAttackShapes, UntrackedShapesStayManual)
 {
     for (const char *line : {"Mode$ CantAttack | ValidCard$ Creature.attackedLastTurn",
-                             "Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn",
-                             "Mode$ CantAttack | ValidCard$ Creature.namedA,Creature.Self"}) {
+                             "Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn"}) {
         EXPECT_FALSE(parse(line).isSupported()) << line;
     }
 }

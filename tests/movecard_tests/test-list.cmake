@@ -200,6 +200,7 @@ set(MOVECARD_STANDARD_TESTS
   enchanted_player_spec_test
   enter_counters_replacement_test
   enters_tapped_counters_test
+  enters_untapped_test
   equip_effect_test
   etb_copy_test
   effect_etb_test
@@ -292,6 +293,7 @@ set(MOVECARD_STANDARD_TESTS
   multi_targets_test
   multiply_counter_test
   must_attack_defender_server_test
+  must_block_chooser_test
   must_block_test
   mutators_test
   ninjutsu_test
@@ -299,6 +301,7 @@ set(MOVECARD_STANDARD_TESTS
   opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
+  prepared_cast_copy_test
   prepared_designation_test
   prepared_enters_test
   origin_alternative_test
@@ -422,6 +425,7 @@ set(MOVECARD_STANDARD_TESTS
   target_unique_test
   targeted_player_count_test
   targets_many_test
+  targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test
   token_ateot_test
