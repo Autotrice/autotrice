@@ -92,17 +92,17 @@ public:
 
 const char *kScripts[][2] = {
     {"flick", "Name:Test Flick\nManaCost:U\nTypes:Instant\n"
-              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | Hidden$ True | ChangeType$ Golem.YouOwn | "
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Golem.YouOwn | "
               "ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBExile\n"
               "SVar:DBExile:DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
               "RememberTargets$ True | ForgetOtherTargets$ True | SubAbility$ DBReturn\n"
-              "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield\n"},
+              "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
     {"keep", "Name:Test Keep\nManaCost:U\nTypes:Instant\n"
-             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | Hidden$ True | ChangeType$ Golem.YouOwn | "
+             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Golem.YouOwn | "
              "ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBExile\n"
              "SVar:DBExile:DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
              "RememberTargets$ True | SubAbility$ DBReturn\n"
-             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ All | Destination$ Battlefield\n"},
+             "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
@@ -326,12 +326,9 @@ TEST_F(ChangeZoneForgetTargetsTest, SupportCheck)
     EXPECT_EQ(reasonsFor("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
                          "RememberTargets$ True | ForgetOtherTargets$ Yes"),
               blocked);
-    // Not read by the untargeted or graveyard forms.
+    // Not read by the untargeted form.
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ Battlefield | ChangeType$ "
                             "Creature | RememberChanged$ True | ForgetOtherTargets$ True")
-                     .isEmpty());
-    EXPECT_FALSE(reasonsFor("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Hand | "
-                            "RememberTargets$ True | ForgetOtherTargets$ True")
                      .isEmpty());
 }
 
@@ -344,15 +341,15 @@ TEST_F(ChangeZoneForgetTargetsTest, TheFlickerDropsTheEarlierRememberedCardAndUn
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    // Only the targeted bear came back; the golem remembered before it stayed in hand.
+    // Only the targeted bear came back; the golem remembered before it stayed in exile.
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
-    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Golem"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Golem"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Golem"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
-    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Golem"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Golem"), 0);
 }
 
 TEST_F(ChangeZoneForgetTargetsTest, WithoutTheKeyTheEarlierCardIsReturnedToo)

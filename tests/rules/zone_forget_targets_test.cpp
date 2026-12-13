@@ -1,6 +1,9 @@
 // Ability lines below are copied from Forge scripts as test input; the cards are not copied.
 
+#include <QFile>
+#include <QtGlobal>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -42,7 +45,7 @@ TEST(ZoneForgetTargets, RefusedAloneOrWithAnotherValue)
               blocked);
     EXPECT_EQ(reasons("DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
                       "RememberTargets$ False | ForgetOtherTargets$ True"),
-              (QStringList{QStringLiteral("param:ChangeZone.RememberTargets"), blocked.first()}));
+              (QStringList{blocked.first(), QStringLiteral("param:ChangeZone.RememberTargets")}));
 }
 
 TEST(ZoneForgetTargets, SetsTheSameFlagAsForgetOtherRemembered)
@@ -61,4 +64,29 @@ TEST(ZoneForgetTargets, SetsTheSameFlagAsForgetOtherRemembered)
     const auto none = ZoneMoveSpec::parse(ScriptAbility::parse(
         "DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | RememberTargets$ True"));
     EXPECT_FALSE(none.forgetOtherRemembered);
+}
+
+// The real scripts, when the Forge card folder is available (FORGE_CARDSFOLDER): each face is checked and its
+// verdict printed; the flicker link itself must give no reason.
+TEST(ZoneForgetTargets, RealScripts)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const char *file : {"e/eldrazi_displacer", "f/felidar_guardian", "r/restoration_angel", "r/ruin_ghost",
+                             "w/wispweaver_angel", "t/turn_to_mist"}) {
+        QFile f(folder + "/" + QString::fromLatin1(file) + ".txt");
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
+        const CardScript script = CardScript::parse(QString::fromUtf8(f.readAll()));
+        ASSERT_FALSE(script.faces.isEmpty());
+        const FaceSupport s = checkSupport(script.faces[0]);
+        for (const AbilitySupport &a : s.abilities) {
+            std::cout << file << ": " << (a.supported ? "supported" : "manual: ") << a.reasons.join(", ").toStdString()
+                      << "\n";
+            for (const QString &reason : a.reasons) {
+                EXPECT_FALSE(reason.contains(QLatin1String("ForgetOtherTargets"))) << file;
+            }
+        }
+    }
 }

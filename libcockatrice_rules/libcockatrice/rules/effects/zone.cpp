@@ -173,10 +173,10 @@ QStringList returnAttackingReasons(const ScriptAbility &ability)
         return reasons;
     }
     bool plain = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
-    for (const char *key : {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered",
-                            "ForgetOtherTargets", "Imprint", "GainControl", "DefinedPlayer",
-                            "TargetsWithDefinedController", "WithCountersType", "WithCountersAmount", "StaticEffect",
-                            "FaceDown", "Transformed", "AttachedTo"}) {
+    for (const char *key :
+         {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered", "ForgetOtherTargets", "Imprint",
+          "GainControl", "DefinedPlayer", "TargetsWithDefinedController", "WithCountersType", "WithCountersAmount",
+          "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
         plain = plain && !ability.has(QLatin1String(key));
     }
     if (!plain) {
@@ -338,7 +338,8 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
 {
     if (targetsPlayersOnly(ability) &&
         (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("ForgetOtherRemembered")) ||
-         ability.has(QStringLiteral("ForgetOtherTargets")) || (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) {
+         ability.has(QStringLiteral("ForgetOtherTargets")) ||
+         (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
