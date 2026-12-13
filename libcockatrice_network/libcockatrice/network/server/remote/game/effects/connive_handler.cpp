@@ -8,6 +8,12 @@
 // The hand is read when the link is planned, so a card an earlier link of the same resolve draws is not offered (Learn
 // has the same limit). A discarded card whose types are unknown gets no counter and a notice. Generic over every card:
 // it never reads a card name.
+//
+// Recruit (`DB$ Recruit`) shares the draw and the discard: its controller draws, discards, and if the discarded card is
+// a nonland card creates 1/1 white Human Soldier creature token(s) instead of a counter. There is no conniving
+// creature. Which card is discarded is only known when the drawn card is the one discarded, so the token is decided
+// as the effect runs; how many tokens a doubler makes is worked out when it is planned. The tokens are a CreateTokens
+// undo step recorded after the discard, so the resolver undoes them first. Other players recruiting stay manual.
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
@@ -20,6 +26,7 @@
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
 #include "resolve_arms.h"
+#include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -28,6 +35,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -38,6 +46,8 @@ namespace
 const QString kFamily = QStringLiteral("Connive");
 const QString kPlusCounter = QStringLiteral("P1P1");
 const QString kDrawKey = QStringLiteral("draw");
+const QString kRecruit = QStringLiteral("Recruit");
+const QString kSoldierScript = QStringLiteral("w_1_1_human_soldier");
 
 class ConniveEffect : public PlannedEffect
 {
@@ -46,8 +56,11 @@ public:
                   Server_Player *_controller,
                   Server_Card *_subject,
                   int _discardId,
-                  int _counters)
-        : library(_library), controller(_controller), subject(_subject), discardId(_discardId), counters(_counters)
+                  int _counters,
+                  int _tokens = 0,
+                  rules::TokenAppearance _look = rules::TokenAppearance())
+        : library(_library), controller(_controller), subject(_subject), discardId(_discardId), counters(_counters),
+          tokens(_tokens), look(std::move(_look))
     {
     }
 
@@ -89,14 +102,34 @@ public:
             rules::reportGap(QStringLiteral("manual:connive-types"), picked->getName());
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(subject ? subject->getName().toStdString() : std::string("Connive"));
+            notice.set_card_name(subject ? subject->getName().toStdString()
+                                         : std::string(tokens > 0 ? "Recruit" : "Connive"));
             notice.set_value(1);
             notice.set_reason(
-                QStringLiteral("connive could not tell whether %1 is a land; add the counter by hand if it "
-                               "was a nonland card")
+                (tokens > 0 ? QStringLiteral("recruit could not tell whether %1 is a land; create the token by hand "
+                                             "if it was a nonland card")
+                            : QStringLiteral("connive could not tell whether %1 is a land; add the counter by hand "
+                                             "if it was a nonland card"))
                     .arg(picked->getName())
                     .toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
+            return;
+        }
+        if (tokens > 0) {
+            if (!nonland || !table) {
+                return;
+            }
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::CreateTokens;
+            step.playerId = controller->getPlayerId();
+            for (int i = 0; i < tokens; ++i) {
+                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+                Server_Card *token = controller->createTokenCard(
+                    table, {look.name, QString()}, x, look.row, look.annotation, true, ges, false, look.color, look.pt);
+                token->setTokenScript(kSoldierScript);
+                step.createdTokenIds.append(token->getId());
+            }
+            undoSteps.append(step);
             return;
         }
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
@@ -133,6 +166,8 @@ private:
     Server_Card *subject;
     int discardId;
     int counters;
+    int tokens;
+    rules::TokenAppearance look;
 };
 
 class ConniveHandler : public EffectHandler
@@ -145,7 +180,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Connive")};
+        return {QStringLiteral("Connive"), kRecruit};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -153,9 +188,15 @@ public:
         if (!ctx.library) {
             return QStringLiteral("Connive needs the card scripts; resolve it by hand");
         }
+        const bool recruit = link.api == kRecruit;
         Server_Card *subject = nullptr;
         Server_Player *controller = nullptr;
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (recruit) {
+            controller = ctx.caster;
+            if (!controller || ctx.targeted) {
+                return QStringLiteral("Recruit needs its controller; resolve it by hand");
+            }
+        } else if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted) {
                 return {}; // "up to one" target and none chosen: nothing connives
             }
@@ -180,24 +221,57 @@ public:
             subject = named.first().card;
             controller = named.first().controller;
         }
-        if (!subject || !controller) {
+        if (!controller || (!recruit && !subject)) {
             return QStringLiteral("the conniving creature is not on the battlefield; resolve it by hand");
         }
-        if (ctx.isLeaving && ctx.isLeaving(subject)) {
+        if (!recruit && ctx.isLeaving && ctx.isLeaving(subject)) {
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
         // The draw goes straight to drawCards, so a draw replacement (as for the Draw effect) keeps it manual too.
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(*ctx.library, ctx.players,
-                                                                          rules::ReplacementSpec::AddCounterEvent |
-                                                                              rules::ReplacementSpec::DrawEvent)) {
+        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                *ctx.library, ctx.players,
+                (recruit ? 0 : rules::ReplacementSpec::AddCounterEvent) | rules::ReplacementSpec::DrawEvent)) {
             return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
         }
-        const int counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller,
-                                                                 kPlusCounter, 1, controller);
+        const int counters = recruit ? 0
+                                     : effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
+                                                                           controller, kPlusCounter, 1, controller);
         Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
         Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
         if (!hand || !deck) {
             return QStringLiteral("%1's hand or library is unavailable").arg(controller->getPlayerName());
+        }
+        // Recruit's token side, planned the way Endure plans its Spirit. The count is a doubler's, fixed now; whether
+        // a token is made at all is decided as the effect runs.
+        int tokens = 0;
+        rules::TokenAppearance look;
+        if (recruit) {
+            const auto script = ctx.library->findToken(kSoldierScript);
+            if (!script) {
+                return QStringLiteral("the Human Soldier token script is missing; recruit by hand");
+            }
+            int replaced = 1;
+            QString why;
+            if (!effectsupport::replacedTokenCount(
+                    *ctx.library, ctx.players, controller,
+                    effectsupport::plannedTokenFacts(*ctx.library, kSoldierScript, true, false), 1, &replaced, &why)) {
+                return why;
+            }
+            if (replaced > 0) {
+                const rules::ScriptAbility tokenLink = rules::ScriptAbility::parse(
+                    QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2").arg(kSoldierScript).arg(replaced));
+                effectsupport::TokenPlan tokenPlan;
+                tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+                if (const QString reason = effectsupport::planTokens(*ctx.library, tokenLink, tokenPlan);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (ctx.tokensPlanned) {
+                    *ctx.tokensPlanned = tokenPlan.total;
+                }
+                tokens = replaced;
+                look = rules::tokenAppearance(script->faces[0]);
+            }
         }
         const bool canDraw = !deck->getCards().isEmpty();
         int discardId = -1;
@@ -211,7 +285,8 @@ public:
             prompt.responderId = controller->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("%1 connives: choose a card to discard").arg(nameOf(subject));
+            prompt.text = recruit ? QStringLiteral("Recruit: choose a card to discard")
+                                  : QStringLiteral("%1 connives: choose a card to discard").arg(nameOf(subject));
             for (Server_Card *card : hand->getCards()) {
                 PromptOption o;
                 o.key = QStringLiteral("c%1").arg(card->getId());
@@ -240,7 +315,8 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardId, counters));
+        out.effects.append(
+            std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardId, counters, tokens, look));
         return {};
     }
 

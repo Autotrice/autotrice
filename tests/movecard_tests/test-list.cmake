@@ -214,6 +214,7 @@ set(MOVECARD_STANDARD_TESTS
   grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
+  guarded_effect_test
   ignore_landwalk_test
   immediate_trigger_play_test
   immediate_trigger_remember_test
@@ -305,6 +306,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_perpetual_test
   pump_tail_test
   reconnect_test
+  recruit_test
   reducecost_amount_test
   reducecost_relative_test
   regenerate_test
@@ -322,6 +324,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_mana_ledger_test
   restricted_source_test
   reveal_look_test
   reveal_random_test

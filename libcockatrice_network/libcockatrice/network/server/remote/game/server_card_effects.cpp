@@ -6,6 +6,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/earlier_targets.h"
+#include "effects/guarded_effect.h"
 #include "effects/link_condition_gate.h"
 #include "effects/minigame_expand.h"
 #include "effects/resolve_arms.h"
@@ -3395,6 +3396,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             continue;
         }
+        // F1-3: a registered family's condition behind an earlier effect is read when its step runs (GuardedEffect).
+        bool guardCheckSvar = false;
+        bool guardGate = false;
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
             rules::ConditionCompare cmp; // Forge default: GE 1
             if (link.has(QStringLiteral("ConditionSVarCompare")) &&
@@ -3409,7 +3413,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, handlerContext, &right)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
             }
-            if (!cmp.test(left, right)) {
+            if (guardedeffect::hasHandler(link) && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
+                guardedeffect::laterLinksAgree(supportedLinks, linkIndex)) {
+                guardCheckSvar = true; // readable now; measured again when the step runs
+            } else if (!cmp.test(left, right)) {
                 ++supportedEffects;
                 continue;
             }
@@ -3417,6 +3424,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (const QString gate = linkgate::check(linkGates, linkIndex, handlerContext); gate == linkgate::skip()) {
             ++supportedEffects; // CONDITION-GATE: the condition fails, so the link does nothing
             continue;
+        } else if (gate == linkgate::dependsOnEarlier() && guardedeffect::hasHandler(link) &&
+                   guardedeffect::laterLinksAgree(supportedLinks, linkIndex)) {
+            // F1-3: the gate reads what an earlier link changes. It must be readable at all; it is measured when the
+            // step runs.
+            if (const QString now = linkgate::measureNow(linkGates, linkIndex, handlerContext);
+                !now.isEmpty() && now != linkgate::skip()) {
+                return now;
+            }
+            guardGate = true;
         } else if (!gate.isEmpty()) {
             return gate;
         }
@@ -3479,6 +3495,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
+            }
+            if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
+                const QString what = QStringLiteral("the %1 step").arg(api);
+                if (guardCheckSvar) {
+                    plan.effects = {std::make_shared<GuardedEffect>(guardedeffect::checkSvarReader(link, handlerContext),
+                                                                    plan.effects, caster->getPlayerId(),
+                                                                    nameOf(card), what)};
+                }
+                if (guardGate) {
+                    plan.effects = {std::make_shared<GuardedEffect>(
+                        guardedeffect::gateReader(linkGates, linkIndex, handlerContext), plan.effects,
+                        caster->getPlayerId(), nameOf(card), what)};
+                }
             }
             for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
                 Step step{Step::Handler, {}, 0};
