@@ -1136,7 +1136,7 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"), QStringList{"token-param:RememberTokens"});
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ ExileCombat"), QStringList{"token-param:AtEOT"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});

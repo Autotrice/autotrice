@@ -6351,6 +6351,30 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
                     leftIds.insert(it.key(), it.value());
                 }
+                // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again.
+                for (const QVariant &entry : step.data.value(QStringLiteral("duties")).toList()) {
+                    const QVariantMap data = entry.toMap();
+                    const int controllerId = data.value(QStringLiteral("player")).toInt();
+                    const int oldId = data.value(QStringLiteral("card")).toInt();
+                    Server_Player *holder = findLivePlayer(game, controllerId);
+                    Server_CardZone *holderTable = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+                    Server_Card *back =
+                        holderTable ? holderTable->getCard(ids.value({controllerId, oldId}, oldId)) : nullptr;
+                    if (!back) {
+                        continue;
+                    }
+                    EndStepDuty duty;
+                    duty.playerId = controllerId;
+                    duty.cardId = back->getId();
+                    duty.card = back;
+                    duty.action = data.value(QStringLiteral("action")).toInt();
+                    duty.source = data.value(QStringLiteral("source")).toString();
+                    duty.creatorId = data.value(QStringLiteral("creator")).toInt();
+                    duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
+                    duty.zoneChanges = back->getZoneChanges();
+                    duty.object = back;
+                    game->reinstateEndStepDuty(duty);
+                }
                 break;
             }
             case ResolveUndoStep::CounterSpell: {
@@ -7001,47 +7025,111 @@ void creaturedamage::undoDamageStep(Server_Game *game, const ResolveUndoStep &st
     }
 }
 
-void runEndStepDuties(Server_Game *game, GameEventStorage &ges)
+void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment moment)
 {
-    // TOKEN-ATEOT: the beginning of the end step. A token that is no longer the object the duty names (it left the
-    // battlefield, or was undone) is skipped; the duty is spent either way.
+    // TOKEN-ATEOT: what is due at this moment. A permanent that is no longer the object the duty names (it left the
+    // battlefield and came back, or the move was undone) is skipped; the duty is spent either way. It is looked for on
+    // every battlefield: a change of controller does not end the duty (CR 603.7c), and the card goes to its owner.
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
-    // One undoable record for the whole end step (like state-based actions): undo puts each token back, state and all.
+    // One undoable record for the whole moment (like state-based actions): undo puts each permanent back, state and
+    // duty included.
     ResolveRecord record;
     record.noSpell = true;
-    record.spellName = QStringLiteral("End step");
+    record.spellName = moment == DutyMoment::EndOfCombat ? QStringLiteral("End of combat")
+                       : moment == DutyMoment::Upkeep    ? QStringLiteral("Upkeep")
+                       : moment == DutyMoment::TurnEnded ? QStringLiteral("End of turn")
+                                                         : QStringLiteral("End step");
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::LeaveBattlefield;
-    for (const EndStepDuty &duty : game->takeDueEndStepDuties()) {
-        auto *player = findLivePlayer(game, duty.playerId);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *token = table ? table->getCard(duty.cardId) : nullptr;
-        if (!token || token != duty.card) {
+    QVariantList dutyData;
+    const auto skipped = [&](const EndStepDuty &duty, const Server_Card *permanent, const QString &why) {
+        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), duty.source, {}, QStringLiteral("AtEOT"), why,
+                          QStringLiteral("duty"));
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        notice.set_card_name(permanent->getName().toStdString());
+        notice.set_value(0);
+        notice.set_reason(
+            QStringLiteral("%1 was not dealt with: %2; do it by hand").arg(permanent->getName(), why).toStdString());
+        ges.enqueueGameEvent(notice, -1);
+    };
+    for (const EndStepDuty &duty : game->takeDueEndStepDuties(moment)) {
+        Server_Player *controller = nullptr;
+        Server_Card *token = game->endStepDutyCard(duty, &controller);
+        if (!token || !controller || !library) {
             continue;
         }
-        using EndStep = rules::TokenEffect::EndStep;
-        if (duty.action == int(EndStep::Destroy) && library) {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        const EndStepDuty::What what = duty.what();
+        if (what == EndStepDuty::What::Sacrifice && duty.creatorId != controller->getPlayerId()) {
+            // CR 701.21a: a player can only sacrifice what they control.
+            skipped(duty, token, QStringLiteral("its maker no longer controls it"));
+            continue;
+        }
+        if (what == EndStepDuty::What::Destroy) {
             // Rule 702.12: an indestructible permanent is not destroyed.
             const rules::CardFacts facts = serverrules::factsOf(*library, token, true, false);
             if (facts.keywordsKnown && facts.keywords.contains(QStringLiteral("Indestructible"))) {
                 continue;
             }
         }
-        if (duty.action == int(EndStep::Sacrifice)) {
-            game->noteSacrificed(token, player->getPlayerId());
-            game->noteSacrificed(player->getPlayerId(), player->getPlayerId(),
+        Server_Player *owner = nullptr;
+        if (const QString reason = findOwner(game, token, controller, owner); !reason.isEmpty()) {
+            skipped(duty, token, reason);
+            continue;
+        }
+        if (token->isCommander() && what != EndStepDuty::What::Exile) {
+            skipped(duty, token, QStringLiteral("it is a commander and may go to the command zone"));
+            continue;
+        }
+        const QString forgeDestination =
+            what == EndStepDuty::What::Exile ? QStringLiteral("Exile") : QStringLiteral("Graveyard");
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(*library, serverrules::livePlayers(game), token, controller, owner,
+                                       QStringLiteral("Battlefield"), forgeDestination);
+        if (verdict.blocker) {
+            skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(verdict.blocker->getName()));
+            continue;
+        }
+        QString destination = what == EndStepDuty::What::Exile ? QString(ZoneNames::EXILE) : QString(ZoneNames::GRAVE);
+        int destinationX = 0;
+        if (verdict.redirector) {
+            destination = verdict.zone;
+            destinationX = verdict.libraryPosition;
+        }
+        if (what == EndStepDuty::What::Sacrifice) {
+            game->noteSacrificed(token, controller->getPlayerId());
+            game->noteSacrificed(controller->getPlayerId(), controller->getPlayerId(),
                                  serverrules::factsOf(*library, token, true, false));
         }
-        const QString destination = duty.action == int(EndStep::Exile) ? ZoneNames::EXILE : ZoneNames::GRAVE;
+        const int controllerId = controller->getPlayerId();
+        const int oldId = token->getId();
         undoStep.leftBattlefield.append(
-            snapshotCard(token, player->getPlayerId(), player->getPlayerId(), destination, 0));
-        moveCards(ges, player, table, {token}, player->getZones().value(destination), 0);
-        record.casterPlayerId = player->getPlayerId();
+            snapshotCard(token, controllerId, owner->getPlayerId(), destination, destinationX));
+        if (controller != owner) {
+            moveCards(ges, controller, table, {token}, owner->getZones().value(ZoneNames::TABLE), 0);
+        }
+        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {token}, owner->getZones().value(destination),
+                  destinationX);
+        if (!undoStep.leftBattlefield.last().wasToken && destination != QLatin1String(ZoneNames::DECK)) {
+            undoStep.leftBattlefield.last().movedCardId = token->getId();
+        }
+        dutyData.append(QVariantMap{{QStringLiteral("player"), controllerId},
+                                    {QStringLiteral("card"), oldId},
+                                    {QStringLiteral("action"), duty.action},
+                                    {QStringLiteral("source"), duty.source},
+                                    {QStringLiteral("creator"), duty.creatorId},
+                                    {QStringLiteral("made"), duty.madeInEndStep}});
+        record.casterPlayerId = controllerId;
     }
     if (!undoStep.leftBattlefield.isEmpty()) {
+        undoStep.data.insert(QStringLiteral("duties"), dutyData);
         record.steps.append(undoStep);
         game->pushResolveRecord(record);
+        if (CombatAdvance *advance = game->activeCombatAdvance(); advance && advance->blockedBy.isEmpty()) {
+            advance->blockedBy = QStringLiteral("a delayed trigger of the step change moved a permanent"); // COMBAT-UNDO
+        }
         game->offerTriggers(ges); // dies / leaves triggers of what just left
     }
 }

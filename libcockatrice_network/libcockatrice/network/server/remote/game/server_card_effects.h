@@ -472,8 +472,17 @@ QMap<QPair<int, int>, int> undoLeaveStep(Server_Game *game, const ResolveUndoSte
 void undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 } // namespace creaturedamage
 
-/// TOKEN-ATEOT: the beginning of an end step. Exiles, sacrifices or destroys the tokens the Token links with `AtEOT$` made,
-/// the ones still on the battlefield. Called by Server_Game when automation is on.
-void runEndStepDuties(Server_Game *game, GameEventStorage &ges);
+/// D4 DURATION-DUTIES: the moments at which an EndStepDuty can come due.
+enum class DutyMoment
+{
+    EndStep,     ///< the beginning of an end step
+    TurnEnded,   ///< the turn ended without its end step (it was skipped): what the end step would have done
+    EndOfCombat, ///< the beginning of the end of combat step (or the combat phase left without reaching it)
+    Upkeep,      ///< the beginning of an upkeep step
+};
+
+/// TOKEN-ATEOT: what is due at @p moment. Exiles, sacrifices or destroys the permanents the effects with `AtEOT$` made
+/// due then (see EndStepDuty), wherever on the battlefields they are now. Called by Server_Game when automation is on.
+void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment moment = DutyMoment::EndStep);
 
 #endif

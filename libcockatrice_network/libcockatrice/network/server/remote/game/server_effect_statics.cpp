@@ -337,16 +337,18 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         }
     }
     for (const EndStepDuty &duty : game->getEndStepDuties()) {
-        auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(duty.playerId, nullptr));
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *token = table ? table->getCard(duty.cardId) : nullptr;
-        if (token && token == duty.card) {
-            const char *what = duty.action == int(rules::TokenEffect::EndStep::Exile)       ? "exiled"
-                               : duty.action == int(rules::TokenEffect::EndStep::Sacrifice) ? "sacrificed"
-                                                                                            : "destroyed";
-            lines.append(QStringLiteral("%1: %2 (from %3) is %4 at the beginning of the next end step")
-                             .arg(token->getName())
-                             .arg(token->getName(), duty.source, QLatin1String(what)));
+        const Server_Card *token = game->endStepDutyCard(duty);
+        if (token) {
+            const char *what = duty.what() == EndStepDuty::What::Exile        ? "exiled"
+                               : duty.what() == EndStepDuty::What::Sacrifice ? "sacrificed"
+                                                                              : "destroyed";
+            const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
+                               : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
+                               : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
+                                                                                : "at the beginning of the next end step";
+            lines.append(QStringLiteral("%1: %2 (from %3) is %4 %5")
+                             .arg(token->getName(), token->getName(), duty.source, QLatin1String(what),
+                                  QLatin1String(when)));
         }
     }
     return lines;
