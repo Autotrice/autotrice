@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   add_phase_condition_phases_test
   add_phase_test
   affected_x_test
+  alt_cost_discard_tap_test
   alt_cost_test
   alter_attribute_test
   alter_repeat_test
@@ -44,6 +45,7 @@ set(MOVECARD_STANDARD_TESTS
   becomes_target_valiant_test
   behold_exile_test
   blessing_gates_server_test
+  blight_test
   blocking_selector_test
   branch_test
   cant_block_by_shapes_test
@@ -60,6 +62,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   cda_condition_test
   change_targets_test
+  change_zone_forget_targets_test
   change_zone_forget_test
   changezone_attached_to_test
   changezone_attacking_return_test
@@ -153,6 +156,7 @@ set(MOVECARD_STANDARD_TESTS
   destroy_remember_test
   devour_test
   dice_coins_test
+  dig_until_gain_control_test
   dig_until_test
   discard_any_number_test
   discard_defined_targeted_test
@@ -299,11 +303,14 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  counter_writers_replacement_test
+  proliferate_replacement_test
   proliferate_test
   protection_choices_test
   protection_test
   prowess_test
   pump_count_terms_test
+  pump_cant_attack_or_block_test
   pump_defined_test
   pump_durations_test
   pump_keywords_test
@@ -330,6 +337,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_mana_effect_test
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test
@@ -387,6 +395,7 @@ set(MOVECARD_STANDARD_TESTS
   token_order_test
   token_pump_test
   token_row_test
+  token_unread_test
   trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
@@ -397,20 +406,25 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  copy_triggers_test
   triggered_blocker_cards_test
   triggered_blocker_players_test
   triggered_blocker_record_test
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_face_down_test
   turn_history_test
+  descend_spent_gate_resolve_test
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  unprompted_after_test
   venture_test
   vote_test
   wheels_test
   x_paid_test
+  zero_amount_looks_test
   zone_all_defined_test
   zone_all_exile_test
   zone_all_hand_test

@@ -266,6 +266,16 @@ void readPicks(AlternativeCostStatic &out)
             pick.kind = AltCostPick::ReturnToHand;
         } else if (part.kind == QLatin1String("GainLife")) {
             pick.kind = AltCostPick::OpponentGainsLife;
+        } else if (part.kind == QLatin1String("Discard")) {
+            pick.kind = AltCostPick::Discard;
+            // Not cards the payer picks: the whole hand, or cards chosen at random.
+            const QString what = part.selector.trimmed();
+            if (what == QLatin1String("Hand") || what == QLatin1String("Random")) {
+                out.reasons.append(QStringLiteral("cost:Discard:") + what);
+                continue;
+            }
+        } else if (part.kind == QLatin1String("tapXType")) {
+            pick.kind = AltCostPick::Tap;
         } else {
             rest.append(part);
             continue;

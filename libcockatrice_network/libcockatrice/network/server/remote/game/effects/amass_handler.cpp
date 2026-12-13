@@ -8,19 +8,21 @@
 // when the effect resolves. Undo: the token is removed by the CreateTokens step, counters on an existing Army by
 // CardCounter steps, and the type buff by this family's own step.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../../server_response_containers.h"
+#include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -51,9 +53,11 @@ public:
                 QString _script,
                 rules::TokenAppearance _look,
                 int _amount,
-                QString _addType)
-        : game(_game), caster(_caster), cardId(_cardId), script(std::move(_script)), look(std::move(_look)), amount(_amount),
-          addType(std::move(_addType))
+                QString _addType,
+                const rules::CardScriptLibrary *_library,
+                QList<Server_Player *> _players)
+        : game(_game), caster(_caster), cardId(_cardId), script(std::move(_script)), look(std::move(_look)),
+          amount(_amount), addType(std::move(_addType)), library(_library), players(std::move(_players))
     {
     }
 
@@ -82,13 +86,19 @@ public:
         const QString type = QStringLiteral("+1/+1");
         const int counterId = army->counterIdForType(type);
         const int before = army->getCounter(counterId);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(army->getId());
-        cmd.set_counter_type(type.toStdString());
-        cmd.set_counter_value(before + amount);
-        ResponseContainer rc(0);
-        caster->cmdSetCardCounter(cmd, rc, ges);
+        // COUNTER-WRITERS: the counter lines of the battlefield change how many counters really land.
+        const int counters = library ? effectsupport::replacedCounterCount(*library, players, army, caster, type,
+                                                                           amount, caster)
+                                     : amount;
+        if (counters > 0) { // "amass 0" still makes or types the Army, with no counters
+            Command_SetCardCounter cmd;
+            cmd.set_zone(ZoneNames::TABLE);
+            cmd.set_card_id(army->getId());
+            cmd.set_counter_type(type.toStdString());
+            cmd.set_counter_value(before + counters);
+            ResponseContainer rc(0);
+            caster->cmdSetCardCounter(cmd, rc, ges);
+        }
         const int change = army->getCounter(counterId) - before;
         if (change != 0 && !created) { // a created token's counters go with the token
             ResolveUndoStep step;
@@ -125,6 +135,66 @@ private:
     rules::TokenAppearance look;
     int amount;
     QString addType;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
+};
+
+/// Blight N: each listed player puts N -1/-1 counters on the creature chosen for them.
+class BlightEffect : public PlannedEffect
+{
+public:
+    struct Pick
+    {
+        Server_Player *player;
+        int cardId;
+    };
+
+    BlightEffect(QList<Pick> _picks,
+                 int _amount,
+                 Server_Player *_caster,
+                 const rules::CardScriptLibrary *_library,
+                 QList<Server_Player *> _players)
+        : picks(std::move(_picks)), amount(_amount), caster(_caster), library(_library), players(std::move(_players))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const QString type = QStringLiteral("-1/-1");
+        for (const Pick &pick : picks) {
+            Server_CardZone *table = pick.player->getZones().value(ZoneNames::TABLE);
+            Server_Card *card = table ? table->getCard(pick.cardId) : nullptr;
+            if (!card) {
+                continue; // it left since the question was asked: skip, never refuse
+            }
+            const int id = card->counterIdForType(type);
+            if (id < 0) {
+                continue;
+            }
+            // COUNTER-WRITERS: each creature's controller's counter lines change what lands on it.
+            const int counters = library ? effectsupport::replacedCounterCount(*library, players, card, pick.player,
+                                                                               type, amount, caster)
+                                         : amount;
+            if (counters <= 0) {
+                continue;
+            }
+            ResolveUndoStep step;
+            step.kind = ResolveUndoStep::CardCounter;
+            step.playerId = pick.player->getPlayerId();
+            if (mutators::setCardCounterByType(ges, pick.player->getPlayerId(), table, card, type,
+                                               card->getCounter(id) + counters, &step) &&
+                step.delta != 0) {
+                undoSteps.append(step);
+            }
+        }
+    }
+
+private:
+    QList<Pick> picks;
+    int amount;
+    Server_Player *caster;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
 };
 
 class AmassHandler : public EffectHandler
@@ -137,11 +207,97 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Amass")};
+        return {QStringLiteral("Amass"), QStringLiteral("Blight")};
+    }
+
+    QString planBlight(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (ctx.targeted || !ctx.library || !ctx.caster || !ctx.definedPlayers ||
+            (who != QLatin1String("You") && who != QLatin1String("Opponent"))) {
+            return QStringLiteral("this Blight is not resolved by the server yet; blight by hand");
+        }
+        int amount = 0;
+        if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount) || amount < 0) {
+            return QStringLiteral("Blight has an amount the server can't work out; resolve it by hand");
+        }
+        if ((ctx.tokensPlanned && *ctx.tokensPlanned > 0) ||
+            (ctx.plannedTokenFacts && !ctx.plannedTokenFacts->isEmpty())) {
+            return QStringLiteral("a creature made earlier in this resolve could be blighted; blight by hand");
+        }
+        if (amount > 0) {
+            // A line the server can't read could apply to any creature: refuse before anyone is asked.
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; blight by hand")
+                    .arg(nameOf(replacer));
+            }
+        }
+        const QList<Server_Player *> players = ctx.definedPlayers(who);
+        QList<BlightEffect::Pick> picks;
+        for (Server_Player *player : players) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            QList<Server_Card *> creatures;
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (ctx.isLeaving && ctx.isLeaving(card)) {
+                    continue;
+                }
+                if (card->getFaceDown()) {
+                    return QStringLiteral("a face-down permanent is a creature; blight by hand");
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster);
+                if (facts.typesMutable) {
+                    return QStringLiteral("a static may change what %1 is; blight by hand").arg(nameOf(card));
+                }
+                if (!facts.typesKnown) {
+                    return QStringLiteral("the types of %1 are not known; blight by hand").arg(nameOf(card));
+                }
+                if (hasType(facts.types, QStringLiteral("Creature"))) {
+                    creatures.append(card);
+                }
+            }
+            if (creatures.isEmpty() || amount == 0) {
+                continue; // nothing to blight
+            }
+            Server_Card *chosen = creatures.first();
+            if (creatures.size() > 1) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickCards;
+                prompt.responderId = player->getPlayerId(); // each player picks their own creature
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("Blight %1: choose a creature you control").arg(amount);
+                for (Server_Card *card : creatures) {
+                    PromptOption o;
+                    o.key = QString::number(card->getId());
+                    o.label = nameOf(card);
+                    o.playerId = player->getPlayerId();
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = card->getId();
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {};
+                }
+                chosen = table->getCard(keys.value(0).toInt());
+                if (!chosen || !creatures.contains(chosen)) {
+                    return QStringLiteral("the chosen creature is no longer on the battlefield");
+                }
+            }
+            picks.append({player, chosen->getId()});
+        }
+        if (!picks.isEmpty()) {
+            out.effects.append(std::make_shared<BlightEffect>(picks, amount, ctx.caster, ctx.library, ctx.players));
+        }
+        return {};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Blight")) {
+            return planBlight(link, ctx, out);
+        }
         if (ctx.targeted || !ctx.library || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
@@ -150,8 +306,16 @@ public:
             return QStringLiteral("this Amass names no creature type; amass by hand");
         }
         int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount, QStringLiteral("1")) || amount < 1) {
+        if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Amass with a computed amount is not resolved by the server yet");
+        }
+        if (amount > 0) {
+            // The Army may be a token that isn't on the board yet: a line the server can't read could apply to it.
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; amass by hand")
+                    .arg(nameOf(replacer));
+            }
         }
         if (ctx.plannedTokenFacts) {
             for (const rules::CardFacts &facts : *ctx.plannedTokenFacts) {
@@ -209,7 +373,8 @@ public:
                 *ctx.tokensPlanned = tokenPlan.total;
             }
             const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
-            out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType));
+            out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType,
+                                                             ctx.library, ctx.players));
             return {};
         }
         Server_Card *army = armies.first();
@@ -240,8 +405,9 @@ public:
         }
         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, army, true);
         const QString addType = hasType(facts.types, type) || facts.changeling ? QString() : type;
-        out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, army->getId(), QString(), rules::TokenAppearance(),
-                                                         amount, addType));
+        out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, army->getId(), QString(),
+                                                         rules::TokenAppearance(), amount, addType, ctx.library,
+                                                         ctx.players));
         return {};
     }
 

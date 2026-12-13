@@ -453,7 +453,7 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
     {"rollick", "Name:Test Rollick\nManaCost:3 B\nTypes:Instant\n"
-                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ Discard<2/Card>\n"
+                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | Cost$ Discard<2/Random>\n"
                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
     {"scryonly", "Name:Test Scry Only\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ Scry | ScryNum$ X | SubAbility$ DBCleanup\n"

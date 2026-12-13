@@ -26,10 +26,12 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
 
 namespace
 {
@@ -151,8 +153,12 @@ private:
 class IncubateEffect : public PlannedEffect
 {
 public:
-    IncubateEffect(Server_Player *_caster, rules::TokenAppearance _look, int _amount)
-        : caster(_caster), look(std::move(_look)), amount(_amount)
+    IncubateEffect(Server_Player *_caster,
+                   rules::TokenAppearance _look,
+                   int _amount,
+                   const rules::CardScriptLibrary *_library,
+                   QList<Server_Player *> _players)
+        : caster(_caster), look(std::move(_look)), amount(_amount), library(_library), players(std::move(_players))
     {
     }
 
@@ -171,11 +177,19 @@ public:
         tokenStep.playerId = caster->getPlayerId();
         tokenStep.createdTokenIds.append(token->getId());
         undoSteps.append(tokenStep);
+        // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
+        const int counters =
+            library ? effectsupport::replacedCounterCount(*library, players, token, caster, QStringLiteral("+1/+1"),
+                                                          amount, caster)
+                    : amount;
+        if (counters < 1) {
+            return; // incubate 0: the Incubator token with no counters (CR 701.53a)
+        }
         Command_SetCardCounter cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(token->getId());
         cmd.set_counter_type("+1/+1");
-        cmd.set_counter_value(amount);
+        cmd.set_counter_value(counters);
         ResponseContainer rc(0);
         caster->cmdSetCardCounter(cmd, rc, ges); // the counters go with the token on undo
     }
@@ -184,6 +198,8 @@ private:
     Server_Player *caster;
     rules::TokenAppearance look;
     int amount;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
 };
 
 class ManifestHandler : public EffectHandler
@@ -226,7 +242,7 @@ public:
         const bool dread = link.api == QLatin1String("ManifestDread");
         int amount = 1;
         if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
-                       amount < 1)) {
+                       amount < 0)) { // a computed 0 manifests nothing
             return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
         }
         const QList<Server_Card *> top = deck->getCards().mid(0, dread ? 2 : amount);
@@ -329,11 +345,19 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1) {
+        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Incubate with a computed amount is not resolved by the server yet");
         }
         if (!ctx.library->findToken(kIncubatorScript)) {
             return QStringLiteral("no Incubator token script on this server; incubate by hand");
+        }
+        if (amount > 0) {
+            // The token is not on the board yet, so any counter line the server can't read could apply to it.
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; incubate by hand")
+                    .arg(nameOf(replacer));
+            }
         }
         const rules::ScriptAbility token = rules::ScriptAbility::parse(
             QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(kIncubatorScript));
@@ -357,7 +381,7 @@ public:
             *ctx.tokensPlanned = tokenPlan.total;
         }
         const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
-        out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount));
+        out.effects.append(std::make_shared<IncubateEffect>(ctx.caster, look, amount, ctx.library, ctx.players));
         return {};
     }
 

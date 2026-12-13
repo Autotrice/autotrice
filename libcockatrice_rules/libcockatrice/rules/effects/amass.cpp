@@ -48,6 +48,32 @@ QStringList checkAmass(const ScriptAbility &ability, bool playerChosen, const QM
     return reasons;
 }
 
+/// `Blight` (put N -1/-1 counters on a creature each named player controls): `Num$` (a number, or an amount worked out
+/// at resolve time) and `Defined$ You` or `Defined$ Opponent`. No targets; the cost form is another thing.
+QStringList checkBlight(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Num", "Defined"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        reasons.append(QStringLiteral("targets:%1").arg(ability.api));
+    }
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (defined != QLatin1String("You") && defined != QLatin1String("Opponent")) {
+        reasons.append(QStringLiteral("defined:%1").arg(ability.api));
+    }
+    if (!isComputedAmount(ability, QStringLiteral("Num"), svars)) {
+        bool ok = false;
+        const int amount = ability.param(QStringLiteral("Num")).trimmed().toInt(&ok);
+        if (!ok || amount < 1) {
+            const QString reason = QStringLiteral("expr:%1.Num").arg(ability.api);
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerAmassChecks(EffectRegistry &registry)
@@ -59,6 +85,13 @@ void registerAmassChecks(EffectRegistry &registry)
     check.checkWithSvars = checkAmass;
     check.changesBoard = true;
     registry.add(QStringLiteral("Amass"), check);
+    EffectCheck blight;
+    blight.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkBlight(ability, playerChosen, nullptr);
+    };
+    blight.checkWithSvars = checkBlight;
+    blight.changesBoard = true;
+    registry.add(QStringLiteral("Blight"), blight);
 }
 
 } // namespace rules

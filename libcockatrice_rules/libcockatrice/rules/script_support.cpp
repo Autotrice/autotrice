@@ -993,7 +993,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("KWChoice") && allowed.contains(key)) {
             // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the controller picks one keyword as the pump resolves.
             QStringList unsupported;
-            if (pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
+            // One choice can't stand for two keywords: the can't-attack-or-block text stays manual here.
+            if (value.contains(QLatin1String("can't attack or block")) ||
+                pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
                 reasons.append(QStringLiteral("param:%1.KWChoice").arg(ability.api));
             }
             for (const QString &keyword : unsupported) {
@@ -1278,6 +1280,52 @@ static bool costRecordsSacrifice(const ScriptAbility &ability)
     return picks == 1 && sac && AltCostPick::fromAbilityCostPart(*sac, pick, why);
 }
 
+/// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
+/// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
+/// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
+static bool unpromptedPick(const ScriptAbility &ability)
+{
+    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    for (const auto &pair : ability.params) {
+        if (common.contains(pair.first)) {
+            continue;
+        }
+        const QString value = pair.second.trimmed();
+        if (ability.api == QLatin1String("Sacrifice")) {
+            if (pair.first == QLatin1String("SacValid") &&
+                (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) {
+                continue;
+            }
+            if (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) {
+                continue;
+            }
+            return false;
+        }
+        const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+        if (pair.first == QLatin1String("Mode") &&
+            (value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
+            continue;
+        }
+        if (pair.first == QLatin1String("Defined") &&
+            (value == QLatin1String("You") || value == QLatin1String("Player") ||
+             value == QLatin1String("Player.Opponent"))) {
+            continue;
+        }
+        bool literal = false;
+        if (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") &&
+            value.toInt(&literal) >= 0 && literal) {
+            continue;
+        }
+        return false;
+    }
+    if (ability.api == QLatin1String("Sacrifice")) {
+        return true;
+    }
+    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
+    return ability.has(QStringLiteral("Defined")) &&
+           (mode == QLatin1String("Hand") || mode == QLatin1String("Random"));
+}
+
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
 /// library predictions don't see this draw. So only links that read how many (or the mana values) may follow, or a
 /// hand ChangeZone gated on nothing being drawn (the hand is then as the planner saw it).
@@ -1467,10 +1515,10 @@ void checkChain(const CardFace &face,
             !flow.insideSpellCast) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
-        if (api == QLatin1String("Discard") && !flow.hand.isEmpty()) {
+        if (api == QLatin1String("Discard") && !flow.hand.isEmpty() && !unpromptedPick(ability)) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
-        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty()) {
+        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() && !unpromptedPick(ability)) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
@@ -2390,6 +2438,15 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
+        if (keyword == QLatin1String("HIDDEN CARDNAME can't attack or block.")) {
+            // PUMP-CANT-ATTACK: one text, two keywords (hiddenPumpKeyword names one, so it stays out of there).
+            for (const char *name : {kPumpCantBlock, kPumpCantAttack}) {
+                if (!result.contains(QString::fromLatin1(name))) {
+                    result.append(QString::fromLatin1(name));
+                }
+            }
+            continue;
+        }
         if (const QString hidden = hiddenPumpKeyword(keyword); !hidden.isEmpty()) {
             if (!result.contains(hidden)) {
                 result.append(hidden);

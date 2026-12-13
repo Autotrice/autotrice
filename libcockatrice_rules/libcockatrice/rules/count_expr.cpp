@@ -1399,9 +1399,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             }
             break;
         case Node::Adamant:
-            // At least three mana of the asked colour was spent to cast it (CR 207.2c).
+            // At least `cmpN` (three, CR 207.2c, unless `Adamant_N` says otherwise) mana of the asked colour was spent.
             if (board.manaSpent && node.number < board.manaSpent->size()) {
-                value = branch(node, board.manaSpent->at(node.number) >= 3, board);
+                value = branch(node, board.manaSpent->at(node.number) >= node.cmpN, board);
             }
             break;
         case Node::TriggerRememberedCmc:
@@ -1611,6 +1611,12 @@ bool parseStateCondition(const QString &keyword,
         {"Delirium", "Count$ValidGraveyard Card.YouOwn$CardTypes", "GE", 4},
         {"Hellbent", "Count$ValidHand Card.YouOwn", "EQ", 0},
         {"Landfall", "Count$ThisTurnEntered_Battlefield_Land.YouCtrl", "GE", 1},
+        // "You descended": a permanent card (never a token, an instant or a sorcery) went to your graveyard from
+        // anywhere. The owner's graveyard, so the cards are the ones you own whoever controlled them.
+        {"Descended",
+         "Count$ThisTurnEntered_Graveyard_Artifact.nonToken+YouOwn,Creature.nonToken+YouOwn,"
+         "Enchantment.nonToken+YouOwn,Land.nonToken+YouOwn,Planeswalker.nonToken+YouOwn,Battle.nonToken+YouOwn",
+         "GE", 1},
         {"FatefulHour", "Count$YourLifeTotal", "LE", 5},
     };
     for (const State &state : states) {
@@ -2113,11 +2119,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Ref;
         return node;
     }
-    if (!head.startsWith(QLatin1String("Count$"))) {
+    // `CastSA>Count$Adamant_N...`: the count read off the spell that was cast. Only the Adamant count means it here
+    // (`CastSA>Count$xPaid` and the like stay manual).
+    const bool castSaPrefixed = head.startsWith(QLatin1String("CastSA>Count$Adamant_"));
+    if (head.startsWith(QLatin1String("CastSA>")) && !castSaPrefixed) {
+        reasons.append(QStringLiteral("count:CastSA"));
+        return nullptr;
+    }
+    if (!castSaPrefixed && !head.startsWith(QLatin1String("Count$"))) {
         reasons.append(QStringLiteral("count:") + head.section(QLatin1Char('.'), 0, 0).section(QLatin1Char('$'), 0, 0));
         return nullptr;
     }
-    const QString body = head.mid(6);
+    const QString body = head.mid(castSaPrefixed ? 13 : 6);
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
@@ -2229,6 +2242,26 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         node->kind = Node::Adamant;
         node->number = color;
+        node->cmpN = 3;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Adamant_")) && arg.isEmpty() && castSaPrefixed) {
+        // CheckSVar$ CastSA>Count$Adamant_<N>.<Color>.<if so>.<if not>: at least N mana of that colour was spent
+        static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
+        const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
+        bool okMin = false;
+        const int minimum = words.value(0).toInt(&okMin);
+        const int color = words.size() > 1 ? static_cast<int>(colorOrder.indexOf(words[1])) : -1;
+        if (!okMin || minimum < 1 || color < 0 ||
+            !parseResults(words.mid(2), "Adamant", svars, depth, reasons, *node)) {
+            if (reasons.isEmpty()) {
+                reasons.append(QStringLiteral("count:Adamant"));
+            }
+            return nullptr;
+        }
+        node->kind = Node::Adamant;
+        node->number = color;
+        node->cmpN = minimum;
         return node;
     }
     if (keyword == QLatin1String("xPaid") && arg.isEmpty()) {
@@ -2787,7 +2820,8 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed = trimmed.mid(1).trimmed();
     }
     const bool inlineExpr =
-        trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+        trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("CastSA>Count$")) ||
+        trimmed.startsWith(QLatin1String("Targeted$")) ||
         trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
