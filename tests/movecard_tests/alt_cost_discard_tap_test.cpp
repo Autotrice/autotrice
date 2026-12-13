@@ -105,6 +105,13 @@ const char *kScripts[][2] = {
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"cache", "Name:Test Cache\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
+    {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Discard<1/Swamp> | NumCards$ 1\n"},
+    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"limbo", "Name:Test Limbo\nManaCost:3 W\nTypes:Enchantment\n"
+              "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+              "ReplaceWith$ Elsewhere\n"},
     {"disc", "Name:Test Discard\nManaCost:5 U\nTypes:Instant\n"
              "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Discard<1/Swamp/Swamp card> | "
              "Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
@@ -125,7 +132,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Discard", "Test Discard Instant",
+    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Pit", "Test Voidstone", "Test Limbo", "Test Discard", "Test Discard Instant",
                              "Test Discard Two", "Test Tap", "Test Tap Two"}) {
         deck.addCard(name, "main");
     }
@@ -725,5 +732,98 @@ TEST_F(AltCostDiscardTapTest, ForceStillPaysAfterTheDiscardOrTapAnswer)
     EXPECT_EQ(pool(p, "g"), 1);
 }
 
+
+TEST_F(AltCostDiscardTapTest, DiscardUnderAnExileInsteadEffectGoesToExileAndStillPays)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(players[1], "Test Voidstone"), nullptr);
+    emptyHandOf(p, "Swamp");
+    Server_Card *swamp = put(p, "Swamp", ZoneNames::HAND);
+    ASSERT_NE(swamp, nullptr);
+    const int id = swamp->getId();
+    CAST(spell, "Test Discard", p);
+    const int hand = handSize(p);
+    const int discards = discardsThisTurn(p);
+    GameEventStorage ges;
+    EXPECT_FALSE(pay(p, spell, ges, Pay{.alt = true}).response.paid());
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "exile instead doesn't stop the cost being paid";
+    answer(p, 0);
+    EXPECT_EQ(handSize(p), hand - 1);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(id), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(id), nullptr);
+    EXPECT_EQ(discardsThisTurn(p), discards + 1) << "still discarded";
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(id), nullptr);
+    EXPECT_EQ(discardsThisTurn(p), discards);
+}
+
+TEST_F(AltCostDiscardTapTest, UndoOfAnExiledDiscardIsRefusedWhenItLeftExile)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(players[1], "Test Voidstone"), nullptr);
+    emptyHandOf(p, "Swamp");
+    Server_Card *swamp = put(p, "Swamp", ZoneNames::HAND);
+    ASSERT_NE(swamp, nullptr);
+    CAST(spell, "Test Discard", p);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true});
+    answer(p, 0);
+    move(p, zone(p, ZoneNames::EXILE)->getCard(swamp->getId()), ZoneNames::EXILE, ZoneNames::GRAVE);
+    EXPECT_EQ(undoMana(p, ges), Response::RespContextError);
+}
+
+TEST_F(AltCostDiscardTapTest, DiscardUnderAReplacementTheServerCannotReadIsNotOffered)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(players[1], "Test Limbo"), nullptr);
+    emptyHandOf(p, "Swamp");
+    Server_Card *swamp = put(p, "Swamp", ZoneNames::HAND);
+    ASSERT_NE(swamp, nullptr);
+    CAST(spell, "Test Discard", p);
+    const int hand = handSize(p);
+    GameEventStorage ges;
+    const Paid paid = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(p), hand);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(swamp->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, ges), Response::RespContextError) << "nothing was paid";
+}
+
+TEST_F(AltCostDiscardTapTest, AbilityCostDiscardFollowsTheSameReplacements)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *pit = put(p, "Test Pit");
+    Server_Card *stone = put(players[1], "Test Voidstone");
+    ASSERT_TRUE(pit && stone);
+    emptyHandOf(p, "Swamp");
+    Server_Card *swamp = put(p, "Swamp", ZoneNames::HAND);
+    ASSERT_NE(swamp, nullptr);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(pit->getId());
+    cmd.set_ability_index(0);
+    cmd.set_pay_cost(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *c : zone(p, ZoneNames::STACK)->getCards()) {
+        token = c;
+    }
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payGes;
+    pay(p, token, payGes);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(swamp->getId()), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(swamp->getId()), nullptr);
+    EXPECT_EQ(undoMana(p, payGes), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(swamp->getId()), nullptr);
+}
 
 } // namespace

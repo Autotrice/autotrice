@@ -1657,11 +1657,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE, nullptr);
         Server_CardZone *graveZone = player->getZones().value(ZoneNames::GRAVE, nullptr);
         for (const ManaRecord::AltExiled &exiled : record.altExiled) {
-            const Server_Card *card = (exiled.discarded ? graveZone : exileZone)
-                                          ? (exiled.discarded ? graveZone : exileZone)->getCard(exiled.cardId)
+            const bool inGrave = exiled.discarded && !exiled.redirected;
+            const Server_Card *card = (inGrave ? graveZone : exileZone)
+                                          ? (inGrave ? graveZone : exileZone)->getCard(exiled.cardId)
                                           : nullptr;
             if (!card || card->getName() != exiled.name) {
-                return (exiled.discarded ? QStringLiteral("%1 is no longer in the graveyard")
+                return (inGrave ? QStringLiteral("%1 is no longer in the graveyard")
                                          : QStringLiteral("%1 is no longer exiled"))
                     .arg(exiled.name);
             }
@@ -1803,7 +1804,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         Server_CardZone *graveZoneBack = player->getZones().value(ZoneNames::GRAVE, nullptr);
         Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND, nullptr);
         for (auto it = record.altExiled.crbegin(); it != record.altExiled.crend(); ++it) {
-            Server_CardZone *fromZone = it->discarded ? graveZoneBack : exileZone;
+            Server_CardZone *fromZone = it->discarded && !it->redirected ? graveZoneBack : exileZone;
             Server_CardZone *backTo = it->fromGrave ? graveZoneBack : handZone;
             if (fromZone && backTo) {
                 CardToMove back;
@@ -2313,6 +2314,31 @@ CostChanges costChanges(Server_Game *game,
     return out;
 }
 
+/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost is
+/// still paid); any other replacement, or the card redirecting itself (madness), leaves the payment by hand.
+bool discardCostBlocked(Server_Game *game,
+                        Server_Player *player,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *card,
+                        bool &toExile)
+{
+    toExile = false;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    Server_Card *mutableCard = const_cast<Server_Card *>(card);
+    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+        library, players, mutableCard, player, player, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+    if (verdict.blocker) {
+        return true;
+    }
+    if (verdict.redirector) {
+        if (verdict.zone != QLatin1String(ZoneNames::EXILE) || verdict.redirector == card) {
+            return true;
+        }
+        toExile = true;
+    }
+    return false;
+}
+
 /// ALT-COST-PICK: the cards an alternative cost's card part may take: matching cards in the payer's hand, or matching
 /// permanents the payer controls that can leave the battlefield the way the cost says. A Tap pick takes untapped
 /// permanents; one that came under the payer's control this turn may pay (CR 302.6 is only about {T} costs).
@@ -2351,6 +2377,12 @@ QList<Server_Card *> altPickCards(Server_Game *game,
                 all = all && spell.colors.contains(color);
             }
             if (!all) {
+                continue;
+            }
+        }
+        if (pick.kind == rules::AltCostPick::Discard) {
+            bool toExile = false;
+            if (discardCostBlocked(game, player, library, card, toExile)) {
                 continue;
             }
         }
@@ -2456,9 +2488,15 @@ void applyAltPicks(Server_Game *game,
         const bool discard = pick.kind == rules::AltCostPick::Discard;
         const bool fromGrave = pick.kind == rules::AltCostPick::ExileFromGrave;
         Server_CardZone *hand = player->getZones().value(fromGrave ? ZoneNames::GRAVE : ZoneNames::HAND, nullptr);
-        Server_CardZone *exile = player->getZones().value(discard ? ZoneNames::GRAVE : ZoneNames::EXILE, nullptr);
+        Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE, nullptr);
+        Server_CardZone *graveZone = player->getZones().value(ZoneNames::GRAVE, nullptr);
         for (const int id : chosen) {
             Server_Card *card = hand ? hand->getCard(id) : nullptr;
+            bool toExile = false;
+            if (card && discard) {
+                discardCostBlocked(game, player, library, card, toExile);
+            }
+            Server_CardZone *exile = discard && !toExile ? graveZone : exileZone;
             if (!card || !exile) {
                 continue;
             }
@@ -2467,6 +2505,7 @@ void applyAltPicks(Server_Game *game,
             moved.slot = int(hand->getCards().indexOf(card));
             moved.name = card->getName();
             moved.discarded = discard;
+            moved.redirected = toExile;
             moved.fromGrave = fromGrave;
             if (discard && paidFacts) {
                 // COST-PAID-LKI: the card as it was in the hand, for `Discarded$CardManaCost`.
@@ -2485,7 +2524,7 @@ void applyAltPicks(Server_Game *game,
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
             effectsupport::moveCards(ges, player, hand, {card}, exile, 0);
-            if (discard) {
+            if (discard) { // exiled instead, it was still discarded
                 if (Server_Card *gone = exile->getCard(id)) {
                     game->noteDiscard(gone, player->getPlayerId());
                 }
@@ -3079,6 +3118,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             discard ? QStringLiteral("%1 isn't in your hand to discard: pay by hand")
                                     : QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand");
                         return refusedPayment(result, where.arg(result.cardName));
+                    }
+                    bool toExile = false;
+                    if (discard && discardCostBlocked(game, player, *library, source, toExile)) {
+                        return refusedPayment(result, QStringLiteral("%1 can't simply be discarded: pay by hand")
+                                                          .arg(result.cardName));
                     }
                     altChosen << source->getId();
                 } else {
