@@ -13,10 +13,13 @@ namespace rules
 namespace
 {
 
-QStringList checkPhases(const ScriptAbility &ability, bool playerChosen)
+QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // TargetMax$ / TargetMin$ may be an amount the server counts ("any number of target permanents you control" is
+    // `TargetMax$ MaxTgts`, `Count$Valid Permanent.nonLand+YouCtrl`); with the face's SVars at hand it is judged as
+    // one, and a count the server can't read stays `expr:Phases.TargetMax`.
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ValidTgts")) &&
         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
@@ -29,7 +32,10 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen)
 void registerPhasesChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkPhases;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkPhases(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkPhases;
     registry.add(QStringLiteral("Phases"), check);
 }
 

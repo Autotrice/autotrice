@@ -52,10 +52,20 @@ struct CastRestrictionStatic
         NotActive,
     };
     ActiveFilter activeFilter = ActiveFilter::Any;
-    int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn; 0 for none
+    /// W23-1: `Caster$ Opponent.withMoreCreaturesThanYou` (and Artifacts, Enchantments): the caster must control more
+    /// permanents of that type than the static's controller does.
+    enum class CasterQualifier
+    {
+        None,
+        MoreCreatures,
+        MoreArtifacts,
+        MoreEnchantments,
+    };
+    CasterQualifier qualifier = CasterQualifier::None;
+    int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn (matching card, when ValidCard$ is a selector); 0 for none
     QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
-    bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast): the restriction holds only during combat
+    bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast, CantBeActivated): the restriction holds only during combat
     bool sorcerySpeedOnly = false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
     StaticCondition condition;

@@ -1645,6 +1645,10 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const PendingResolve *opened = game->getPendingResolve();
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
+        if (!cursor.needed.valid) {
+            askNextMadness(ges);
+        }
     }
     if (cursor.needed.valid) {
         PendingResolve pending;
@@ -2107,6 +2111,204 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     return Response::RespOk;
 }
 
+bool Server_Player::lastPaymentIsFor(int spellId) const
+{
+    return !manaHistory.isEmpty() && manaHistory.last().kind == ManaRecord::PayCost &&
+           manaHistory.last().cardId == spellId;
+}
+
+bool Server_Player::undoLastPaymentFor(int spellId, GameEventStorage &ges)
+{
+    if (!lastPaymentIsFor(spellId) || !ManaTapper::undo(game, this, manaHistory.last(), ges).isEmpty()) {
+        return false;
+    }
+    manaHistory.removeLast();
+    return true;
+}
+
+Response::ResponseCode Server_Player::castPreparedFromTable(const Command_ActivateAbility &cmd, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
+    if (cmd.zone() != ZoneNames::TABLE || !library || !table || !stack || !grave) {
+        return Response::RespFunctionNotAllowed;
+    }
+    // Only the permanent's controller casts it: a permanent that changed control is on the new controller's
+    // battlefield.
+    Server_Card *card = table->getCard(cmd.card_id());
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    Event_GameLogNotice event;
+    event.set_card_name(cardName.toStdString());
+    event.set_card_id(card->getId());
+
+    // CR 723.2b, 723.3c: the copy has the characteristics of the prepare spell of what the permanent is copying, never
+    // the exceptions a copy effect gave the permanent.
+    QString refusal;
+    bool unsupported = false;
+    QString spellName;
+    if (card->getFaceDown()) {
+        refusal = QStringLiteral("face-down permanents are cast by hand");
+        unsupported = true;
+    } else if (!card->isPrepared()) {
+        refusal = QStringLiteral("%1 is not prepared").arg(cardName);
+    } else if (!card->getTokenScript().isEmpty()) {
+        refusal = QStringLiteral("%1 has no prepare spell").arg(cardName);
+    } else {
+        const auto lookup = library->find(card->getCopyOf().isEmpty() ? card->getName() : card->getCopyOf());
+        if (!lookup || lookup.script->alternateMode != QLatin1String("Prepare")) {
+            refusal = QStringLiteral("%1 has no prepare spell the server knows").arg(cardName);
+            unsupported = true;
+        } else {
+            for (const rules::CardFace &face : lookup.script->faces) {
+                if (spellName.isEmpty() && face.prepareSpell) {
+                    spellName = face.name;
+                }
+            }
+            if (spellName.isEmpty()) {
+                refusal = QStringLiteral("%1 has no prepare spell the server knows").arg(cardName);
+                unsupported = true;
+            }
+        }
+    }
+    if (!refusal.isEmpty()) {
+        if (unsupported) {
+            gaplog::recordGap(game, QStringLiteral("refused:prepared-cast"), cardName, QStringLiteral("prepare"), {},
+                              refusal, QStringLiteral("activate")); // GAP-LOG-2
+        }
+        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        event.set_reason(refusal.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
+    }
+
+    // The copy is a token on the stack with only the prepare spell's characteristics. It is taken away again (it never
+    // existed as far as the board is concerned) when casting is refused.
+    const QString annotation = QStringLiteral("Copy of %1 (prepare spell)").arg(spellName);
+    Server_Card *copy =
+        createTokenCard(stack, {spellName, card->getProviderId()}, stack->getCards().size(), 0, annotation, true, ges);
+    copy->setCopyOf(spellName);
+    copy->setActiveFace(spellName);
+    copy->setCastInfo(ZoneNames::EXILE, 0); // CR 723.3c: the copy is cast from exile
+    const int copyId = copy->getId();
+    auto dropCopy = [&]() {
+        CardToMove gone;
+        gone.set_card_id(copyId);
+        mutators::moveCard(this, ges, stack, {&gone}, grave, 0, 0);
+    };
+    auto refuseCast = [&](const QString &why, Event_GameLogNotice::NoticeType type) {
+        dropCopy();
+        gaplog::recordGap(game, QStringLiteral("refused:prepared-cast"), cardName, QStringLiteral("prepare"), {}, why,
+                          QStringLiteral("cost")); // GAP-LOG-3
+        event.set_notice_type(type);
+        event.set_reason(why.toStdString());
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    };
+
+    // CAST-RESTRICT: a "can't cast" static forbids it, as for any cast.
+    if (const QString why = serverrules::castRestriction(game, *library, playerId, copy, ZoneNames::EXILE);
+        !why.isEmpty()) {
+        return refuseCast(why, Event_GameLogNotice::CAST_RESTRICTED);
+    }
+    QStringList issues;
+    if (const QString why = serverrules::castTimingRefusal(game, *library, playerId, copy); !why.isEmpty()) {
+        // FLASH-TIMING: advisory, as for any cast (manual play always works); the spell stays on the stack.
+        Event_GameLogNotice advice;
+        advice.set_notice_type(Event_GameLogNotice::CAST_RESTRICTED);
+        advice.set_card_id(copyId);
+        advice.set_card_name(spellName.toStdString());
+        advice.set_reason(why.toStdString());
+        ges.enqueueGameEvent(advice, playerId);
+    }
+
+    bool paidNow = false;
+    if (cmd.pay_cost()) {
+        CostPayRequest request;
+        request.hasX = cmd.has_x();
+        request.x = cmd.x();
+        const CostPayResult paid = CostPayer(game, this, library).pay(copy, request, manaHistory, &ges);
+        if (paid.outcome != CostPayResult::Paid) {
+            QStringList why = paid.issues;
+            if (!paid.reason.isEmpty()) {
+                why.prepend(paid.reason);
+            }
+            if (why.isEmpty()) {
+                why << QStringLiteral("the cost of the prepare spell was not paid");
+            }
+            return refuseCast(why.join(QStringLiteral("; ")), Event_GameLogNotice::RESOLVE_REFUSED);
+        }
+        paidNow = true;
+        manaHistory.append(paid.record);
+        while (manaHistory.size() > MAX_MANA_HISTORY) {
+            manaHistory.removeFirst();
+        }
+        issues << paid.issues;
+    } else {
+        issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
+    }
+
+    // CR 601.2i, 723.3c: the permanent stops being prepared as the spell becomes cast.
+    card->setPrepared(false);
+
+    // The cast counts as one (history, "spells cast this turn", storm) and sets off "whenever you cast" triggers, as a
+    // cast from any other zone does (see moveCard).
+    game->noteCastForChoice(playerId, copyId);
+    TriggerEvent cast;
+    cast.kind = rules::TriggerSpec::Event::SpellCast;
+    cast.subject = copy;
+    cast.name = copy->getName();
+    cast.activeFace = copy->getActiveFace();
+    cast.providerId = copy->getProviderId();
+    cast.controllerId = playerId;
+    cast.turnPlayerId = game->getActivePlayer();
+    cast.spell = serverrules::spellFactsOf(*library, copy, true);
+    cast.eventCmc = cast.spell.card.cmcKnown ? cast.spell.card.cmc : -1;
+    cast.castHistory = game->recordSpellCast(playerId, cast.spell);
+    if (const auto history = game->getTurnHistory(); history && !history->castsTruncated) {
+        cast.eventAmount = int(history->casts.size());
+    }
+    game->noteTriggerEvent(cast);
+
+    // One unit: undoing the resolve record puts `prepared` back, takes the copy off the stack and takes the payment
+    // back.
+    ResolveRecord record;
+    record.noSpell = true;
+    record.casterPlayerId = playerId;
+    record.spellName = spellName;
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = QStringLiteral("AlterAttribute");
+    step.playerId = playerId;
+    step.cardId = card->getId();
+    step.data.insert(QStringLiteral("castPrepared"), true);
+    step.data.insert(QStringLiteral("copyId"), copyId);
+    step.data.insert(QStringLiteral("paid"), paidNow);
+    record.steps.append(step);
+    game->pushResolveRecord(record);
+    // An activate command offers no "whenever you cast" triggers by itself, so offer them here; undo withdraws them
+    // with the rest of the cast.
+    QList<QPair<int, int>> offers;
+    game->offerTriggers(ges, &offers);
+    if (!offers.isEmpty()) {
+        game->addOffersToLastResolve(offers);
+    }
+
+    event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
+    event.set_source_card_id(card->getId());
+    event.set_card_id(copyId);
+    event.set_zone_name(ZoneNames::STACK);
+    event.set_value(-1);
+    issues.prepend(QStringLiteral("cast the copy of the prepare spell"));
+    event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
+}
+
 Response::ResponseCode
 Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
@@ -2124,6 +2326,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     }
     if (cmd.unearth()) {
         return unearthFromGrave(cmd, ges);
+    }
+    if (cmd.cast_prepared()) {
+        return castPreparedFromTable(cmd, ges);
     }
     // ACTIVATION-ZONE: abilities that say ActivationZone$ run from hand, graveyard or exile too; activateAbility
     // refuses any zone the script does not name.

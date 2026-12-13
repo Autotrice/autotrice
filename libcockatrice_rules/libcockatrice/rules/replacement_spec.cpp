@@ -190,10 +190,11 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
     return ReplacementSpec::Unsupported;
 }
 
+/// F2-6: `DB$ Untap` in place of `DB$ Tap` is the "enter untapped" line (Gond Gate, Warp Speed, Horizon Explorer).
 /// `Event$ Moved | ValidCard$ <selector> | Destination$ Battlefield | ReplaceWith$ <DB$ Tap | Defined$ ReplacedCard |
 /// ETB$ True>` on a permanent: everything matching enters tapped (Kismet, Orb of Dreams, Thalia). ValidCause$ / Origin$
 /// forms stay unsupported.
-bool parseEntersTappedLine(const CardFace &face, const ScriptAbility &r, ValidSelector &out)
+bool parseEntersTappedLine(const CardFace &face, const ScriptAbility &r, ValidSelector &out, bool &untaps)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
         return false;
@@ -206,8 +207,8 @@ bool parseEntersTappedLine(const CardFace &face, const ScriptAbility &r, ValidSe
     }
     const ScriptAbility tap = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     static const QSet<QString> tapKeys = {"Defined", "ETB"};
-    if (!tap.isValid() || tap.kind != QLatin1String("DB") || tap.api != QLatin1String("Tap") ||
-        !onlyKeys(tap, tapKeys) || tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+    if (!tap.isValid() || tap.kind != QLatin1String("DB") ||
+        (tap.api != QLatin1String("Tap") && tap.api != QLatin1String("Untap")) || !onlyKeys(tap, tapKeys) || tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
         tap.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
         return false;
     }
@@ -216,6 +217,7 @@ bool parseEntersTappedLine(const CardFace &face, const ScriptAbility &r, ValidSe
         return false;
     }
     out = selector;
+    untaps = tap.api == QLatin1String("Untap");
     return true;
 }
 
@@ -1074,8 +1076,9 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (parseEntersTappedLine(face, line, spec.entersTappedValid)) {
-        spec.kind = EntersTappedLine;
+    bool untaps = false;
+    if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps)) {
+        spec.kind = untaps ? EntersUntappedLine : EntersTappedLine;
         return spec;
     }
 
@@ -1131,6 +1134,17 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.label += QStringLiteral(".Prevent");
     }
     return spec;
+}
+
+bool ReplacementSpec::isEntersUntappedShape(const CardFace &face, const ScriptAbility &line)
+{
+    if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Moved") ||
+        line.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const ScriptAbility body =
+        ScriptAbility::parse(face.svars.value(line.param(QStringLiteral("ReplaceWith")).trimmed()));
+    return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("Untap");
 }
 
 bool ReplacementSpec::matchesMove(const QString &origin, const QString &destination) const

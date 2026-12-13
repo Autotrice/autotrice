@@ -1267,8 +1267,26 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     if (verdict.blocker || destination != QLatin1String("Graveyard")) {
         return verdict;
     }
-    const Server_Card *applied = nullptr;
-    rules::ReplacementSpec appliedSpec;
+    // F2-5: every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move to the
+    // graveyard and replaces it, so each gives one result); equal results count once.
+    QList<MoveChoice> results;
+    auto addResult = [&results](const Server_Card *redirector, const QString &zone, int position, bool madness,
+                                bool replaceSame) {
+        for (MoveChoice &have : results) {
+            if (have.zone == zone && have.libraryPosition == position && have.madness == madness) {
+                if (replaceSame) {
+                    have.redirector = redirector;
+                }
+                return;
+            }
+        }
+        MoveChoice result;
+        result.redirector = redirector;
+        result.zone = zone;
+        result.libraryPosition = position;
+        result.madness = madness;
+        results.append(result);
+    };
     // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
     // @p p controls. Returns true when the verdict is settled (a blocker was set).
     auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
@@ -1310,24 +1328,16 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return false;
             }
         }
-        if (applied) {
-            // F2-2: two lines that send the card to the same place give the same result in either order, so the
-            // first one found applies and nothing needs choosing. Different places are the player's choice: by hand.
-            const auto &was = appliedSpec.redirect;
-            const bool samePlace =
-                was.newDestination == spec.redirect.newDestination &&
-                (was.newDestination != QLatin1String("Library") ||
-                 was.libraryPosition == spec.redirect.libraryPosition) &&
-                (was.newDestination == QLatin1String("Exile") || was.newDestination == QLatin1String("Hand") ||
-                 was.newDestination == QLatin1String("Library"));
-            if (samePlace) {
-                return false;
-            }
-            verdict.blocker = holder; // two replacers: the affected player's choice, so by hand
+        const QString &dest = spec.redirect.newDestination;
+        const QString zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
+                             : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
+                             : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
+                                                                : QString();
+        if (zone.isEmpty()) {
+            verdict.blocker = holder; // a destination the server can't send the card to
             return true;
         }
-        applied = holder;
-        appliedSpec = spec;
+        addResult(holder, zone, dest == QLatin1String("Library") ? spec.redirect.libraryPosition : 0, false, false);
         return false;
     };
     for (Server_Player *p : players) {
@@ -1352,45 +1362,23 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    if (applied) {
-        verdict.redirector = applied;
-        const QString &dest = appliedSpec.redirect.newDestination;
-        verdict.zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                       : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                       : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                          : QString();
-        verdict.libraryPosition = appliedSpec.redirect.libraryPosition;
-        if (verdict.zone.isEmpty()) {
-            verdict.blocker = applied;
-            verdict.redirector = nullptr;
-        }
-    }
     // KW-MADNESS (CR 702.35a): a card with madness that would be discarded is exiled instead, the card's own
-    // replacement from the hand. With another redirect also applying the owner would choose the order: by hand.
-    if (!verdict.blocker && affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
+    // replacement from the hand. It differs from another exile in what its owner may do next (cast it).
+    if (affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
         const rules::CardFace *madnessFace = faceOf(library, affected);
         if (madnessFace && rules::AltCastSpec::firstSupported(*madnessFace, rules::AltCastSpec::Madness).kind !=
                                rules::AltCastSpec::None) {
-            if (verdict.redirector) {
-                verdict.blocker = verdict.redirector;
-                verdict.redirector = nullptr;
-            } else {
-                verdict.redirector = affected;
-                verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
-                verdict.libraryPosition = 0;
-            }
+            addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, true, false);
         }
     }
     // ALT-S2: an unearthed permanent that would go to the graveyard is exiled instead (the card's own replacement).
-    if (!verdict.blocker && affected && affected->isUnearthed() && origin == QLatin1String("Battlefield")) {
-        verdict.redirector = affected;
-        verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
-        verdict.libraryPosition = 0;
+    if (affected && affected->isUnearthed() && origin == QLatin1String("Battlefield")) {
+        addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, true);
     }
-    // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn) that
-    // would die is exiled instead. Another redirect to somewhere else also applying is the owner's choice: by hand.
-    if (!verdict.blocker && affected && affectedController && affectedController->getGame() &&
-        origin == QLatin1String("Battlefield")) {
+    // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn),
+    // one with a finality counter, or one granted "exile it instead" that would die is exiled instead. These are not
+    // self-replacement effects (CR 616.1a): they rank with every other line.
+    if (affected && affectedController && affectedController->getGame() && origin == QLatin1String("Battlefield")) {
         bool dying = false;
         for (const EndOfTurnBuff &buff : affectedController->getGame()->getEotBuffs()) {
             dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
@@ -1399,16 +1387,71 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
         const bool finality = finalityId >= 0 && affected->getCounter(finalityId) > 0;
         dying = dying || leaving || finality;
-        if (dying && verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE)) {
-            verdict.blocker = verdict.redirector;
-            verdict.redirector = nullptr;
-        } else if (dying && !verdict.redirector) {
-            verdict.redirector = affected;
-            verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
-            verdict.libraryPosition = 0;
+        if (dying) {
+            addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, false);
         }
     }
+    if (results.size() == 1) {
+        verdict.redirector = results.first().redirector;
+        verdict.zone = results.first().zone;
+        verdict.libraryPosition = results.first().libraryPosition;
+        verdict.madness = results.first().madness;
+    } else if (results.size() > 1) {
+        // CR 616.1: no line comes first by rule (all rank equally) and the results differ: the affected player picks.
+        for (MoveChoice &each : results) {
+            each.label = each.madness ? QStringLiteral("Exile it, and its owner may cast it for its madness cost")
+                         : each.zone == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile it")
+                         : each.zone == QLatin1String(ZoneNames::HAND)
+                             ? QStringLiteral("Return it to its owner's hand")
+                         : each.libraryPosition < 0 ? QStringLiteral("Put it on the bottom of its owner's library")
+                                                    : QStringLiteral("Put it on top of its owner's library");
+        }
+        verdict.choices = results;
+        verdict.blocker = results.first().redirector; // a caller that can't ask refuses
+    }
     return verdict;
+}
+
+bool askMoveChoice(MoveVerdict &verdict,
+                   const Server_Card *card,
+                   int chooserId,
+                   bool hidden,
+                   const std::function<bool(const PromptSpec &, QStringList &)> &ask)
+{
+    if (verdict.choices.size() < 2) {
+        return true;
+    }
+    PromptSpec spec;
+    spec.kind = PromptSpec::PickMode;
+    spec.responderId = chooserId;
+    spec.min = 1;
+    spec.max = 1;
+    spec.hidesAmounts = hidden; // everyone but the chooser sees only a generic line, never the card's name
+    spec.text = hidden || !card ? QStringLiteral("Choose which replacement effect applies")
+                                : QStringLiteral("Choose which replacement effect applies to %1").arg(card->getName());
+    for (int i = 0; i < verdict.choices.size(); ++i) {
+        PromptOption option;
+        option.key = QStringLiteral("m%1").arg(i);
+        option.label = verdict.choices.at(i).label;
+        option.playerId = chooserId;
+        spec.options.append(option);
+    }
+    QStringList keys;
+    if (!ask(spec, keys)) {
+        return false;
+    }
+    const int index = keys.size() == 1 ? keys.first().mid(1).toInt() : -1;
+    if (index < 0 || index >= verdict.choices.size()) {
+        return false;
+    }
+    const MoveChoice picked = verdict.choices.at(index);
+    verdict.redirector = picked.redirector;
+    verdict.zone = picked.zone;
+    verdict.libraryPosition = picked.libraryPosition;
+    verdict.madness = picked.madness;
+    verdict.blocker = nullptr;
+    verdict.choices.clear();
+    return true;
 }
 
 int usePreventShields(Server_Game *game,
