@@ -79,6 +79,9 @@ struct ZoneMoveSpec
     /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
     /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
     QString targetsController;
+    /// `MaxTotalTargetCMC$` (targeted ChangeZone only): the targets' total mana value may not exceed this; an integer
+    /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
+    QString maxTotalTargetCmc;
     QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
                               ///< with.
     int withCountersAmount =

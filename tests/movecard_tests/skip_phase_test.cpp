@@ -340,8 +340,8 @@ TEST_F(SkipPhaseTest, WholeCardsAreSupportedOrKeepTheirReason)
         EXPECT_EQ(reasonsOf(name), QStringList{}) << name;
     }
     EXPECT_EQ(reasonsOf("Test Untapper"), QStringList{"phase:SkipPhase.Untap"});
-    // The check of a registered effect can't see which trigger it runs in, so this form stays manual for now.
-    EXPECT_EQ(reasonsOf("Test Angel"), QStringList{"defined:SkipPhase.TriggeredTarget"});
+    // TRIGGERED-PLAYER-DEFINED: a combat-damage trigger names the damaged player, so TriggeredTarget stands.
+    EXPECT_EQ(reasonsOf("Test Angel"), QStringList{});
     startGame();
     EXPECT_NE(cast("Test Untapper", 1), Response::RespOk);
     EXPECT_EQ(skips(1), 0);

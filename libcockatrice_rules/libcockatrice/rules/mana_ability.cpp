@@ -158,6 +158,9 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
+    /// MANA-TAPX: `tapXType<1/Valid>`, another untapped permanent the player picks (Springleaf Drum, Urza).
+    QString tapValid;
+    QString tapDescription;
     QString xCounter;    ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
     QString counterType; ///< fixed `SubCounter<N/TYPE>`
     int counterAmount = 0;
@@ -166,12 +169,19 @@ struct CostShape
     QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
 };
 
-/// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N and
-/// `Sac<1/CARDNAME>`. Anything else (tapping another permanent, discarding, exiling from a graveyard...) names its
-/// part.
+/// A cost part separates its alternatives with `;` (`Artifact;Creature`), a selector with `,`.
+QString costSelector(const QString &selector)
+{
+    return QString(selector).replace(QLatin1Char(';'), QLatin1Char(','));
+}
+
+/// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N, counters, and one
+/// permanent to sacrifice or tap. Anything else (tapping several permanents, discarding, exiling from a graveyard...)
+/// names its part.
 CostShape costShape(const ScriptAbility &ability)
 {
     CostShape shape;
+    QString tapRaw;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
     shape.tap = cost.tap;
     if (cost.untap) {
@@ -202,6 +212,12 @@ CostShape costShape(const ScriptAbility &ability)
                    part.amount == 1 && !part.selector.isEmpty() && ValidSelector::parse(part.selector).isSupported()) {
             shape.sacValid = part.selector;
             shape.sacDescription = part.description;
+        } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() && !part.amountIsX &&
+                   part.amount == 1 && !part.selector.isEmpty() && !part.targetsSelf() &&
+                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+            shape.tapValid = costSelector(part.selector);
+            shape.tapDescription = part.description;
+            tapRaw = part.raw;
         } else {
             shape.blocker = part.raw;
             return shape;
@@ -226,8 +242,12 @@ CostShape costShape(const ScriptAbility &ability)
     if (!shape.counterType.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty())) {
         shape.blocker = QStringLiteral("SubCounter<%1/%2>").arg(shape.counterAmount).arg(shape.counterType);
     }
-    if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && !shape.hasMana && shape.life == 0 &&
-        shape.xCounter.isEmpty() && shape.counterType.isEmpty()) {
+    if (!shape.tapValid.isEmpty() &&
+        (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
+        shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
+    }
+    if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
+        shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -439,6 +459,11 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.sacValid = shape.sacValid;
         mana.sacSelector = ValidSelector::parse(shape.sacValid);
         mana.sacDescription = shape.sacDescription;
+    }
+    if (!shape.tapValid.isEmpty()) {
+        mana.tapValid = shape.tapValid;
+        mana.tapSelector = ValidSelector::parse(shape.tapValid);
+        mana.tapDescription = shape.tapDescription;
     }
     mana.xCounter = shape.xCounter;
     mana.counterCostType = shape.counterType;

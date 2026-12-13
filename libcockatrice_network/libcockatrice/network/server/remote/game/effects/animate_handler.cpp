@@ -66,13 +66,24 @@ public:
         // buff. No stored colour means no change (never colourless).
         if (chosenColor) {
             const QString stored = chooser ? chooser->getChosenColor().trimmed() : QString();
-            const QString color = stored.left(1).toUpper() + stored.mid(1).toLower();
-            if (!QStringList{"White", "Blue", "Black", "Red", "Green"}.contains(color)) {
-                return;
+            // One to five colours, comma separated (ChooseColor with OrColors$ True); an empty part or a name that is
+            // not a colour makes the stored value unreadable, so nothing is applied.
+            QStringList colors;
+            for (const QString &part : stored.split(QLatin1Char(','))) {
+                const QString name = part.trimmed();
+                const QString color = name.left(1).toUpper() + name.mid(1).toLower();
+                if (!QStringList{"White", "Blue", "Black", "Red", "Green"}.contains(color)) {
+                    return;
+                }
+                if (!colors.contains(color)) {
+                    colors.append(color);
+                }
             }
             for (EndOfTurnBuff &buff : buffs) {
-                if (!buff.colors.contains(color)) {
-                    buff.colors.append(color);
+                for (const QString &color : colors) {
+                    if (!buff.colors.contains(color)) {
+                        buff.colors.append(color);
+                    }
                 }
             }
         }
