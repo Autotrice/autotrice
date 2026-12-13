@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -343,8 +344,57 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     return measure(links, index, index, ctx);
 }
 
+namespace
+{
+/// True when every static on the board that gives a card type can be read now: the grant is understood, and a gate on
+/// it (a life total, a count) measures to a yes or a no. Otherwise a creature count read after an earlier step could
+/// miss a creature the static makes, and the guard would skip a step it should run.
+bool typeGrantsReadable(const EffectPlanContext &ctx)
+{
+    if (!ctx.library) {
+        return true;
+    }
+    static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                          "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+    for (const Server_Player *player : ctx.players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face =
+                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(*ctx.library, card);
+            for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (!rules::changesTypes(ability)) {
+                    continue;
+                }
+                const rules::TypeGrant grant = serverrules::typeGrantOf(ability, face->svars);
+                if (!grant.supported()) {
+                    return false;
+                }
+                bool cardType = false;
+                for (const QString &type : grant.types) {
+                    cardType = cardType || cardTypes.contains(type);
+                }
+                if (!cardType || !grant.condition.conditional) {
+                    continue;
+                }
+                const rules::BoardView board =
+                    serverrules::buildBoard(ctx.players, *ctx.library, player, card,
+                                            serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
+                if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) == rules::Match::Unknown) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
 QString measureNow(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
 {
+    // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
+    if (links.at(index).has(QStringLiteral("ConditionPresent")) && !typeGrantsReadable(ctx)) {
+        return manual;
+    }
     return measure(links, index, 0, ctx);
 }
 
