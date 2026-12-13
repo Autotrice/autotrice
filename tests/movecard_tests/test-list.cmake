@@ -60,6 +60,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_caster_qualifier_test
   cast_modes_test
   cast_phase_restrict_test
+  cast_restrict_forms_test
   cast_restrict_test
   cda_condition_test
   change_targets_test
