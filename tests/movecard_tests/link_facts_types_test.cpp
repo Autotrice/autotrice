@@ -116,7 +116,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pulse", "Test Pulse", "Test Dragon Pulse", "Test Ship", "Test Gauge", "Test Drake"}) {
+    for (const char *name :
+         {"Test Pulse", "Test Pulse", "Test Dragon Pulse", "Test Ship", "Test Gauge", "Test Drake"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -289,10 +290,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -309,7 +308,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 TEST_F(LinkFactsTypesTest, CreatureCountOnAnOrdinaryBoardStaysAutomatic)
 {
@@ -326,26 +327,56 @@ TEST_F(LinkFactsTypesTest, CreatureCountOnAnOrdinaryBoardStaysAutomatic)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(LinkFactsTypesTest, TypeReadStaysManualWhenAStaticTiesTypesToState)
+// F1-5 (#1069): a plain LoseLife behind the GainLife is guarded, so "Creature.YouCtrl" is counted when that step is
+// reached. For a static the server can read (creature from three counters) that read is the right one, so these two
+// resolve. The boards have no creature besides the ship: only a correct late read gets the answer.
+TEST_F(LinkFactsTypesTest, AStaticTiedToCountersIsReadWhenTheStepRuns)
 {
     startGame();
-    put(players[0], "Test Bear");
-    put(players[0], "Test Ship"); // becomes a creature from three charge counters
+    Server_Card *ship = put(players[0], "Test Ship");
+    ASSERT_TRUE(ship->setCounterByType(QStringLiteral("CHARGE"), 3)); // three counters: a creature
     CAST(spell, "Test Pulse", players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "a refusal changes nothing";
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+    EXPECT_EQ(players[1]->getLifeTotal(), 35) << "the ship is a creature, so the hit happens";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(LinkFactsTypesTest, TypeReadStaysManualWhenALifeTotalDecidesTheType)
+TEST_F(LinkFactsTypesTest, AStaticTiedToCountersSkipsTheHitBelowTheThreshold)
 {
     startGame();
-    put(players[0], "Test Gauge");
+    Server_Card *ship = put(players[0], "Test Ship");
+    ASSERT_TRUE(ship->setCounterByType(QStringLiteral("CHARGE"), 2)); // two counters: not a creature
     CAST(spell, "Test Pulse", players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 41);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "no creature, so the hit is skipped";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// A creature that a life total makes is not read by the server: the guard would see no creature at any life and skip
+// the hit. The form stays with the players, and a refusal changes nothing.
+TEST_F(LinkFactsTypesTest, TypeReadStaysManualWhenALifeTotalDecidesTheType)
+{
+    for (int life : {40, 20}) {
+        startGame();
+        put(players[0], "Test Gauge");
+        (void)players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->setCount(life);
+        CAST(spell, "Test Pulse", players[0]);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << life;
+        EXPECT_EQ(players[0]->getLifeTotal(), life) << "a refusal changes nothing";
+        EXPECT_EQ(players[1]->getLifeTotal(), 40);
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(LinkFactsTypesTest, SubtypeReadIsStillAutomaticOnThatBoard)

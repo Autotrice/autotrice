@@ -101,12 +101,21 @@ const char *kScripts[][2] = {
               "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | Defined$ You | ConditionDefined$ Targeted | "
               "ConditionPresent$ Card.tapped\n"},
+    // F1-5: a plain PutCounter behind another counter reads its gate when it is reached (the first counter counts).
+    {"rally", "Name:Test Rally\nManaCost:G\nTypes:Sorcery\n"
+              "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBMore\n"
+              "SVar:DBMore:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 2 | "
+              "ConditionPresent$ Creature.YouCtrl+powerGE3 | ConditionCompare$ GE1\n"},
+    {"highrally", "Name:Test High Rally\nManaCost:G\nTypes:Sorcery\n"
+                  "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBMore\n"
+                  "SVar:DBMore:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 2 | "
+                  "ConditionPresent$ Creature.YouCtrl+powerGE4 | ConditionCompare$ GE1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bounce", "Test Smite"}) {
+    for (const char *name : {"Test Bounce", "Test Smite", "Test Rally", "Test High Rally"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -271,6 +280,15 @@ protected:
     }
 };
 
+int counters(const Server_Card *card)
+{
+    int sum = 0;
+    for (int value : card->getCounters()) {
+        sum += value;
+    }
+    return sum;
+}
+
 bool afterReason(const QStringList &reasons)
 {
     for (const QString &reason : reasons) {
@@ -327,6 +345,8 @@ TEST_F(LinkFactsTest, BouncedUntappedTargetSkipsTheGain)
     EXPECT_EQ(life(players[0]), before);
 }
 
+// F1-5 (#1069) let the parser accept a plain GainLife behind the Destroy, and the guard then read the bear in the
+// graveyard, untapped, although it was tapped when it died (CR 608.2h). A condition on the spell's target stays manual.
 TEST_F(LinkFactsTest, DestroyThenTappedStaysManual)
 {
     EXPECT_TRUE(afterReason(reasonsOf(server.library, "Test Smite")));
@@ -341,4 +361,31 @@ TEST_F(LinkFactsTest, DestroyThenTappedStaysManual)
     EXPECT_FALSE(refusalOf(ges).isEmpty()) << "a destroyed permanent may regenerate, tapped";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "a refusal changes nothing";
     EXPECT_EQ(life(players[0]), before);
+}
+
+// The registered/plain PutCounter behind another counter: the gate is read after the first counter went on.
+TEST_F(LinkFactsTest, PlainCounterBehindACounterReadsTheGateWhenReached)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE); // 2/2: 3/3 after the first counter
+    Server_Card *spell = put(players[1], "Test Rally", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counters(bear), 3) << "the gate counted the new 3/3, so the second counter went on too";
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(counters(bear), 0) << "both counters undo as one unit";
+}
+
+TEST_F(LinkFactsTest, PlainCounterBehindACounterSkipsWhenTheGateFails)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[1], "Test High Rally", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counters(bear), 1) << "a 3/3 is not power 4: the second counter is skipped";
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(counters(bear), 0);
 }
