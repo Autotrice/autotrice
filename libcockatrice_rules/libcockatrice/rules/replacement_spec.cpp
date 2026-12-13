@@ -785,6 +785,12 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     if (raises) {
         out.filter.permanentReasons.removeAll(QStringLiteral("prevent:DamageAmount"));
     }
+    // UNPREVENTABLE-EFFECTS: `AlwaysReplace$ True` on a "prevent that damage and put counters" line says the counters
+    // come even when nothing could be prevented ("that many"); without it they are "for each 1 damage prevented".
+    if (replace.api == QLatin1String("PutCounter") && prevention &&
+        r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True")) {
+        out.filter.permanentReasons.removeAll(QStringLiteral("prevent:AlwaysReplace"));
+    }
     if (!out.filter.permanentSupported()) {
         return false;
     }

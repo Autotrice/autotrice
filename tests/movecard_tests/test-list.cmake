@@ -440,6 +440,7 @@ set(MOVECARD_STANDARD_TESTS
   undo_fidelity_test
   unless_nonmana_test
   unless_pays_test
+  unpreventable_effects_test
   unprompted_after_test
   venture_test
   vote_test
