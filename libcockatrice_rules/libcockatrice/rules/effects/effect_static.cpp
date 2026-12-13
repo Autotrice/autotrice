@@ -255,6 +255,7 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
     static const QSet<QString> known = {"Mode",
                                         "Phase",
                                         "ValidPlayer",
+                                        "ValidActivatingPlayer",
                                         "Execute",
                                         "ThisTurn",
                                         "NextTurn",
@@ -287,10 +288,16 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
         if (!origins.contains(link.param(QStringLiteral("Origin")).trimmed())) {
             r << QStringLiteral("delayed:ChangesZone.Origin");
         }
-    } else if (mode != QLatin1String("Phase")) {
+    } else if (mode != QLatin1String("Phase") && mode != QLatin1String("SpellCast")) {
         r << QStringLiteral("delayed:mode.") + mode;
     }
-    const bool runsTrigger = mode == QLatin1String("Phase") || mode == QLatin1String("ChangesZone");
+    // DELAYED-SPELL-CAST: "when you next cast an instant or sorcery spell this turn": the spell filter and the Execute
+    // chain are judged by checkTriggerLine like any SpellCast trigger. `ValidActivatingPlayer$` means nothing elsewhere.
+    if (link.has(QStringLiteral("ValidActivatingPlayer")) && mode != QLatin1String("SpellCast")) {
+        r << QStringLiteral("param:DelayedTrigger.ValidActivatingPlayer");
+    }
+    const bool runsTrigger =
+        mode == QLatin1String("Phase") || mode == QLatin1String("ChangesZone") || mode == QLatin1String("SpellCast");
     auto isTrueParam = [&](const char *key) {
         return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
     };
