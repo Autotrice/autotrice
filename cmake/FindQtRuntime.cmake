@@ -15,7 +15,7 @@
 # Qt module was checked.
 set(REQUIRED_QT_COMPONENTS Core)
 if(WITH_SERVER)
-  set(_SERVATRICE_NEEDED Network Sql WebSockets)
+  set(_SERVATRICE_NEEDED Gui Network Sql WebSockets) # Gui: QImage, to check and re-encode proxy art
 endif()
 if(WITH_CLIENT)
   set(_COCKATRICE_NEEDED

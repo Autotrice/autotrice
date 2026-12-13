@@ -416,6 +416,89 @@ bool Servatrice_DatabaseInterface::reissueActivation(const QString &userName)
     return updateUserToken(PasswordHasher::generateActivationToken(), userName) && addActivationEmail(userName);
 }
 
+int Servatrice_DatabaseInterface::countProxyArt(int ownerId)
+{
+    if (!checkSql()) {
+        return -1;
+    }
+    QSqlQuery *query = prepareQuery("select count(*) from {prefix}_proxy_art where owner_id = :owner");
+    query->bindValue(":owner", ownerId);
+    if (!execSqlQuery(query) || !query->next()) {
+        return -1;
+    }
+    return query->value(0).toInt();
+}
+
+bool Servatrice_DatabaseInterface::hasProxyArt(int ownerId, const QString &id)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("select 1 from {prefix}_proxy_art where owner_id = :owner and id = :id");
+    query->bindValue(":owner", ownerId);
+    query->bindValue(":id", id);
+    return execSqlQuery(query) && query->next();
+}
+
+bool Servatrice_DatabaseInterface::addProxyArt(int ownerId, const QString &id, const QString &cardName)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("insert ignore into {prefix}_proxy_art (id, owner_id, card_name, created_at) "
+                                    "values (:id, :owner, :card, NOW())");
+    query->bindValue(":id", id);
+    query->bindValue(":owner", ownerId);
+    query->bindValue(":card", cardName);
+    return execSqlQuery(query);
+}
+
+QList<Server_DatabaseInterface::ProxyArtEntry> Servatrice_DatabaseInterface::listProxyArt(int ownerId)
+{
+    QList<ProxyArtEntry> entries;
+    if (!checkSql()) {
+        return entries;
+    }
+    QSqlQuery *query = prepareQuery("select id, card_name, created_at from {prefix}_proxy_art "
+                                    "where owner_id = :owner order by created_at desc, id");
+    query->bindValue(":owner", ownerId);
+    if (!execSqlQuery(query)) {
+        return entries;
+    }
+    while (query->next()) {
+        ProxyArtEntry entry;
+        entry.id = query->value(0).toString();
+        entry.cardName = query->value(1).toString();
+        entry.createdSecs = query->value(2).toDateTime().toSecsSinceEpoch();
+        entries.append(entry);
+    }
+    return entries;
+}
+
+bool Servatrice_DatabaseInterface::deleteProxyArt(int ownerId, const QString &id)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("delete from {prefix}_proxy_art where owner_id = :owner and id = :id");
+    query->bindValue(":owner", ownerId);
+    query->bindValue(":id", id);
+    return execSqlQuery(query) && query->numRowsAffected() > 0;
+}
+
+bool Servatrice_DatabaseInterface::isProxyArtInUse(const QString &id)
+{
+    if (!checkSql()) {
+        return true; // when in doubt, keep the file
+    }
+    QSqlQuery *query = prepareQuery("select 1 from {prefix}_proxy_art where id = :id limit 1");
+    query->bindValue(":id", id);
+    if (!execSqlQuery(query)) {
+        return true;
+    }
+    return query->next();
+}
+
 bool Servatrice_DatabaseInterface::activateUser(const QString &userName, const QString &token)
 {
     if (!checkSql()) {

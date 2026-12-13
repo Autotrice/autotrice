@@ -17,6 +17,7 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_life_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -116,6 +117,47 @@ private:
     int amount;
 };
 
+/// ExchangeLife: the two players swap life totals (CR 701.12). All or nothing: the totals are read when it runs, both
+/// locks (a player who can't gain or can't lose life) are tested before anything changes, and equal totals do nothing.
+class ExchangeLifeEffect : public PlannedEffect
+{
+public:
+    ExchangeLifeEffect(Server_Player *_first, Server_Player *_second) : first(_first), second(_second)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const int a = first->getLifeTotal();
+        const int b = second->getLifeTotal();
+        if (a == b || first == second) {
+            return;
+        }
+        auto allowed = [](const Server_Player *p, int delta) {
+            return delta > 0 ? serverrules::canGainLife(p) : serverrules::canLoseLife(p);
+        };
+        if (!allowed(first, b - a) || !allowed(second, a - b)) {
+            return; // a lock stops one of them: nothing is exchanged
+        }
+        for (Server_Player *p : {first, second}) {
+            const int before = p->getLifeTotal();
+            mutators::changeLife(p, ges, (p == first ? b : a) - before);
+            const int delta = p->getLifeTotal() - before;
+            if (delta != 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Life;
+                step.playerId = p->getPlayerId();
+                step.lifeDelta = delta;
+                undoSteps.append(step);
+            }
+        }
+    }
+
+private:
+    Server_Player *first;
+    Server_Player *second;
+};
+
 /// Poison: adds (or with a negative amount removes) poison counters. Undo needs the counter to be as the effect left it.
 class PoisonEffect : public PlannedEffect
 {
@@ -205,7 +247,12 @@ public:
     QStringList apis() const override
     {
         return {QStringLiteral("LosesGame"), QStringLiteral("WinsGame"), QStringLiteral("SetLife"),
-                QStringLiteral("Poison"), QStringLiteral("Draw")};
+                QStringLiteral("Poison"),    QStringLiteral("Draw"),     QStringLiteral("ExchangeLife")};
+    }
+
+    bool multipleTargets() const override
+    {
+        return true; // ExchangeLife takes two target players; plan() refuses the others when they have several
     }
 
     bool handles(const rules::ScriptAbility &link) const override
@@ -215,6 +262,14 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ExchangeLife")) {
+            return planExchange(link, ctx, out);
+        }
+        if (ctx.targets.size() > 1) {
+            return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
+                .arg(link.api)
+                .arg(ctx.targets.size());
+        }
         QList<Server_Player *> affected;
         if (ctx.targeted) {
             if (!ctx.targetPlayer) {
@@ -295,6 +350,40 @@ private:
     static bool drawsAbstainers(const rules::ScriptAbility &link)
     {
         return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
+    }
+
+    /// You and one target player, or two target players (TargetMin$ 2, TargetMax$ 2).
+    static QString planExchange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        if (!ctx.targeted) {
+            return QStringLiteral("ExchangeLife has no target player; resolve it by hand");
+        }
+        const bool pair = link.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+        if (ctx.targets.size() != (pair ? 2 : 1)) {
+            return QStringLiteral("ExchangeLife needs %1 target player(s), not %2; resolve it by hand")
+                .arg(pair ? 2 : 1)
+                .arg(ctx.targets.size());
+        }
+        QList<Server_Player *> players;
+        if (!pair) {
+            players.append(ctx.caster);
+        }
+        for (const EffectTarget &t : ctx.targets) {
+            if (!t.player || t.card) {
+                return QStringLiteral("ExchangeLife needs a player target, not a card");
+            }
+            players.append(t.player);
+        }
+        if (players.size() != 2 || !players[0] || !players[1]) {
+            return QStringLiteral("ExchangeLife can't name both players; resolve it by hand");
+        }
+        for (const Server_Player *p : players) {
+            if (!p->hasLifeCounter()) {
+                return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
+            }
+        }
+        out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1]));
+        return {};
     }
 
     static QString planDraw(const rules::ScriptAbility &link,

@@ -345,6 +345,10 @@ public:
     int getMessageCountingInterval() const override;
     int getMaxMessageCountPerInterval() const override;
     int getMaxMessageSizePerInterval() const override;
+    /** @brief Where proxy art images are stored ([proxyart] path); empty turns proxy art off. */
+    QString getProxyArtPath() const;
+    /** @brief Uploads allowed per account ([proxyart] max_per_account, default 500). */
+    int getMaxProxyArtPerAccount() const;
     int getMaxGamesPerUser() const override;
     int getCommandCountingInterval() const override;
     int getMaxCommandCountPerInterval() const override;

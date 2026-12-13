@@ -274,7 +274,22 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         }
         return true;
     };
-    if (gate.onBattlefield) {
+    if (gate.sacrificed) {
+        // COST-PAID-LKI: the facts recorded when the ability's cost was paid. Not recorded (a spell, a cost the
+        // picker didn't take, a payment by hand): manual, never false.
+        if (!ctx.spell || !ctx.spell->isOfferedAbility() || !ctx.spell->getPaidSacrificed()) {
+            return manual;
+        }
+        for (const rules::CardFacts &facts : *ctx.spell->getPaidSacrificed()) {
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return manual;
+            }
+            if (m == rules::Match::Yes) {
+                ++count;
+            }
+        }
+    } else if (gate.onBattlefield) {
         for (Server_Player *player : ctx.players) {
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {

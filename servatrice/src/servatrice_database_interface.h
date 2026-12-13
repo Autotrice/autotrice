@@ -23,7 +23,7 @@
 
 class QSqlQuery;
 
-#define DATABASE_SCHEMA_VERSION 42
+#define DATABASE_SCHEMA_VERSION 43
 
 class Servatrice;
 
@@ -334,6 +334,12 @@ public:
     QStringList getInactiveUserNamesByEmail(const QString &email) override;
     QString getInactiveUserName(const QString &user) override;
     bool reissueActivation(const QString &userName) override;
+    int countProxyArt(int ownerId) override;
+    bool hasProxyArt(int ownerId, const QString &id) override;
+    bool addProxyArt(int ownerId, const QString &id, const QString &cardName) override;
+    QList<ProxyArtEntry> listProxyArt(int ownerId) override;
+    bool deleteProxyArt(int ownerId, const QString &id) override;
+    bool isProxyArtInUse(const QString &id) override;
     bool validateTableColumnStringData(const QString &table,
                                        const QString &column,
                                        const QString &_user,

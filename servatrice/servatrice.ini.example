@@ -398,7 +398,18 @@ forge_cardsfolder=
 ; The server records, per finished game (and per live game at shutdown), the places card automation fell back to
 ; manual because the rules engine does not implement them. Only games with "Automate card effects" produce one.
 ; With a SQL database, each record is stored as a gap_report row of the submissions table (shown on the web page),
-; keeping at most [submissions]
+; keeping at most [proxyart]
+
+; Player-uploaded proxy art (card images, DanFLewis/webatrice#277). Needs SQL authentication: only
+; registered accounts can upload. Uploads must be PNG or JPEG, exactly 745x1040 and at most 2 MB; the
+; server re-encodes each one as a JPEG, so only clean pixels are stored and served.
+; Where the images are stored, one file per image. Empty (the default) turns proxy art off.
+;path=/var/lib/servatrice/proxyart
+
+; How many images one account may upload. Default 500.
+;max_per_account=500
+
+[submissions]
 ; max_pending_gaps of them. If gaps_dir is set, a JSON file per game is also written there. Without a SQL
 ; database, files go to a "gaps" folder beside this file
 ; (or gaps_dir). Set gaps_dir empty to turn the gap log off entirely.
