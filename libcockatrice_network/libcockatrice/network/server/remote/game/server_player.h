@@ -30,6 +30,8 @@ private:
     /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
     QList<ManaRecord> manaHistory;
     int manaActionsRecorded = 0;
+    /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
+    rules::RestrictedMana restrictedLots;
     static constexpr int MAX_MANA_HISTORY = 20;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
@@ -74,6 +76,17 @@ public:
                   bool _judge,
                   Server_AbstractUserInterface *_handler);
     ~Server_Player() override;
+    /// F4-S3: this player's floating restricted mana. Kept in step with the pool counters by the counter hooks.
+    rules::RestrictedMana &restrictedMana()
+    {
+        return restrictedLots;
+    }
+    const rules::RestrictedMana &restrictedMana() const
+    {
+        return restrictedLots;
+    }
+    /// Drops lots the counters no longer hold (the ledger never holds more than the counters do).
+    void syncRestrictedMana();
     const QMap<int, Server_Counter *> &getCounters() const
     {
         return counters;
