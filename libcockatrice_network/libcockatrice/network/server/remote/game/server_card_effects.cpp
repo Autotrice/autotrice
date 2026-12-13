@@ -1319,8 +1319,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 continue;
             }
             snapped.append({int(undoStep.leftBattlefield.size()), permanent});
-            undoStep.leftBattlefield.append(snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
-                                                         step.destination, step.x));
+            undoStep.leftBattlefield.append(
+                snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), step.destination, step.x));
             // Damage this resolve marked is undone with the move; what was there before comes back.
             undoStep.leftBattlefield.last().damage = qMax(0, permanent->getDamage() - dealtTo(permanent));
             for (Server_Card *attached : permanent->getAttachedCards()) {

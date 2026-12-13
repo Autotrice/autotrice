@@ -188,7 +188,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
 
 /// Runs a LeaveBattlefield @p step: the permanents leave together, sacrificed ones are noted as such, and the undo
 /// record (with a notice when a replacement sends them elsewhere) is appended. @p dealtTo: the damage this resolve
-/// marked on a permanent, which undo leaves out. @p forget, when set, returns true for a permanent undo must not bring back.
+/// marked on a permanent, which undo leaves out. @p forget, when set, returns true for a permanent undo must not bring
+/// back.
 void runLeaveStep(Server_Game *game,
                   const rules::CardScriptLibrary &library,
                   const Step &step,
