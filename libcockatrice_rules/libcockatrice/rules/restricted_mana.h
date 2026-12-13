@@ -30,6 +30,12 @@ struct SpendPurpose
     Kind kind = Other;
     CardFacts facts;            ///< the spell, or the ability's source
     bool onBattlefield = false; ///< Ability: the source is a permanent
+    /// MANA-FACTS: the cost being paid (before X is chosen). Each Known flag is false where the server can't say, which
+    /// makes `CostContainsX` / `CostContainsC` Unknown. Having an X cost is about the cost, not the value: X = 0 counts.
+    bool costKnown = false;
+    bool costHasX = false;
+    bool costColorlessKnown = false;
+    bool costHasColorless = false; ///< a {C} symbol in the cost
 };
 
 /// One parsed `RestrictValid$`: comma-separated terms, `Spell[.props]` or `Activated[.props]`.
@@ -62,14 +68,39 @@ public:
             Selector,
             ChosenType,
             ChosenColor,
+            Fact, ///< MANA-FACTS: one of the spell facts below, read from SpendPurpose
         };
+        enum FactId
+        {
+            Kicked,
+            HasXCost,
+            Colorless,
+            CastFromGraveyard,
+            CastFromExile,
+            CastFromHand,
+            Flashback,
+            ThreeColors,
+            Devoid,
+        };
+        FactId fact = Kicked;
         Kind kind = Selector;
         QString name;
         bool negated = false;
         ValidSelector selector; ///< Selector: `Card.<name>`
     };
+    /// A whole term that is one word: `CostContainsX` and kin.
+    enum Bare
+    {
+        NoBare,
+        CostContainsX,
+        CostContainsC,
+        CantCastSpellFromHand,
+        CantCastNonArtifactSpells,
+        NonSpell,
+    };
     struct Term
     {
+        Bare bare = NoBare;
         bool isSpell = false;
         bool readable = false;
         QList<Prop> props;

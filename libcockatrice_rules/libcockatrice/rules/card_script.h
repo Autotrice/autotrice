@@ -106,6 +106,8 @@ struct CardFace
     QMap<QString, QString> svars;
     /// Line keys the parser does not know, in order, for the coverage report.
     QStringList unknownKeys;
+    /// PREPARED-1 (CR 723.2a): this face is the prepare spell (the inset frame) of a card with `AlternateMode:Prepare`.
+    bool prepareSpell = false;
     /// Parsed `T:` and `R:` lines, filled by parsedSpecs().
     mutable SpecCache specCache;
 

@@ -9,6 +9,7 @@
 #include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
+#include <optional>
 #include "server_card_effects.h"
 
 class GameEventStorage;
@@ -21,6 +22,20 @@ namespace rules
 class CardScriptLibrary;
 struct ManaAbility;
 }
+
+namespace manareplace
+{
+/// MANA-PRODUCE-GATE: the name of a face-up permanent (or active Effect) holding an `Event$ ProduceMana` line that could
+/// apply to @p source making mana for @p activator (@p amount: how much, nullopt when unknown); empty when no line
+/// could. A line the filters certainly rule out (ValidCard$, ValidActivator$, ManaAmount$, ValidSA$ spell-only,
+/// ActiveZones$) does not count; one the server can't read does. Nothing is replaced automatically: callers refuse the
+/// automated mana and leave it to the player.
+QString producingReplacer(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *source,
+                          Server_Player *activator,
+                          std::optional<int> amount);
+} // namespace manareplace
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
 /// PoolEmptied joins these in a later slice.

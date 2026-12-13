@@ -343,6 +343,10 @@ struct CardRulesState
     /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
     /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
     bool suspected = false;
+    /// PREPARED-1 (CR 723.3a): the permanent has the prepared designation. It lasts until it is unprepared or leaves
+    /// the battlefield; a change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only
+    /// until ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
+    bool prepared = false;
     /// TRIGGER-MODES-4: the face names of a Room's unlocked doors (a Room has two; the others are locked). A cast Room
     /// enters with the half it was cast as unlocked; switching it to a locked half on the battlefield unlocks that one.
     /// Z: any move off the battlefield; R: unlocked_doors; U: yes (restore() with the snapshot; a resolve's undo moves
@@ -563,6 +567,14 @@ public:
     void setUnlockedDoors(const QStringList &doors)
     {
         rules.unlockedDoors = doors;
+    }
+    bool isPrepared() const
+    {
+        return rules.prepared;
+    }
+    void setPrepared(bool value)
+    {
+        rules.prepared = value;
     }
     void setSuspected(bool value)
     {

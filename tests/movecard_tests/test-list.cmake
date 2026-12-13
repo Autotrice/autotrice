@@ -153,6 +153,7 @@ set(MOVECARD_STANDARD_TESTS
   damaged_by_trigger_test
   deal_damage_defined_test
   defined_resolver_test
+  delayed_spell_cast_test
   delayed_targeted_exile_test
   delayed_trigger_test
   destroy_remember_test
@@ -241,6 +242,7 @@ set(MOVECARD_STANDARD_TESTS
   library_look_test
   library_position_n_test
   monarch_draw_test
+  loss_notices_test
   library_search_test
   life_end_test
   link_facts_resolve_test
@@ -254,6 +256,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_defined_player_test
   mana_effect_test
   mana_qw_test
+  mana_replacement_gate_test
   mana_sub_test
   mana_subability_test
   mana_subcounter_test
@@ -279,6 +282,7 @@ set(MOVECARD_STANDARD_TESTS
   opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
+  prepared_designation_test
   origin_alternative_test
   peek_reveal_target_test
   peek_reveal_test
@@ -343,6 +347,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_other_redirect_test
   resolved_limit_test
   restricted_mana_effect_test
+  restricted_mana_facts_test
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test

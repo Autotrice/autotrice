@@ -81,6 +81,7 @@ struct ReplacementSpec
         DrawEvent = 16,     ///< Draw, DrawCards
         AddCounterEvent = 32,
         CreateTokenEvent = 64,
+        ManaEvent = 128, ///< ProduceMana: a permanent tapped for mana (the server's mana taps and DB$ Mana)
     };
 
     Kind kind = Unsupported;
@@ -279,6 +280,33 @@ struct ReplacementSpec
         QStringList counterTypes;
         int counterNum = 0;
     } rememberedCounters;
+
+    /**
+     * MANA-PRODUCE-GATE: the filters of an `Event$ ProduceMana` line ("if a land is tapped for mana, it produces B
+     * instead", Contamination, Mana Reflection, Ritual of Subdual style). The kind stays Unsupported (nothing is
+     * replaced automatically); the server reads these filters only to tell a line that certainly doesn't apply to a
+     * tap (so the mana works as before) from one that could (so automation adds no mana and the player does it).
+     * Anything not read sets @c unreadable, which counts as "could apply".
+     */
+    struct ManaProduce
+    {
+        enum Activator
+        {
+            AnyActivator, ///< no ValidActivator$
+            You,          ///< the line's controller activates it
+            Opponent,     ///< an opponent of the line's controller activates it
+            Other,        ///< a ValidActivator$ the server does not read
+        };
+        bool present = false;
+        bool hasValidCard = false;
+        ValidSelector validCard; ///< ValidCard$: the permanent producing the mana
+        Activator activator = AnyActivator;
+        bool hasAmount = false;
+        ConditionCompare amount;        ///< ManaAmount$ (GE2): how much mana the ability makes
+        bool spellOnly = false;         ///< ValidSA$ names only spells: mana abilities are not meant
+        bool unreadable = false;        ///< a parameter or value the server does not read
+        QStringList activeZones;        ///< ActiveZones$; empty = the line works where its card is on the battlefield
+    } manaProduce;
 
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
