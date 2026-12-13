@@ -250,6 +250,7 @@ set(MOVECARD_STANDARD_TESTS
   library_search_test
   life_end_test
   link_facts_resolve_test
+  link_facts_types_test
   link_turn_mana_gate_test
   lki_paid_test
   lock_token_script_test
@@ -288,6 +289,7 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   prepared_designation_test
+  prepared_enters_test
   origin_alternative_test
   peek_reveal_target_test
   peek_reveal_test
@@ -309,6 +311,7 @@ set(MOVECARD_STANDARD_TESTS
   play_until_next_end_step_test
   play_valid_exiled_test
   player_forms_server_test
+  player_hexproof_test
   player_order_test
   player_protection_test
   populate_test

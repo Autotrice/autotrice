@@ -57,6 +57,28 @@ struct CantTargetStatic
     static CantTargetStatic parse(const ScriptAbility &ability);
 };
 
+/**
+ * PLAYER-HEXPROOF: what a `S:Mode$ Continuous | Affected$ You[,...] | AddKeyword$ Hexproof|Shroud|Protection:...` line
+ * gives the static's controller. Only the `You` part of `Affected$` is read; the other parts name permanents. A
+ * keyword, param or condition it can't read gives nothing (the line is not `supported`).
+ */
+struct PlayerKeywordStatic
+{
+    bool present = false;
+    bool hexproof = false;
+    bool shroud = false;
+    /// `Protection:<selector>:<text>` qualities the server can judge, as selectors a source is matched against.
+    QList<ValidSelector> protections;
+    StaticCondition condition;
+    QStringList reasons;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && reasons.isEmpty() && (hexproof || shroud || !protections.isEmpty());
+    }
+    static PlayerKeywordStatic parse(const ScriptAbility &ability);
+};
+
 } // namespace rules
 
 #endif

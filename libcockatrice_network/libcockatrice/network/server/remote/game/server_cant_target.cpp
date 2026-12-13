@@ -1,6 +1,8 @@
 #include "server_cant_target.h"
 
 #include "server_card.h"
+#include "server_card_effects.h"
+#include "server_effect_statics.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -10,6 +12,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cant_target.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -103,6 +106,81 @@ QString firstRefusal(Server_Game *game,
     return {};
 }
 
+/// PLAYER-HEXPROOF: why @p player has hexproof, shroud or protection against @p targeting (cast by @p caster); empty
+/// when nothing the server can read gives it. Unreadable keywords, qualities and conditions give nothing.
+QString playerKeywordRefusal(Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Player *caster,
+                             const Server_Card *targeting,
+                             const Server_Player *player)
+{
+    if (!game || !game->getAutomateCardEffects() || !targeting || !caster || !player) {
+        return {};
+    }
+    const Server_Card *source = targeting->isOfferedTrigger() ? targeting->getOfferedTriggerSource() : targeting;
+    const bool opponent = caster->getPlayerId() != player->getPlayerId();
+    const QList<Server_Player *> players = livePlayers(game);
+    // Whether the static @p ability, held by @p card of the player, applies now and stops this targeting.
+    const auto stops = [&](const rules::ScriptAbility &ability, const Server_Card *card, const rules::CardFace *face,
+                           Server_Player *controller) {
+        if (controller->getPlayerId() != player->getPlayerId()) {
+            return false;
+        }
+        const rules::PlayerKeywordStatic spec = rules::PlayerKeywordStatic::parse(ability);
+        if (!spec.supported()) {
+            return false;
+        }
+        bool blocks = spec.shroud || (spec.hexproof && opponent);
+        if (!blocks && source) {
+            const rules::CardFacts facts =
+                factsOf(library, source, caster->getPlayerId() == controller->getPlayerId(), source == card, false, card);
+            for (const rules::ValidSelector &quality : spec.protections) {
+                blocks = blocks || quality.matches(facts) == rules::Match::Yes;
+            }
+        }
+        if (!blocks) {
+            return false;
+        }
+        if (spec.condition.conditional) {
+            if (!spec.condition.isSupported() || !spec.condition.unmeasurable(face->svars).isEmpty()) {
+                return false;
+            }
+            rules::BoardView board = buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
+            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (Server_Player *controller : players) {
+        for (const Server_Card *card : permanentsOf(controller)) {
+            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                if (stops(line, card, face, controller)) {
+                    return QStringLiteral("%1 gives that player protection").arg(card->getName());
+                }
+            }
+        }
+    }
+    for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
+        if (entry.card && entry.face && stops(entry.ability, entry.card, entry.face, entry.controller)) {
+            return QStringLiteral("%1 gives that player protection").arg(entry.card->getName());
+        }
+    }
+    // Until end of turn: "Protection from everything" kept by a resolved Pump on the player.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == -1 &&
+            buff.addKeywords.contains(QString::fromLatin1(rules::kPlayerProtectionKeyword))) {
+            return QStringLiteral("that player has protection from everything this turn");
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 QString cantTargetCardRefusal(Server_Game *game,
@@ -139,7 +217,11 @@ QString cantTargetPlayerRefusal(Server_Game *game,
     const QString by = firstRefusal(game, library, caster, targeting, [&](const Provider &p) {
         return p.spec.playerMatches(player->getPlayerId() == p.controller->getPlayerId());
     });
-    return by.isEmpty() ? QString() : QStringLiteral("that player can't be targeted: %1 forbids it").arg(by);
+    if (!by.isEmpty()) {
+        return QStringLiteral("that player can't be targeted: %1 forbids it").arg(by);
+    }
+    const QString keyword = playerKeywordRefusal(game, library, caster, targeting, player);
+    return keyword.isEmpty() ? QString() : QStringLiteral("that player can't be targeted: %1").arg(keyword);
 }
 
 } // namespace serverrules
