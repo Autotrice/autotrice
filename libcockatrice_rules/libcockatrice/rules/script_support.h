@@ -123,6 +123,8 @@ bool changesTypes(const ScriptAbility &ability);
 
 /// PUMP-HIDDEN-KW: the normalised names `pumpKeywords` gives the three hidden keywords a Pump grants.
 inline constexpr const char *kPumpCantBlock = "can't block";
+/// `HIDDEN CARDNAME can't attack or block.` expands (in `pumpKeywords`) into `kPumpCantBlock` plus this.
+inline constexpr const char *kPumpCantAttack = "can't attack";
 inline constexpr const char *kPumpNoUntap = "doesn't untap during its controller's next untap step";
 inline constexpr const char *kPumpSwitchPT = "power and toughness switched";
 /// `HIDDEN CARDNAME must be blocked if able.` and `HIDDEN All creatures able to block CARDNAME do so.`: advisory
