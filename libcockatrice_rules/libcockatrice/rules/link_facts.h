@@ -45,15 +45,20 @@ struct Facts
 {
     quint32 bits = 0;
     QStringList kinds; ///< counter kinds, for a read or write narrower than Counters
+    /// A read only: the selector tests card types or colours. Nothing writes this bit: an effect that alters types
+    /// writes everything. A static ability can tie types to state the table can't see (a counter count, a life
+    /// total), so the server, which sees the board, reads such a selector as reading everything when one is present.
+    bool types = false;
 
     [[nodiscard]] bool isEmpty() const
     {
-        return bits == 0 && kinds.isEmpty();
+        return bits == 0 && kinds.isEmpty() && !types;
     }
 
     void add(const Facts &other)
     {
         bits |= other.bits;
+        types = types || other.types;
         for (const QString &kind : other.kinds) {
             if (!kinds.contains(kind)) {
                 kinds.append(kind);
@@ -153,9 +158,13 @@ struct Writes
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             written.bits = Life;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
-            // Marked damage, life (lifelink), and loyalty or -1/-1 counters (planeswalkers, wither, infect).
+            // Marked damage, life (lifelink), and what damage turns into: loyalty (120.3c), defense (120.3h),
+            // -1/-1 counters (wither and infect, 120.3d, 120.3e) which annihilate +1/+1 counters (704.5q), and
+            // poison counters (infect to a player, 120.3b; toxic is combat damage only, 120.3g). A replacement that
+            // turns damage into +1/+1 or -1/-1 counters (ToCounters) is covered by the same two kinds.
             written.bits = Damage | Life;
-            written.kinds = {QStringLiteral("LOYALTY"), QStringLiteral("M1M1")};
+            written.kinds = {QStringLiteral("LOYALTY"), QStringLiteral("DEFENSE"), QStringLiteral("M1M1"),
+                             QStringLiteral("P1P1"), QStringLiteral("POISON")};
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter")) {
             const QString kind = counterKind(link);
             if (kind.isEmpty()) {
@@ -236,11 +245,20 @@ inline bool conflicts(const Reads &reads, const Writes &writes)
     return overlaps(reads.facts, all);
 }
 
-/// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Types, colours and names add nothing here: they
-/// change only with the battlefield, which the caller adds (Members) and effects that alter them write.
+/// What the terms of a selector (`Creature.YouCtrl+tapped`) read. Types, colours and names add no bits: an effect
+/// that alters them (Animate, SetState ...) writes everything, and a type that comes in or leaves with the battlefield
+/// is Members, which the caller adds. Not covered: a static ability that ties a type to state (a Spacecraft is a
+/// creature from N charge counters, another permanent from a life total). The parser can't see the board, so it
+/// only marks such a read in Facts::types; the server turns that into "reads everything" when the board has such a
+/// static (link_condition_gate.cpp).
 inline Facts selectorFacts(const QString &selector)
 {
     Facts out;
+    static const QRegularExpression typed(
+        QStringLiteral("(^|[^A-Za-z])(non)?(Artifact|Battle|Creature|Enchantment|Instant|Kindred|Land|Planeswalker|"
+                       "Sorcery|Tribal|Permanent|Legendary|Basic|Snow|Historic|White|Blue|Black|Red|Green|Colorless|"
+                       "Colored|Multicolor|Monocolored|Chosen(Type|Color))s?(?![a-z])"));
+    out.types = typed.match(selector).hasMatch();
     static const QRegularExpression counters(QStringLiteral("counters_[A-Z]{2}\\d+_([A-Za-z0-9_]+)"));
     static const QRegularExpression anyCounters(QStringLiteral("counters"));
     QRegularExpressionMatchIterator it = counters.globalMatch(selector);
