@@ -238,6 +238,7 @@ set(MOVECARD_STANDARD_TESTS
   granted_mana_test
   graveyard_redirect_mill_counter_test
   guard_ask_test
+  guarded_branch_test
   guarded_effect_test
   ignore_landwalk_test
   illegal_blocks_test

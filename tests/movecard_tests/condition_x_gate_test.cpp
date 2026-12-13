@@ -321,7 +321,9 @@ TEST(ConditionXGateSupportTest, TheChainIsSupportedAndAnXAnEarlierEffectMayChang
         }
         EXPECT_FALSE(support.abilities.isEmpty());
     }
-    EXPECT_TRUE(reasons("Test Late").contains("condition:after-putcounter"))
+    // F1-5: a built-in Draw behind the counter is guarded, so X is read when the Draw is reached (after the counter)
+    // and the form no longer needs a hand-resolve reason.
+    EXPECT_FALSE(reasons("Test Late").contains("condition:after-putcounter"))
         << reasons("Test Late").join(' ').toStdString();
 }
 
