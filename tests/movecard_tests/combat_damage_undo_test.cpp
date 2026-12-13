@@ -133,12 +133,16 @@ const char *kScripts[][2] = {
     {"closer", "Name:Test Closer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | Duration$ UntilEndOfCombat\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ Lure | Duration$ UntilEndOfCombat\nSVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered\n"},
+    {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Bird\nPT:2/2\nT:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"latecomer", "Name:Test Latecomer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Main2 | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer", "Test Insight"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer", "Test Insight", "Test Charge", "Test Rally", "Test Phoenix", "Test Latecomer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -523,6 +527,152 @@ TEST_F(CombatDamageUndo, NewTurnDropsTheSnapshot)
     game->setActivePhase(kMain1Phase);
     EXPECT_NE(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+class CombatUndoSpells : public CombatDamageUndo
+{
+protected:
+    /// Casts @p spellName (put on the stack) at @p target and resolves it.
+    void cast(const QString &spellName, Server_Card *target)
+    {
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(0);
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(target->getZone()->getName().toStdString());
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowEvents;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+        Command_ResolveCard resolve;
+        resolve.set_card_id(spell->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    }
+
+    Server_Card *onTable(Server_Player *player, const QString &name) const
+    {
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    int tableSize(Server_Player *player) const
+    {
+        return zone(player, ZoneNames::TABLE)->getCards().size();
+    }
+};
+
+TEST_F(CombatUndoSpells, UntilEndOfCombatPumpAndEffectAreBackAndExpireAgain)
+{
+    startGame();
+    attackWith();
+    Server_Card *bear = onTable(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    cast("Test Charge", bear);
+    cast("Test Rally", bear);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().untilEndOfCombat);
+    const QStringList staticsBefore = game->getEffectStatics().first().statics;
+    const auto pumpBefore = game->getEotBuffs().first().duration;
+    ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    ASSERT_EQ(phase(), kMain2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 35); // 2 + 3
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().untilEndOfCombat);
+    EXPECT_EQ(game->getEffectStatics().first().statics, staticsBefore);
+    EXPECT_TRUE(game->getEotBuffs().first().duration == pumpBefore);
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    EXPECT_EQ(phase(), kMain2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(CombatUndoSpells, AttackerAndBlockerThatDiedComeBackInCombat)
+{
+    startGame();
+    attackWith();
+    Server_Card *blocker = put(players[1], "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], blocker, 0, onTable(players[0], "Test Bear")->getId(), ges), Response::RespOk);
+    ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    ASSERT_EQ(phase(), kMain2);
+    ASSERT_EQ(onTable(players[0], "Test Bear"), nullptr);
+    ASSERT_EQ(onTable(players[1], "Test Bear"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    Server_Card *attacker = onTable(players[0], "Test Bear");
+    Server_Card *back = onTable(players[1], "Test Bear");
+    ASSERT_NE(attacker, nullptr);
+    ASSERT_NE(back, nullptr);
+    EXPECT_TRUE(attacker->getAttacking());
+    EXPECT_EQ(phase(), kCombatDamage);
+    ASSERT_EQ(attackCount(), 1);
+    const auto attack = game->getCombat().getAttacks().first();
+    EXPECT_EQ(attack.attackerCardId, attacker->getId());
+    ASSERT_EQ(attack.blockers.size(), 1);
+    EXPECT_EQ(attack.blockers.first().second, back->getId());
+}
+
+TEST_F(CombatUndoSpells, DiesTriggerOfferMadeByTheDealIsWithdrawn)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    declareOk(put(players[0], "Test Phoenix"));
+    ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
+    Server_Card *blocker = put(players[1], "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(block(players[1], blocker, 0, onTable(players[0], "Test Phoenix")->getId(), ges), Response::RespOk);
+    ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
+    ASSERT_EQ(dealCmd(), Response::RespOk);
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty()) << "the dies trigger was not offered";
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_NE(onTable(players[0], "Test Phoenix"), nullptr);
+    EXPECT_NE(onTable(players[1], "Test Bear"), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(CombatUndoSpells, Main2TriggerOfferedByTheAdvanceRefusesAndChangesNothing)
+{
+    startGame();
+    put(players[0], "Test Latecomer");
+    damageDealt();
+    ASSERT_EQ(phase(), kMain2);
+    ASSERT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty()) << "the main 2 trigger was not offered";
+    const int stack = zone(players[0], ZoneNames::STACK)->getCards().size();
+    EXPECT_NE(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(phase(), kMain2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), stack);
+    EXPECT_FALSE(game->getCombat().isActive());
+}
+
+TEST_F(CombatUndoSpells, HandMoveInBetweenRefusesAndChangesNothing)
+{
+    startGame();
+    damageDealt();
+    const int mine = tableSize(players[0]);
+    ASSERT_NE(put(players[0], "Test Insight", ZoneNames::TABLE), nullptr);
+    EXPECT_NE(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), mine + 1);
+    EXPECT_EQ(phase(), kMain2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    EXPECT_FALSE(game->getCombat().isActive());
 }
 
 } // namespace
