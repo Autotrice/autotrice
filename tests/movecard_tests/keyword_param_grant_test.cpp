@@ -142,6 +142,19 @@ const char *kScripts[][2] = {
                   "Creature.YouCtrl | AddKeyword$ Ward:PayLife<2>\n"},
     {"blank", "Name:Test Blank\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
               "RemoveAllAbilities$ True\n"},
+    {"dragonguard", "Name:Test Dragon Guard\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
+     "Creature.YouCtrl | AddKeyword$ Protection from red | IsPresent$ Dragon.YouCtrl\n"},
+    {"flyergate", "Name:Test Flyer Gate\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
+     "Creature.YouCtrl | AddKeyword$ Protection from red | IsPresent$ Creature.withFlying+YouCtrl\n"},
+    {"wings", "Name:Test Wings\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
+     "Creature.White | AddKeyword$ Flying\n"},
+    {"strikewings", "Name:Test Strike Wings\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
+     "Creature.withFirst Strike | AddKeyword$ Flying\n"},
+    {"flyerguard", "Name:Test Flyer Guard\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
+     "Creature.withFlying | AddKeyword$ Protection from red\n"},
+    {"walkerguard", "Name:Test Walker Guard\nManaCost:2\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
+     "Creature.withoutFlying | AddKeyword$ Protection from red\n"},
+    {"striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Bear\nPT:2/2\nK:First Strike\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -149,7 +162,9 @@ const char *kNames[] = {"Test Red Bear",    "Test White Bear",   "Test Golem",  
                         "Test Life Warden", "Test Red Guard",    "Test Artifact Guard", "Test Everything Guard",
                         "Test Each Guard",  "Test Chosen Guard", "Test Chosen Guard",   "Test Opp Guard",
                         "Test Gated Guard", "Test Walk Guard",   "Test Ward Guard",     "Test Life Guard",
-                        "Test Blank"};
+                        "Test Blank",       "Test Dragon Guard", "Test Flyer Gate",     "Test Wings",
+                        "Test Strike Wings", "Test Flyer Guard", "Test Walker Guard",   "Test Striker",
+                        "Test No Script"};
 
 std::string makeDeck()
 {
@@ -649,6 +664,51 @@ TEST_F(ParamGrantTest, GateStopsTheGrant)
     EXPECT_FALSE(hasKeyword(combatKeywordsOf(LIB, bear), QStringLiteral("Protection"))) << "IsPresent$ untapped fails";
     guard->setTapped(false);
     EXPECT_TRUE(combatKeywordsOf(LIB, bear).contains(QStringLiteral("Protection from red")));
+}
+
+TEST_F(ParamGrantTest, UndecidableGateIsNeverAConfidentNo)
+{
+    startGame();
+    put(players[1], "Test Dragon Guard");
+    Server_Card *bear1 = put(players[1], "Test White Bear");
+    Server_Card *bear2 = put(players[2], "Test White Bear");
+    Server_Card *redBolt = put(players[0], "Test Red Bolt", ZoneNames::STACK);
+    EXPECT_EQ(protectedFrom(LIB, bear1, redBolt), rules::Match::No) << "no Dragon: the gate fails";
+    put(players[1], "Test No Script"); // a card without a script may be a Dragon
+    EXPECT_EQ(protectedFrom(LIB, bear1, redBolt), rules::Match::Unknown);
+    EXPECT_EQ(protectedFrom(LIB, bear2, redBolt), rules::Match::No) << "another player's creature is out of reach";
+}
+
+TEST_F(ParamGrantTest, GateReadingAGrantedKeywordIsNeverAConfidentNo)
+{
+    startGame();
+    put(players[1], "Test Flyer Gate");
+    Server_Card *bear1 = put(players[1], "Test White Bear");
+    Server_Card *bear2 = put(players[2], "Test White Bear");
+    Server_Card *redBolt = put(players[0], "Test Red Bolt", ZoneNames::STACK);
+    EXPECT_EQ(protectedFrom(LIB, bear1, redBolt), rules::Match::No) << "nothing flies";
+    put(players[1], "Test Wings"); // gives the flying the gate counts
+    EXPECT_EQ(protectedFrom(LIB, bear1, redBolt), rules::Match::Unknown);
+    EXPECT_EQ(protectedFrom(LIB, bear2, redBolt), rules::Match::No);
+}
+
+TEST_F(ParamGrantTest, GrantsThatDependOnEachOtherAreNeitherAConfidentYesNorNo)
+{
+    for (const char *guard : {"Test Flyer Guard", "Test Walker Guard"}) {
+        startGame();
+        put(players[1], guard);
+        Server_Card *striker = put(players[1], "Test Striker");
+        Server_Card *bear = put(players[2], "Test White Bear");
+        Server_Card *redBolt = put(players[0], "Test Red Bolt", ZoneNames::STACK);
+        const bool walkers = QString(guard).contains(QStringLiteral("Walker"));
+        const rules::Match plain = walkers ? rules::Match::Yes : rules::Match::No;
+        EXPECT_EQ(protectedFrom(LIB, striker, redBolt), plain) << guard;
+        put(players[0], "Test Strike Wings"); // gives the striker, and only it, the flying the guard reads
+        EXPECT_EQ(protectedFrom(LIB, striker, redBolt), rules::Match::Unknown) << guard;
+        EXPECT_EQ(protectedFrom(LIB, bear, redBolt), plain) << guard << ": the bear never flies";
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(ParamGrantTest, LoseAllAbilitiesAndAGrantAreNeverAConfidentNo)

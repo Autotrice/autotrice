@@ -257,6 +257,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     {
         QStringList reads; ///< keywords its selector tests
         QStringList adds;  ///< keywords it gave this card
+        bool mayProtect;   ///< it gives protection, and another grant's keyword could make it reach this card
     };
     QList<Deferred> deferred;
     const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
@@ -292,12 +293,21 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         } else if (!reader) {
             return;
         }
+        const QStringList judged = secondPass ? keywordsSoFar(game, library, card, result.keywords) : QStringList();
+        // A protection whose gate can't be decided may be there: not a confident No.
+        const auto markMaybeProtected = [&] {
+            if (anyProtection(given) && !result.keywords.contains(unknownProtection) &&
+                walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass) != rules::Match::No) {
+                result.keywords.append(unknownProtection);
+            }
+        };
         if (grant.condition.conditional) {
             // A gate counting other cards' keywords sees printed ones. That is right unless something on the board
             // gives or takes that keyword.
             for (const QString &name : gateReads) {
                 if (anyKeywordIs(named, name) || otherSourceOf(game, name)) {
                     result.unknown = true;
+                    markMaybeProtected();
                     return;
                 }
             }
@@ -306,12 +316,12 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             const rules::Match gate = walk.gate(line, grant.condition);
             if (gate == rules::Match::Unknown) {
                 result.unknown = true;
+                markMaybeProtected();
             }
             if (gate != rules::Match::Yes) {
                 return;
             }
         }
-        const QStringList judged = secondPass ? keywordsSoFar(game, library, card, result.keywords) : QStringList();
         const rules::Match match =
             walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass && pass1Unknown);
         if (match == rules::Match::Unknown) {
@@ -322,7 +332,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         } else if (secondPass) {
             // Judged against the list before any second-pass grant, so the order of the grants can't matter: the
             // keywords are added once every one has been judged.
-            deferred.append({selectorReads, match == rules::Match::Yes ? given : QStringList()});
+            const bool mayProtect =
+                anyProtection(given) && walk.affects(line, grant.affected, &judged, true) != rules::Match::No;
+            deferred.append({selectorReads, match == rules::Match::Yes ? given : QStringList(), mayProtect});
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : given) {
                 if (!result.keywords.contains(keyword)) {
@@ -337,11 +349,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, true); });
         // A second-pass grant that gives a keyword another one reads: the order would matter, so the answer is
         // unknown rather than a guess.
+        bool orderedProtection = false;
         for (int i = 0; i < deferred.size(); ++i) {
             for (int j = 0; j < deferred.size(); ++j) {
                 for (const QString &added : deferred[i].adds) {
                     if (i != j && deferred[j].reads.contains(added.section(QLatin1Char(':'), 0, 0).trimmed())) {
                         result.unknown = true;
+                        // The protection depends on that order too: neither a confident No nor a confident Yes.
+                        if (deferred[j].mayProtect) {
+                            orderedProtection = true;
+                        }
                     }
                 }
             }
@@ -352,6 +369,12 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     result.keywords.append(keyword);
                 }
             }
+        }
+        if (orderedProtection) {
+            if (!result.keywords.contains(unknownProtection)) {
+                result.keywords.append(unknownProtection);
+            }
+            result.keywords.append(QString::fromLatin1(kProtectionMayBeLostKeyword));
         }
     }
     // GRANT-PARAM-KEYWORDS (CR 613.7): a lose-all-abilities static and a grant apply in timestamp order, which the
