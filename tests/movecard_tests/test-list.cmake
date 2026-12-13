@@ -160,6 +160,7 @@ set(MOVECARD_STANDARD_TESTS
   destroy_remember_test
   devour_test
   dice_coins_test
+  dig_multiple_test
   dig_until_gain_control_test
   dig_until_test
   discard_any_number_test
