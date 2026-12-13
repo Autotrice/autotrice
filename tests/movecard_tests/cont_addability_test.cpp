@@ -56,7 +56,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/ability_grant.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

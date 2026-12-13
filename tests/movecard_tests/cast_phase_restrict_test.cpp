@@ -63,7 +63,6 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
