@@ -553,8 +553,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             candidates.append({player, card});
         }
         bool movedAny = false;
-        for (const creaturedamage::ZeroToughnessMove &result :
-             creaturedamage::moveZeroToughness(game, library, candidates, record, ges)) {
+        const QList<creaturedamage::ZeroToughnessMove> zeroResults =
+            candidates.isEmpty() ? QList<creaturedamage::ZeroToughnessMove>()
+                                 : creaturedamage::moveZeroToughness(game, library, candidates, record, ges);
+        for (const creaturedamage::ZeroToughnessMove &result : zeroResults) {
             const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
             if (result.moved) {
                 moved.append({result.controllerId, result.cardId, result.name, toughnessOfCandidate.value(local)});
@@ -563,7 +565,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
-        // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
+            // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
         QList<creaturedamage::Damaged> lethal;
         if (!afterUndo) {
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
