@@ -153,6 +153,7 @@ set(MOVECARD_STANDARD_TESTS
   damaged_by_trigger_test
   deal_damage_defined_test
   defined_resolver_test
+  delayed_spell_cast_test
   delayed_targeted_exile_test
   delayed_trigger_test
   destroy_remember_test
