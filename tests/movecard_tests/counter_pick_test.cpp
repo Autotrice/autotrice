@@ -435,7 +435,10 @@ TEST_F(CounterPickTest, SupportCheck)
                     .contains(QStringLiteral("param:MoveCounter.NonZero")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | ValidTgts$ Creature | CounterType$ P1P1"))
                     .contains(QStringLiteral("targets:MoveCounter")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1"))
+    // Source$ ParentTarget with a target of its own is automated (move_counter_forms_test); without one it is not.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | CounterType$ P1P1"))
                     .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
     // UpTo$ True with a fixed number is automated now (counter_remove_up_to_test); a computed one stays manual.
     EXPECT_TRUE(

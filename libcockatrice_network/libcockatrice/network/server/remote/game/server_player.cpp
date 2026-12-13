@@ -763,6 +763,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 }
                 CostPayRequest request;
                 request.hasCost = true;
+                request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
                 request.cost = rules::Cost::parse(QStringLiteral("2"));
                 const CostPayResult paid =
                     changed ? CostPayResult() : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
@@ -1888,6 +1889,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     if (cmd.pay_cost()) {
         CostPayRequest request;
         request.hasCost = true;
+        request.purposeKind = rules::SpendPurpose::Ability; // cycling is an activated ability (CR 702.29a)
         request.cost = check.cost;
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
@@ -2046,6 +2048,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     if (cmd.pay_cost()) {
         CostPayRequest request;
         request.hasCost = true;
+        request.purposeKind = rules::SpendPurpose::Ability; // unearth is an activated ability (CR 702.84a)
         request.cost = spec.cost;
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
