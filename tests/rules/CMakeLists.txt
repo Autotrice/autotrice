@@ -96,6 +96,7 @@ cockatrice_add_test(NAME copy_defined_name_test SOURCES copy_defined_name_test.c
 cockatrice_add_test(NAME dice_amount_test SOURCES dice_amount_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME one_of_branches_test SOURCES one_of_branches_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME link_facts_test SOURCES link_facts_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME unprompted_after_spec_test SOURCES unprompted_after_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME sacrificed_gate_test SOURCES sacrificed_gate_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_setcolor_rules_test SOURCES copy_setcolor_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_types_rules_test SOURCES copy_types_test.cpp LIBS libcockatrice_rules)

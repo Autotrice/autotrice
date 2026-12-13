@@ -1027,6 +1027,168 @@ QString describeSkippedLink(const rules::ScriptAbility &link, const QStringList 
     return QStringLiteral("%1 (%2)").arg(api, reasons.join(QStringLiteral(", ")));
 }
 
+/// F1-4: a pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
+/// effect of the same resolve. Nothing is chosen, shown or removed while planning: the cards are collected when the
+/// step runs, so a card an earlier step drew or fetched counts. A change of mind at run time (a replacement effect, a
+/// source that is gone) skips the step with the notice guarded steps use, and changes nothing.
+class UnpromptedPickEffect : public PlannedEffect
+{
+public:
+    enum Kind
+    {
+        SacrificeSelf,
+        DiscardHand,
+        DiscardRandom,
+    };
+
+    UnpromptedPickEffect(Server_Game *_game,
+                         const rules::CardScriptLibrary *_library,
+                         Kind _kind,
+                         QList<int> _playerIds,
+                         int _amount,
+                         int _sourceId,
+                         int _sourceZoneChanges,
+                         QString _cardName,
+                         int _noticePlayerId,
+                         std::shared_ptr<std::function<void(const Step &)>> runLeave)
+        : game(_game), library(_library), kind(_kind), playerIds(std::move(_playerIds)), amount(_amount),
+          sourceId(_sourceId), sourceZoneChanges(_sourceZoneChanges), cardName(std::move(_cardName)),
+          noticePlayerId(_noticePlayerId), leaveStep(std::move(runLeave))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (kind == SacrificeSelf) {
+            sacrifice(ges);
+            return;
+        }
+        // Verdicts first: if any card can't go the ordinary way, no player's discard happens at all.
+        QList<Step> discards;
+        for (int id : playerIds) {
+            Server_Player *p = findLivePlayer(game, id);
+            Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
+            if (!hand) {
+                continue;
+            }
+            QList<Server_Card *> chosen = hand->getCards();
+            if (kind == DiscardRandom && chosen.size() > amount) {
+                // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled hand.
+                for (int i = 0; i < amount; ++i) {
+                    chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
+                }
+                chosen = chosen.mid(0, amount);
+            }
+            for (Server_Card *c : chosen) {
+                const effectsupport::MoveVerdict verdict =
+                    moveVerdict(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                QStringLiteral("Graveyard"));
+                const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
+                if (verdict.blocker || (verdict.redirector && !madness)) {
+                    skipped(ges, QStringLiteral("a replacement effect changes where discarded cards go"));
+                    return;
+                }
+            }
+            if (!chosen.isEmpty()) {
+                Step step{Step::Discard, {p}, 0};
+                step.discarded = chosen;
+                discards.append(step);
+            }
+        }
+        for (const Step &step : discards) {
+            resolvearms::executeDiscardStep(game, step, ges, undoSteps);
+        }
+    }
+
+private:
+    void skipped(GameEventStorage &ges, const QString &why) const
+    {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        notice.set_card_name(cardName.toStdString());
+        notice.set_value(0);
+        notice.set_reason(QStringLiteral("the %1 step was skipped: %2; do it by hand")
+                              .arg(kind == SacrificeSelf ? QStringLiteral("sacrifice") : QStringLiteral("discard"), why)
+                              .toStdString());
+        ges.enqueueGameEvent(notice, noticePlayerId);
+    }
+
+    void sacrifice(GameEventStorage &ges)
+    {
+        Server_Player *controller = findLivePlayer(game, playerIds.first());
+        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *source = table ? table->getCard(sourceId) : nullptr;
+        // Gone, or gone and back as a new object (it is a different card then, with a new zone-change count).
+        if (!source || source->getZoneChanges() != sourceZoneChanges) {
+            skipped(ges, QStringLiteral("the source is no longer on the battlefield"));
+            return;
+        }
+        Server_Player *owner = nullptr;
+        if (!findOwner(game, source, controller, owner).isEmpty()) {
+            skipped(ges, QStringLiteral("its owner could not be found"));
+            return;
+        }
+        const effectsupport::MoveVerdict verdict =
+            moveVerdict(*library, livePlayers(game), source, controller, owner, QStringLiteral("Battlefield"),
+                        QStringLiteral("Graveyard"));
+        if (verdict.blocker || verdict.redirector) {
+            skipped(ges, QStringLiteral("a replacement effect changes where it goes"));
+            return;
+        }
+        Step step{Step::LeaveBattlefield, {}, 0};
+        step.sacrificed = true;
+        step.cards[{controller, owner}].append(source);
+        (*leaveStep)(step);
+    }
+
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    Kind kind;
+    QList<int> playerIds;
+    int amount;
+    int sourceId;
+    int sourceZoneChanges;
+    QString cardName;
+    int noticePlayerId;
+    std::shared_ptr<std::function<void(const Step &)>> leaveStep;
+};
+
+/// F1-4: the parameters of a Discard or Sacrifice link that ask nobody; the parser's unpromptedPick reads the same list
+/// (script_support.cpp), and a link with anything else stays manual.
+bool onlyUnpromptedParams(const rules::ScriptAbility &link)
+{
+    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    const bool discard = link.api == QLatin1String("Discard");
+    const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+    for (const auto &pair : link.params) {
+        const QString value = pair.second.trimmed();
+        bool ok = false;
+        if (common.contains(pair.first)) {
+            continue;
+        }
+        if (discard) {
+            if ((pair.first == QLatin1String("Mode") &&
+                 (value == QLatin1String("Hand") || value == QLatin1String("Random"))) ||
+                (pair.first == QLatin1String("Defined") &&
+                 (value == QLatin1String("You") || value == QLatin1String("Player") ||
+                  value == QLatin1String("Player.Opponent"))) ||
+                (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") &&
+                 value.toInt(&ok) >= 0 && ok)) {
+                continue;
+            }
+            return false;
+        }
+        if ((pair.first == QLatin1String("SacValid") &&
+             (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
+            (pair.first == QLatin1String("Amount") && value == QLatin1String("1"))) {
+            continue;
+        }
+        return false;
+    }
+    return !discard || (link.has(QStringLiteral("Defined")) &&
+                        (mode == QLatin1String("Hand") || mode == QLatin1String("Random")));
+}
+
 } // namespace
 
 CardEffectResolver::CardEffectResolver(Server_Game *_game,
@@ -2991,6 +3153,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
 
     QList<Step> steps;
     QSet<const Server_Card *> leaving; // a card can only leave the battlefield once
+    const auto leaveRunner = std::make_shared<std::function<void(const Step &)>>(); // set before the steps run
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
@@ -3454,8 +3617,72 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         };
         if ((api == QLatin1String("Discard") && handChangedByOther) ||
             (api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty())) {
-            return QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
-                .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+            const QString dependsOn =
+                QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
+                    .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+            // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
+            const bool discardLink = api == QLatin1String("Discard");
+            const bool randomLink =
+                discardLink && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Random");
+            const rules::PlayerSpec pickSpec = rules::PlayerSpec::parse(defined);
+            if (targeted || !onlyUnpromptedParams(link) ||
+                (discardLink && (pickSpec.kind == rules::PlayerSpec::Kind::TargetedPlayer ||
+                                 pickSpec.kind == rules::PlayerSpec::Kind::TargetedOrController)) ||
+                (!discardLink && (!sourcePermanent || !sourcePermanent->getZone() ||
+                                  sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+                                  sourcePermanent->getZone()->getPlayer() != caster))) {
+                return dependsOn;
+            }
+            QList<int> pickPlayers;
+            if (discardLink) {
+                for (const Server_Player *p : definedPlayers(defined)) {
+                    pickPlayers.append(p->getPlayerId());
+                }
+                if (pickPlayers.isEmpty()) {
+                    return dependsOn;
+                }
+            } else {
+                pickPlayers.append(caster->getPlayerId());
+                // The same refusals a planned sacrifice gives, judged on the board as planning sees it.
+                if (leaving.contains(sourcePermanent) || plannedDamage.contains(sourcePermanent)) {
+                    return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand")
+                        .arg(nameOf(sourcePermanent));
+                }
+                Server_Player *sourceOwner = nullptr;
+                if (const QString reason = findOwner(game, sourcePermanent, caster, sourceOwner); !reason.isEmpty()) {
+                    return reason;
+                }
+                const effectsupport::MoveVerdict verdict = moveVerdict(
+                    library, players, sourcePermanent, caster, sourceOwner, QStringLiteral("Battlefield"),
+                    QStringLiteral("Graveyard"));
+                if (verdict.blocker || verdict.redirector) {
+                    return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                        .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
+                }
+                leaving.insert(sourcePermanent);
+            }
+            int pickAmount = 0;
+            if (randomLink) {
+                pickAmount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt();
+            }
+            Step late{Step::Handler, {}, 0};
+            late.effect = std::make_shared<UnpromptedPickEffect>(
+                game, &library,
+                !discardLink ? UnpromptedPickEffect::SacrificeSelf
+                : randomLink ? UnpromptedPickEffect::DiscardRandom
+                             : UnpromptedPickEffect::DiscardHand,
+                pickPlayers, pickAmount, sourcePermanent ? sourcePermanent->getId() : -1,
+                sourcePermanent ? sourcePermanent->getZoneChanges() : 0, nameOf(card), caster->getPlayerId(),
+                leaveRunner);
+            steps.append(late);
+            if (discardLink) {
+                handChangedByOther = true;
+                if (handChangedBy.isEmpty() || handChangedBy == QLatin1String("draw")) {
+                    handChangedBy = QStringLiteral("discard");
+                }
+            }
+            ++supportedEffects;
+            continue;
         }
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
              (registeredCheck && registeredCheck->changesHand))) {
@@ -4699,6 +4926,80 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (spellAscends && !fizzled) {
         game->setCitysBlessing(caster->getPlayerId(), true, ges);
     }
+    // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
+    *leaveRunner = [&](const Step &step) {
+        QSet<QPair<int, int>> leavingSet;
+        for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+            const int controllerId = it.key().first->getPlayerId();
+            for (const Server_Card *permanent : it.value()) {
+                leavingSet.insert({controllerId, permanent->getId()});
+            }
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+        if (step.sacrificed) {
+            for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+                for (Server_Card *permanent : it.value()) {
+                    game->noteSacrificed(permanent, it.key().first->getPlayerId());
+                    if (step.exploiter) {
+                        resolvearms::noteExploited(game, library, permanent, it.key().first->getPlayerId(),
+                                                   step.exploiter);
+                    }
+                }
+            }
+        }
+        for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
+            Server_Player *battlefield = it.key().first;
+            Server_Player *owner = it.key().second;
+            const int batchStart = undoStep.leftBattlefield.size();
+            for (Server_Card *permanent : it.value()) {
+                if (step.sacrificed) {
+                    rules::CardFacts sacFacts = factsOf(library, permanent, true, false);
+                    if (permanent->getFaceDown()) {
+                        sacFacts.typesKnown = false;
+                        sacFacts.types.clear();
+                    }
+                    game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+                }
+                undoStep.leftBattlefield.append(snapshotCard(permanent, battlefield->getPlayerId(),
+                                                             owner->getPlayerId(), step.destination, step.x));
+                // Damage this resolve marked is undone with the move; what was there before comes back.
+                undoStep.leftBattlefield.last().damage =
+                    qMax(0, permanent->getDamage() - dealt.value(permanent, 0));
+                for (Server_Card *attached : permanent->getAttachedCards()) {
+                    if (attached->getZone() && attached->getZone()->getPlayer()) {
+                        const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
+                        if (!leavingSet.contains({attOwner, attached->getId()})) {
+                            undoStep.detachedAttachments.append(
+                                {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
+                        }
+                    }
+                }
+            }
+            // A card can only move to another player's battlefield, so a card controlled by someone
+            // else first goes back to its owner's battlefield (as on concede), then to the owner's
+            // zone. Moving to another player gives the card a new id, so ids are read at each move.
+            if (battlefield != owner) {
+                moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
+                          owner->getZones().value(ZoneNames::TABLE), 0);
+            }
+            moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+                      owner->getZones().value(step.destination), step.x);
+            // Record each surviving card's post-move id on its owner's destination zone.
+            for (int k = 0; k < it.value().size(); ++k) {
+                ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
+                if (!snap.wasToken && step.destination != QLatin1String(ZoneNames::DECK)) {
+                    snap.movedCardId = it.value().at(k)->getId();
+                }
+            }
+        }
+        if (!undoStep.leftBattlefield.isEmpty()) {
+            record.steps.append(undoStep);
+            if (step.redirector) {
+                notices.append(redirectNotice(step.redirector, step.destination, undoStep.leftBattlefield));
+            }
+        }
+    };
     for (const Step &step : steps) {
         switch (step.kind) {
             case Step::Damage: {
@@ -5086,80 +5387,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 record.steps.append(undoStep);
                 break;
             }
-            case Step::LeaveBattlefield: {
-                QSet<QPair<int, int>> leavingSet;
-                for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
-                    const int controllerId = it.key().first->getPlayerId();
-                    for (const Server_Card *permanent : it.value()) {
-                        leavingSet.insert({controllerId, permanent->getId()});
-                    }
-                }
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::LeaveBattlefield;
-                if (step.sacrificed) {
-                    for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
-                        for (Server_Card *permanent : it.value()) {
-                            game->noteSacrificed(permanent, it.key().first->getPlayerId());
-                            if (step.exploiter) {
-                                resolvearms::noteExploited(game, library, permanent, it.key().first->getPlayerId(),
-                                                           step.exploiter);
-                            }
-                        }
-                    }
-                }
-                for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
-                    Server_Player *battlefield = it.key().first;
-                    Server_Player *owner = it.key().second;
-                    const int batchStart = undoStep.leftBattlefield.size();
-                    for (Server_Card *permanent : it.value()) {
-                        if (step.sacrificed) {
-                            rules::CardFacts sacFacts = factsOf(library, permanent, true, false);
-                            if (permanent->getFaceDown()) {
-                                sacFacts.typesKnown = false;
-                                sacFacts.types.clear();
-                            }
-                            game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
-                        }
-                        undoStep.leftBattlefield.append(snapshotCard(permanent, battlefield->getPlayerId(),
-                                                                     owner->getPlayerId(), step.destination, step.x));
-                        // Damage this resolve marked is undone with the move; what was there before comes back.
-                        undoStep.leftBattlefield.last().damage =
-                            qMax(0, permanent->getDamage() - dealt.value(permanent, 0));
-                        for (Server_Card *attached : permanent->getAttachedCards()) {
-                            if (attached->getZone() && attached->getZone()->getPlayer()) {
-                                const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
-                                if (!leavingSet.contains({attOwner, attached->getId()})) {
-                                    undoStep.detachedAttachments.append(
-                                        {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
-                                }
-                            }
-                        }
-                    }
-                    // A card can only move to another player's battlefield, so a card controlled by someone
-                    // else first goes back to its owner's battlefield (as on concede), then to the owner's
-                    // zone. Moving to another player gives the card a new id, so ids are read at each move.
-                    if (battlefield != owner) {
-                        moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                                  owner->getZones().value(ZoneNames::TABLE), 0);
-                    }
-                    moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                              owner->getZones().value(step.destination), step.x);
-                    // Record each surviving card's post-move id on its owner's destination zone.
-                    for (int k = 0; k < it.value().size(); ++k) {
-                        ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
-                        if (!snap.wasToken && step.destination != QLatin1String(ZoneNames::DECK)) {
-                            snap.movedCardId = it.value().at(k)->getId();
-                        }
-                    }
-                }
-                if (!undoStep.leftBattlefield.isEmpty()) {
-                    record.steps.append(undoStep);
-                    if (step.redirector) {
-                        notices.append(redirectNotice(step.redirector, step.destination, undoStep.leftBattlefield));
-                    }
-                }
+            case Step::LeaveBattlefield:
+                (*leaveRunner)(step);
                 break;
-            }
         }
     }
 
