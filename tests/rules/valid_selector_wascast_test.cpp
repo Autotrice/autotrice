@@ -1,5 +1,5 @@
-// WASCAST-SELECTORS: `wasCast`, `wasCastByYou`, `wasCastFromYourGraveyard[ByYou]` answer from the recorded cast zone and
-// stay Unknown for a card the server never saw cast.
+// WASCAST-SELECTORS: `wasCast`, `wasCastByYou`, `wasCastFromYourGraveyard[ByYou]` answer from the recorded cast zone
+// and stay Unknown for a card the server never saw cast.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>
 
