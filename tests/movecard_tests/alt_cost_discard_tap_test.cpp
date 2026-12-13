@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
@@ -102,6 +103,8 @@ const char *kScripts[][2] = {
     {"ox", "Name:Test Ox\nManaCost:1 G\nTypes:Creature Ox\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
+    {"cache", "Name:Test Cache\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
     {"disc", "Name:Test Discard\nManaCost:5 U\nTypes:Instant\n"
              "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Discard<1/Swamp/Swamp card> | "
              "Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
@@ -122,7 +125,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Discard", "Test Discard Instant",
+    for (const char *name : {"Test Bear", "Test Ox", "Test Elf", "Test Rock", "Test Cache", "Test Discard", "Test Discard Instant",
                              "Test Discard Two", "Test Tap", "Test Tap Two"}) {
         deck.addCard(name, "main");
     }
@@ -159,6 +162,8 @@ struct Pay
     bool alt = false;
     bool buyback = false;
     bool hasPayment = false;
+    bool signal = false; ///< understands_restriction_refusal
+    bool force = false;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
     QList<int> sources;          ///< card ids to tap (ability 0)
     QList<QString> sourceChoice; ///< one choice per source, empty for none
@@ -310,6 +315,12 @@ protected:
         }
         if (p.alt) {
             cmd.set_alt_cost(true);
+        }
+        if (p.signal) {
+            cmd.set_understands_restriction_refusal(true);
+        }
+        if (p.force) {
+            cmd.set_force(true);
         }
         if (p.hasPayment) {
             auto *m = cmd.mutable_payment();
@@ -651,5 +662,66 @@ TEST_F(AltCostDiscardTapTest, UndoIsRefusedWholeWhenATappedCreatureWasUntappedSi
     EXPECT_EQ(undoMana(p, ges), Response::RespContextError);
     EXPECT_TRUE(bear->getTapped());
 }
+
+/// Floats one restricted G (creature spells only) from a Test Cache; returns a ready Test Bear.
+#define FLOAT_RESTRICTED(bear)                                                                                         \
+    Server_Card *cache = put(p, "Test Cache");                                                                         \
+    Server_Card *bear = put(p, "Test Bear");                                                                           \
+    ASSERT_TRUE(cache && bear);                                                                                        \
+    bear->setSummoningSick(false);                                                                                     \
+    {                                                                                                                  \
+        Command_TapForMana tapCmd;                                                                                     \
+        tapCmd.set_card_id(cache->getId());                                                                            \
+        tapCmd.set_ability_index(0);                                                                                   \
+        tapCmd.add_choice("G");                                                                                        \
+        ResponseContainer tapRc(0);                                                                                    \
+        GameEventStorage tapGes;                                                                                       \
+        ASSERT_EQ(p->cmdTapForMana(tapCmd, tapRc, tapGes), Response::RespOk);                                          \
+    }                                                                                                                  \
+    ASSERT_EQ(pool(p, "g"), 1)
+
+TEST_F(AltCostDiscardTapTest, RestrictedManaIsRefusedBeforeTheDiscardOrTapPromptIsAsked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    FLOAT_RESTRICTED(bear);
+    CAST(spell, "Test Tap", p); // an instant: the creature-only mana can't pay for it
+    GameEventStorage ges;
+    const Paid refused = pay(p, spell, ges, Pay{.alt = true, .hasPayment = true, .signal = true, .g = 1});
+    EXPECT_EQ(refused.code, Response::RespOk);
+    EXPECT_FALSE(refused.response.paid());
+    EXPECT_EQ(refused.response.restriction_refusals_size(), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "refused before the player is asked";
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(pool(p, "g"), 1);
+    CAST(discSpell, "Test Discard Two", p);
+    const Paid refusedDiscard = pay(p, discSpell, ges, Pay{.alt = true, .hasPayment = true, .signal = true, .g = 1});
+    EXPECT_FALSE(refusedDiscard.response.paid());
+    EXPECT_EQ(refusedDiscard.response.restriction_refusals_size(), 1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(pool(p, "g"), 1);
+}
+
+TEST_F(AltCostDiscardTapTest, ForceStillPaysAfterTheDiscardOrTapAnswer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    FLOAT_RESTRICTED(bear);
+    CAST(spell, "Test Tap", p);
+    GameEventStorage ges;
+    pay(p, spell, ges, Pay{.alt = true, .hasPayment = true, .signal = true, .force = true, .g = 1});
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr) << "forced past the refusal, the tap is asked";
+    ASSERT_NE(prompt->altCostRequest, nullptr);
+    EXPECT_TRUE(prompt->altCostRequest->force);
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(pool(p, "g"), 1);
+}
+
 
 } // namespace
