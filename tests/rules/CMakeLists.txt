@@ -4,6 +4,7 @@ cockatrice_add_test(NAME mill_default_one_test SOURCES mill_default_one_test.cpp
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME descend_spent_gate_test SOURCES descend_spent_gate_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_rolled_die_spec_test SOURCES trigger_rolled_die_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_discarded_all_spec_test SOURCES trigger_discarded_all_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_attacks_test SOURCES trigger_attacks_test.cpp LIBS libcockatrice_rules)
@@ -96,6 +97,7 @@ cockatrice_add_test(NAME copy_defined_name_test SOURCES copy_defined_name_test.c
 cockatrice_add_test(NAME dice_amount_test SOURCES dice_amount_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME one_of_branches_test SOURCES one_of_branches_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME link_facts_test SOURCES link_facts_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME unprompted_after_spec_test SOURCES unprompted_after_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME sacrificed_gate_test SOURCES sacrificed_gate_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_setcolor_rules_test SOURCES copy_setcolor_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_types_rules_test SOURCES copy_types_test.cpp LIBS libcockatrice_rules)
@@ -105,6 +107,7 @@ cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIB
 cockatrice_add_test(NAME turn_face_down_spec_test SOURCES turn_face_down_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME alt_cost_discard_tap_spec_test SOURCES alt_cost_discard_tap_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME saga_spec_test SOURCES saga_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME counter_player_added_all_test SOURCES counter_player_added_all_test.cpp LIBS libcockatrice_rules)

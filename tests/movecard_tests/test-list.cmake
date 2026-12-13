@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   add_phase_condition_phases_test
   add_phase_test
   affected_x_test
+  alt_cost_discard_tap_test
   alt_cost_test
   alter_attribute_test
   alter_repeat_test
@@ -301,6 +302,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  counter_writers_replacement_test
   proliferate_replacement_test
   proliferate_test
   protection_choices_test
@@ -404,6 +406,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  copy_triggers_test
   triggered_blocker_cards_test
   triggered_blocker_players_test
   triggered_blocker_record_test
@@ -412,13 +415,16 @@ set(MOVECARD_STANDARD_TESTS
   triggered_source_counter_test
   turn_face_down_test
   turn_history_test
+  descend_spent_gate_resolve_test
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  unprompted_after_test
   venture_test
   vote_test
   wheels_test
   x_paid_test
+  zero_amount_looks_test
   zone_all_defined_test
   zone_all_exile_test
   zone_all_hand_test
