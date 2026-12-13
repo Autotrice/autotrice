@@ -96,16 +96,41 @@ struct StackRef
     }
 };
 
-/// TOKEN-ATEOT: `AtEOT$ Exile|Sacrifice|Destroy` on a Token link. Kept by Server_Game by id and object, never in the
-/// card.
+/// TOKEN-ATEOT: `AtEOT$` on a Token, Animate, Pump or CopyPermanent link: something done to a permanent at a later
+/// moment (a delayed trigger, CR 603.7). Kept by Server_Game by object, never in the card: the duty follows the
+/// permanent through a change of controller (CR 603.7c) and is dropped when it leaves the battlefield (CR 400.7).
 struct EndStepDuty
 {
-    int playerId = -1; ///< whose battlefield the token is on
+    int playerId = -1; ///< whose battlefield the permanent was on when the duty was made
     int cardId = -1;
-    const Server_Card *card = nullptr; ///< the token's identity; a token that left is not this object any more
-    int action = 0;                    ///< a rules::TokenEffect::EndStep value
-    bool madeInEndStep = false;        ///< made during an end step: it waits for the next one
-    QString source;                    ///< the name of the card that made the token, for the game state
+    const Server_Card *card = nullptr; ///< the permanent's identity; a card that left and came back is not this object
+    int action = 0; ///< a rules::TokenEffect::EndStep value: what is done (Exile/Sacrifice/Destroy) and when
+    bool madeInEndStep = false; ///< made during an end step: it waits for the next one
+    QString source;             ///< the name of the card that made the token, for the game state
+    /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
+    /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
+    /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
+    int creatorId = -1;
+    int zoneChanges = 0;
+    QPointer<QObject> object;
+
+    /// What the duty does.
+    enum class What
+    {
+        Exile,
+        Sacrifice,
+        Destroy
+    };
+    What what() const;
+    /// The moment it is due: an end step (anyone's, or the creator's) or end of combat or the creator's upkeep.
+    enum class When
+    {
+        EndStep,
+        YourEndStep,
+        EndOfCombat,
+        YourUpkeep
+    };
+    When when() const;
 };
 
 class Server_Game : public QObject
@@ -213,6 +238,8 @@ private:
     /// ALT-S2: exiles every permanent that came back with Unearth (the beginning of the end step, or the turn's end
     /// when the end step was skipped). Automation off: nothing.
     void exileUnearthed();
+    /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record.
+    void runDuties(DutyMoment moment);
     static constexpr int MAX_RESOLVE_HISTORY = 10;
     // Commander rules designations: the holder's player id, or -1. A designation whose holder left
     // while active goes to the next active player (rule 800.4a); pendingDesignations marks those.
@@ -249,6 +276,7 @@ private:
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
+    static constexpr int UPKEEP_PHASE = 1;
     static constexpr int END_PHASE = 10;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
     void runCleanupHooks(GameEventStorage &ges);
@@ -885,8 +913,14 @@ public:
     }
     void addEndStepDuty(EndStepDuty duty);
     void removeEndStepDuty(int playerId, int cardId);
-    /// The duties due at this end step (not ones made during it), removed from the list.
-    QList<EndStepDuty> takeDueEndStepDuties();
+    /// Undo of a duty that ran: puts @p duty back exactly as it was (not re-timed by the phase it is put back in).
+    void reinstateEndStepDuty(const EndStepDuty &duty);
+    /// The duties due at @p moment (an end step: not ones made during it), removed from the list. A duty of a player
+    /// who left the game is dropped here, never run (CR 800.4a).
+    QList<EndStepDuty> takeDueEndStepDuties(DutyMoment moment);
+    /// The permanent @p duty is about to act on, wherever it is now (null: it left the battlefield, or came back as a
+    /// new object) and, in @p controller, the player who controls it now.
+    Server_Card *endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr) const;
     const QList<EndOfTurnBuff> &getEotBuffs() const
     {
         return eotBuffs;

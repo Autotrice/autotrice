@@ -121,6 +121,7 @@ cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcocka
 cockatrice_add_test(NAME alt_cast_spec_test SOURCES alt_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME alt_cost_discard_tap_spec_test SOURCES alt_cost_discard_tap_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_spec_test SOURCES animate_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME token_timed_duty_spec_test SOURCES token_timed_duty_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME saga_spec_test SOURCES saga_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME counter_player_added_all_test SOURCES counter_player_added_all_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME counter_added_once_source_test SOURCES counter_added_once_source_test.cpp LIBS libcockatrice_rules)

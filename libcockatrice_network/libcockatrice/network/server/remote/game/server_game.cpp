@@ -2305,9 +2305,51 @@ bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
     return false;
 }
 
+EndStepDuty::What EndStepDuty::what() const
+{
+    using EndStep = rules::TokenEffect::EndStep;
+    switch (static_cast<EndStep>(action)) {
+        case EndStep::Exile:
+        case EndStep::ExileCombat:
+        case EndStep::YourExile:
+            return What::Exile;
+        case EndStep::Destroy:
+            return What::Destroy;
+        default:
+            return What::Sacrifice;
+    }
+}
+
+EndStepDuty::When EndStepDuty::when() const
+{
+    using EndStep = rules::TokenEffect::EndStep;
+    switch (static_cast<EndStep>(action)) {
+        case EndStep::ExileCombat:
+        case EndStep::SacrificeCombat:
+            return When::EndOfCombat;
+        case EndStep::YourSacrifice:
+        case EndStep::YourExile:
+            return When::YourEndStep;
+        case EndStep::YourSacrificeUpkeep:
+            return When::YourUpkeep;
+        default:
+            return When::EndStep;
+    }
+}
+
 void Server_Game::addEndStepDuty(EndStepDuty duty)
 {
-    duty.madeInEndStep = activePhase >= END_PHASE;
+    duty.madeInEndStep = duty.madeInEndStep || activePhase >= END_PHASE;
+    if (duty.creatorId < 0) {
+        duty.creatorId = duty.playerId;
+    }
+    duty.zoneChanges = duty.card ? duty.card->getZoneChanges() : 0;
+    duty.object = const_cast<Server_Card *>(duty.card);
+    endStepDuties.append(duty);
+}
+
+void Server_Game::reinstateEndStepDuty(const EndStepDuty &duty)
+{
     endStepDuties.append(duty);
 }
 
@@ -2320,17 +2362,68 @@ void Server_Game::removeEndStepDuty(int playerId, int cardId)
     }
 }
 
-QList<EndStepDuty> Server_Game::takeDueEndStepDuties()
+QList<EndStepDuty> Server_Game::takeDueEndStepDuties(DutyMoment moment)
 {
     QList<EndStepDuty> due;
+    const auto present = [this](int playerId) {
+        const auto *player = qobject_cast<const Server_Player *>(getPlayers().value(playerId, nullptr));
+        return player && !player->getConceded();
+    };
     for (int i = 0; i < endStepDuties.size();) {
-        if (endStepDuties[i].madeInEndStep) {
-            ++i;
-        } else {
+        const EndStepDuty &duty = endStepDuties[i];
+        if (!present(duty.creatorId)) {
+            endStepDuties.removeAt(i); // CR 800.4a: the delayed trigger of a player who left is gone
+            continue;
+        }
+        bool isDue = false;
+        switch (duty.when()) {
+            case EndStepDuty::When::EndStep:
+                isDue = !duty.madeInEndStep && (moment == DutyMoment::EndStep || moment == DutyMoment::TurnEnded);
+                break;
+            case EndStepDuty::When::YourEndStep:
+                // The turn-ended hooks run after activePlayer already names the next turn's player.
+                isDue = !duty.madeInEndStep &&
+                        ((moment == DutyMoment::EndStep && duty.creatorId == activePlayer) ||
+                         (moment == DutyMoment::TurnEnded && duty.creatorId == turnChange.outgoingPlayer));
+                break;
+            case EndStepDuty::When::EndOfCombat:
+                isDue = moment == DutyMoment::EndOfCombat; // CR 511: not held back by an end step it was made in
+                break;
+            case EndStepDuty::When::YourUpkeep:
+                isDue = moment == DutyMoment::Upkeep && duty.creatorId == activePlayer;
+                break;
+        }
+        if (isDue) {
             due.append(endStepDuties.takeAt(i));
+        } else {
+            ++i;
         }
     }
     return due;
+}
+
+Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player **controller) const
+{
+    if (duty.object.isNull()) {
+        return nullptr;
+    }
+    for (Server_AbstractParticipant *participant : getParticipants().values()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        Server_CardZone *table =
+            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+            if (static_cast<const QObject *>(candidate) == duty.object.data()) {
+                if (candidate->getZoneChanges() != duty.zoneChanges) {
+                    return nullptr; // CR 400.7: it left and came back, a new object
+                }
+                if (controller) {
+                    *controller = player;
+                }
+                return candidate;
+            }
+        }
+    }
+    return nullptr;
 }
 
 void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
@@ -2559,6 +2652,9 @@ void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
     turnHooks.addTurnEnded([](Server_Game &game) { game.exileUnearthed(); });
+    // D4: an end step that never came (the turn went straight on) still does what it was due to do, once. Before
+    // clearEffectStaticsAtTurnEnd lets what was made during the end step wait for the next one.
+    turnHooks.addTurnEnded([](Server_Game &game) { game.runDuties(DutyMoment::TurnEnded); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
     turnHooks.addTurnEnded([](Server_Game &game) { game.clearUntilNextTurnAtTurnStart(); });
@@ -2573,6 +2669,16 @@ void Server_Game::registerTurnHooks()
     });
     turnHooks.addPhaseBegan(
         [](Server_Game &game, int fromPhase, int toPhase) { game.notifyPhaseStops(fromPhase, toPhase); });
+}
+
+void Server_Game::runDuties(DutyMoment moment)
+{
+    if (!automateCardEffects || !gameStarted || endStepDuties.isEmpty()) {
+        return;
+    }
+    GameEventStorage ges;
+    runEndStepDuties(this, ges, moment);
+    ges.sendToGame(this);
 }
 
 void Server_Game::exileUnearthed()
@@ -3011,6 +3117,12 @@ void Server_Game::setActivePhase(int newPhase)
     newPhase = redirectPhase(newPhase);
 
     removeArrows(newPhase);
+    // CR 511: what is due at the end of combat is done at the beginning of that step. A jump out of combat past the
+    // step still has it happen, and before combat::reset forgets the combat so the triggers see it.
+    if (activePhase >= combat::FIRST_PHASE && activePhase < combat::LAST_PHASE &&
+        (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
+        runDuties(DutyMoment::EndOfCombat);
+    }
     if (combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
         // Combat lives from declare attackers to end of combat; leaving that window forgets it.
         GameEventStorage ges;
@@ -3038,10 +3150,14 @@ void Server_Game::setActivePhase(int newPhase)
     if (commanderRules && gameStarted && activePhase == END_PHASE && !endStepHandled) {
         runEndStepHooks();
     }
-    if (automateCardEffects && gameStarted && activePhase == END_PHASE && !endStepDuties.isEmpty()) {
-        GameEventStorage ges;
-        runEndStepDuties(this, ges);
-        ges.sendToGame(this);
+    if (activePhase == combat::LAST_PHASE && previousPhase != combat::LAST_PHASE) {
+        runDuties(DutyMoment::EndOfCombat); // the beginning of the end of combat step; its effects end with the phase
+    }
+    if (activePhase == UPKEEP_PHASE && previousPhase != UPKEEP_PHASE) {
+        runDuties(DutyMoment::Upkeep);
+    }
+    if (activePhase == END_PHASE) {
+        runDuties(DutyMoment::EndStep);
     }
     turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
 }
