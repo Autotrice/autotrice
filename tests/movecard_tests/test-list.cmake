@@ -405,6 +405,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_face_down_test
   turn_history_test
   turn_hooks_test
   undo_fidelity_test
