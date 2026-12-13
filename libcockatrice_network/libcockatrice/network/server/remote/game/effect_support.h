@@ -253,9 +253,9 @@ bool damageCantBePrevented(Server_Game *game,
                            int sourceControllerId,
                            bool combat);
 
-/// CANT-PREVENT: the card whose "prevent that damage and make tokens / put counters" line applies to this combat
-/// damage although it can't be prevented, or null. What such a line still does depends on its wording ("that many" or
-/// "for each 1 damage prevented this way"), which the script doesn't tell apart, so the damage is left to the players.
+/// CANT-PREVENT: the card whose "prevent that damage and make tokens" line applies to this combat damage although it
+/// can't be prevented, or null. What the tokens line still does isn't read, so the damage is left to the players.
+/// ("Prevent that damage and put counters" lines are read: replacedDamageAmount puts them without preventing.)
 const Server_Card *unreadPreventionExtra(Server_Game *game,
                                          const rules::CardScriptLibrary &library,
                                          const Server_Card *source,
@@ -291,6 +291,9 @@ bool effectPreventsDamage(Server_Game *game,
 /// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.
 /// A victim's own "put that many counters on it instead" line (ToCounters) is read only when @p counters is given: all
 /// the damage then counts as prevented, and @p counters / @p counterType say what to put on @p victimCard.
+/// UNPREVENTABLE-EFFECTS: when the damage can't be prevented (CR 615.12) that line prevents nothing: with
+/// `AlwaysReplace$ True` ("that many") the damage is dealt in full and @p counters gets the same number, once per
+/// event; without it ("for each 1 damage prevented this way") the damage is dealt and no counters come.
 /// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line, applied
 /// after the permanents' "prevent N" lines and before any doubling (CR 616.1: the damaged side picks the order, and
 /// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller

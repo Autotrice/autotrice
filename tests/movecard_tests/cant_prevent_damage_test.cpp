@@ -598,18 +598,24 @@ TEST_F(CantPreventDamageTest, DoublingAndCountersInsteadStillApply)
     EXPECT_EQ(game->preventShieldOf(1, -1), 2);
 }
 
-TEST_F(CantPreventDamageTest, PreventAndPutCountersIsLeftToThePlayers)
+TEST_F(CantPreventDamageTest, PreventAndPutCountersPutsNoneForDamageThatWasNotPrevented)
 {
+    // "...for each 1 damage prevented this way" (no AlwaysReplace): against damage that can't be prevented nothing was
+    // prevented, so the damage is dealt and no counters come (CR 615.12). The "that many" form is in
+    // unpreventable_effects_test.
     startGame();
     Server_Card *hydra = creature(1, "Test Prevent Hydra", "5/5");
     ASSERT_EQ(cast("Test Bolt", hydra), Response::RespOk);
     const int counter = hydra->counterIdForType("+1/+1");
     EXPECT_EQ(hydra->getCounter(counter), 3);
+    EXPECT_EQ(hydra->getDamage(), 0);
     put(players[0], "Test Torment", ZoneNames::TABLE);
-    EXPECT_NE(cast("Test Bolt", hydra), Response::RespOk);
+    ASSERT_EQ(cast("Test Bolt", hydra), Response::RespOk);
+    EXPECT_EQ(hydra->getDamage(), 3);
+    EXPECT_EQ(hydra->getCounter(counter), 3);
     Server_Card *bear = creature(0, "Test Bear", "2/2");
     GameEventStorage ges;
-    EXPECT_NE(fight({bear}, hydra, &ges), Response::RespOk);
-    EXPECT_EQ(hydra->getDamage(), 0);
+    ASSERT_EQ(fight({bear}, hydra, &ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(hydra->getDamage(), 5);
     EXPECT_EQ(hydra->getCounter(counter), 3);
 }
