@@ -32,9 +32,9 @@ const QString kTrigger = QStringLiteral(
 
 TEST(BlightCheckTest, SampleLinesAreSupported)
 {
-    for (const char *link : {"DB$ Blight | Defined$ You | Num$ 1",                         // Shadow Urchin
-                             "DB$ Blight | Num$ 1 | Defined$ You",                         // Sinister Gnarlbark
-                             "DB$ Blight | Defined$ Opponent | Num$ 1",                    // High Perfect Morcant
+    for (const char *link : {"DB$ Blight | Defined$ You | Num$ 1",      // Shadow Urchin
+                             "DB$ Blight | Num$ 1 | Defined$ You",      // Sinister Gnarlbark
+                             "DB$ Blight | Defined$ Opponent | Num$ 1", // High Perfect Morcant
                              "DB$ Blight | Defined$ You | Num$ 2 | UnlessCost$ 2 | UnlessPayer$ You"}) { // Chaos Spewer
         const QStringList reasons = reasonsOfCard(kTrigger.arg(QString::fromLatin1(link)));
         EXPECT_TRUE(reasons.isEmpty()) << link << ": " << qPrintable(reasons.join(','));

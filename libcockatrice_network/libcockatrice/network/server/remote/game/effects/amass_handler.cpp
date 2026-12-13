@@ -8,16 +8,16 @@
 // when the effect resolves. Undo: the token is removed by the CreateTokens step, counters on an existing Army by
 // CardCounter steps, and the type buff by this family's own step.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../../server_response_containers.h"
+#include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>

@@ -16,17 +16,17 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <iostream>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -91,7 +91,8 @@ public:
 const char *kScripts[][2] = {
     {"blight1", "Name:Test Blight One\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Blight | Num$ 1 | Defined$ You\n"},
     {"blight2opp", "Name:Test Blight Opp\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Blight | Num$ 2 | Defined$ Opponent\n"},
-    {"blightx", "Name:Test Blight X\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Blight | Num$ X | Defined$ You\nSVar:X:Number$2/Minus.2\n"},
+    {"blightx", "Name:Test Blight X\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Blight | Num$ X | Defined$ "
+                "You\nSVar:X:Number$2/Minus.2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -213,8 +214,8 @@ public:
         return player->getCounters().last();
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -274,7 +275,8 @@ TEST_F(BlightTest, SupportChecks)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Blight | Num$ 1 | Defined$ Player")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Blight | Num$ 0 | Defined$ You")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Blight | Defined$ You")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Blight | Num$ 1 | ValidTgts$ Opponent | Defined$ You")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Blight | Num$ 1 | ValidTgts$ Opponent | Defined$ You")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Blight")), nullptr);
 }
 
