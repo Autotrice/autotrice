@@ -22,15 +22,27 @@
 
 namespace
 {
+/// Marker keyword (never matches a real one) saying a lose-all-abilities static may have removed a protection.
+constexpr const char *kProtectionMayBeLostKeyword = "Protection:LoseAllAbilitiesMarker";
+
 /// CR 122.1b: a keyword counter on a permanent gives it that keyword.
 void addCounterKeywords(const Server_Card *card, QStringList &keywords)
 {
-    static const QHash<QString, QString> byCounter = {
-        {"flying", "Flying"},         {"first strike", "First Strike"},     {"double strike", "Double Strike"},
-        {"deathtouch", "Deathtouch"}, {"decayed", "Decayed"},               {"exalted", "Exalted"},
-        {"haste", "Haste"},           {"hexproof", "Hexproof"},             {"indestructible", "Indestructible"},
-        {"lifelink", "Lifelink"},     {"menace", "Menace"},                 {"reach", "Reach"},
-        {"shadow", "Shadow"},         {"trample", "Trample"},               {"vigilance", "Vigilance"}};
+    static const QHash<QString, QString> byCounter = {{"flying", "Flying"},
+                                                      {"first strike", "First Strike"},
+                                                      {"double strike", "Double Strike"},
+                                                      {"deathtouch", "Deathtouch"},
+                                                      {"decayed", "Decayed"},
+                                                      {"exalted", "Exalted"},
+                                                      {"haste", "Haste"},
+                                                      {"hexproof", "Hexproof"},
+                                                      {"indestructible", "Indestructible"},
+                                                      {"lifelink", "Lifelink"},
+                                                      {"menace", "Menace"},
+                                                      {"reach", "Reach"},
+                                                      {"shadow", "Shadow"},
+                                                      {"trample", "Trample"},
+                                                      {"vigilance", "Vigilance"}};
     const Server_CardZone *zone = card->getZone();
     if (!zone || zone->getName() != ZoneNames::TABLE) {
         return;
@@ -149,10 +161,47 @@ QStringList keywordsSoFar(Server_Game *game,
     return list;
 }
 
+/// GRANT-PARAM-KEYWORDS: the keyword @p line gives for the written @p keyword. `Protection:Card.ChosenColor` is the
+/// colour the grantor chose, read now (so two grantors that chose differently give different protections); a colour not
+/// chosen yet, a grant that is not the grantor's own line, or an Effect's line gives the unknown-protection keyword.
+QString grantedKeywordFor(const rules::CardScriptLibrary &library, const ContinuousStatic &line, const QString &keyword)
+{
+    if (!rules::isChosenColorProtection(keyword)) {
+        return keyword;
+    }
+    const QString unknown = QString::fromLatin1(rules::kProtectionUnknownKeyword);
+    if (line.effect || !line.source || serverrules::faceOf(library, line.source) != line.face) {
+        return unknown;
+    }
+    static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
+                                       QStringLiteral("red"), QStringLiteral("green")};
+    const QString chosen = line.source->getChosenColor().trimmed().toLower();
+    return colors.contains(chosen) ? QStringLiteral("Protection from ") + chosen : unknown;
+}
+
+QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        return chosen.script->faces[qMax(0, chosen.face)].keywords;
+    }
+    return {};
+}
+
+bool anyProtection(const QStringList &keywords)
+{
+    for (const QString &keyword : keywords) {
+        if (keyword.startsWith(QLatin1String("Protection"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     const auto isKeywordLine = [](const rules::ScriptAbility &line) {
-        return line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"));
+        return line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility")) ||
+               line.has(QStringLiteral("RemoveAllAbilities"));
     };
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
@@ -208,8 +257,10 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     {
         QStringList reads; ///< keywords its selector tests
         QStringList adds;  ///< keywords it gave this card
+        bool mayProtect;   ///< it gives protection, and another grant's keyword could make it reach this card
     };
     QList<Deferred> deferred;
+    const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
     QStringList named; ///< every keyword some keyword static grants, whoever it reaches
     bool sawReader = false;
     bool pass1Unknown = false;
@@ -217,7 +268,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (!line.ability->has(QStringLiteral("AddKeyword"))) {
             return;
         }
-        const rules::KeywordGrant grant = rules::KeywordGrant::parse(*line.ability, line.face->svars);
+        const rules::KeywordGrant grant =
+            rules::KeywordGrant::parse(*line.ability, line.face->svars, line.effect == nullptr);
         if (!grant.present) {
             return;
         }
@@ -225,11 +277,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             result.unknown = true;
             return;
         }
+        QStringList given;
+        for (const QString &keyword : grant.keywords) {
+            given.append(grantedKeywordFor(library, line, keyword));
+        }
         const QStringList selectorReads = grant.affected.keywordsRead();
         const QStringList gateReads = gateKeywordsRead(grant.condition);
         const bool reader = !selectorReads.isEmpty() || !gateReads.isEmpty();
         if (!secondPass) {
-            named.append(grant.keywords);
+            named.append(given);
             if (reader) {
                 sawReader = true;
                 return;
@@ -237,12 +293,21 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         } else if (!reader) {
             return;
         }
+        const QStringList judged = secondPass ? keywordsSoFar(game, library, card, result.keywords) : QStringList();
+        // A protection whose gate can't be decided may be there: not a confident No.
+        const auto markMaybeProtected = [&] {
+            if (anyProtection(given) && !result.keywords.contains(unknownProtection) &&
+                walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass) != rules::Match::No) {
+                result.keywords.append(unknownProtection);
+            }
+        };
         if (grant.condition.conditional) {
             // A gate counting other cards' keywords sees printed ones. That is right unless something on the board
             // gives or takes that keyword.
             for (const QString &name : gateReads) {
                 if (anyKeywordIs(named, name) || otherSourceOf(game, name)) {
                     result.unknown = true;
+                    markMaybeProtected();
                     return;
                 }
             }
@@ -251,22 +316,27 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             const rules::Match gate = walk.gate(line, grant.condition);
             if (gate == rules::Match::Unknown) {
                 result.unknown = true;
+                markMaybeProtected();
             }
             if (gate != rules::Match::Yes) {
                 return;
             }
         }
-        const QStringList judged = secondPass ? keywordsSoFar(game, library, card, result.keywords) : QStringList();
-        const rules::Match match = walk.affects(line, grant.affected, secondPass ? &judged : nullptr,
-                                             secondPass && pass1Unknown);
+        const rules::Match match =
+            walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass && pass1Unknown);
         if (match == rules::Match::Unknown) {
             result.unknown = true;
+            if (anyProtection(given) && !result.keywords.contains(unknownProtection)) {
+                result.keywords.append(unknownProtection); // it may have this protection: not a confident No
+            }
         } else if (secondPass) {
             // Judged against the list before any second-pass grant, so the order of the grants can't matter: the
             // keywords are added once every one has been judged.
-            deferred.append({selectorReads, match == rules::Match::Yes ? grant.keywords : QStringList()});
+            const bool mayProtect =
+                anyProtection(given) && walk.affects(line, grant.affected, &judged, true) != rules::Match::No;
+            deferred.append({selectorReads, match == rules::Match::Yes ? given : QStringList(), mayProtect});
         } else if (match == rules::Match::Yes) {
-            for (const QString &keyword : grant.keywords) {
+            for (const QString &keyword : given) {
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
                 }
@@ -279,11 +349,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, true); });
         // A second-pass grant that gives a keyword another one reads: the order would matter, so the answer is
         // unknown rather than a guess.
+        bool orderedProtection = false;
         for (int i = 0; i < deferred.size(); ++i) {
             for (int j = 0; j < deferred.size(); ++j) {
                 for (const QString &added : deferred[i].adds) {
                     if (i != j && deferred[j].reads.contains(added.section(QLatin1Char(':'), 0, 0).trimmed())) {
                         result.unknown = true;
+                        // The protection depends on that order too: neither a confident No nor a confident Yes.
+                        if (deferred[j].mayProtect) {
+                            orderedProtection = true;
+                        }
                     }
                 }
             }
@@ -295,13 +370,39 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 }
             }
         }
+        if (orderedProtection) {
+            if (!result.keywords.contains(unknownProtection)) {
+                result.keywords.append(unknownProtection);
+            }
+            result.keywords.append(QString::fromLatin1(kProtectionMayBeLostKeyword));
+        }
+    }
+    // GRANT-PARAM-KEYWORDS (CR 613.7): a lose-all-abilities static and a grant apply in timestamp order, which the
+    // server doesn't keep. When one may apply to a card that has protection, the protection is Unknown, never a
+    // confident No.
+    if (anyProtection(result.keywords) || anyProtection(printedKeywordsOf(library, card))) {
+        walk.forEach([&](const ContinuousStatic &line) {
+            if (!line.ability->has(QStringLiteral("RemoveAllAbilities")) ||
+                result.keywords.contains(unknownProtection)) {
+                return;
+            }
+            QStringList why;
+            const QString selector = rules::continuousAffectedSelector(*line.ability, why);
+            const rules::Match match = (!why.isEmpty() || selector.isEmpty())
+                                           ? rules::Match::Unknown
+                                           : walk.affects(line, rules::ValidSelector::parse(selector));
+            if (match != rules::Match::No) {
+                result.unknown = true;
+                result.keywords.append(unknownProtection);
+                result.keywords.append(QString::fromLatin1(kProtectionMayBeLostKeyword));
+            }
+        });
     }
     return result;
 }
 
-GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
-                                        const rules::CardScriptLibrary &library,
-                                        const Server_Card *card)
+GrantedKeywords
+grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedKeywords result;
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
@@ -394,8 +495,9 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
             }
             if (match == rules::Match::Yes) {
                 reason = QStringLiteral("%1 has %2 and can't be targeted by %3")
-                             .arg(card->getName(), keyword.section(QLatin1Char(':'), 0, 0) + QStringLiteral(" from ") +
-                                                       keyword.section(QLatin1Char(':'), 2, 2),
+                             .arg(card->getName(),
+                                  keyword.section(QLatin1Char(':'), 0, 0) + QStringLiteral(" from ") +
+                                      keyword.section(QLatin1Char(':'), 2, 2),
                                   targeting->getName());
                 return TargetKeywordVerdict::Blocked;
             }
@@ -423,14 +525,17 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     return unknown ? TargetKeywordVerdict::Unknown : TargetKeywordVerdict::Allowed;
 }
 
-rules::Match protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source)
+rules::Match
+protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source)
 {
     const Server_CardZone *zone = protectedCard ? protectedCard->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     if (!game || !game->getAutomateCardEffects() || protectedCard->getFaceDown()) {
         return rules::Match::No;
     }
-    const QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(combatKeywordsOf(library, protectedCard));
+    const QStringList keywords = combatKeywordsOf(library, protectedCard);
+    const bool mayBeLost = keywords.contains(QString::fromLatin1(kProtectionMayBeLostKeyword));
+    const QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(keywords);
     if (specs.isEmpty()) {
         return rules::Match::No;
     }
@@ -444,7 +549,9 @@ rules::Match protectedFrom(const rules::CardScriptLibrary &library, const Server
     for (const rules::ProtectionSpec &spec : specs) {
         const rules::Match m = spec.matches(facts);
         if (m == rules::Match::Yes) {
-            return rules::Match::Yes;
+            // A lose-all-abilities effect may have removed this protection (timestamps aren't kept): not a confident
+            // Yes.
+            return mayBeLost ? rules::Match::Unknown : rules::Match::Yes;
         }
         if (m == rules::Match::Unknown) {
             result = rules::Match::Unknown;

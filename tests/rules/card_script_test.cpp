@@ -392,11 +392,13 @@ TEST(ScriptSupport, PlainCombatKeywordGrantsDoNotVetoTheFace)
 
 TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 {
-    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
-                             "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
+    for (const char *line :
+         {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ "
+          "Protection:Card.Black:black:Card.CardUID_HostCardUID",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
+          "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);
