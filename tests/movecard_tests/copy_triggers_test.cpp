@@ -89,6 +89,10 @@ public:
 
 // Test Simulacrum: enters +3 life, dies draws. Test Clone: a printed enters (+13 life) and dies (+11 life) of its
 // own, so the life total says which face was offered. Test Watcher sees another creature enter.
+const char *kTokenScript = "Name:Test Soldier\nTypes:Creature Soldier\nPT:1/1\n"
+                           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
+                           "Execute$ TrigGain\nSVar:TrigGain:DB$ GainLife | LifeAmount$ 7\n";
+
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"sim", "Name:Test Simulacrum\nManaCost:4\nTypes:Artifact Creature Golem\nPT:2/2\n"
@@ -106,6 +110,10 @@ const char *kScripts[][2] = {
               "Execute$ TrigDie\n"
               "SVar:TrigGain:DB$ GainLife | LifeAmount$ 13\n"
               "SVar:TrigDie:DB$ GainLife | LifeAmount$ 11\n"},
+    {"limited", "Name:Test Limited\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
+                "ActivationLimit$ 1 | Execute$ TrigGain\n"
+                "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
                 "Execute$ TrigGain\n"
@@ -115,7 +123,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Simulacrum", "Test Clone", "Test Watcher"}) {
+    for (const char *name : {"Test Simulacrum", "Test Clone", "Test Watcher", "Test Limited"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -143,6 +151,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("soldier", kTokenScript);
         for (int i = 0; i < kPlayers; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -419,6 +428,57 @@ TEST_F(CopyTriggersTest, ACopyOfAWatcherWatchesOtherCreatures)
     put(players[1], "Test Bear");
     EXPECT_EQ(offers(players[1]).size(), 2) << "the Watcher and the copy of it each see the Bear enter";
     EXPECT_EQ(resolveAll(players[1]), 10);
+}
+
+TEST_F(CopyTriggersTest, TheCopiedEntersAndDiesOffersResolveAndUndoAsOneUnit)
+{
+    Server_Card *clone = cloneAsSimulacrum(players[1]);
+    ASSERT_NE(clone, nullptr);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    const int before = life(players[1]);
+    ASSERT_EQ(resolve(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before + 3);
+    EXPECT_EQ(life(players[0]), 40);
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before) << "one undo takes the resolved enters back";
+    const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
+    resolveAll(players[1]);
+    move(players[1], clone, ZoneNames::GRAVE);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(resolve(players[1], offers(players[1]).first()), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand + 1) << "the copied draw, for its controller";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(),
+              zone(players[2], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), hand) << "undo gives the draw back";
+}
+
+TEST_F(CopyTriggersTest, AOncePerTurnTriggerOnACopyIsOfferedOncePerTurn)
+{
+    put(players[1], "Test Limited");
+    Server_Card *clone = put(players[1], "Test Clone");
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    ASSERT_EQ(clone->getCopyOf(), QString("Test Limited"));
+    resolveAll(players[1]);
+    put(players[1], "Test Bear");
+    EXPECT_EQ(offers(players[1]).size(), 1) 
+        << "the Limited card spent its turn on the Clone; the copy's own is offered";
+    resolveAll(players[1]);
+    put(players[1], "Test Bear");
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "each is limited to once this turn";
+}
+
+TEST_F(CopyTriggersTest, AScriptTokenTriggerIsUnchanged)
+{
+    Server_CardZone *table = zone(players[1], ZoneNames::TABLE);
+    GameEventStorage ges;
+    Server_Card *token = players[1]->createTokenCard(table, {"Test Soldier", QString()}, 0, 0, QString(), true, ges,
+                                                     false, QString(), QStringLiteral("1/1"));
+    ASSERT_NE(token, nullptr);
+    token->setTokenScript("soldier");
+    put(players[1], "Test Bear");
+    EXPECT_TRUE(offers(players[1]).isEmpty()) << "still manual: the resolver finds a line by the offer's name";
 }
 
 } // namespace
