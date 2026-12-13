@@ -221,7 +221,6 @@ public:
     void fillInfo(ServerInfo_Combat *info) const;
 };
 
-
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
 /// phase) did, kept with the deal's ResolveRecord so the deal can still be undone. Taken before the first hop; the
 /// hops fill in the rest. When something besides the step change happened, `blockedBy` says what and undo refuses.
@@ -271,7 +270,10 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game);
 /// After the last hop of one autoPassSteps run: records what the hops left and whether they did only the step change.
 void finish(Server_Game *game, CombatAdvance &advance);
 /// Records the effects an expiry is about to remove (called by expireEndOfCombatEffects).
-void noteExpired(Server_Game *game, CombatAdvance &advance, const QList<int> &staticIds, const QList<EndOfTurnBuff> &buffs);
+void noteExpired(Server_Game *game,
+                 CombatAdvance &advance,
+                 const QList<int> &staticIds,
+                 const QList<EndOfTurnBuff> &buffs);
 /// The reason the deal can't be undone after the hops (empty: it can). Changes nothing.
 QString check(Server_Game *game, const CombatAdvance &advance);
 /// Puts the game back as it was before the hops: phase, combat, attacking flags, expired effects.

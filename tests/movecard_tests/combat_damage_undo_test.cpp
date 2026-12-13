@@ -1,13 +1,13 @@
 /** @file auto_pass_test.cpp
- *  @brief Tests for step auto-advance: out of the draw step after a hand draw, to declare blockers after the attackers are
- *         confirmed, to combat damage after the blockers lock, and to end of combat and the second main phase after damage.
+ *  @brief Tests for step auto-advance: out of the draw step after a hand draw, to declare blockers after the attackers
+ * are confirmed, to combat damage after the blockers lock, and to end of combat and the second main phase after damage.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -17,30 +17,32 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <QStringList>
 #include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -48,9 +50,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -129,20 +128,29 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:First Strike\n"},
-    {"clock", "Name:Test Clock\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Draw | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"closer", "Name:Test Closer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"clock", "Name:Test Clock\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Draw | ValidPlayer$ You | "
+              "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"closer", "Name:Test Closer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ EndCombat | ValidPlayer$ You | "
+               "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | Duration$ UntilEndOfCombat\n"},
-    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ Lure | Duration$ UntilEndOfCombat\nSVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered\n"},
-    {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Bird\nPT:2/2\nT:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"latecomer", "Name:Test Latecomer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Main2 | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | Duration$ "
+               "UntilEndOfCombat\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+              "Targeted | StaticAbilities$ Lure | Duration$ UntilEndOfCombat\nSVar:Lure:Mode$ MustAttack | "
+              "ValidCreature$ Creature.IsRemembered\n"},
+    {"phoenix", "Name:Test Phoenix\nManaCost:1 R\nTypes:Creature Bird\nPT:2/2\nT:Mode$ ChangesZone | Origin$ "
+                "Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ "
+                "TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"latecomer", "Name:Test Latecomer\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Main2 | ValidPlayer$ You | "
+                  "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer", "Test Insight", "Test Charge", "Test Rally", "Test Phoenix", "Test Latecomer"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Striker", "Test Clock", "Test Closer", "Test Insight",
+                             "Test Charge", "Test Rally", "Test Phoenix", "Test Latecomer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -285,9 +293,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());

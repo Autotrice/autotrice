@@ -2347,8 +2347,8 @@ void finish(Server_Game *game, CombatAdvance &advance)
         expected.remove(expired.entry.id);
     }
     if (advance.coreAfter != advance.coreBefore) {
-        advance.blockedBy = QStringLiteral(
-            "the step change offered a trigger or changed the board, so it can't be taken back exactly");
+        advance.blockedBy =
+            QStringLiteral("the step change offered a trigger or changed the board, so it can't be taken back exactly");
     } else if (advance.historyBefore != advance.historyAfter) {
         advance.blockedBy = QStringLiteral("the step change added to this turn's history");
     } else if (advance.effectFlagsAfter != expected) {
