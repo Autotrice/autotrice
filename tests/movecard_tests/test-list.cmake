@@ -300,6 +300,7 @@ set(MOVECARD_STANDARD_TESTS
   play_until_next_end_step_test
   play_valid_exiled_test
   player_forms_server_test
+  player_hexproof_test
   player_order_test
   player_protection_test
   populate_test
