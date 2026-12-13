@@ -447,7 +447,8 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         // is asked one at a time, in discard order. With another (non-madness) question already open nothing is exiled
         // (the cards go to the graveyard, to be cast by hand if wanted): no hook there reopens the asking.
         const PendingResolve *open = game->getPendingResolve();
-        const bool canQueue = !open || open->madness;
+        // An open prompt here is the one just answered (a replacement choice of this very discard), not a rival question.
+        const bool canQueue = !open || open->madness || !step.discardRedirects.isEmpty();
         QList<Server_Card *> madnessCards;
         QList<Server_Card *> toGrave;
         const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();

@@ -108,20 +108,20 @@ const char *kScripts[][2] = {
     {"madman", "Name:Test Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
     {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
-    {"discarder", "Name:Test Discarder\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1\n"},
+    {"discarder", "Name:Test Discarder\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"ripa", "Name:Test Rip A\nManaCost:1 W\nTypes:Enchantment\n"
              "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
              "ReplaceWith$ Exile | Description$ exile\n"
              "SVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"hander", "Name:Test Hander\nManaCost:2 U\nTypes:Enchantment\n"
-               "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
+               "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                "ReplaceWith$ ToHand | Description$ hand\n"
                "SVar:ToHand:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Artifact\n"
-                "T:Mode$ Discarded | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "T:Mode$ Discarded | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hander2", "Name:Test Hander Two\nManaCost:2 U\nTypes:Enchantment\n"
-                "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
+                "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                 "ReplaceWith$ ToHand | Description$ hand\n"
                 "SVar:ToHand:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
 };
@@ -490,8 +490,13 @@ TEST_F(ReplacementChoiceTest, MadnessAgainstRestInPeace)
     ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {optionWith(req, "madness")}, done), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Madman"), 0);
     ASSERT_EQ(count(players[0], ZoneNames::EXILE, "Test Madman"), 1);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().first()->getMadness(),
-              Server_Card::MadnessPending);
+    int pending = 0; // the spell itself is exiled too (Rest in Peace); only the discarded card waits on madness
+    for (Server_Card *c : players[0]->getZones().value(ZoneNames::EXILE)->getCards()) {
+        pending += c->getName() == QLatin1String("Test Madman") && c->getMadness() == Server_Card::MadnessPending;
+    }
+    EXPECT_EQ(pending, 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->madness); // the owner is asked whether to cast it
 }
 
 TEST_F(ReplacementChoiceTest, RestInPeaceOverMadnessExilesWithoutAsking)
@@ -557,8 +562,14 @@ TEST_F(ReplacementChoiceTest, ADiscardExiledInsteadStillTriggersDiscardWatchers)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const Event_PromptRequest req = requestOf(ges);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {unsigned(1 - optionWith(req, "madness"))}, done),
-              Response::RespOk);
+    // Through the command wrapper, which is what offers the triggers the answer's resolve noted.
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(req.prompt().prompt_id());
+    cmd->add_option(unsigned(1 - optionWith(req, "madness")));
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Madman"), 1);
     int offered = 0;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         offered += card->isOfferedTrigger() ? 1 : 0;
