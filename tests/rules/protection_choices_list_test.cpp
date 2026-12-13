@@ -5,19 +5,9 @@
 #include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/protection_choices.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
-
-namespace rules
-{
-struct ProtectionChoice
-{
-    QString key;
-    QString label;
-    QString keyword;
-};
-bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out);
-} // namespace rules
 
 using namespace rules;
 

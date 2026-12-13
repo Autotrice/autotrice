@@ -13,21 +13,11 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/protection_choices.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
 
-// Defined in libcockatrice/rules/effects/protection.cpp, the one reading of `Choices$` the support check also uses.
-namespace rules
-{
-struct ProtectionChoice
-{
-    QString key;
-    QString label;
-    QString keyword;
-};
-bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out);
-} // namespace rules
 
 namespace
 {

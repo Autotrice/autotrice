@@ -2,20 +2,11 @@
 // game/effects/protection_handler.cpp in the network library.
 
 #include "../effect_registry.h"
+#include "../protection_choices.h"
 #include "../target_spec.h"
 
 namespace rules
 {
-
-/// One option of `Gains$ Choice`: the key the prompt returns, its label and the keyword the grant stores.
-struct ProtectionChoice
-{
-    QString key;
-    QString label;
-    QString keyword;
-};
-
-bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out);
 
 namespace
 {
@@ -26,7 +17,8 @@ const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantme
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};
 
 /// `Gains$ Choice` with `Choices$ AnyColor`, or fixed colours (`Gains$ red`, `Gains$ black,red`), on the ability's own
-/// permanent or one targeted permanent, until end of turn. Other choices, Duration$ and Defined$ stay manual.
+/// permanent or one targeted permanent, until end of turn. Choices$ may also name colorless or card types (see parseProtectionChoices);
+/// Duration$ and Defined$ stay manual.
 QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains", "Choices", "Defined"};
