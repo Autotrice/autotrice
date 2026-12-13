@@ -604,7 +604,7 @@ TEST_F(CantPreventDamageTest, PreventAndPutCountersPutsNoneForDamageThatWasNotPr
     // prevented, so the damage is dealt and no counters come (CR 615.12). The "that many" form is in
     // unpreventable_effects_test.
     startGame();
-    Server_Card *hydra = creature(1, "Test Prevent Hydra", "5/5");
+    Server_Card *hydra = creature(1, "Test Prevent Hydra", "9/9");
     ASSERT_EQ(cast("Test Bolt", hydra), Response::RespOk);
     const int counter = hydra->counterIdForType("+1/+1");
     EXPECT_EQ(hydra->getCounter(counter), 3);
