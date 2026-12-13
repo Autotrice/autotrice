@@ -370,7 +370,7 @@ TEST_F(LedgerTest, RestrictedManaFloatsAndPaysAnAllowedSpellSilently)
     EXPECT_EQ(lotted(players[0]), 0);
 }
 
-TEST_F(LedgerTest, ExplicitMismatchIsPaidWithAWarning)
+TEST_F(LedgerTest, OldClientMismatchIsPaidWithAWarning)
 {
     startGame();
     floatCache();
