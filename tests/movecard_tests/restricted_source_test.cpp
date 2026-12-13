@@ -1,7 +1,7 @@
-/** @file mana_activation_limit_test.cpp
- *  @brief MANA-ACTIVATION-LIMIT: a mana ability with an integer `ActivationLimit$ N` is activated N times a turn at
- * most by the server; the count is given back by an undo, starts over each turn and with each new object, and the
- *         auto-payer never spends it. Scripts are made-up cards in Forge syntax.
+/** @file restricted_source_test.cpp
+ *  @brief F4-S2: the auto-payer uses a mana source with `RestrictValid$` only for what its restriction allows. A source
+ *         the player taps on purpose still works, with an issue when its mana may not pay for the spell or ability.
+ *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
