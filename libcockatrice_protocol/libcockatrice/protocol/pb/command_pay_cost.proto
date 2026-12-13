@@ -2,12 +2,15 @@ syntax = "proto2";
 import "game_commands.proto";
 import "serverinfo_mana_pool.proto";
 
-// Automated card effects: pay the cost of a spell on the sender's stack from their pool. Advisory: the
-// server never refuses a payment the caster picked (`payment` set); a payment that doesn't match the cost
-// is made anyway and the mismatch is reported as an issue. Without `payment`, the server pays only when
-// there is exactly one way to (Response_PayCost.status FORCED); otherwise nothing changes and the response
-// says what is needed. With `preview`, nothing changes either way. The taps and the payment are undone
-// together by Command_UndoMana.
+// Automated card effects: pay the cost of a spell on the sender's stack from their pool. Without `payment`, the
+// server pays only when there is exactly one way to (Response_PayCost.status FORCED); otherwise nothing changes and
+// the response says what is needed. With `preview`, nothing changes either way. The taps and the payment are undone
+// together by Command_UndoMana (restricted mana comes back with its restriction).
+// A payment the caster picked is advisory (paid even when it doesn't match the cost, the mismatch is an issue), with
+// one exception: when the client sets `understands_restriction_refusal`, a chosen payment that spends restricted mana
+// on something its restriction forbids is refused unless `force` is set. A refusal changes nothing and is a normal
+// reply with paid = false and Response_PayCost.restriction_refusals filled. Restrictions the server can't read are
+// never refused.
 message Command_PayCost {
     extend GameCommand {
         optional Command_PayCost ext = 1352;
@@ -44,4 +47,10 @@ message Command_PayCost {
     // payment, ...) instead of its mana cost. The server checks the static's condition and refuses when it doesn't
     // hold; commander tax, cost modifiers, kicker and Buyback still apply on top. Absent: the full mana cost.
     optional bool alt_cost = 9;
+    // Pay even though restricted mana may not pay for this (a chosen spend, or a requested tap, whose restriction
+    // forbids it). Read only together with `payment`; the log tells every player the payment was forced.
+    optional bool force = 10;
+    // The client can show Response_PayCost.restriction_refusals. Without it the server never refuses a chosen
+    // payment for its restriction (it warns instead).
+    optional bool understands_restriction_refusal = 11;
 }

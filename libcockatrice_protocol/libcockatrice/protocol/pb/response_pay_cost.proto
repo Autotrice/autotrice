@@ -53,4 +53,9 @@ message Response_PayCost {
     optional bool buyback_paid = 17;          // the Buyback cost is in `cost`; the spell returns to hand when it resolves
     optional bool alt_cost_paid = 18;         // `cost` is the spell's alternative cost, not its mana cost
     optional sint32 x_paid = 15;              // the X charged in `cost` (set when the request carried x and the cost has X); a Paid response recorded it on the spell
+    // Only sent to a client that set understands_restriction_refusal. One line per lot of restricted mana that is in
+    // the way ("2 G from Ancient Ziggurat pay only for creature spells"). A refusal is paid = false with these set.
+    repeated string restriction_refusals = 19;
+    // Floating mana left out of the payable pool because its restriction forbids this payment.
+    optional ServerInfo_ManaPool restricted_pool = 20;
 }
