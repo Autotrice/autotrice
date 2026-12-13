@@ -2,9 +2,9 @@
 
 #include "../server_card.h"
 #include "../server_cardzone.h"
-#include "../server_player.h"
 #include "../server_effect_statics.h"
 #include "../server_game.h"
+#include "../server_player.h"
 #include "../server_rules_support.h"
 #include "replacement_order.h"
 
@@ -33,8 +33,8 @@ bool unreadTokenLineMayApply(const rules::ScriptAbility &r, bool holderIsOwner, 
             return false;
         }
     }
-    const QString subject = r.has(QStringLiteral("ValidToken")) ? r.param(QStringLiteral("ValidToken")).trimmed()
-                                                                : QStringLiteral("Card");
+    const QString subject =
+        r.has(QStringLiteral("ValidToken")) ? r.param(QStringLiteral("ValidToken")).trimmed() : QStringLiteral("Card");
     if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
         subject.contains(QLatin1String("Chosen"))) {
         return true;
@@ -106,8 +106,8 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
     }
     if (const Server_Card *unread = unreadTokenHolder(library, players, owner, {facts})) {
         if (reason) {
-            *reason = QStringLiteral("%1 may change how many tokens are created; create them by hand")
-                          .arg(unread->getName());
+            *reason =
+                QStringLiteral("%1 may change how many tokens are created; create them by hand").arg(unread->getName());
         }
         return false;
     }

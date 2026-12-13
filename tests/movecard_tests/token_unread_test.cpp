@@ -139,7 +139,6 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
 
-
     void SetUp() override
     {
         rng = &testRng;
@@ -156,8 +155,9 @@ protected:
         }
         for (const Holder &h : kHolders) {
             const QString line = QString::fromLatin1(kHalf).arg(QString::fromLatin1(h.filter));
-            server.library.addScript(h.script, QStringLiteral("Name:%1\nManaCost:3 W\nTypes:Enchantment\n%2")
-                                                   .arg(QString::fromLatin1(h.name), line));
+            server.library.addScript(
+                h.script,
+                QStringLiteral("Name:%1\nManaCost:3 W\nTypes:Enchantment\n%2").arg(QString::fromLatin1(h.name), line));
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -289,8 +289,8 @@ TEST_F(TokenUnreadTest, RefusalNamesThePermanentAndChangesNothing)
     effectsupport::TokenPlan plan;
     plan.tokens = {{QStringLiteral("c_a_clue_draw"), 2}};
     plan.total = 2;
-    const QString reason = effectsupport::applyTokenReplacements(
-        server.library, {players[0], players[1], players[2]}, players[0], plan);
+    const QString reason =
+        effectsupport::applyTokenReplacements(server.library, {players[0], players[1], players[2]}, players[0], plan);
     EXPECT_TRUE(reason.contains("Test Halver")) << reason.toStdString();
     EXPECT_EQ(plan.total, 2);
     ASSERT_EQ(plan.tokens.size(), 1);
