@@ -2095,6 +2095,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !diedCard) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
+            (named.usesTriggeredBlocker() && !triggerScope.hasTriggeredBlocker) ||
             (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }

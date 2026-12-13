@@ -8,6 +8,7 @@
 
 #include "effect_static.h"
 
+#include "../cant_prevent_static.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
@@ -707,6 +708,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (LifeStatic::parse(ability).supported()) {
             usable = true; // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife
+        }
+        // CANT-PREVENT: read by effectsupport::damageCantBePrevented when the damage is dealt.
+        if (const CantPreventStatic prevent = CantPreventStatic::parse(ability); prevent.present) {
+            const QStringList why = cantPreventEffectReasons(prevent, link, svars);
+            for (const QString &reason : why) {
+                spec.reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
+            }
+            usable = why.isEmpty();
+            anyReason = !usable;
         }
         if (LandPlayStatic::parse(ability).isSupported()) {
             usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays

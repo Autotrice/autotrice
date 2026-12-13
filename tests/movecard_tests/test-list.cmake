@@ -46,6 +46,7 @@ set(MOVECARD_STANDARD_TESTS
   branch_test
   cant_block_by_shapes_test
   cant_change_life_test
+  cant_prevent_damage_test
   cant_target_test
   card_effects_test
   card_eot_buffs_test
@@ -296,6 +297,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test
+  protection_choices_test
   protection_test
   prowess_test
   pump_count_terms_test
@@ -391,6 +393,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  triggered_blocker_cards_test
   triggered_blocker_players_test
   triggered_blocker_record_test
   triggered_mana_spent_test
