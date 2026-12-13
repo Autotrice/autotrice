@@ -102,6 +102,9 @@ struct TriggerSpec
     /// `trigger-param:<Mode>.<Key>` reasons. Whether the face's SVars can be read is judged where they are known
     /// (checkSupport).
     StaticCondition gate;
+    /// ChangesZone (Entered / Dies / ZoneChanged): `Phase$` as Cockatrice phase numbers, the phases the game may be in
+    /// when the card moves (a comma list, an `A->B` range or one step; triggers/changes_zone.cpp). Empty: any phase.
+    QList<int> eventPhases;
     /// Every mode: `TriggerZones$` as the server's zone names ("table", "grave", "command"); empty when absent, which
     /// means the battlefield only. A card in one of these zones is a watcher for this trigger.
     QStringList watchZones;

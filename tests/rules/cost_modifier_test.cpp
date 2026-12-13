@@ -304,6 +304,7 @@ TEST(CostModifierParse, OpponentsAttackedThisTurnIsATallyTheServerTakes)
 
 TEST(CostModifierParse, UnreadableSelectorsStayManual)
 {
-    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Card.wasCastFromYourGraveyard | Type$ Spell | Activator$ You | Amount$ 2");
+    const CostModifier m = mod("Mode$ ReduceCost | ValidCard$ Card.NoSuchWordXyz | Type$ Spell | Activator$ You | Amount$ 2");
+    // (wasCastFromYourGraveyard is read since WASCAST-SELECTORS, so an unknown word stands in.)
     EXPECT_FALSE(m.isSupported());
 }

@@ -4,14 +4,16 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_rules_support.h"
 #include "link_condition_gate.h"
 
 #include <QList>
 #include <QMap>
 #include <QRegularExpression>
-#include <QStringList>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -19,6 +21,7 @@
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <memory>
+#include <optional>
 
 /**
  * F1-3: a step's condition is measured when that step runs, not when the chain is planned.
@@ -61,6 +64,62 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     return handler && handler->handles(link);
 }
 
+/// F1-5: true for the plain built-in forms a guard can wrap: Level 2 of design-f1-step-conditions.md (the subject is
+/// fixed or an existing target, nothing is asked, now or when the step runs, and no earlier answer is read). The
+/// parser's builtInGuardable (script_support.cpp) must say the same.
+inline bool canGuardBuiltIn(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+{
+    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",     "Choices",
+                                         "Remember", "RememberDrawn",   "RememberTokens", "RememberChanged"};
+    if (!apis.contains(link.api)) {
+        return false;
+    }
+    for (const auto &pair : link.params) {
+        // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
+        const QString value =
+            pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
+        if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+            return false;
+        }
+    }
+    if (link.api == QLatin1String("ChangeZone")) {
+        // only a permanent that is on the battlefield, which an earlier effect leaves where it is (no search)
+        return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+               !link.has(QStringLiteral("Hidden"));
+    }
+    if (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("RemoveCounter")) {
+        const QString kind = link.param(QStringLiteral("CounterType")).trimmed();
+        return !kind.isEmpty() && kind != QLatin1String("Any");
+    }
+    return true;
+}
+
+/// True when a guard can wrap the effects of @p link: a registered handler family, or a plain built-in form.
+inline bool canGuard(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+{
+    return hasHandler(link) || canGuardBuiltIn(link, svars);
+}
+
+/// The amount parameter of a built-in link a guarded step may have to read late, with its sign (the step's `amount` is
+/// the signed change); empty when the api has none.
+inline QString lateAmountKey(const QString &api, int &sign)
+{
+    sign = api == QLatin1String("LoseLife") || api == QLatin1String("RemoveCounter") ? -1 : 1;
+    if (api == QLatin1String("Draw") || api == QLatin1String("Mill")) {
+        return QStringLiteral("NumCards");
+    }
+    if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
+        return QStringLiteral("LifeAmount");
+    }
+    if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter")) {
+        return QStringLiteral("CounterNum");
+    }
+    return {};
+}
+
 /// The condition parameters of @p link as one comparable text; empty when it has none.
 inline QString conditionOf(const rules::ScriptAbility &link)
 {
@@ -77,7 +136,8 @@ inline QString conditionOf(const rules::ScriptAbility &link)
 /// True when every link after @p index is either one that changes nothing a condition can read, or a guarded link with
 /// the very same condition, so that skipping this step cannot leave a later step working from a result that never
 /// happened (rule 4 of the design).
-inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links, int index)
+inline bool
+laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<QString, QString> *svars = nullptr)
 {
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
@@ -85,7 +145,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links, int index)
         if (rules::linkfacts::Writes::isNeutral(next.api)) {
             continue;
         }
-        if (condition.isEmpty() || conditionOf(next) != condition || !hasHandler(next)) {
+        if (condition.isEmpty() || conditionOf(next) != condition || !canGuard(next, svars)) {
             return false;
         }
     }
@@ -106,6 +166,46 @@ inline bool earlierLinkWrites(const QList<rules::ScriptAbility> &links, int inde
 
 /// Reads a link's condition against the live board. Built at planning, called when the step runs.
 using Reader = std::function<Verdict(GameEventStorage &ges)>;
+
+/// F1-5: one Branch's condition, read once when the first step of either arm is reached and shared by every step the
+/// two arms make. The true arm runs on Run, the false arm on Skip, and neither on Unreadable, so an arm that changes
+/// the board can never flip the answer for the other (CR 608.2c reads the condition once).
+struct BranchGate
+{
+    QString check;   ///< BranchConditionSVar$
+    QString compare; ///< BranchConditionSVarCompare$ as written (the true arm's)
+    Reader reader;   ///< set when the first linked step is planned
+    std::optional<Verdict> cached;
+    bool partialReported = false;
+
+    Verdict measure(GameEventStorage &ges)
+    {
+        if (!cached) {
+            cached = reader ? reader(ges) : Verdict::Unreadable;
+        }
+        return *cached;
+    }
+};
+
+/// What one arm of a gated Branch does with the gate's one reading. An unreadable condition is reported by the first
+/// step only; the others stay silent.
+inline Reader armReader(const std::shared_ptr<BranchGate> &gate, bool trueArm)
+{
+    return [gate, trueArm](GameEventStorage &ges) {
+        const Verdict verdict = gate->measure(ges);
+        if (verdict == Verdict::Unreadable) {
+            if (gate->partialReported) {
+                return Verdict::Skip;
+            }
+            gate->partialReported = true;
+            return Verdict::Unreadable;
+        }
+        return (verdict == Verdict::Run) == trueArm ? Verdict::Run : Verdict::Skip;
+    };
+}
+
+/// Reads an amount when a step runs: false when it can't be read.
+using AmountReader = std::function<bool(GameEventStorage &ges, int &out)>;
 
 /// The context a guard measures with when its step runs: everything the planning context knew about who is resolving
 /// what, and nothing it predicted (no planned tokens, counters, damage or departures).
@@ -209,6 +309,32 @@ inline Reader gateReader(const QList<rules::ScriptAbility> &links, int index, co
     };
 }
 
+/// F1-5: a reader for the amount parameter @p key of @p link (default @p fallback), worked out against the live board
+/// when the step runs and multiplied by @p sign (an amount below zero counts as zero).
+inline AmountReader amountReader(const rules::ScriptAbility &link,
+                                 const QString &key,
+                                 const QString &fallback,
+                                 int sign,
+                                 const EffectPlanContext &planning)
+{
+    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
+    const bool statics = readsPowerOrToughness(link.param(key), *svars);
+    return [link, key, fallback, sign, svars, statics, planning](GameEventStorage &ges, int &out) {
+        if (statics && planning.game) {
+            planning.game->recomputeStatics(ges);
+        }
+        EffectPlanContext fresh = freshContext(planning);
+        fresh.svars = svars.get();
+        fresh.players = serverrules::livePlayers(planning.game);
+        int value = 0;
+        if (!effectsupport::amountOf(link, key, fresh, &value, fallback)) {
+            return false;
+        }
+        out = sign * qMax(0, value);
+        return true;
+    };
+}
+
 } // namespace guardedeffect
 
 /// Runs the effects of one link only if its condition holds when this step is reached. A skipped step changes nothing
@@ -221,9 +347,10 @@ public:
                   QList<std::shared_ptr<PlannedEffect>> _inner,
                   int _playerId,
                   QString _cardName,
-                  QString _what)
+                  QString _what,
+                  const Server_Game *_game = nullptr)
         : reader(std::move(_reader)), inner(std::move(_inner)), playerId(_playerId), cardName(std::move(_cardName)),
-          what(std::move(_what))
+          what(std::move(_what)), game(_game)
     {
     }
 
@@ -233,6 +360,8 @@ public:
             case guardedeffect::Verdict::Skip:
                 return;
             case guardedeffect::Verdict::Unreadable: {
+                gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, {}, what,
+                                  QStringLiteral("resolve"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_name(cardName.toStdString());
@@ -257,6 +386,7 @@ private:
     int playerId;
     QString cardName;
     QString what;
+    const Server_Game *game;
 };
 
 #endif
