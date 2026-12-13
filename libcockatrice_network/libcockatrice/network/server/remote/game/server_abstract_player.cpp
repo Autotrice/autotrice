@@ -282,6 +282,18 @@ shouldBeFaceDown(const MoveCardStruct &cardStruct, const Server_CardZone *startZ
     return false;
 }
 
+// FULLY-UNLOCK (CR 709.5i): unlocks the door a Room shows (Server_Game::noteDoorUnlocked) and, when that takes it from
+// fewer than two unlocked doors to two, notes the Room as fully unlocked. Server_Game's noteEntered path unlocks only a
+// first door (a Room enters showing the one half it was cast as), so it never fully unlocks at once.
+static void unlockDoorAndNoteFully(Server_Game *game, Server_Card *card)
+{
+    const int before = card ? card->getUnlockedDoors().size() : 0;
+    game->noteDoorUnlocked(card);
+    if (card && before < 2 && card->getUnlockedDoors().size() >= 2) {
+        game->noteCardEvent(rules::TriggerSpec::Event::FullyUnlock, card);
+    }
+}
+
 /**
  * @brief Determines whether a set of moved cards is from the bottom of the deck
  */
@@ -860,7 +872,7 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
     }
     // TRIGGER-MODES-4: a Room entering with its half chosen has that door unlocked (after the face is set).
     if (targetzone->getName() == ZoneNames::TABLE && startzone->getName() != ZoneNames::TABLE) {
-        game->noteDoorUnlocked(card);
+        unlockDoorAndNoteFully(game, card);
     }
 
     // set card pt
@@ -1911,6 +1923,26 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         game->noteSpellTargeted(startCard, targetItem, priorSpellTargets);
     }
 
+    // CRIME (CR 700.13): the controller of a spell or ability on the stack targets an opponent, something an opponent
+    // controls (permanent, spell or ability) or a card in an opponent's graveyard. One crime per spell or ability:
+    // the mark sits on the card and holds for as long as it stays the same object (a zone change clears it), so a
+    // removed and redrawn arrow does not commit a second one. An offered trigger or ability token is not counted on
+    // either side (it is only an offer until resolved, and may be declined), which never gives a false crime. A
+    // target a prompt or effect chooses without an arrow bypasses this.
+    if (game->getAutomateCardEffects() && startZone->getName() == ZoneNames::STACK && startPlayer == this &&
+        !startCard->isOfferedTrigger() && !startCard->getFaceDown() && targetPlayer != this &&
+        !targetPlayer->getConceded()) {
+        const QString targetZoneName = playerTarget ? QString() : targetZone->getName();
+        const bool opposing = playerTarget || ((targetZoneName == ZoneNames::TABLE || targetZoneName == ZoneNames::GRAVE ||
+                                                targetZoneName == ZoneNames::STACK) &&
+                                               !targetCard->isOfferedTrigger());
+        const QByteArray mark = "crimeCommittedAtZoneChange";
+        if (opposing && startCard->property(mark.constData()).toInt() != startCard->getZoneChanges() + 1) {
+            startCard->setProperty(mark.constData(), startCard->getZoneChanges() + 1);
+            game->notePlayerEvent(rules::TriggerSpec::Event::CommitCrime, playerId);
+        }
+    }
+
     Event_CreateArrow event;
     ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
     arrowInfo->set_id(arrow->getId());
@@ -2009,7 +2041,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     // TRIGGER-MODES-4: switching a Room on the battlefield to a half that was still locked unlocks that door.
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
-            game->noteDoorUnlocked(table->getCard(cmd.card_id()));
+            unlockDoorAndNoteFully(game, table->getCard(cmd.card_id()));
             game->noteTransformed(table->getCard(cmd.card_id()), faceBefore);
         }
     }
