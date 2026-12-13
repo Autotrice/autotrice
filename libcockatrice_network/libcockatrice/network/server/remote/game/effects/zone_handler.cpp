@@ -356,6 +356,7 @@ public:
             entry.sourceCardId = host->getId();
             entry.sourceCard = host;
             entry.exiledWith = true;
+            entry.sourceZoneChanges = host->getZoneChanges();
             entry.permanent = true;
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             ResolveUndoStep undoStep;

@@ -70,6 +70,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
+  host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
   changezone_leave_exile_test
