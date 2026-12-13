@@ -298,6 +298,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_perpetual_test
   pump_tail_test
   reconnect_test
+  recruit_test
   reducecost_amount_test
   reducecost_relative_test
   regenerate_test

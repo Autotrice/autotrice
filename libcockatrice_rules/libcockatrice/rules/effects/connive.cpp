@@ -24,6 +24,13 @@ QStringList checkConnive(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
+// Recruit: its controller draws, discards, and makes a 1/1 white Human Soldier if the discard was a nonland card. No
+// parameter is read, so a target, Defined$ (another player recruiting) or any other parameter stays manual.
+QStringList checkRecruit(const ScriptAbility &ability, bool playerChosen)
+{
+    return checkLinkParams(ability, {}, playerChosen);
+}
+
 } // namespace
 
 void registerConniveChecks(EffectRegistry &registry)
@@ -33,6 +40,11 @@ void registerConniveChecks(EffectRegistry &registry)
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Connive"), check);
+    EffectCheck recruit;
+    recruit.check = checkRecruit;
+    recruit.changesBoard = true;
+    recruit.changesHand = true;
+    registry.add(QStringLiteral("Recruit"), recruit);
 }
 
 } // namespace rules
