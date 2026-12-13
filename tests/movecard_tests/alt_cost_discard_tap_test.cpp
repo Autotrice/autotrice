@@ -694,6 +694,8 @@ TEST_F(AltCostDiscardTapTest, RestrictedManaIsRefusedBeforeTheDiscardOrTapPrompt
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "refused before the player is asked";
     EXPECT_FALSE(bear->getTapped());
     EXPECT_EQ(pool(p, "g"), 1);
+    emptyHandOf(p, "Swamp");
+    ASSERT_TRUE(put(p, "Swamp", ZoneNames::HAND) && put(p, "Swamp", ZoneNames::HAND));
     CAST(discSpell, "Test Discard Two", p);
     const Paid refusedDiscard = pay(p, discSpell, ges, Pay{.alt = true, .hasPayment = true, .signal = true, .g = 1});
     EXPECT_FALSE(refusedDiscard.response.paid());
