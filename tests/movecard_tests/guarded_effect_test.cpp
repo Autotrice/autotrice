@@ -1,0 +1,483 @@
+#include "game/effect_handler.h"
+#include "game/effects/guarded_effect.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"hatchery", "Name:Test Hatchery\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+           "Execute$ TrigMint | TriggerDescription$ When this enters, make a snake; then if there are three or more "
+           "creatures, transform it.\n"
+           "SVar:TrigMint:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
+           "SubAbility$ DBTurn\n"
+           "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+           "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature\n"
+           "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"hatchery4", "Name:Test Hatchery Four\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+           "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+           "Execute$ TrigMint | TriggerDescription$ When this enters, make a snake; then if there are four or more "
+           "creatures, transform it.\n"
+           "SVar:TrigMint:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
+           "SubAbility$ DBTurn\n"
+           "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+           "ConditionSVarCompare$ GE4\nSVar:X:Count$Valid Creature\n"
+           "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched Four\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"icebox", "Name:Test Icebox\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an ice "
+               "counter, transform it.\n"
+               "SVar:TrigIce:DB$ PutCounter | Defined$ Self | CounterType$ ICE | CounterNum$ 1 | SubAbility$ DBTurn\n"
+               "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+               "ConditionSVarCompare$ GE1\nSVar:X:Count$CardCounters.ICE\n"
+               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"icebox2", "Name:Test Icebox Gate\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an "
+                "ice counter, transform it.\n"
+                "SVar:TrigIce:DB$ PutCounter | Defined$ Self | CounterType$ ICE | CounterNum$ 1 | SubAbility$ DBTurn\n"
+                "SVar:DBTurn:DB$ SetState | ConditionPresent$ Card.Self+counters_GE1_ICE | Defined$ Self | "
+                "Mode$ Transform\n"
+                "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced Gate\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"sleuth", "Name:Test Sleuth\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigDraw | TriggerDescription$ When this enters, draw two cards; then if you have two cards "
+               "in hand, investigate.\n"
+               "SVar:TrigDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBClue\n"
+               "SVar:DBClue:DB$ Investigate | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2\n"
+               "SVar:X:Count$ValidHand Card.YouOwn\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth", "Test Bear"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+
+int snakesOn(Server_Player *player)
+{
+    int n = 0;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+        n += card->getTokenScript() == QLatin1String("g_1_1_snake_test") ? 1 : 0;
+    }
+    return n;
+}
+
+int partialNotices(const GameEventStorage &ges)
+{
+    int n = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+/// An effect that only counts how often it ran.
+class CountingEffect : public PlannedEffect
+{
+public:
+    explicit CountingEffect(int *_runs) : runs(_runs)
+    {
+    }
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ++*runs;
+        undoSteps.append(ResolveUndoStep());
+    }
+
+private:
+    int *runs;
+};
+
+class GuardedEffectTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n");
+        server.library.addTokenScript("g_1_1_snake_test",
+                                      "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Casts @p spell at @p target: puts it on the stack with an arrow and resolves it.
+    Response::ResponseCode castAt(Server_Player *caster, const QString &spell, Server_Card *target)
+    {
+        Server_Card *onStack = put(caster, spell, ZoneNames::STACK);
+        (void)arrow(caster, onStack, target); // an arrow to a face-down card is refused: the resolve then has no target
+        return resolve(caster, onStack);
+    }
+
+    /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
+    Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+};
+
+/// Enters @p name for @p player and resolves its offered trigger.
+#define ENTER_AND_RESOLVE(player, name, out)                                                                           \
+    Server_Card *out = enter(player, name);                                                                            \
+    ASSERT_NE(out, nullptr);                                                                                           \
+    {                                                                                                                  \
+        Server_Card *offer = offerOn(player);                                                                          \
+        ASSERT_NE(offer, nullptr);                                                                                     \
+        ASSERT_EQ(resolve(player, offer), Response::RespOk);                                                           \
+    }
+
+/// A bear on another player's side, the hatchery, and the snake it makes: three creatures, the threshold, reached by
+/// the step just before the transform.
+TEST_F(GuardedEffectTest, TransformsWhenCounterJustReached)
+{
+    startGame(); // three players: the count spans the whole table
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    ENTER_AND_RESOLVE(players[0], "Test Hatchery", hatchery)
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(hatchery->getActiveFace(), "Test Hatched");
+}
+
+TEST_F(GuardedEffectTest, StaysWhenOneShort)
+{
+    startGame();
+    ENTER_AND_RESOLVE(players[0], "Test Hatchery", hatchery)
+    EXPECT_EQ(snakesOn(players[0]), 1); // the earlier step still happened
+    EXPECT_EQ(hatchery->getActiveFace(), QString());
+}
+
+/// The new snake is on the board once when the step runs. Counted twice (as planned and as real) it would make four.
+TEST_F(GuardedEffectTest, NewTokenCountedOnce)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ENTER_AND_RESOLVE(players[0], "Test Hatchery Four", hatchery)
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(hatchery->getActiveFace(), QString()); // bear, hatchery and snake: three, not four
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    ENTER_AND_RESOLVE(players[0], "Test Hatchery Four", second)
+    EXPECT_EQ(second->getActiveFace(), "Test Hatched Four"); // two bears, two hatcheries and two snakes
+}
+
+TEST_F(GuardedEffectTest, UndoRevertsBothSteps)
+{
+    startGame();
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    ENTER_AND_RESOLVE(players[0], "Test Hatchery", hatchery)
+    ASSERT_EQ(hatchery->getActiveFace(), "Test Hatched");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(hatchery->getActiveFace(), QString());
+    EXPECT_EQ(snakesOn(players[0]), 0);
+}
+
+TEST_F(GuardedEffectTest, UndoWhenSkipped)
+{
+    startGame();
+    ENTER_AND_RESOLVE(players[0], "Test Hatchery", hatchery)
+    ASSERT_EQ(snakesOn(players[0]), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the skipped step left nothing to undo
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(hatchery->getActiveFace(), QString());
+}
+
+/// A guard whose condition can't be read when its step runs does nothing, adds no undo entry and reports a partial
+/// resolve; a failing condition is silent and a holding one runs the effects.
+TEST_F(GuardedEffectTest, UnreadableAtRunTimeReportsPartial)
+{
+    using guardedeffect::Verdict;
+    const auto run = [](Verdict verdict, int *runs, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) {
+        QList<std::shared_ptr<PlannedEffect>> inner{std::make_shared<CountingEffect>(runs)};
+        GuardedEffect guard([verdict](GameEventStorage &) { return verdict; }, inner, 0, QStringLiteral("Test Card"),
+                            QStringLiteral("the SetState step"));
+        guard.execute(ges, undoSteps);
+    };
+    int runs = 0;
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    run(Verdict::Unreadable, &runs, ges, undoSteps);
+    EXPECT_EQ(runs, 0);
+    EXPECT_TRUE(undoSteps.isEmpty());
+    EXPECT_EQ(partialNotices(ges), 1);
+    run(Verdict::Skip, &runs, ges, undoSteps);
+    EXPECT_EQ(runs, 0);
+    EXPECT_TRUE(undoSteps.isEmpty());
+    EXPECT_EQ(partialNotices(ges), 1);
+    run(Verdict::Run, &runs, ges, undoSteps);
+    EXPECT_EQ(runs, 1);
+    EXPECT_EQ(undoSteps.size(), 1);
+    EXPECT_EQ(partialNotices(ges), 1);
+}
+
+/// A counter put on by the step before: the count read when the step runs sees it, the count read at planning did not.
+TEST_F(GuardedEffectTest, ACounterJustPutOnIsSeenByTheStepAfter)
+{
+    startGame();
+    ENTER_AND_RESOLVE(players[0], "Test Icebox", icebox)
+    EXPECT_EQ(icebox->getActiveFace(), "Test Iced");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(icebox->getActiveFace(), QString());
+    int counters = 0;
+    for (int amount : icebox->getCounters()) {
+        counters += amount;
+    }
+    EXPECT_EQ(counters, 0); // the counter went with it
+}
+
+TEST_F(GuardedEffectTest, AConditionPresentGateIsMeasuredWhenTheStepRuns)
+{
+    startGame();
+    ENTER_AND_RESOLVE(players[0], "Test Icebox Gate", icebox)
+    EXPECT_EQ(icebox->getActiveFace(), "Test Iced Gate");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(icebox->getActiveFace(), QString());
+}
+
+/// The planning-time question of the design: a registered family's ConditionCheckSVar$ behind a draw. Read when the
+/// chain is planned the hand is still empty and nothing would happen; read when the step runs it holds two.
+TEST_F(GuardedEffectTest, ARegisteredFamilyConditionIsNotReadBeforeTheEarlierStepRuns)
+{
+    startGame();
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const int before = int(hand->getCards().size());
+    int clues = 0;
+    Server_Card *sleuth = enter(players[0], "Test Sleuth");
+    ASSERT_NE(sleuth, nullptr);
+    ASSERT_EQ(int(hand->getCards().size()), 0) << "the script's threshold assumes an empty hand";
+    ASSERT_EQ(before, 0);
+    {
+        Server_Card *offer = offerOn(players[0]);
+        ASSERT_NE(offer, nullptr);
+        ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    }
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        clues += card->getName() == QLatin1String("Clue Token") ? 1 : 0;
+    }
+    EXPECT_EQ(hand->getCards().size(), 2);
+    EXPECT_EQ(clues, 1);
+}
+
+} // namespace

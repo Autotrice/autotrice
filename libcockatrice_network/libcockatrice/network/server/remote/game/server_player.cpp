@@ -480,8 +480,23 @@ bool Server_Player::isCommanderDamageCounter(int counterId) const
                        [counterId](int id) { return id == counterId; });
 }
 
+void Server_Player::syncRestrictedMana()
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        const Server_Counter *counter = counters.value(ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)));
+        restrictedLots.clamp(i, counter ? counter->getCount() : 0);
+    }
+}
+
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)
 {
+    // F4-S3: a hand edit of a pool counter. Raising adds free mana; lowering takes free mana first (the lots that no
+    // longer fit are dropped, newest first); zero drops them all. This runs for every game, commander rules or not.
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
+            restrictedLots.clamp(i, newValue);
+        }
+    }
     if (!game->getCommanderRules()) {
         return;
     }
@@ -560,6 +575,7 @@ void Server_Player::clearZones()
     Server_AbstractPlayer::clearZones();
     commanders.clear();
     manaHistory.clear();
+    restrictedLots.clear();
     commanderTaxCounters.clear();
     commanderDamageCounters.clear();
     detachedCommanderDamage.clear();
@@ -1224,6 +1240,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     counters.remove(counterId);
     delete counter;
+    syncRestrictedMana(); // F4-S3: a deleted pool counter holds no mana, so its lots go
     // Counter ids get reused, so forget commander links to a deleted counter.
     for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
         for (auto it = links->begin(); it != links->end();) {
