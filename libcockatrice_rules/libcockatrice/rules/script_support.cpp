@@ -161,7 +161,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Pump") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("MultiplyCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
-           api == QLatin1String("Phases") || api == QLatin1String("Detain");
+           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
