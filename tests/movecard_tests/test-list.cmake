@@ -153,6 +153,7 @@ set(MOVECARD_STANDARD_TESTS
   damaged_by_trigger_test
   deal_damage_defined_test
   defined_resolver_test
+  delayed_spell_cast_test
   delayed_targeted_exile_test
   delayed_trigger_test
   destroy_remember_test
@@ -256,6 +257,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_defined_player_test
   mana_effect_test
   mana_qw_test
+  mana_replacement_gate_test
   mana_sub_test
   mana_subability_test
   mana_subcounter_test

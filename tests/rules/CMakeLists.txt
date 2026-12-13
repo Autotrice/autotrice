@@ -89,6 +89,7 @@ cockatrice_add_test(NAME play_permission_permanent_test SOURCES play_permission_
 cockatrice_add_test(NAME control_spec_test SOURCES control_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME choose_direction_spec_test SOURCES choose_direction_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spec_test SOURCES copy_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME delayed_spell_cast_spec_test SOURCES delayed_spell_cast_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME prepared_test SOURCES prepared_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME nothing_api_test SOURCES nothing_api_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_pump_keywords_test SOURCES copy_pump_keywords_test.cpp LIBS libcockatrice_rules)
