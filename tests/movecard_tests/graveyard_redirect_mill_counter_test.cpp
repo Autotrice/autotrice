@@ -550,7 +550,7 @@ TEST_F(RedirectMillCounterTest, MillSplitBetweenExileAndGraveyardUndoesInOrder)
     EXPECT_EQ(libraryOf(players[1]), before);
 }
 
-TEST_F(RedirectMillCounterTest, MillIsLeftToThePlayerWhenTwoRedirectsApply)
+TEST_F(RedirectMillCounterTest, MillGoesThroughWhenTwoEqualRedirectsApply)
 {
     startGame();
     put(players[2], "Test Voidstone", ZoneNames::TABLE);
@@ -559,9 +559,9 @@ TEST_F(RedirectMillCounterTest, MillIsLeftToThePlayerWhenTwoRedirectsApply)
     Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_NE(refusalOf(ges).indexOf("Test Voidstone"), -1);
-    EXPECT_EQ(count(players[1], ZoneNames::DECK), size);
+    // F2-2: both lines exile, so the order makes no difference and the mill goes ahead.
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), size - 2);
 }
 
 TEST_F(RedirectMillCounterTest, MillWithoutARedirectStillFillsTheGraveyard)

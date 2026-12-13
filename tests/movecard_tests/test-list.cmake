@@ -134,6 +134,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_dealt_once_test
   damage_done_offers_test
   damage_exile_test
+  damage_order_test
   damage_source_test
   damage_to_counters_test
   damaged_by_trigger_test
