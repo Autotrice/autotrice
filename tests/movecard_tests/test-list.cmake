@@ -351,6 +351,7 @@ set(MOVECARD_STANDARD_TESTS
   sacrificed_link_gate_test
   saddle_test
   saga_chapters_test
+  sba_lethal_damage_test
   sba_test
   scry_default_test
   search_each_test
