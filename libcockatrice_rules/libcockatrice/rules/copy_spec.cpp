@@ -79,12 +79,14 @@ struct Parser
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
-            "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
-            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "DefinedName", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes"};
-        static const QSet<QString> clone = {"Choices",         "CloneTarget",    "Duration",     "AddTypes",
-                                            "SetPower",        "SetToughness",   "AddKeywords",  "NonLegendary",
-                                            "SetColor",        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
-                                            "IntoPlayTapped", "ChoiceZone"};
+            "NumCopies",        "TokenTapped",     "TokenAttacking", "PumpKeywords",  "AddTypes",
+            "SetPower",         "SetToughness",    "PumpDuration",   "Populate",      "AddKeywords",
+            "NonLegendary",     "AtEOT",           "Controller",     "DefinedName",   "SetColor",
+            "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes", "RememberTokens"};
+        static const QSet<QString> clone = {"Choices",        "CloneTarget",      "Duration",        "AddTypes",
+                                            "SetPower",       "SetToughness",     "AddKeywords",     "NonLegendary",
+                                            "SetColor",       "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+                                            "IntoPlayTapped", "ChoiceZone",       "NewName"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -296,6 +298,15 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("RememberTokens")) {
+            boolFlag(key, value, spec.rememberTokens);
+        } else if (key == QLatin1String("NewName")) {
+            // A literal card name only; a chosen or computed one (`ChosenName`, `Count$...`) stays manual.
+            if (value.isEmpty() || value.contains(QLatin1Char('$')) || value == QLatin1String("ChosenName")) {
+                refuse(QStringLiteral("value:%1.NewName").arg(api));
+            } else {
+                spec.newName = value;
+            }
         } else if (key == QLatin1String("ChoiceZone")) {
             if (value == QLatin1String("Graveyard")) {
                 spec.choiceZone = value;
@@ -394,6 +405,31 @@ bool CopySpec::isCopyApi(const QString &api)
            api == QLatin1String("CopySpellAbility");
 }
 
+/// True when a later link of @p line's `SubAbility$` chain (other than the Cleanup that forgets) names the remembered
+/// cards. The tokens a copy handler makes are not filed under a token group the later links could find, so those
+/// links could not act on them.
+static bool chainReadsRemembered(const ScriptAbility &line, const QMap<QString, QString> &svars)
+{
+    QSet<QString> seen;
+    QString next = line.param(QStringLiteral("SubAbility")).trimmed();
+    while (!next.isEmpty() && !seen.contains(next)) {
+        seen.insert(next);
+        const ScriptAbility link = ScriptAbility::parse(svars.value(next));
+        if (!link.isValid()) {
+            return true; // a link the check can't read: assume it reads them
+        }
+        if (link.api != QLatin1String("Cleanup")) {
+            for (const auto &param : link.params) {
+                if (param.second.contains(QLatin1String("Remembered"))) {
+                    return true;
+                }
+            }
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return false;
+}
+
 bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &svars, CopySpec &out)
 {
     if (!line.isValid() || !isCopyApi(line.api) ||
@@ -422,6 +458,9 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     p.targets();
     p.controller();
+    if (out.rememberTokens && chainReadsRemembered(line, svars)) {
+        p.refuse(QStringLiteral("param:%1.RememberTokens").arg(p.api));
+    }
     if (!out.definedName.isEmpty() &&
         (!out.defined.isEmpty() || out.populate || (!out.validTgts.isEmpty() && !out.targetsController()))) {
         p.refuse(QStringLiteral("defined:%1.%2").arg(p.api, out.definedName));
@@ -482,11 +521,10 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
         out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
         return out;
     }
-    static const QSet<QString> plain = {"Choices",          "Optional",    "SpellDescription",
-                                        "StackDescription", "ChoiceTitle", "AddTypes",
-                                        "AddKeywords",      "SetPower",    "SetToughness", "NonLegendary",
-                                        "SetColor",         "SetCreatureTypes", "RemoveCardTypes",
-                                        "RemoveSubTypes",   "IntoPlayTapped", "ChoiceZone"};
+    static const QSet<QString> plain = {
+        "Choices",         "Optional",       "SpellDescription", "StackDescription", "ChoiceTitle", "AddTypes",
+        "AddKeywords",     "SetPower",       "SetToughness",     "NonLegendary",     "SetColor",    "SetCreatureTypes",
+        "RemoveCardTypes", "RemoveSubTypes", "IntoPlayTapped",   "ChoiceZone",       "NewName"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);

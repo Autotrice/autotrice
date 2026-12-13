@@ -58,5 +58,6 @@ TEST(CopyRemembered, ChainWithProducerStands)
 TEST(CopyRemembered, UnsupportedModifiersStayManual)
 {
     EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | SetColor$ ChosenColor").isSupported());
-    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | RememberTokens$ True").isSupported());
+    // RememberTokens$ with nothing after it that reads the tokens is read (copy_exceptions_test.cpp has the chains).
+    EXPECT_TRUE(parseLine("DB$ CopyPermanent | Defined$ Remembered | RememberTokens$ True").isSupported());
 }
