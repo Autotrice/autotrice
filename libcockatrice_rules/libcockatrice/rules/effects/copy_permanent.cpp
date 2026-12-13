@@ -86,10 +86,6 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
         }
-        // The handler never copies a targeted token, so a computed number of such copies is always made by hand.
-        if (spec.numCopiesIsExpr && targetsOnlyTokens(spec)) {
-            reasons.append(QStringLiteral("source:CopyPermanent.token"));
-        }
         // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
         // player-targeted forms stay manual.
         if (spec.attacking && (spec.populate || !spec.definedName.isEmpty() || spec.defined == QLatin1String("TriggeredCards") ||
@@ -102,7 +98,13 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
                                 spec.removeCardTypes || spec.removeSubTypes;
-        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions) ||
+        // A targeted token is copied the way populate copies one, without the link's exceptions; when every target
+        // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
+        // a face-down token or a token without a script: the handler refuses those at resolve.)
+        const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
+        if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot()))) ||
+            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness ||
+            (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }

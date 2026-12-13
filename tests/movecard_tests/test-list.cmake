@@ -115,6 +115,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_setcolor_test
   copy_spell_controller_test
   copy_spell_test
+  copy_token_test
   copy_triggeredcards_test
   copy_types_test
   cost_change_test
@@ -128,6 +129,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_targeting_test
   crew_test
   cumulative_upkeep_test
+  cycle_offer_test
   cycling_test
   damage_amount_test
   damage_amount_trigger_test

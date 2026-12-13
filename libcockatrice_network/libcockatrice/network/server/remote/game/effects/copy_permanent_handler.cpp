@@ -201,6 +201,39 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
     return {};
 }
 
+/// True when @p card is a token the server can name a copy of: a token made from a token script or a token copy.
+bool isTokenPermanent(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!card->getTokenScript().isEmpty()) {
+        return true;
+    }
+    const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+    return facts.tokenKnown && facts.isToken && !card->getCopyOf().isEmpty();
+}
+
+/// Why the targeted token @p card can't be copied by the same path populate uses, or an empty string. Copy exceptions
+/// of the link are not applied to a token copy (only the copy of a card gets them), so they are refused here.
+QString tokenCopyBlock(const rules::CardScriptLibrary &library, const Server_Card *card, const rules::CopySpec &spec)
+{
+    if (!card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+        return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
+    }
+    if (card->getFaceDown() || !card->getActiveFace().isEmpty()) {
+        return QStringLiteral("%1 is face down or in another face; copy it by hand").arg(nameOf(card));
+    }
+    if (!card->getCopyMods().isEmpty()) {
+        return QStringLiteral("%1 is a copy with exceptions; copy it by hand").arg(nameOf(card));
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face || (card->getTokenScript().isEmpty() && (card->getCopyOf().isEmpty() || !face->copyFaceFrom.isEmpty()))) {
+        return QStringLiteral("the server has no script for the token %1; copy it by hand").arg(nameOf(card));
+    }
+    if (!modsOf(spec).isEmpty()) {
+        return QStringLiteral("copy exceptions on a copy of the token %1 are done by hand").arg(nameOf(card));
+    }
+    return {};
+}
+
 /// COPY-LKI (CR 608.2h): the event card once it is no longer the permanent that set the trigger off. Its copiable
 /// values are the card's own script, provided the last-known facts show it then was that plain card: not a token, not a
 /// copy or face down (no name), and with the printed types and mana value (not another face).
@@ -889,8 +922,12 @@ public:
             if (!copied) {
                 return QStringLiteral("the permanent to copy is not on the battlefield; copy it by hand");
             }
+            // A targeted token is copied the way populate copies one; the card checks (copyBlock) stay as they are.
+            const bool tokenCopy = targeted && !lastKnown && isTokenPermanent(*ctx.library, copied);
             if (!lastKnown) {
-                if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+                if (const QString reason =
+                        tokenCopy ? tokenCopyBlock(*ctx.library, copied, spec) : copyBlock(*ctx.library, copied);
+                    !reason.isEmpty()) {
                     return reason;
                 }
             }
@@ -960,9 +997,21 @@ public:
                 if (ctx.tokensPlanned) {
                     *ctx.tokensPlanned = already + numCopies;
                 }
-                auto effect = std::make_shared<CopyTokensEffect>(
-                    controller, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
-                    spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods);
+                std::shared_ptr<CopyTokensEffect> effect;
+                if (tokenCopy && !copied->getTokenScript().isEmpty()) {
+                    const rules::TokenAppearance look = rules::tokenAppearance(*face);
+                    effect = std::make_shared<CopyTokensEffect>(
+                        controller, copied->getName(), QString(), copied->getColor(), look.pt, numCopies, spec.tapped,
+                        look.row, copied->getTokenScript(), QString(), look.annotation);
+                } else if (tokenCopy) {
+                    effect = std::make_shared<CopyTokensEffect>(
+                        controller, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
+                        spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), copied->getCopyOf());
+                } else {
+                    effect = std::make_shared<CopyTokensEffect>(
+                        controller, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
+                        spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods);
+                }
                 if (attackPlayer >= 0) {
                     effect->armAttack(ctx.game, attackPlayer, attackCard);
                 }
