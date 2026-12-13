@@ -32,20 +32,26 @@ void checkCount(const ScriptAbility &ability, const QString &key, QStringList &r
     }
 }
 
+/// The resolver asks an Optional$ link's "may" of the caster alone, so "each opponent may scry 1" (Defined$ not You)
+/// stays manual, whatever the amount. Reports `param:<Api>.Optional` once.
+void checkOptionalForCaster(const ScriptAbility &ability, QStringList &reasons)
+{
+    if (ability.has(QStringLiteral("Optional")) &&
+        ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+        const QString reason = QStringLiteral("param:%1.Optional").arg(ability.api);
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    }
+}
+
 QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ScryNum", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    checkOptionalForCaster(ability, reasons);
     if (!ability.has(QStringLiteral("ScryNum"))) {
-        // Without ScryNum$ it is scry 1, as in Forge. The resolver asks an Optional$ link's "may" of the caster, so
-        // "each opponent may scry 1" stays manual.
-        if (ability.has(QStringLiteral("Optional")) &&
-            ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
-            const QString reason = QStringLiteral("param:Scry.Optional");
-            if (!reasons.contains(reason)) {
-                reasons.append(reason);
-            }
-        }
+        // Without ScryNum$ it is scry 1, as in Forge.
         return reasons;
     }
     // ScryNum may be an amount the server works out when the Scry resolves (`X`, `Count$...`); it is checked against
@@ -65,6 +71,7 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen, const 
 {
     static const QSet<QString> allowed = {"Amount", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    checkOptionalForCaster(ability, reasons);
     // Like Scry, Amount may be computed when the Surveil resolves; it is checked against the cap then.
     bool isInteger = false;
     ability.param(QStringLiteral("Amount")).trimmed().toInt(&isInteger);
