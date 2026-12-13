@@ -494,8 +494,9 @@ TEST_F(CostChangeTest, AbilityOwnReduceCostCountsTheBoardAndIsShown)
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
-    EXPECT_EQ(planned.response.base_cost(), "3 U Discard<1/CARDNAME>");
-    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+    // The discard is the card itself (paid as it is discarded), so the cost shown is the mana alone.
+    EXPECT_EQ(planned.response.base_cost(), "3 U");
+    EXPECT_EQ(planned.response.cost(), "2 U");
     EXPECT_EQ(planned.response.adjustments_size(), 1);
 }
 
@@ -538,7 +539,7 @@ TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
     GameEventStorage preview;
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
-    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.cost(), "2 U");
 }
 
 /// DanFLewis/webatrice#278: Gideon's Memorial's "{1}{W}, Discard this card: 4 damage to target attacking or blocking
@@ -552,6 +553,7 @@ TEST_F(CostChangeTest, RealGideonsMemorialActivatesFromTheHandAndDiscardsItself)
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     server.library.addScript("g/gideons_memorial.txt", QString::fromUtf8(f.readAll()));
+    server.library.addScript("plains", "Name:Plains\nTypes:Basic Land Plains\nA:AB$ Mana | Cost$ T | Produced$ W\n");
     startGame();
     Server_Player *p = players[0];
     Server_Card *memorial = put(p, "Gideon's Memorial", ZoneNames::HAND);
