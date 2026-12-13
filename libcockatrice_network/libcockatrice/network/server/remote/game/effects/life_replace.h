@@ -96,7 +96,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     if (lines.isEmpty()) {
         return amount;
     }
-    constexpr qint64 kCap = 1000000000;
+    static constexpr qint64 kCap = 1000000000;
     const auto applies = [](const int &, const Line &) { return Applicability::Yes; };
     const auto apply = [](const int &life, const Line &line) {
         return int(std::min<qint64>(qint64(life) * line.multiplier + line.add, kCap));
