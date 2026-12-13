@@ -1940,6 +1940,19 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
             }
         }
+        // TAP-GOAD-DEFINED-CONTROLLER: the family checks without the trigger, so it refuses "targets controlled by the
+        // triggered defending player / triggered target". The server reads that one player from the offered trigger
+        // (namedTargetController) when it reads the targets, so the form stands when this trigger's event fills it.
+        // Only the two single-player forms; an activated ability or spell has an empty scope and keeps the reason.
+        if ((ability.api == QLatin1String("Tap") || ability.api == QLatin1String("Goad")) &&
+            ability.has(QStringLiteral("ValidTgts"))) {
+            const QString who = ability.param(QStringLiteral("TargetsWithDefinedController")).trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            if ((kind == PlayerSpec::Kind::TriggeredDefendingPlayer || kind == PlayerSpec::Kind::TriggeredTarget) &&
+                definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("param:%1.TargetsWithDefinedController").arg(ability.api));
+            }
+        }
         // DIG-TRIGGERED-TARGET: "exile the top cards of that player's library". Only when every card looked at goes to
         // that player's exile or graveyard: nobody has to choose, and nothing crosses to another player.
         if (ability.api == QLatin1String("Dig") && triggerScope.hasTriggeredTarget &&

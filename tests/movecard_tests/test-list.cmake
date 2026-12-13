@@ -7,6 +7,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_word_gate_test
   activation_zone_test
   active_face_test
+  add_phase_condition_phases_test
   add_phase_test
   affected_x_test
   alt_cost_test
@@ -281,6 +282,7 @@ set(MOVECARD_STANDARD_TESTS
   populate_test
   power_up_test
   put_counter_remember_test
+  prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test
@@ -310,6 +312,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_source_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
@@ -319,6 +322,7 @@ set(MOVECARD_STANDARD_TESTS
   saddle_test
   saga_chapters_test
   sba_test
+  scry_default_test
   search_each_test
   seek_make_card_test
   seek_to_zone_test
@@ -327,6 +331,7 @@ set(MOVECARD_STANDARD_TESTS
   set_state_test
   shockland_fetch_test
   sick_state_test
+  skip_phase_test
   spell_cast_triggers_test
   spellcast_origins_test
   stack_order_test
@@ -338,6 +343,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   tap_anynumber_explore_test
+  tap_defined_controller_test
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test

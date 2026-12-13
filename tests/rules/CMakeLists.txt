@@ -71,6 +71,7 @@ cockatrice_add_test(NAME manifest_defined_player_test SOURCES manifest_defined_p
 cockatrice_add_test(NAME draw_triggered_player_test SOURCES draw_triggered_player_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME triggered_source_counter_spec_test SOURCES triggered_source_counter_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME untap_controlledby_triggeredplayer_test SOURCES untap_controlledby_triggeredplayer_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME tap_goad_defined_controller_test SOURCES tap_goad_defined_controller_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; indexes the whole cardsfolder (minutes).
 cockatrice_add_test(NAME opponent_tapland_corpus_test SOURCES opponent_tapland_corpus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
@@ -139,3 +140,4 @@ cockatrice_add_test(NAME color_static_test SOURCES color_static_test.cpp LIBS li
 cockatrice_add_test(NAME restricted_mana_test SOURCES restricted_mana_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME mana_activation_gates_test SOURCES mana_activation_gates_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_keyword_grant_test SOURCES zone_keyword_grant_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME skip_phase_spec_test SOURCES skip_phase_spec_test.cpp LIBS libcockatrice_rules)
