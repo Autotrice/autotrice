@@ -219,6 +219,62 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     return reasons;
 }
 
+/// W22-13: DigMultiple looks at the top DigNum cards and lets the player take up to one card for EACH kind in the
+/// comma-separated `ChangeValid$` ("a creature card and/or a land card"); the rest go to `DestinationZone2$`. It runs
+/// through the Dig flow, so every other parameter is checked as a Dig's. `Optional$ True` ("may take none") needs the
+/// resolver not to ask a yes/no first (server_card_effects.cpp, which another change owns), so it stays manual
+/// (`dig:optional-confirm`) until that file lists DigMultiple beside Dig.
+QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    ScriptAbility asDig = ability;
+    asDig.api = QStringLiteral("Dig");
+    asDig.params.clear();
+    for (const auto &pair : ability.params) {
+        if (pair.first != QLatin1String("ChangeValid") && pair.first != QLatin1String("SourceZone")) {
+            asDig.params.append(pair);
+        }
+    }
+    QStringList reasons = checkDig(asDig, playerChosen, svars);
+    for (QString &reason : reasons) {
+        for (const QString &prefix : {QStringLiteral("param:"), QStringLiteral("expr:"), QStringLiteral("cap:")}) {
+            if (reason.startsWith(prefix + QStringLiteral("Dig."))) {
+                reason.replace(prefix + QStringLiteral("Dig."), prefix + QStringLiteral("DigMultiple."));
+            }
+        }
+    }
+    auto refuse = [&](const QString &reason) {
+        if (!reasons.contains(reason)) {
+            reasons.append(reason);
+        }
+    };
+    if (ability.has(QStringLiteral("SourceZone")) &&
+        ability.param(QStringLiteral("SourceZone")).trimmed() != QLatin1String("Library")) {
+        refuse(QStringLiteral("param:DigMultiple.SourceZone"));
+    }
+    for (const QString &key : {QStringLiteral("ChangeNum"), QStringLiteral("LibraryPosition2")}) {
+        if (ability.has(key)) {
+            refuse(QStringLiteral("param:DigMultiple.") + key);
+        }
+    }
+    if (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Library")) {
+        refuse(QStringLiteral("dig:destination"));
+    }
+    if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+        refuse(QStringLiteral("dig:optional-confirm"));
+    }
+    const bool xKnown = svars && svars->contains(QStringLiteral("X")) &&
+                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+    for (const QString &kind : ability.param(QStringLiteral("ChangeValid")).split(QLatin1Char(','))) {
+        if (kind.trimmed().isEmpty()) {
+            continue;
+        }
+        for (const QString &part : ValidSelector::parse(kind.trimmed(), xKnown).unsupported) {
+            refuse(QStringLiteral("valid:") + part);
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerLibraryLookChecks(EffectRegistry &registry)
@@ -242,6 +298,13 @@ void registerLibraryLookChecks(EffectRegistry &registry)
     dig.checkWithSvars = checkDig;
     dig.changesHand = true; // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
+    EffectCheck digMultiple;
+    digMultiple.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkDigMultiple(ability, playerChosen, nullptr);
+    };
+    digMultiple.checkWithSvars = checkDigMultiple;
+    digMultiple.changesHand = true;
+    registry.add(QStringLiteral("DigMultiple"), digMultiple);
 }
 
 } // namespace rules

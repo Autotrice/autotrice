@@ -349,9 +349,12 @@ public:
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
 
-        const int amount = link.has(QStringLiteral("Amount")) ? link.param(QStringLiteral("Amount")).trimmed().toInt() : 1;
+        int amount = 1;
+        if (link.has(QStringLiteral("Amount")) && !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount)) {
+            return QStringLiteral("DigUntil needs a number of cards the server can read; resolve it by hand");
+        }
         if (amount < 1) {
-            return manual;
+            return {}; // a computed amount of nothing digs nothing, and the chain goes on
         }
         QList<Server_Card *> foundCards;
         QList<Server_Card *> revealed;

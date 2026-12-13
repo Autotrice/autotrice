@@ -9,6 +9,7 @@
 // `RememberRevealed$` feed `Defined$ Remembered`. `Amount$ N` (a literal) digs until N cards match. Trigger-named
 // players, `NoMoveRevealed$`, imprinting and the other destinations stay manual and report `param:` / `dig:` reasons.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -21,7 +22,7 @@ namespace rules
 namespace
 {
 
-QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
+QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Valid",
                                           "ValidDescription",
@@ -37,7 +38,9 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
                                           "ValidTgts",
                                           "Shuffle",
                                           "GainControl"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
+    reasons.removeAll(QStringLiteral("expr:DigUntil.Amount"));
     // DIG-VALIDTGTS: `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
     // can't also name cards or sit beside a Defined$. DIG-SHUFFLE: `Shuffle$ True` shuffles that library afterwards.
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -61,10 +64,21 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
     }
     if (ability.has(QStringLiteral("Amount"))) {
         // DIG-AMOUNT: a literal count of matching cards to find (the dig stops at the Nth match).
+        // W22-13: an amount the server works out when the DigUntil resolves (`X`, `MassX`, `Count$...`) is read
+        // like Scry's; zero or less then digs nothing. A literal below 1 stays manual.
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
-        if (!ok || amount < 1) {
-            reasons.append(QStringLiteral("dig:amount"));
+        if (ok) {
+            if (amount < 1) {
+                reasons.append(QStringLiteral("dig:amount"));
+            }
+        } else {
+            const CountExpr num = svars ? CountExpr::parseAmount(ability.param(QStringLiteral("Amount")), *svars)
+                                        : CountExpr();
+            if (!num.isSupported() || num.usesTarget() || num.usesTriggerLifeAmount() ||
+                num.usesTriggerDamageAmount() || num.usesTriggerAmount() || num.usesTriggeredCard()) {
+                reasons.append(QStringLiteral("dig:amount"));
+            }
         }
     }
     if (ability.has(QStringLiteral("Valid"))) {
@@ -108,7 +122,10 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
 void registerDigUntilChecks(EffectRegistry &registry)
 {
     EffectCheck dig;
-    dig.check = checkDigUntil;
+    dig.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkDigUntil(ability, playerChosen, nullptr);
+    };
+    dig.checkWithSvars = checkDigUntil;
     dig.changesHand = true;
     dig.changesBoard = true;
     registry.add(QStringLiteral("DigUntil"), dig);
