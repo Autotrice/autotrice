@@ -6607,7 +6607,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     Server_Card *spellBack = nullptr;   // the spell once it is back on the stack
     QMap<QPair<int, int>, int> leftIds; // (controller, id) of a permanent that left -> the id it has again
     if (record.noSpell) {
-        // a state-based action: no spell to put back
+        // A state-based action has no spell. F1-6: one that only ran in part never left the stack, but may have lost
+        // the arrows at what its first part moved.
+        spellBack = record.spellCardId >= 0 ? casterStack->getCard(record.spellCardId) : nullptr;
     } else if (record.spellPlaced) {
         // The handler that placed the spell brings it back to the stack when its own step is undone.
     } else if (record.spellWasToken) {
@@ -6890,6 +6892,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             if (!targetItem) {
                 continue; // the target is gone
+            }
+            const QList<Server_Arrow *> drawn = arrowsFrom(caster, spellBack);
+            if (std::any_of(drawn.cbegin(), drawn.cend(),
+                            [targetItem](const Server_Arrow *arrow) { return arrow->getTargetItem() == targetItem; })) {
+                continue; // F1-6: a spell that stayed on the stack still has this one
             }
             int arrowId = arrowSnap.id;
             if (arrowId < 0 || caster->getArrows().contains(arrowId)) {

@@ -1861,16 +1861,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     if (conceded) {
         return Response::RespContextError;
     }
-    if (resolvepause::isPaused(game)) {
-        // F1-6 stage 2: undo what ran and close the question instead. Until then refuse: the last record is an
-        // earlier spell's.
-        Event_GameLogNotice event;
-        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
-        event.set_reason("a spell is waiting for an answer; answer or cancel it first");
-        ges.enqueueGameEvent(event, playerId);
-        return Response::RespContextError;
-    }
-    if (!game->hasResolveHistory()) {
+    // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
+    const bool paused = resolvepause::isPaused(game);
+    if (!paused && !game->hasResolveHistory()) {
         Event_GameLogNotice event;
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
         event.set_reason("there is no resolved spell to undo");
@@ -1878,7 +1871,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         return Response::RespContextError;
     }
 
-    const ResolveRecord &record = game->lastResolveRecord();
+    const ResolveRecord &record = paused ? game->getPendingResolve()->paused->record : game->lastResolveRecord();
     if (record.casterPlayerId != playerId && !isJudge()) {
         Event_GameLogNotice event;
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
@@ -1890,8 +1883,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
 
     const QString spellName = record.spellName;
     const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-    const QString reason = combatDamage ? CombatResolver::undo(game, record, ges)
-                                        : CardEffectResolver::undo(game, record, ges);
+    const QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
+                           : combatDamage ? CombatResolver::undo(game, record, ges)
+                                          : CardEffectResolver::undo(game, record, ges);
     Event_GameLogNotice event;
     event.set_card_name(spellName.toStdString());
     if (!reason.isEmpty()) {
@@ -1902,7 +1896,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         return Response::RespContextError;
     }
 
-    game->popResolveRecord();
+    if (!paused) {
+        game->popResolveRecord();
+    }
     event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE : Event_GameLogNotice::RESOLVE_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;

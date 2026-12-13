@@ -144,7 +144,12 @@ Response::ResponseCode Server_AbstractParticipant::cmdLeaveGame(const Command_Le
                                                                 ResponseContainer & /*rc*/,
                                                                 GameEventStorage & /*ges*/)
 {
-    game->removeParticipant(this, Event_Leave::USER_LEFT);
+    Server_Game *const g = game;
+    resolvepause::playerLeaving(g, this); // F1-6
+    g->removeParticipant(this, Event_Leave::USER_LEFT);
+    GameEventStorage closing;
+    resolvepause::closeIfGameEnded(g, closing);
+    closing.sendToGame(g);
     return Response::RespOk;
 }
 
@@ -156,9 +161,16 @@ Response::ResponseCode Server_AbstractParticipant::cmdKickFromGame(const Command
         return Response::RespFunctionNotAllowed;
     }
 
-    if (!game->kickParticipant(cmd.player_id())) {
+    Server_Game *const g = game; // kicking yourself is possible
+    if (Server_AbstractParticipant *kicked = g->getParticipants().value(cmd.player_id(), nullptr)) {
+        resolvepause::playerLeaving(g, kicked); // F1-6
+    }
+    if (!g->kickParticipant(cmd.player_id())) {
         return Response::RespNameNotFound;
     }
+    GameEventStorage closing;
+    resolvepause::closeIfGameEnded(g, closing);
+    closing.sendToGame(g);
 
     return Response::RespOk;
 }
@@ -766,6 +778,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    resolvepause::closeIfGameEnded(g, ges); // F1-6: the last opponent conceded
     if (response == Response::RespOk && type == GameCommand::MOVE_CARD) {
         serverrules::finishManualPlay(g, getPlayerId(), playCheck, ges); // lands played, before triggers clear the entered list
     }
@@ -781,7 +794,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         // waits until the resolve has finished.
         g->takeResolveEntered();
         g->applyEnterReplacements(ges);
-        offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers); // F1-6 stage 2: hold chapter offers as well
+        offerSagaEntry(g, g->enteredCards(), ges, nullptr, &g->getPendingResolve()->paused->heldSagas);
         resolvepause::holdTriggers(g);
     } else if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
@@ -808,7 +821,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         }
         g->clearTriggerEvents(); // undos and other commands that move cards never offer
     }
-    if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+    if (justPaused) {
+        sagaLore.holdChapters(g->getPendingResolve()->paused->heldSagas);
+    } else if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         sagaLore.offerChapters(ges, &sagaOffers);
     }
     g->openDeferredEnterPrompt(ges); // any answer path may have closed the prompt that kept one waiting

@@ -130,6 +130,7 @@ planPick(Server_Game *game, const PendingResolve &pending, const QList<Server_Ca
                                                     QStringLiteral("Graveyard"));
             const bool madness = verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
             if (verdict.blocker || (verdict.redirector && !madness)) {
+                pending.paused->redirected = true;
                 return QStringLiteral("a replacement effect changes where discarded cards go");
             }
         }
@@ -468,21 +469,30 @@ void finishPausedResolve(Server_Game *game,
         return;
     }
     paused.finished = true;
+    if (paused.undone || !game->getGameStarted()) {
+        // Nothing of it is left to undo or to trigger: taken back, or the game is over and its zones are empty.
+        paused.heldTriggers.clear();
+        paused.damageEvents.clear();
+        paused.heldSagas = {};
+        return;
+    }
     const bool answered = reason == Event_PromptClosed::ANSWERED;
     if (answered) {
         spellLeavesStack(game, pending, ges);
     } else {
         paused.record.noSpell = true; // undo takes back the first part and leaves the spell where it is
     }
-    // F1-6 stage 2: a player who left or conceded (cancelPromptFor) also ends here; check what their leaving removed.
     game->pushResolveRecord(paused.record);
 
     // The resolve is over, finished or not: what its first part triggered goes on the stack now (CR 603.3b).
+    // A player who left or conceded gets no offers (CR 800.4a); both offer functions pass them over.
     QList<QPair<int, int>> offers;
     offerTriggers(game, paused.heldTriggers, ges, &offers);
     offers.append(effectsupport::offerDamage(game, paused.damageEvents, ges));
+    offerHeldSagas(game, paused.heldSagas, ges, &offers);
     paused.heldTriggers.clear();
     paused.damageEvents.clear();
+    paused.heldSagas = {};
     if (!offers.isEmpty()) {
         game->addOffersToLastResolve(offers);
     }
@@ -492,13 +502,16 @@ void finishPausedResolve(Server_Game *game,
     if (answered) {
         notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
     } else {
-        gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {},
-                          paused.discard ? QStringLiteral("Discard") : QStringLiteral("Sacrifice"), why,
-                          QStringLiteral("resolve"));
+        gaplog::recordGap(
+            game, paused.redirected ? QStringLiteral("pick:discard-redirected") : QStringLiteral("pick:unanswered"),
+            pending.cardName, {}, paused.discard ? QStringLiteral("Discard") : QStringLiteral("Sacrifice"), why,
+            QStringLiteral("resolve"));
         notice.set_card_id(pending.cardId);
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell stays on the stack")
-                              .arg(paused.discard ? QStringLiteral("discard") : QStringLiteral("sacrifice"), why)
+        notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
+                              .arg(paused.discard ? QStringLiteral("discard") : QStringLiteral("sacrifice"), why,
+                                   findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
+                                                                          : QStringLiteral("left with its caster"))
                               .toStdString());
     }
     ges.enqueueGameEvent(notice, pending.casterId);
@@ -509,6 +522,42 @@ void finishPausedResolve(Server_Game *game,
         // cancel it is done twice, which changes nothing). A player leaving does it for itself.
         game->recomputeStatics(ges);
         game->applyAdvisorySbas(ges);
+    }
+}
+
+QString undoPausedResolve(Server_Game *game, GameEventStorage &ges)
+{
+    const std::shared_ptr<PausedResolve> paused = game->getPendingResolve()->paused;
+    ResolveRecord record = paused->record;
+    record.noSpell = true; // the spell still waits on the stack
+    const QString reason = CardEffectResolver::undo(game, record, ges);
+    if (!reason.isEmpty()) {
+        return reason; // checked before anything moved
+    }
+    game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch); // as popResolveRecord does
+    paused->undone = true;
+    game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges); // reaches finishPausedResolve
+    return {};
+}
+
+void playerLeaving(Server_Game *game, Server_AbstractParticipant *participant)
+{
+    auto *player = qobject_cast<Server_AbstractPlayer *>(participant);
+    if (!player || !isPaused(game)) {
+        return;
+    }
+    GameEventStorage ges;
+    const bool conceded = player->getConceded();
+    player->setConceded(true); // already counted out, so nothing is offered to them
+    game->cancelPromptFor(player->getPlayerId(), ges);
+    player->setConceded(conceded);
+    ges.sendToGame(game);
+}
+
+void closeIfGameEnded(Server_Game *game, GameEventStorage &ges)
+{
+    if (isPaused(game) && !game->getGameStarted()) {
+        game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges);
     }
 }
 

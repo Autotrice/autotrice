@@ -3,16 +3,22 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
+#include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -115,6 +121,24 @@ const char *kScripts[][2] = {
      "LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
+    {"husk", "Name:Test Husk\nManaCost:1\nTypes:Creature Husk\nPT:0/0\n"},
+    {"herald",
+     "Name:Test Herald\nManaCost:1 W\nTypes:Enchantment\nT:Mode$ ChangesZone | Origin$ Any | Destination$ "
+     "Battlefield | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ "
+     "Whenever a creature enters, gain 1 life.\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"raise",
+     "Name:Test Raise\nManaCost:1 W\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Enchantment.YouCtrl | Origin$ "
+     "Graveyard | Destination$ Battlefield | SubAbility$ DBPick\nSVar:DBPick:DB$ Sacrifice | Defined$ You | "
+     "SacValid$ Permanent | Amount$ 1\n"},
+    {"chronicle",
+     "Name:Test Chronicle\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 1 | TokenScript$ w_saga_test | "
+     "TokenOwner$ You | SubAbility$ DBPick\nSVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Permanent | "
+     "Amount$ 1\n"},
+    {"saga", "Name:Test Saga\nManaCost:2 W\nTypes:Enchantment Saga\nK:Chapter:3:DBOne,DBTwo,DBThree\n"
+             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\nSVar:DBTwo:DB$ GainLife | LifeAmount$ 2\n"
+             "SVar:DBThree:DB$ GainLife | LifeAmount$ 3\n"},
+    {"ahead", "Name:Test Ahead\nManaCost:W\nTypes:Enchantment Saga\nK:Read ahead\nK:Chapter:2:DBOne,DBTwo\n"
+              "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\nSVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
     {"leaf", "Name:Test Leaf\nManaCost:1\nTypes:Artifact\n"},
 };
 
@@ -122,7 +146,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
-                             "Test Rock", "Test Leaf", "Test Bear"}) {
+                             "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald", "Test Raise",
+                             "Test Chronicle", "Test Saga", "Test Ahead"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -139,18 +164,22 @@ int snakesOn(Server_Player *player)
     return n;
 }
 
-int partialNotices(const GameEventStorage &ges)
+int notices(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
 {
     int n = 0;
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
-                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
-            ++n;
-        }
+        n += event.HasExtension(Event_GameLogNotice::ext) &&
+                     event.GetExtension(Event_GameLogNotice::ext).notice_type() == type
+                 ? 1
+                 : 0;
     }
     return n;
+}
+
+int partialNotices(const GameEventStorage &ges)
+{
+    return notices(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
 }
 
 /// The prompt requests @p ui was sent.
@@ -185,6 +214,10 @@ protected:
         server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n");
         server.library.addTokenScript(
             "g_1_1_snake_test", "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
+        server.library.addTokenScript("w_saga_test",
+                                      "Name:Saga Token\nManaCost:no cost\nTypes:Enchantment Saga\nColors:white\n"
+                                      "K:Chapter:2:DBOne,DBTwo\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
+                                      "SVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -367,6 +400,91 @@ protected:
         return spell;
     }
 
+    static int loreId()
+    {
+        return Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("lore")));
+    }
+
+    bool hasGap(const char *code) const
+    {
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+            if (gap.code == QLatin1String(code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// How many triggers wait on @p player's stack.
+    static int offers(Server_Player *player)
+    {
+        int n = 0;
+        for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger() ? 1 : 0;
+        }
+        return n;
+    }
+
+    /// The reason of the last CARD_PARTIALLY_RESOLVED notice @p ui received.
+    static QString partialReason(const QuietUserInterface *ui)
+    {
+        QString reason;
+        for (const GameEvent &event : ui->sent) {
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                reason = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return reason;
+    }
+
+    static Response::ResponseCode leave(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_LeaveGame::ext);
+        GameEventStorage ges;
+        return run(player, command, ges);
+    }
+
+    static Response::ResponseCode concede(Server_Player *player, GameEventStorage &ges)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_Concede::ext);
+        return run(player, command, ges);
+    }
+
+    /// Player 0 (with a Witness and a Bear) resolves Test Levy up to its sacrifice; player 2 has a Herald. The Snake
+    /// that entered triggers both watchers, and neither is offered yet.
+    void pauseLevyWithWatchers()
+    {
+        put(players[0], "Test Witness", ZoneNames::TABLE);
+        put(players[2], "Test Herald", ZoneNames::TABLE);
+        put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Levy", ZoneNames::STACK);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(snakesOn(players[0]), 1);
+        ASSERT_EQ(offers(players[0]), 0);
+        ASSERT_EQ(offers(players[2]), 0);
+    }
+
+    /// Player 0 (with a Bear) returns @p sagaName from the graveyard with Test Raise, which stops at the sacrifice.
+    Server_Card *pauseRaise(const QString &sagaName)
+    {
+        put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *saga = put(players[0], sagaName, ZoneNames::GRAVE);
+        Server_Card *spell = put(players[0], "Test Raise", ZoneNames::STACK);
+        EXPECT_EQ(arrow(players[0], spell, saga), Response::RespOk);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_NE(game->getPendingResolve(), nullptr);
+        Server_Card *back = named(players[0], ZoneNames::TABLE, sagaName);
+        EXPECT_NE(back, nullptr);
+        return back;
+    }
+
     static Server_Card *offerOn(Server_Player *player)
     {
         for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -391,11 +509,10 @@ TEST_F(ResolvePauseTest, BounceThenOwnerDiscardsTheBouncedCard)
     EXPECT_EQ(pending->spec.options.size(), 2);
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"}) << "the spell waits on the stack";
 
-    // Nothing else may resolve, and undo must not take back an earlier spell, while the question is open.
+    // Nothing else may resolve while the question is open.
     GameEventStorage other;
     Server_Card *levy = put(players[0], "Test Levy", ZoneNames::STACK);
     EXPECT_EQ(resolve(players[0], levy, other), Response::RespContextError);
-    EXPECT_NE(undoResolve(players[0]), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(snakesOn(players[0]), 0);
 
@@ -587,8 +704,8 @@ TEST_F(ResolvePauseTest, HandMoveWhileWaitingOffersItsTriggerAtOnce)
     EXPECT_EQ(names(players[0], ZoneNames::STACK).size(), 2) << "the spell left and the token's trigger joined";
 }
 
-/// The caster may not start another resolve in the middle of this one, and undo must not reach back past it.
-TEST_F(ResolvePauseTest, NothingResolvesOrIsUndoneWhilePaused)
+/// The caster may not start another resolve in the middle of this one, and undo takes back this one, not an earlier.
+TEST_F(ResolvePauseTest, NothingElseResolvesOrIsUndoneWhilePaused)
 {
     startGame();
     Server_Card *first = put(players[0], "Test Levy", ZoneNames::STACK); // an earlier resolve undo could reach
@@ -602,12 +719,15 @@ TEST_F(ResolvePauseTest, NothingResolvesOrIsUndoneWhilePaused)
     ASSERT_NE(pending, nullptr);
     const int promptId = pending->promptId;
     EXPECT_EQ(resolve(players[0], other, ges), Response::RespContextError);
-    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->promptId, promptId);
     EXPECT_EQ(snakesOn(players[0]), 0);
     EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Levy"}) << "the earlier spell is untouched";
     EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Leaf"});
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Levy"}) << "the earlier spell is untouched";
+    EXPECT_TRUE(game->hasResolveHistory()) << "and can still be undone after";
 }
 
 /// The late sacrifice is redirected as an immediate one is.
@@ -642,6 +762,360 @@ TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
     EXPECT_TRUE(names(players[1], ZoneNames::GRAVE).isEmpty());
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
     EXPECT_EQ(partialNotices(late), 1);
+    EXPECT_TRUE(hasGap("pick:discard-redirected"));
+}
+
+/// Undo while the question is open takes the first part back and closes it; the spell can then be resolved again.
+TEST_F(ResolvePauseTest, UndoWhileWaitingRevertsFirstPart)
+{
+    startGame();
+    GameEventStorage ges;
+    Server_Card *spell = recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int spellId = spell->getId();
+    EXPECT_EQ(undoResolve(players[1]), Response::RespFunctionNotAllowed) << "only the caster or a judge";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Leaf"});
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Rock"});
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
+    EXPECT_FALSE(game->hasResolveHistory()) << "nothing is left to undo";
+    EXPECT_FALSE(hasGap("pick:unanswered")) << "taken back, not left to finish by hand";
+
+    // It still has its target, so it can be resolved again.
+    Server_Card *again = players[0]->getZones().value(ZoneNames::STACK)->getCard(spellId);
+    ASSERT_NE(again, nullptr);
+    ASSERT_EQ(resolve(players[0], again, ges), Response::RespOk);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+}
+
+TEST_F(ResolvePauseTest, UndoWhileWaitingTakesBackTheDraw)
+{
+    startGame();
+    put(players[1], "Test Rock", ZoneNames::HAND);
+    Server_Card *leaf = put(players[1], "Test Leaf", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Study", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, leaf), Response::RespOk);
+    const int library = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(names(players[0], ZoneNames::HAND).size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(names(players[0], ZoneNames::HAND).isEmpty());
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Leaf"});
+}
+
+TEST_F(ResolvePauseTest, UndoWhileWaitingDropsHeldTriggers)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_EQ(offers(players[2]), 0);
+    // Nor do they turn up with the next command.
+    ASSERT_EQ(moveByHand(players[0], ZoneNames::TABLE, ZoneNames::EXILE,
+                         named(players[0], ZoneNames::TABLE, "Test Bear")->getId()),
+              Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_EQ(offers(players[2]), 0);
+}
+
+/// The first part can't be taken back once its card was moved on by hand: nothing changes, the question stays.
+TEST_F(ResolvePauseTest, UndoWhileWaitingAfterHandMoveRefusesAndKeepsThePrompt)
+{
+    startGame();
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int promptId = game->getPendingResolve()->promptId;
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::HAND, ZoneNames::EXILE,
+                         named(players[1], ZoneNames::HAND, "Test Leaf")->getId()),
+              Response::RespOk);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->promptId, promptId);
+    EXPECT_TRUE(hasGap("refused:undo"));
+    EXPECT_EQ(names(players[1], ZoneNames::EXILE), QStringList{"Test Leaf"});
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Bear", "Test Rock"}));
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
+    ASSERT_EQ(answer(players[1], named(players[1], ZoneNames::HAND, "Test Rock")->getId(), ges), Response::RespOk)
+        << "the question can still be answered";
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Recoil"});
+}
+
+TEST_F(ResolvePauseTest, ResponderLeaves)
+{
+    startGame();
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(leave(players[1]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"}) << "left to the caster";
+    EXPECT_TRUE(game->hasResolveHistory());
+    EXPECT_TRUE(partialReason(uis[0]).contains("stays on the stack")) << partialReason(uis[0]).toStdString();
+}
+
+TEST_F(ResolvePauseTest, ResponderConcedes)
+{
+    startGame();
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(concede(players[1], done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(partialNotices(done), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
+}
+
+/// The host kicks the player who was asked.
+TEST_F(ResolvePauseTest, ResponderIsKicked)
+{
+    startGame();
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameCommand command;
+    command.MutableExtension(Command_KickFromGame::ext)->set_player_id(players[1]->getPlayerId());
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->hasResolveHistory()) << "the first part ended as an undoable unit";
+    EXPECT_FALSE(partialReason(uis[0]).isEmpty());
+}
+
+/// CR 800.4a: the triggers of the player who left are gone, those of the others go on the stack.
+TEST_F(ResolvePauseTest, CasterLeavesFlushesTheOthersTriggers)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    uis[0]->sent.clear();
+    ASSERT_EQ(leave(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(offers(players[2]), 1);
+    EXPECT_TRUE(partialReason(uis[2]).contains("left with its caster")) << partialReason(uis[2]).toStdString();
+    int offered = 0;
+    for (const GameEvent &event : uis[2]->sent) {
+        offered +=
+            event.HasExtension(Event_GameLogNotice::ext) &&
+                    event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::TRIGGER_OFFERED
+                ? 1
+                : 0;
+    }
+    EXPECT_EQ(offered, 1) << "the caster's own trigger was not offered";
+}
+
+TEST_F(ResolvePauseTest, CasterConcedesFlushesTheOthersTriggers)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    GameEventStorage done;
+    ASSERT_EQ(concede(players[0], done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(offers(players[2]), 1);
+    EXPECT_EQ(notices(done, Event_GameLogNotice::TRIGGER_OFFERED), 1) << "the caster's own trigger was not offered";
+    EXPECT_EQ(partialNotices(done), 1);
+}
+
+/// Somebody else leaving changes nothing for the question, and takes only their own trigger along.
+TEST_F(ResolvePauseTest, BystanderLeavesKeepsThePrompt)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    ASSERT_EQ(leave(players[2]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Levy"}));
+}
+
+TEST_F(ResolvePauseTest, TimeoutFlushesHeldTriggersOnce)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    GameEventStorage closed;
+    game->closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), closed);
+    EXPECT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(offers(players[2]), 1);
+    EXPECT_TRUE(hasGap("pick:unanswered"));
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::DECK, ZoneNames::EXILE, 0), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1) << "not again with the next command";
+    EXPECT_EQ(offers(players[2]), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 0) << "withdrawn with the part that ran";
+    EXPECT_EQ(offers(players[2]), 0);
+    EXPECT_EQ(snakesOn(players[0]), 0);
+}
+
+TEST_F(ResolvePauseTest, CancelFlushesHeldTriggersOnce)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(game->getPendingResolve()->promptId);
+    cmd->set_cancel(true);
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(partialNotices(ges), 1);
+    EXPECT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(offers(players[2]), 1);
+    EXPECT_EQ(snakesOn(players[0]), 1) << "what ran stays";
+    EXPECT_NE(named(players[0], ZoneNames::STACK, "Test Levy"), nullptr);
+}
+
+/// State-based actions follow a hand move as always: they are not held with the question.
+TEST_F(ResolvePauseTest, HandMoveWhileWaitingRunsStateChecks)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    const int huskId = put(players[1], "Test Husk", ZoneNames::HAND)->getId();
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::HAND, ZoneNames::TABLE, huskId), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Husk"}) << "toughness 0";
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+}
+
+/// The turn can be passed by hand while the question is open: it stays open and nothing held is lost.
+TEST_F(ResolvePauseTest, TurnEndsWhileWaiting)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    const int active = game->getActivePlayer();
+    game->nextTurn();
+    ASSERT_NE(game->getActivePlayer(), active);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(offers(players[0]), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(offers(players[2]), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+}
+
+/// The last opponent concedes while the caster is being asked: the game is over and so is the question.
+TEST_F(ResolvePauseTest, GameEndsByConcessionWhileWaiting)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    GameEventStorage ges;
+    ASSERT_EQ(concede(players[1], ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "two players are still playing";
+    GameEventStorage last;
+    ASSERT_EQ(concede(players[2], last), Response::RespOk);
+    ASSERT_FALSE(game->getGameStarted());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->hasResolveHistory()) << "no record of a game that is over";
+    EXPECT_EQ(partialNotices(last), 0);
+    EXPECT_EQ(notices(last, Event_GameLogNotice::TRIGGER_OFFERED), 0);
+}
+
+TEST_F(ResolvePauseTest, GameEndsByLeavingWhileWaiting)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    ASSERT_EQ(leave(players[1]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    uis[0]->sent.clear();
+    ASSERT_EQ(leave(players[2]), Response::RespOk);
+    ASSERT_FALSE(game->getGameStarted());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(std::any_of(uis[0]->sent.cbegin(), uis[0]->sent.cend(), [](const GameEvent &event) {
+        return event.HasExtension(Event_PromptClosed::ext);
+    })) << "the client is told";
+}
+
+TEST_F(ResolvePauseTest, GameEndsByKickWhileWaiting)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    for (int i : {1, 2}) {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        GameCommand command;
+        command.MutableExtension(Command_KickFromGame::ext)->set_player_id(players[i]->getPlayerId());
+        GameEventStorage ges;
+        ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
+    }
+    ASSERT_FALSE(game->getGameStarted());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+/// A Saga the first part returned has its lore counter at once; the chapter waits for the spell to finish.
+TEST_F(ResolvePauseTest, SagaChapterWaitsForTheLastPart)
+{
+    startGame();
+    Server_Card *saga = pauseRaise("Test Saga");
+    EXPECT_EQ(saga->getCounter(loreId()), 1);
+    EXPECT_EQ(offers(players[0]), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 0) << "withdrawn with the spell";
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Saga"});
+}
+
+/// The chapter triggered before the Saga was sacrificed, so it still goes on the stack.
+TEST_F(ResolvePauseTest, SacrificedSagaStillOffersItsChapter)
+{
+    startGame();
+    const int sagaId = pauseRaise("Test Saga")->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], sagaId, ges), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Raise", "Test Saga"}));
+    EXPECT_EQ(offers(players[0]), 1);
+}
+
+TEST_F(ResolvePauseTest, UndoWhileWaitingDropsTheSagaChapter)
+{
+    startGame();
+    pauseRaise("Test Saga");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Saga"});
+    EXPECT_EQ(offers(players[0]), 0);
+}
+
+TEST_F(ResolvePauseTest, ReadAheadChoiceWaitsForTheLastPart)
+{
+    startGame();
+    Server_Card *saga = pauseRaise("Test Ahead");
+    EXPECT_EQ(saga->getCounter(loreId()), 0);
+    EXPECT_EQ(offers(players[0]), 0);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1);
+}
+
+/// A Saga token that was sacrificed is gone, and with it what its chapter could be offered from: left to the player.
+TEST_F(ResolvePauseTest, SacrificedSagaTokenLeavesItsChapterToThePlayer)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chronicle", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    int tokenId = -1;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        tokenId = card->getTokenScript().isEmpty() ? tokenId : card->getId();
+    }
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], tokenId, done), Response::RespOk);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_TRUE(hasGap("trigger:chapter-source-gone"));
+    EXPECT_EQ(notices(done, Event_GameLogNotice::RESOLVE_REFUSED), 1);
 }
 
 } // namespace

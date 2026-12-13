@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -143,6 +144,71 @@ void enterSaga(Batch &batch, Server_Player *controller, Server_Card *saga, const
     }
 }
 
+/// Offers the chapters each of @p raised reached to the player who controlled it then.
+void offerRaised(Server_Game *game,
+                 const QList<HeldSagas::Raised> &raised,
+                 GameEventStorage &ges,
+                 QList<QPair<int, int>> *made)
+{
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    if (!library || raised.isEmpty()) {
+        return;
+    }
+    Batch batch{game, &ges};
+    batch.made = made;
+    QList<QPair<Server_Card *, int>> finalChapters; // Sagas whose last chapter was just offered, and their controllers
+    for (const HeldSagas::Raised &saga : raised) {
+        auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(saga.controllerId, nullptr));
+        if (!player || player->getConceded()) {
+            continue; // they left while the chapters were held (CR 800.4a)
+        }
+        Server_Card *card = saga.card.data();
+        if (!card) {
+            // A token that ceased to exist while its chapters were held: there is no card to offer them from.
+            gaplog::recordGap(game, QStringLiteral("trigger:chapter-source-gone"), saga.name, {}, {}, {},
+                              QStringLiteral("trigger"));
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            notice.set_card_name(saga.name.toStdString());
+            notice.set_reason("it left before its chapter could be put on the stack; do the chapter by hand");
+            ges.enqueueGameEvent(notice, saga.controllerId);
+            continue;
+        }
+        rules::SagaSpec spec;
+        if (!isSaga(*library, card, &spec)) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(*library, card);
+        for (const int chapter : rules::chaptersReached(saga.was, saga.now, spec.chapterCount)) {
+            if (chapter < saga.skipBelow) {
+                continue;
+            }
+            const bool offered = batch.offer(player, card, rules::kChapterOfferBase + chapter,
+                                             QStringLiteral("%1 Resolve to run it, or move it away to decline.")
+                                                 .arg(rules::chapterText(*face, spec, chapter, card->getName())));
+            if (offered && chapter == spec.chapterCount - 1) {
+                finalChapters.append({card, saga.controllerId});
+            }
+        }
+    }
+    batch.finish();
+    // "Whenever the final chapter of a Saga you control triggers": the Saga is the subject of the event.
+    QList<TriggerEvent> events;
+    for (const auto &entry : finalChapters) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::ChapterTriggered;
+        event.subject = entry.first;
+        event.name = entry.first->getName();
+        event.activeFace = entry.first->getActiveFace();
+        event.providerId = entry.first->getProviderId();
+        event.controllerId = entry.second;
+        events.append(event);
+    }
+    if (!events.isEmpty()) {
+        ::offerTriggers(game, events, ges);
+    }
+}
+
 } // namespace
 
 SagaLoreWatch::SagaLoreWatch(Server_Game *_game) : game(_game)
@@ -174,11 +240,12 @@ SagaLoreWatch::~SagaLoreWatch()
     }
 }
 
-void SagaLoreWatch::offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made)
+QList<HeldSagas::Raised> SagaLoreWatch::takeRaised()
 {
+    QList<HeldSagas::Raised> raised;
     const rules::CardScriptLibrary *library = libraryOf(game);
     if (!active || !library) {
-        return;
+        return raised;
     }
     game->setSagaLoreWatchOpen(false); // from here on, lore added (an auto-advance into main 1) offers its own chapters
     QHash<const Server_Card *, int> oldLore;
@@ -187,9 +254,6 @@ void SagaLoreWatch::offerChapters(GameEventStorage &ges, QList<QPair<int, int>> 
             oldLore.insert(entry.first.data(), entry.second);
         }
     }
-    Batch batch{game, &ges};
-    batch.made = made;
-    QList<QPair<Server_Card *, int>> finalChapters; // Sagas whose last chapter was just offered, and their controllers
     for (Server_Player *player : serverrules::livePlayers(game)) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -198,49 +262,37 @@ void SagaLoreWatch::offerChapters(GameEventStorage &ges, QList<QPair<int, int>> 
             }
             const int lore = card->getCounter(loreCounterId());
             const int was = oldLore.value(card, 0);
-            if (lore <= was) {
-                continue;
-            }
             rules::SagaSpec spec;
-            if (!isSaga(*library, card, &spec)) {
-                continue;
-            }
-            const rules::CardFace *face = serverrules::faceOf(*library, card);
-            // Read ahead: the chapters before the one chosen are skipped, not offered.
-            const int skipBelow = game->sagaReadAheadOf(card);
-            for (const int chapter : rules::chaptersReached(was, lore, spec.chapterCount)) {
-                if (chapter < skipBelow) {
-                    continue;
-                }
-                const bool offered = batch.offer(player, card, rules::kChapterOfferBase + chapter,
-                                              QStringLiteral("%1 Resolve to run it, or move it away to decline.")
-                                                  .arg(rules::chapterText(*face, spec, chapter, card->getName())));
-                if (offered && chapter == spec.chapterCount - 1) {
-                    finalChapters.append({card, player->getPlayerId()});
-                }
+            if (lore > was && isSaga(*library, card, &spec)) {
+                // Read ahead: the chapters before the one chosen are skipped, not offered.
+                raised.append({card, card->getName(), player->getPlayerId(), was, lore, game->sagaReadAheadOf(card)});
             }
         }
     }
-    batch.finish();
-    // "Whenever the final chapter of a Saga you control triggers": the Saga is the subject of the event.
-    QList<TriggerEvent> events;
-    for (const auto &entry : finalChapters) {
-        TriggerEvent event;
-        event.kind = rules::TriggerSpec::Event::ChapterTriggered;
-        event.subject = entry.first;
-        event.name = entry.first->getName();
-        event.activeFace = entry.first->getActiveFace();
-        event.providerId = entry.first->getProviderId();
-        event.controllerId = entry.second;
-        events.append(event);
-    }
-    if (!events.isEmpty()) {
-        ::offerTriggers(game, events, ges);
-    }
+    return raised;
 }
 
-void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges,
-                    QList<QPair<int, int>> *madeOffers)
+void SagaLoreWatch::offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made)
+{
+    offerRaised(game, takeRaised(), ges, made);
+}
+
+void SagaLoreWatch::holdChapters(HeldSagas &held)
+{
+    held.raised.append(takeRaised());
+}
+
+void offerHeldSagas(Server_Game *game, const HeldSagas &held, GameEventStorage &ges, QList<QPair<int, int>> *made)
+{
+    offerSagaEntry(game, held.readAhead, ges, made);
+    offerRaised(game, held.raised, ges, made);
+}
+
+void offerSagaEntry(Server_Game *game,
+                    const QList<QPointer<QObject>> &entered,
+                    GameEventStorage &ges,
+                    QList<QPair<int, int>> *madeOffers,
+                    HeldSagas *held)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     if (!library || entered.isEmpty()) {
@@ -255,6 +307,10 @@ void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, 
         rules::SagaSpec spec;
         if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
             !isSaga(*library, card, &spec) || card->getCounter(loreCounterId()) >= spec.chapterCount) {
+            continue;
+        }
+        if (held && spec.readAhead) {
+            held->readAhead.append(object);
             continue;
         }
         enterSaga(batch, controller, card, spec, card->getName());
