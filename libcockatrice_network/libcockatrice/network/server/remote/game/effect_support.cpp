@@ -1800,16 +1800,28 @@ int replacedDamageAmount(Server_Game *game,
         }
         return amount - used;
     }
-    // CANT-PREVENT (CR 615.12): the "prevent N" lines and the shield do nothing to this damage, and the shield keeps
-    // all it has. Doubling, additions and "put that many counters on it instead" are not prevention and still apply.
+    // CANT-PREVENT (CR 615.12): the "prevent N" / "prevent half" / "prevent all but N" lines and the shield do nothing
+    // to this damage, and the shield keeps all it has. Doubling, tripling, additions, "minus N" and "put that many
+    // counters on it instead" are not prevention and still apply.
     const bool unpreventable = damageCantBePrevented(game, library, source, sourceControllerId, combat);
     if (unpreventable) {
         shield = 0;
     }
+    // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below.
+    enum StepKind
+    {
+        PreventStep,
+        ShieldStep,
+        HalfStep,
+        AllButStep,
+        MinusStep,
+        DoubleStep,
+        TripleStep,
+        PlusStep,
+        RaiseStep, // the powers of the "less than its power becomes its power" lines
+    };
+    QList<std::pair<int, int>> chain; // (StepKind, number)
     int preventN = 0;
-    int doublings = 0;
-    int plus = 0;
-    QList<int> floors; // the powers of the "less than its power becomes its power" lines
     QString by;
     QString toCounters;
     QString countersBy;
@@ -1827,9 +1839,12 @@ int replacedDamageAmount(Server_Game *game,
                     (!counters || holder != victimCard)) {
                     continue; // only the victim's own line, and only for a caller that puts the counters
                 }
-                if (unpreventable && (preventsIntoCounters(spec, line) ||
-                                      (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-                                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN))) {
+                if (unpreventable &&
+                    (preventsIntoCounters(spec, line) ||
+                     (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+                      (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
+                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
+                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
                     continue;
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
@@ -1844,10 +1859,24 @@ int replacedDamageAmount(Server_Game *game,
                         by = holder->getName();
                         break;
                     case rules::ReplacementSpec::DamageAmount::Double:
-                        ++doublings;
+                        chain.append({DoubleStep, 0});
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::Triple:
+                        chain.append({TripleStep, 0});
                         break;
                     case rules::ReplacementSpec::DamageAmount::Plus:
-                        plus += spec.damageAmount.amount;
+                        chain.append({PlusStep, spec.damageAmount.amount});
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::Minus:
+                        chain.append({MinusStep, spec.damageAmount.amount});
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::HalfUp:
+                        chain.append({HalfStep, 0});
+                        by = holder->getName();
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::PreventAllButN:
+                        chain.append({AllButStep, spec.damageAmount.amount});
+                        by = holder->getName();
                         break;
                     case rules::ReplacementSpec::DamageAmount::ToCounters:
                         if (toCounters.isEmpty()) {
@@ -1858,7 +1887,7 @@ int replacedDamageAmount(Server_Game *game,
                     case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
                         const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
                         if (facts.powerKnown) {
-                            floors.append(facts.power);
+                            chain.append({RaiseStep, facts.power});
                         }
                         break;
                     }
@@ -1866,48 +1895,76 @@ int replacedDamageAmount(Server_Game *game,
             }
         }
     }
-    // The affected player orders the replacements, so the server takes the order that deals the least: what is
-    // prevented comes off first (the permanents' "prevent N" lines, then the shield, so the shield keeps the most
-    // it can), then the rest is doubled once per doubling line, then added to. A raise to a permanent's power
-    // applies either first (so prevention comes off the raised amount) or last (when the others may lift the damage
-    // past it); damage already prevented in full is never raised.
-    std::sort(floors.begin(), floors.end(), std::greater<int>());
-    const auto apply = [&](bool raiseFirst, int *stoppedOut, int *shieldOut) {
-        int dealt = amount;
-        QList<int> left = floors;
-        if (raiseFirst && !left.isEmpty() && dealt < left.first()) {
-            dealt = left.takeFirst();
-        }
-        *stoppedOut = qMin(dealt, preventN);
-        dealt -= *stoppedOut;
+    // The affected player orders the replacements (CR 616.1), so the server takes the order that deals the least
+    // (then the one that uses the least shield). Minus, halving, multiplying and raising do not commute, so every
+    // order of the lines is tried; equal lines are tried once. Damage already stopped in full is never raised, added
+    // to or multiplied. Past eight lines the fixed order (prevention, shield, halving, minus, multiply, add, raise) is
+    // used instead of trying them all.
+    if (preventN > 0) {
+        chain.append({PreventStep, preventN});
+    }
+    if (shield > 0 && toCounters.isEmpty()) {
         // Damage that turns into counters keeps today's behaviour: the shield is not used (turning the counters into
         // fewer or none is a choice for the player, F2-5).
-        *shieldOut = toCounters.isEmpty() ? qMax(0, qMin(dealt, shield)) : 0;
-        dealt -= *shieldOut;
-        for (int i = 0; i < doublings && dealt > 0; ++i) {
-            dealt *= 2;
-        }
-        if (dealt > 0) {
-            dealt += plus;
-        }
-        for (const int power : left) {
-            if (dealt > 0 && dealt < power) {
-                dealt = power;
+        chain.append({ShieldStep, shield});
+    }
+    std::sort(chain.begin(), chain.end());
+    const auto apply = [&](const QList<std::pair<int, int>> &order, int *stoppedOut, int *shieldOut) {
+        int dealt = amount;
+        *stoppedOut = 0;
+        *shieldOut = 0;
+        for (const auto &[kind, n] : order) {
+            const int before = dealt;
+            switch (kind) {
+                case PreventStep:
+                    dealt -= qMin(dealt, n);
+                    *stoppedOut += before - dealt;
+                    break;
+                case ShieldStep:
+                    dealt -= qMin(dealt, n);
+                    *shieldOut += before - dealt;
+                    break;
+                case HalfStep:
+                    dealt /= 2;
+                    *stoppedOut += before - dealt;
+                    break;
+                case AllButStep:
+                    dealt = qMin(dealt, n);
+                    *stoppedOut += before - dealt;
+                    break;
+                case MinusStep:
+                    dealt = qMax(0, dealt - n);
+                    break;
+                case DoubleStep:
+                    dealt *= 2;
+                    break;
+                case TripleStep:
+                    dealt *= 3;
+                    break;
+                case PlusStep:
+                    dealt += dealt > 0 ? n : 0;
+                    break;
+                case RaiseStep:
+                    dealt = (dealt > 0 && dealt < n) ? n : dealt;
+                    break;
             }
         }
         return dealt;
     };
     int stopped = 0;
     int shielded = 0;
-    int result = apply(false, &stopped, &shielded);
-    if (!floors.isEmpty()) {
-        int stoppedRaised = 0;
-        int shieldedRaised = 0;
-        const int raised = apply(true, &stoppedRaised, &shieldedRaised);
-        if (raised < result || (raised == result && shieldedRaised < shielded)) {
-            result = raised;
-            stopped = stoppedRaised;
-            shielded = shieldedRaised;
+    int result = apply(chain, &stopped, &shielded);
+    if (chain.size() > 1 && chain.size() <= 8) {
+        QList<std::pair<int, int>> order = chain;
+        while (std::next_permutation(order.begin(), order.end())) {
+            int stoppedTry = 0;
+            int shieldedTry = 0;
+            const int tried = apply(order, &stoppedTry, &shieldedTry);
+            if (tried < result || (tried == result && shieldedTry < shielded)) {
+                result = tried;
+                stopped = stoppedTry;
+                shielded = shieldedTry;
+            }
         }
     }
     if (shieldUsed) {

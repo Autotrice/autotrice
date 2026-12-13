@@ -256,9 +256,14 @@ struct ReplacementSpec
             Plus,
             RaiseToPower, ///< less than the holder's power (`DamageAmount$ LTX`) becomes that power
             ToCounters,   ///< `ValidTarget$ Card.Self`: the holder takes no damage, it gets that many `counterType` counters
+            Triple,       ///< `ReplaceCount$DamageAmount/Thrice`
+            Minus,        ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
+            HalfUp,       ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
+            PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
         };
         Mode mode = Double;
-        int amount = 0; ///< PreventN: how much of the damage is prevented; Plus: how much is added
+        int amount = 0; ///< PreventN: how much of the damage is prevented; Plus: how much is added;
+                        ///< Minus: how much is taken off; PreventAllButN: how much still gets through
         QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
         Prevention filter;
     } damageAmount;
