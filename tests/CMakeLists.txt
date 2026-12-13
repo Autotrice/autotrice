@@ -298,6 +298,19 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  proxy_art_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/servatrice/src/proxy_art.cpp
+  proxy_art_test.cpp
+  LIBS
+  ${COCKATRICE_QT_VERSION_NAME}::Gui
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/servatrice/src
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   account_listing_test
   SOURCES
   ${CMAKE_SOURCE_DIR}/servatrice/src/account_listing.cpp

@@ -1000,6 +1000,41 @@ public:
     {
         return false;
     }
+    /** @brief One player's proxy art upload (DanFLewis/webatrice#277). */
+    struct ProxyArtEntry
+    {
+        QString id;
+        QString cardName;
+        qint64 createdSecs = 0;
+    };
+    /** @brief How many images an account has uploaded, or -1 when it can't be read. */
+    virtual int countProxyArt(int /* ownerId */)
+    {
+        return -1;
+    }
+    virtual bool hasProxyArt(int /* ownerId */, const QString & /* id */)
+    {
+        return false;
+    }
+    virtual bool addProxyArt(int /* ownerId */, const QString & /* id */, const QString & /* cardName */)
+    {
+        return false;
+    }
+    /** @brief An account's uploads, newest first. */
+    virtual QList<ProxyArtEntry> listProxyArt(int /* ownerId */)
+    {
+        return {};
+    }
+    /** @brief True when a row was removed. */
+    virtual bool deleteProxyArt(int /* ownerId */, const QString & /* id */)
+    {
+        return false;
+    }
+    /** @brief True while any account still has the image, so its file must stay. */
+    virtual bool isProxyArtInUse(const QString & /* id */)
+    {
+        return true;
+    }
     virtual void updateUsersClientID(const QString & /* userName */, const QString & /* userClientID */)
     {
     }

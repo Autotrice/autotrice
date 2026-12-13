@@ -223,6 +223,9 @@ private:
                 g.sourceZone = QString();
                 g.duration = m.duration;
                 g.epoch = game->getTurnHistoryEpoch();
+                if (g.duration == serverrules::PlayDuration::UntilYourNextEndStep) {
+                    g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
+                }
                 g.limitGroup = groups[i];
                 g.card = const_cast<Server_Card *>(card);
                 out.append(g);
@@ -336,9 +339,11 @@ public:
                 return xReason;
             }
             grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
-                             : spec.untilNextTurn    ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent        ? serverrules::PlayDuration::WhileSource
-                                                     : serverrules::PlayDuration::ThisTurn;
+                             : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
+                                 ? serverrules::PlayDuration::UntilYourNextEndStep
+                             : spec.untilNextTurn ? serverrules::PlayDuration::UntilYourNextTurn
+                             : spec.permanent     ? serverrules::PlayDuration::WhileSource
+                                                  : serverrules::PlayDuration::ThisTurn;
             mayPlay.append(grant);
         }
         entry.replacements = spec.replacements;

@@ -359,6 +359,37 @@ QStringList targetsControllerReasons(const ScriptAbility &ability)
     return {};
 }
 
+/// `MaxTotalTargetCMC$` on a targeted card move: the targets' total mana value may not exceed an integer, or an amount
+/// the server works out when it plans the move (`X`, `Count$...`). A limit reading a target or a trigger's values, or
+/// one that does not parse, stays manual (the server refuses a limit it can't work out; it never counts as 0 or none).
+QStringList maxTotalCmcReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (!ability.has(QStringLiteral("MaxTotalTargetCMC"))) {
+        return {};
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        targetsPlayersOnly(ability)) {
+        return {QStringLiteral("param:ChangeZone.MaxTotalTargetCMC")}; // only a targeted card move reads it
+    }
+    const QString text = ability.param(QStringLiteral("MaxTotalTargetCMC")).trimmed();
+    bool ok = false;
+    const int amount = text.toInt(&ok);
+    if (ok && amount >= 0) {
+        return {};
+    }
+    if (!ok && svars && !text.isEmpty()) {
+        const CountExpr expr = CountExpr::parseAmount(text, *svars);
+        if (expr.isSupported() && !expr.usesTarget() && !expr.usesParentTarget() && !expr.usesTriggeredCard() &&
+            !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() && !expr.usesTriggeredDefendingPlayer() &&
+            !expr.usesTriggeredPlayer() && !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
+            !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() && !expr.usesTriggerStormCount() &&
+            !expr.usesTriggerAttackerCount()) {
+            return {};
+        }
+    }
+    return {QStringLiteral("param:ChangeZone.MaxTotalTargetCMC")};
+}
+
 /// `AtRandom$ True` on an untargeted hand or graveyard pick: the server picks the cards at random, so nothing a player
 /// chooses (`Chooser$`, `Reorder$`, `Optional$`, `DefinedPlayer$`, `Imprint$`, a player target) may be combined with it.
 QStringList atRandomReasons(const ScriptAbility &ability)
@@ -974,7 +1005,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "FaceDownPower",
                                           "FaceDownToughness",
                                           "FaceDownSetType",
-                                          "ThisDefinedAndTgts"};
+                                          "ThisDefinedAndTgts",
+                                          "MaxTotalTargetCMC"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // `ThisDefinedAndTgts$ Self`: the source moves with the targets; the server reads the same verdict from the spec.
     if (ZoneMoveSpec::parse(ability).unsupported.contains(QStringLiteral("zone-param:ThisDefinedAndTgts"))) {
@@ -990,6 +1022,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
+    reasons.append(maxTotalCmcReasons(ability, svars));
     reasons.append(graveyardCounterReasons(ability, svars)); // CHANGEZONE-V2
     reasons.append(forgetOtherReasons(ability));
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4

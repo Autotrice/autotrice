@@ -67,6 +67,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_facedown_test
   changezone_gain_control_test
   changezone_leave_exile_test
+  changezone_max_total_cmc_test
   changezone_remember_pick_test
   changezone_reorder_test
   changezone_self_default_test
@@ -80,6 +81,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_num_test
   charm_repeat_test
   charm_restriction_test
+  choose_any_color_test
   choose_controlledby_test
   choose_direction_test
   choose_test
@@ -237,6 +239,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_sub_test
   mana_subability_test
   mana_subcounter_test
+  mana_tapxtype_test
   mana_triggered_player_test
   mana_test
   manifest_test
@@ -276,6 +279,7 @@ set(MOVECARD_STANDARD_TESTS
   play_replace_graveyard_test
   play_permission_test
   play_targeted_veto_test
+  play_until_next_end_step_test
   play_valid_exiled_test
   player_forms_server_test
   player_order_test
@@ -306,6 +310,7 @@ set(MOVECARD_STANDARD_TESTS
   remembered_play_test
   remove_counter_remember_test
   repeat_choose_card_test
+  repeat_each_player_counts_test
   repeat_each_test
   repeat_starting_with_test
   repl_moved_2_test
@@ -341,6 +346,7 @@ set(MOVECARD_STANDARD_TESTS
   staples1_test
   state_trigger_test
   station_test
+  static_trigger_noop_test
   storage_mana_test
   storm_test
   suspend_prereq_test
@@ -378,6 +384,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  triggered_blocker_players_test
   triggered_blocker_record_test
   triggered_mana_spent_test
   triggered_source_counter_test
