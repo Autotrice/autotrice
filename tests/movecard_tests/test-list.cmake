@@ -29,11 +29,13 @@ set(MOVECARD_STANDARD_TESTS
   ascend_blessing_test
   at_random_test
   attach_effect_test
+  attach_move_aura_test
   attach_nonspell_test
   attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
   attached_damage_source_test
+  attached_to_monstrous_test
   attack_restrict_test
   attackers_declared_aura_test
   attacks_triggers_test
@@ -217,6 +219,7 @@ set(MOVECARD_STANDARD_TESTS
   grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
+  guard_ask_test
   guarded_effect_test
   ignore_landwalk_test
   immediate_trigger_play_test
@@ -328,6 +331,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_other_redirect_test
   resolved_limit_test
   restricted_mana_ledger_test
+  restricted_mana_refusal_test
   restricted_source_test
   reveal_look_test
   reveal_random_test

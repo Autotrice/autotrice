@@ -3399,6 +3399,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // F1-3: a registered family's condition behind an earlier effect is read when its step runs (GuardedEffect).
         bool guardCheckSvar = false;
         bool guardGate = false;
+        bool expectedToFail = false; // the guarded condition reads false now: its step must ask nothing
         if (link.has(QStringLiteral("ConditionCheckSVar"))) {
             rules::ConditionCompare cmp; // Forge default: GE 1
             if (link.has(QStringLiteral("ConditionSVarCompare")) &&
@@ -3416,6 +3417,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (guardedeffect::hasHandler(link) && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
                 guardedeffect::laterLinksAgree(supportedLinks, linkIndex)) {
                 guardCheckSvar = true; // readable now; measured again when the step runs
+                expectedToFail = !cmp.test(left, right);
             } else if (!cmp.test(left, right)) {
                 ++supportedEffects;
                 continue;
@@ -3487,8 +3489,43 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (handler) {
             handlerContext.targeted = targeted;
             EffectPlan plan;
-            if (const QString reason = handler->plan(link, handlerContext, plan); !reason.isEmpty()) {
-                return reason;
+            bool askedAnyway = false;
+            QString planReason;
+            if (expectedToFail && guardCheckSvar) {
+                // The step is expected to be skipped: plan with a copy whose questions are only noted, so nothing is
+                // asked, queued or halted. The shared context keeps its normal callbacks for later links.
+                EffectPlanContext quiet = handlerContext;
+                quiet.ask = [&askedAnyway](const PromptSpec &, QStringList &) {
+                    askedAnyway = true;
+                    return false;
+                };
+                quiet.askRevealingDraw = quiet.ask;
+                planReason = handler->plan(link, quiet, plan);
+            } else {
+                planReason = handler->plan(link, handlerContext, plan);
+            }
+            if (expectedToFail && guardCheckSvar && (askedAnyway || !planReason.isEmpty())) {
+                // Guard it with nothing inside: if the condition unexpectedly holds, the step is reported as
+                // "do it by hand" and never skipped silently.
+                plan = EffectPlan();
+                plan.counts = true;
+                plan.effects = {std::make_shared<GuardedEffect>(
+                    [reader = guardedeffect::checkSvarReader(link, handlerContext)](GameEventStorage &ges) {
+                        return reader(ges) == guardedeffect::Verdict::Skip ? guardedeffect::Verdict::Skip
+                                                                           : guardedeffect::Verdict::Unreadable;
+                    },
+                    QList<std::shared_ptr<PlannedEffect>>(), caster->getPlayerId(), nameOf(card),
+                    QStringLiteral("the %1 step").arg(api))};
+                for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effect;
+                    steps.append(step);
+                }
+                ++supportedEffects;
+                continue;
+            }
+            if (!planReason.isEmpty()) {
+                return planReason;
             }
             if (prompts.truncated) {
                 break;
