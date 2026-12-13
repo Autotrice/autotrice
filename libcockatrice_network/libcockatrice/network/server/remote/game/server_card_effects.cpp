@@ -524,7 +524,8 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
                              const Server_Card *source,
                              Server_Player *&controller,
                              QString &reason,
-                             std::optional<int> xValue = std::nullopt)
+                             std::optional<int> xValue = std::nullopt,
+                             const rules::CounterKinds *kinds = nullptr)
 {
     Server_CardZone *zone = card->getZone();
     if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK)) {
@@ -541,7 +542,48 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     if (card->isOfferedTrigger()) {
-        reason = QStringLiteral("%1 is an ability, not a spell").arg(nameOf(card));
+        // An ability token on the stack (CR 701.6a): countered when TargetType$ names its kind. Only plain printed
+        // abilities and triggers are told apart; the server's internal offers (immediate, attack cost, cycling,
+        // chapters, ...) are not stack objects the rules know, so they stay manual.
+        const bool activated = card->isOfferedAbility();
+        const int trigger = card->getOfferedTrigger();
+        const bool plainTrigger = (trigger >= 0 && trigger < rules::kTypeCyclingOfferBase) || rules::isWardOffer(trigger);
+        if (!activated && !plainTrigger) {
+            reason = QStringLiteral("can't tell what kind of ability %1 is; resolve it by hand").arg(nameOf(card));
+            return Legality::Unknown;
+        }
+        if (!kinds || (activated ? !kinds->activated : !kinds->triggered)) {
+            reason = QStringLiteral("%1 is %2 ability, which this spell can't counter")
+                         .arg(nameOf(card), activated ? QStringLiteral("an activated") : QStringLiteral("a triggered"));
+            return Legality::Illegal;
+        }
+        // ValidTgts$ describes the ability's source (Rust: an artifact's ability).
+        const Server_Card *abilitySource = card->getOfferedTriggerSource();
+        if (!abilitySource) {
+            bool anySource = !spec.cardTerms.isEmpty();
+            for (const QString &term : spec.cardTerms) {
+                anySource = anySource && (term == QLatin1String("Card") || term == QLatin1String("Emblem"));
+            }
+            if (!anySource) {
+                reason = QStringLiteral("the source of %1 is gone, so %2 can't be checked; resolve it by hand")
+                             .arg(nameOf(card), valid);
+                return Legality::Unknown;
+            }
+            return Legality::Legal;
+        }
+        const rules::Match sourceMatch = spec.cards.matches(factsOf(library, abilitySource, controller == caster, false));
+        if (sourceMatch == rules::Match::No) {
+            reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
+            return Legality::Illegal;
+        }
+        if (sourceMatch == rules::Match::Unknown) {
+            reason = QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+            return Legality::Unknown;
+        }
+        return Legality::Legal;
+    }
+    if (kinds && !kinds->spell) {
+        reason = QStringLiteral("%1 is a spell, which this ability can't counter").arg(nameOf(card));
         return Legality::Illegal;
     }
     rules::CardFacts facts = factsOf(library, card, controller == caster, false);
@@ -749,9 +791,11 @@ Legality readTarget(const rules::CardScriptLibrary &library,
         return Legality::Illegal;
     }
     Server_Player *controller = nullptr;
+    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
     const Legality legality =
         link.api == QLatin1String("Counter")
-            ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut, xValue)
+            ? stackTargetLegality(library, caster, spec, valid, card, spell, controller, reasonOut, xValue,
+                                  &counterKinds)
             : cardTargetLegality(library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell,
                                  xValue);
     if (legality != Legality::Legal) {
@@ -4065,37 +4109,48 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                             ? link.param(QStringLiteral("Destination")).trimmed()
                                             : QStringLiteral("Graveyard");
             Step step{Step::Counter, {}, 0};
-            step.destination = zoneFor(destination);
-            if (step.destination.isEmpty()) {
-                return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
+            if (target.card->isOfferedTrigger()) {
+                // CR 701.6a: a countered ability just ceases to exist. Its token leaves the stack and is destroyed; it
+                // never reaches a graveyard, so Destination$ and the graveyard replacers don't apply, and undo
+                // brings the token back from its snapshot.
+                step.destination = QString::fromLatin1(ZoneNames::GRAVE);
+                step.card = target.card;
+                step.controller = target.controller;
+                steps.append(step);
+                ++supportedEffects;
+            } else {
+                step.destination = zoneFor(destination);
+                if (step.destination.isEmpty()) {
+                    return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
+                }
+                step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+                // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
+                Server_Player *owner = nullptr;
+                const QString reason = findOwner(game, target.card, target.controller, owner);
+                if (!reason.isEmpty()) {
+                    return reason;
+                }
+                // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
+                // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is manual.
+                const effectsupport::MoveVerdict counterVerdict =
+                    moveVerdict(library, players, target.card, target.controller, owner, QStringLiteral("Stack"),
+                                forgeZone(step.destination));
+                if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
+                                                  : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                                      ? counterVerdict.redirector
+                                                      : nullptr) {
+                    return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                }
+                if (counterVerdict.redirector) {
+                    step.destination = counterVerdict.zone;
+                    step.x = counterVerdict.libraryPosition;
+                    step.redirector = counterVerdict.redirector;
+                }
+                step.card = target.card;
+                step.controller = target.controller;
+                steps.append(step);
+                ++supportedEffects;
             }
-            step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
-            // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
-            Server_Player *owner = nullptr;
-            const QString reason = findOwner(game, target.card, target.controller, owner);
-            if (!reason.isEmpty()) {
-                return reason;
-            }
-            // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
-            // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is manual.
-            const effectsupport::MoveVerdict counterVerdict =
-                moveVerdict(library, players, target.card, target.controller, owner, QStringLiteral("Stack"),
-                            forgeZone(step.destination));
-            if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
-                                              : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
-                                                  ? counterVerdict.redirector
-                                                  : nullptr) {
-                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-            }
-            if (counterVerdict.redirector) {
-                step.destination = counterVerdict.zone;
-                step.x = counterVerdict.libraryPosition;
-                step.redirector = counterVerdict.redirector;
-            }
-            step.card = target.card;
-            step.controller = target.controller;
-            steps.append(step);
-            ++supportedEffects;
         } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
             // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
             // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
@@ -5386,6 +5441,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 notice.set_card_id(countered->getId());
                 notice.set_card_name(nameOf(countered).toStdString());
                 notice.set_zone_name(step.destination.toStdString());
+                if (countered->isOfferedAbility()) {
+                    // A countered ability stays used for ActivationLimit$ (the snapshot above keeps the flag for undo).
+                    countered->setActivationCounted(false);
+                }
                 {
                     const Server_AbstractPlayer::CrossOwnerMoves cross(holder);
                     moveCards(ges, holder, holderStack, {countered}, destZone, step.x);
@@ -5732,8 +5791,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     }
 
     if (link.api == QLatin1String("Counter")) {
-        if (link.param(QStringLiteral("TargetType")).trimmed() != QLatin1String("Spell")) {
-            refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("countering abilities is resolved by hand"));
+        const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
+        if (!counterKinds.isSupported()) {
+            refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("this kind of counter target is resolved by hand"));
             return;
         }
         const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
@@ -5750,7 +5810,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 Server_Player *controller = nullptr;
                 QString ignored;
                 const Legality legality =
-                    stackTargetLegality(library, caster, spec, valid, card, spell, controller, ignored, targetX);
+                    stackTargetLegality(library, caster, spec, valid, card, spell, controller, ignored, targetX,
+                                        &counterKinds);
                 if (legality == Legality::Illegal) {
                     continue;
                 }

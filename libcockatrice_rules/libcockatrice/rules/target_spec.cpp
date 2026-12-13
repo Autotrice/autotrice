@@ -46,4 +46,22 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX)
     return spec;
 }
 
+CounterKinds CounterKinds::parse(const QString &text)
+{
+    CounterKinds kinds;
+    for (const QString &raw : text.split(QLatin1Char(','))) {
+        const QString word = raw.trimmed();
+        if (word == QLatin1String("Spell")) {
+            kinds.spell = true;
+        } else if (word == QLatin1String("Activated")) {
+            kinds.activated = true;
+        } else if (word == QLatin1String("Triggered")) {
+            kinds.triggered = true;
+        } else {
+            kinds.unsupported.append(word);
+        }
+    }
+    return kinds;
+}
+
 } // namespace rules
