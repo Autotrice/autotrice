@@ -10,7 +10,6 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <QCoreApplication>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -483,6 +482,25 @@ protected:
         Server_Card *back = named(players[0], ZoneNames::TABLE, sagaName);
         EXPECT_NE(back, nullptr);
         return back;
+    }
+
+    /// Player 0 (with two Bears) resolves Test Chronicle up to its sacrifice; returns the id of the Saga token it made.
+    int pauseChronicle()
+    {
+        put(players[0], "Test Bear", ZoneNames::TABLE);
+        put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Chronicle", ZoneNames::STACK);
+        GameEventStorage ges;
+        EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_NE(game->getPendingResolve(), nullptr);
+        for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (!card->getTokenScript().isEmpty()) {
+                EXPECT_EQ(card->getCounter(loreId()), 1);
+                return card->getId();
+            }
+        }
+        ADD_FAILURE() << "no Saga token";
+        return -1;
     }
 
     static Server_Card *offerOn(Server_Player *player)
@@ -1074,7 +1092,9 @@ TEST_F(ResolvePauseTest, SacrificedSagaStillOffersItsChapter)
     GameEventStorage ges;
     ASSERT_EQ(answer(players[0], sagaId, ges), Response::RespOk);
     EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Raise", "Test Saga"}));
-    EXPECT_EQ(offers(players[0]), 1);
+    ASSERT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(resolve(players[0], offerOn(players[0]), ges), Response::RespOk) << "the chapter runs from the graveyard";
+    EXPECT_EQ(offers(players[0]), 0);
 }
 
 TEST_F(ResolvePauseTest, UndoWhileWaitingDropsTheSagaChapter)
@@ -1097,22 +1117,27 @@ TEST_F(ResolvePauseTest, ReadAheadChoiceWaitsForTheLastPart)
     EXPECT_EQ(offers(players[0]), 1);
 }
 
-/// A Saga token that was sacrificed is gone, and with it what its chapter could be offered from: left to the player.
+/// A token ceases to exist, and an offer from it could not be resolved: its chapter is left to the player.
 TEST_F(ResolvePauseTest, SacrificedSagaTokenLeavesItsChapterToThePlayer)
 {
     startGame();
-    put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *spell = put(players[0], "Test Chronicle", ZoneNames::STACK);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_NE(game->getPendingResolve(), nullptr);
-    int tokenId = -1;
-    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
-        tokenId = card->getTokenScript().isEmpty() ? tokenId : card->getId();
-    }
+    const int tokenId = pauseChronicle();
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], tokenId, done), Response::RespOk);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_TRUE(hasGap("trigger:chapter-source-gone"));
+    EXPECT_EQ(notices(done, Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Chronicle"}) << "the spell itself finished";
+}
+
+/// The same when it is moved away by hand while the question is open.
+TEST_F(ResolvePauseTest, VanishedSagaTokenLeavesItsChapterToThePlayer)
+{
+    startGame();
+    const int tokenId = pauseChronicle();
+    ASSERT_EQ(moveByHand(players[0], ZoneNames::TABLE, ZoneNames::EXILE, tokenId), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), done), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 0);
     EXPECT_TRUE(hasGap("trigger:chapter-source-gone"));
     EXPECT_EQ(notices(done, Event_GameLogNotice::RESOLVE_REFUSED), 1);
