@@ -7,11 +7,13 @@
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_prepared.h"
 #include "server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -148,6 +150,17 @@ void applyEtbCounters(Server_Game *game,
                 cmd.set_counter_value(card->getCounter(counterId) + amount);
                 ResponseContainer rc(0);
                 controller->cmdSetCardCounter(cmd, rc, ges);
+            }
+        }
+    }
+    // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any enters
+    // trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
+    if (!card->isPrepared() && hasPrepareSpell(&library, card)) {
+        for (const QString &keyword : face.keywords) {
+            if (rules::EtbPrepared::parse(keyword, face.svars).isValid()) {
+                card->setPrepared(true);
+                announcePrepared(ges, controller, card);
+                break;
             }
         }
     }
