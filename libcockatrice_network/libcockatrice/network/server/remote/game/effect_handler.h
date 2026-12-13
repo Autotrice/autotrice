@@ -379,8 +379,8 @@ std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
 std::shared_ptr<const EffectHandler> makeExploreHandler();
 std::shared_ptr<const EffectHandler> makeGainControlHandler();
-/// The turn-ended hook of GainControl: gives back every permanent taken until end of turn (see
-/// gain_control_handler.cpp).
+/// Called by Server_Game::sweepDurations when the turn has changed: gives back every permanent taken until end of turn
+/// (see gain_control_handler.cpp).
 void returnGainedControl(Server_Game &game);
 std::shared_ptr<const EffectHandler> makeFightHandler();
 std::shared_ptr<const EffectHandler> makeTargetOnlyHandler();

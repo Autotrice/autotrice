@@ -115,36 +115,8 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
     if (!inCombat || !(leaves || (fromPhase == combat::LAST_PHASE && toPhase < fromPhase))) {
         return;
     }
-    QList<int> ids;
-    for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (expiredAt(entry.duration, {serverrules::DurationMoment::EndOfCombat, -1})) {
-            ids.append(entry.id);
-        }
-    }
-    QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (expiredAt(buff.duration, {serverrules::DurationMoment::EndOfCombat, -1})) {
-            buffs.append(buff);
-        }
-    }
-    if (ids.isEmpty() && buffs.isEmpty()) {
-        return;
-    }
-    if (CombatAdvance *advance = game->activeCombatAdvance()) {
-        combatadvance::noteExpired(game, *advance, ids, buffs); // COMBAT-UNDO: the hop can be taken back
-    }
-    for (int id : ids) {
-        game->removeEffectStaticById(id);
-    }
-    game->removeEotBuffs(buffs);
     GameEventStorage ges;
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
-    notice.set_value(ids.size() + buffs.size());
-    ges.enqueueGameEvent(notice, -1);
-    game->recomputeStatics(ges);
-    game->applyAdvisorySbas(ges);
-    ges.sendToGame(game);
+    game->sweepDurations({DurationMoment::EndOfCombat}, ges);
 }
 
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
