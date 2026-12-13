@@ -279,10 +279,50 @@ private:
     void forgetPhasesReached(int firstPhase, int lastPhase);
     /// Redirects @p intendedPhase to a queued AddPhase entry's start (or its resume target, once every copy has run)
     /// when the game is leaving @p fromPhase forward past that entry's `AfterPhase$`. Returns @p intendedPhase
-    /// unchanged when nothing queued matches.
-    int takeExtraPhaseRedirect(int fromPhase, int intendedPhase);
+    /// unchanged when nothing queued matches. @p redirect says what kind of move it was.
+    struct ExtraPhaseRedirect
+    {
+        bool began = false; ///< an inserted copy begins (exitPhase is its last phase)
+        int exitPhase = -1;
+        int origin = -1; ///< the phase the move counts as coming from; -1 when the phase moved to starts anew
+    };
+    int takeExtraPhaseRedirect(int fromPhase, int intendedPhase, ExtraPhaseRedirect &redirect);
     /// The onStart of the copy takeExtraPhaseRedirect just began, until setActivePhase has run it.
     std::function<void()> startingExtraPhase;
+
+public:
+    /// SKIP-PHASE: which occurrences of a step or phase a `SkipPhase` effect skips.
+    enum class PhaseSkipSpan
+    {
+        NextOne,         ///< the next one, whichever turn it comes in
+        NextOneThisTurn, ///< the next one, forgotten when the turn ends
+        WholeTurn,       ///< every one for the rest of this turn
+        WholeNextTurn    ///< every one of the player's next turn, not of the current one
+    };
+
+private:
+    /// SKIP-PHASE (CR 500.11): the steps and phases players still have to skip, queued by
+    /// effects/extra_turn_handler.cpp and used by setActivePhase when the player's turn gets to one.
+    struct PhaseSkipEntry
+    {
+        int id = 0;
+        int playerId = -1;
+        int firstPhase = -1; ///< the skipped step, or the first step of the skipped phase
+        int lastPhase = -1;
+        PhaseSkipSpan span = PhaseSkipSpan::NextOne;
+        bool live = true;  ///< false while a WholeNextTurn entry waits for that turn
+        bool used = false; ///< skipped something already (only entries that skip several stay after that)
+    };
+    QList<PhaseSkipEntry> phaseSkips;
+    int nextPhaseSkipId = 1;
+    /// At a turn change, with the new active player set: drops the skips that ended with the turn and starts the
+    /// WholeNextTurn ones of the new active player.
+    void turnOverPhaseSkips();
+    /// Uses a skip of the active player when moving from @p origin to @p newPhase enters a step or phase they skip.
+    /// Returns the last phase number of what is skipped, or -1.
+    int takePhaseSkip(int origin, int newPhase);
+    /// Where a move to @p intendedPhase really ends up, after inserted extra phases and skipped ones.
+    int redirectPhase(int intendedPhase);
     QDateTime startTime;
     QTimer *pingClock;
     QList<GameReplay *> replayList;
@@ -1042,6 +1082,15 @@ public:
     {
         return extraPhaseQueue.size();
     }
+    /// SKIP-PHASE: @p playerId skips the step or phase @p firstPhase..@p lastPhase as @p span says. Only entering it
+    /// from an earlier phase uses a skip; a manual jump past it does not. Returns the entry id, for undo.
+    int addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span);
+    /// Undo of addPhaseSkip. False, changing nothing, once it has skipped something or is over.
+    bool removePhaseSkip(int id);
+    /// True while the skip @p id is still there and has skipped nothing: checkUndo()'s half of removePhaseSkip().
+    bool phaseSkipUnused(int id) const;
+    /// The skips @p playerId still has, those waiting for their next turn included.
+    int getPhaseSkipCount(int playerId) const;
     bool reverseTurnOrder()
     {
         return turnOrderReversed = !turnOrderReversed;

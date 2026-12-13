@@ -1,8 +1,10 @@
 // PreventDamage: the support side. The resolve side is game/effects/prevent_damage_handler.cpp in the network
 // library. A prevention shield ("prevent the next N damage that would be dealt to target creature this turn") on the
-// ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). Divided shields, sub-abilities and computed amounts
-// stay manual.
+// ability's own permanent, one targeted permanent or one targeted player (keyed with card id -1). The amount is an
+// integer from 1 up, `All`, or an SVar count the server works out once when the effect resolves (a count of 0 makes no
+// shield). A count that reads the target stays manual, as do divided shields and sub-abilities.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -11,7 +13,7 @@ namespace rules
 namespace
 {
 
-QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen)
+QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Amount"};
     ScriptAbility rest = ability;
@@ -20,8 +22,23 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen)
     const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     bool ok = false;
     const int value = amount.toInt(&ok);
-    if (amount != QLatin1String("All") && (!ok || value < 1)) {
+    if (amount == QLatin1String("All")) {
+        // unchanged
+    } else if (ok) {
+        if (value < 1) {
+            reasons.append(QStringLiteral("amount:PreventDamage"));
+        }
+    } else if (!svars) {
         reasons.append(QStringLiteral("amount:PreventDamage"));
+    } else {
+        // A computed amount: worked out once at resolve. Its own reasons (an unknown head keeps `count:<head>`).
+        const CountExpr expr = CountExpr::parseAmount(amount, *svars);
+        if (!expr.isSupported()) {
+            reasons.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("amount:PreventDamage")}
+                                                      : expr.unsupported);
+        } else if (expr.usesTarget()) {
+            reasons.append(QStringLiteral("amount:PreventDamage.target"));
+        }
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {
@@ -40,7 +57,10 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen)
 void registerPreventDamageChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkPreventDamage;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkPreventDamage(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkPreventDamage;
     check.changesBoard = true;
     registry.add(QStringLiteral("PreventDamage"), check);
 }
