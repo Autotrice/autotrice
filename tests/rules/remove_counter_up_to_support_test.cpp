@@ -67,8 +67,8 @@ TEST(RemoveCounterUpTo, SampleScripts)
     }
     CardScriptLibrary library;
     ASSERT_GT(library.index(folder), 0);
-    for (const char *name : {"Glissa Sunslayer", "Heartless Act", "Mabel, Bitter Recluse", "Render Inert",
-                             "Gremlin Mine"}) {
+    for (const char *name :
+         {"Glissa Sunslayer", "Heartless Act", "Mabel, Bitter Recluse", "Render Inert", "Gremlin Mine"}) {
         const auto found = library.find(QString::fromUtf8(name));
         ASSERT_TRUE(found) << name;
         const FaceSupport support = checkSupport(found.script->faces[0]);
