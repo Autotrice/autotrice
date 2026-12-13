@@ -420,13 +420,12 @@ TEST_F(RefusalTest, RefusalNamesTheManaAndWhy)
 {
     startGame();
     floatLot();
-    floatLot();
     Server_Card *bolt = put(players[0], QStringLiteral("Test Bolt"), ZoneNames::STACK);
     GameEventStorage ges;
-    const Paid paid = pay(players[0], bolt, ges, {.green = 2});
+    const Paid paid = pay(players[0], bolt, ges, {.green = 1});
     ASSERT_EQ(paid.response.restriction_refusals_size(), 1);
-    EXPECT_EQ(refusalText(paid), QStringLiteral("2 G from Test Cache pay only for creature spells"));
-    EXPECT_EQ(paid.response.restricted_pool().g(), 2);
+    EXPECT_EQ(refusalText(paid), QStringLiteral("1 G from Test Cache pays only for creature spells"));
+    EXPECT_EQ(paid.response.restricted_pool().g(), 1);
     EXPECT_EQ(paid.response.pool().g(), 0) << "the pool shown leaves the restricted mana out";
     EXPECT_FALSE(refusalText(paid).contains(QStringLiteral("Test Bolt")));
 }
