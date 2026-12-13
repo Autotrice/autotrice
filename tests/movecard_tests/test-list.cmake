@@ -421,6 +421,7 @@ set(MOVECARD_STANDARD_TESTS
   target_unique_test
   targeted_player_count_test
   targets_many_test
+  targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test
   token_ateot_test
