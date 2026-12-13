@@ -262,40 +262,6 @@ void spellLeavesStack(Server_Game *game, const PendingResolve &pending, GameEven
     }
 }
 
-/// The events an automated command offers: the kinds of Server_Game::offerZoneBatches (keep the two in step).
-bool offeredAfterResolve(const TriggerEvent &event)
-{
-    using Event = rules::TriggerSpec::Event;
-    static const QList<Event> kinds = {Event::ChangesZoneAll,
-                                       Event::ZoneChanged,
-                                       Event::Dies,
-                                       Event::Cycled,
-                                       Event::Discarded,
-                                       Event::DiscardedAll,
-                                       Event::Sacrificed,
-                                       Event::Exploited,
-                                       Event::TapsForMana,
-                                       Event::LifeLost,
-                                       Event::Drawn,
-                                       Event::Taps,
-                                       Event::Untaps,
-                                       Event::BecomeMonstrous,
-                                       Event::CounterAdded,
-                                       Event::CounterAddedOnce,
-                                       Event::CounterRemovedOnce,
-                                       Event::CounterRemoved,
-                                       Event::Transformed,
-                                       Event::Scry,
-                                       Event::Surveil,
-                                       Event::RingTempts,
-                                       Event::RingTemptsPlayer,
-                                       Event::ExhaustActivated,
-                                       Event::Clashed,
-                                       Event::RolledDie,
-                                       Event::Entered};
-    return kinds.contains(event.kind);
-}
-
 } // namespace
 
 bool isPaused(const Server_Game *game)
@@ -317,7 +283,7 @@ void holdTriggers(Server_Game *game)
     const PendingResolve *pending = game->getPendingResolve();
     pending->paused->held = true;
     for (const TriggerEvent &event : game->takeTriggerEvents()) {
-        if (offeredAfterResolve(event)) {
+        if (offeredByAutomation(event)) {
             pending->paused->heldTriggers.append(event);
         }
     }
