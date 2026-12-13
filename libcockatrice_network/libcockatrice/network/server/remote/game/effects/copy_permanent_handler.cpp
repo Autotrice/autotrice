@@ -777,6 +777,20 @@ QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     return {};
 }
 
+/// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's event
+/// or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the chain. A
+/// value of the target needs this link to target a permanent. Keep in step with rules/effects/copy_permanent.cpp.
+bool countIsComputable(const rules::CopySpec &spec)
+{
+    const rules::CountExpr &n = spec.numCopiesExpr;
+    const bool targetsPermanent = !spec.validTgts.isEmpty() && !spec.targetsController();
+    return n.isSupported() && (!n.usesTarget() || targetsPermanent) && !n.usesParentTarget() &&
+           !n.usesTriggerRememberedCmc() && !n.usesTriggerLifeAmount() && !n.usesTriggerDamageAmount() &&
+           !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
+           !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
+           !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
+}
+
 class CopyHandler : public EffectHandler
 {
 public:
@@ -801,7 +815,7 @@ public:
             spec.api == rules::CopySpec::Api::CopySpellAbility ||
             (spec.duration != rules::CopySpec::Duration::Permanent &&
              !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
-            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() ||
+            (spec.numCopiesIsExpr && !countIsComputable(spec)) || !spec.cloneTarget.isEmpty() ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (!spec.definedName.isEmpty() &&
@@ -813,6 +827,21 @@ public:
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (spec.numCopiesIsExpr) {
+            // COPY-COUNT: worked out once here; every form below reads spec.numCopies.
+            int computed = 0;
+            if (!effectsupport::amountOf(link, QStringLiteral("NumCopies"), ctx, &computed)) {
+                return QStringLiteral("can't work out how many copies to make; copy by hand");
+            }
+            if (computed > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+            }
+            if (computed <= 0) {
+                return {}; // no copies: nothing happens
+            }
+            spec.numCopies = computed;
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {
             return planNamedCopy(spec, ctx, out);

@@ -361,6 +361,20 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().damagedPlayer);
             }
             return {};
+        case Kind::OppNonTriggeredTarget: {
+            // The caster's opponents but the player the damage went to. No recorded damaged player (-1: a permanent was
+            // damaged, or this isn't a damage trigger) is a refusal, never every opponent.
+            if (!offer || offer->getOfferedEvent().damagedPlayer < 0) {
+                break;
+            }
+            const int damaged = offer->getOfferedEvent().damagedPlayer;
+            for (Server_Player *p : ctx.players) {
+                if (p != ctx.caster && p->getPlayerId() != damaged) {
+                    one(p);
+                }
+            }
+            return {};
+        }
         // ENCHANTED-PLAYER: EnchantedPlayer reads the Curse's own field directly (K:Enchant:Player never also sets
         // parentCard); EnchantedController/EnchantedOwner and EquippedController/EquippedOwner read the host
         // permanent's current controller/owner (K:Enchant:<permanent type> / Equipment, the common case).

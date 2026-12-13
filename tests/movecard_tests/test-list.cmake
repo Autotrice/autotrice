@@ -69,6 +69,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_remember_pick_test
   changezone_reorder_test
   changezone_self_default_test
+  changezone_source_too_test
   changezone_static_test
   changezone_transformed_return_test
   changezone_trigger_controller_test
@@ -103,6 +104,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_ateot_test
   copy_attacking_test
   copy_controller_test
+  copy_count_test
   copy_definedname_test
   copy_lki_test
   copy_permanent_test
@@ -232,6 +234,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_sub_test
   mana_subability_test
   mana_subcounter_test
+  mana_triggered_player_test
   mana_test
   manifest_test
   manual_token_trigger_test
@@ -249,6 +252,7 @@ set(MOVECARD_STANDARD_TESTS
   mutators_test
   ninjutsu_test
   one_of_branches_resolve_test
+  opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
@@ -365,6 +369,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  triggered_blocker_record_test
   triggered_mana_spent_test
   triggered_source_counter_test
   turn_history_test
