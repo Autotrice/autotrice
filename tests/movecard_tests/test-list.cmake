@@ -180,6 +180,7 @@ set(MOVECARD_STANDARD_TESTS
   defender_hand_draw_test
   draw_params_test
   draw_then_land_test
+  duration_effects_test
   duration_host_leaves_test
   duration_order_test
   durations_pump_test
@@ -393,6 +394,7 @@ set(MOVECARD_STANDARD_TESTS
   staples1_test
   state_trigger_test
   station_test
+  static_gate_server_test
   static_trigger_noop_test
   storage_mana_test
   storm_test
