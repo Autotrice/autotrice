@@ -173,9 +173,10 @@ QStringList returnAttackingReasons(const ScriptAbility &ability)
         return reasons;
     }
     bool plain = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
-    for (const char *key : {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered", "Imprint",
-                            "GainControl", "DefinedPlayer", "TargetsWithDefinedController", "WithCountersType",
-                            "WithCountersAmount", "StaticEffect", "FaceDown", "Transformed", "AttachedTo"}) {
+    for (const char *key : {"RememberChanged", "RememberTargets", "RememberLKI", "ForgetOtherRemembered",
+                            "ForgetOtherTargets", "Imprint", "GainControl", "DefinedPlayer",
+                            "TargetsWithDefinedController", "WithCountersType", "WithCountersAmount", "StaticEffect",
+                            "FaceDown", "Transformed", "AttachedTo"}) {
         plain = plain && !ability.has(QLatin1String(key));
     }
     if (!plain) {
@@ -337,7 +338,7 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
 {
     if (targetsPlayersOnly(ability) &&
         (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("ForgetOtherRemembered")) ||
-         (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) {
+         ability.has(QStringLiteral("ForgetOtherTargets")) || (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
@@ -972,6 +973,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         return reasons;
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "ForgetOtherTargets",
                                           "ValidTgts",
                                           "Mandatory",
                                           "Origin",
@@ -1025,6 +1027,13 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     reasons.append(maxTotalCmcReasons(ability, svars));
     reasons.append(graveyardCounterReasons(ability, svars)); // CHANGEZONE-V2
     reasons.append(forgetOtherReasons(ability));
+    // `ForgetOtherTargets$ True` (a flicker's own link): the same drop as ForgetOtherRemembered, read only beside
+    // `RememberTargets$ True`, which supplies the cards that stay remembered.
+    if (ability.has(QStringLiteral("ForgetOtherTargets")) &&
+        (ability.param(QStringLiteral("ForgetOtherTargets")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("RememberTargets")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ForgetOtherTargets"));
+    }
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
     reasons.append(returnAttackingReasons(ability)); // param:ChangeZone.Attacking
