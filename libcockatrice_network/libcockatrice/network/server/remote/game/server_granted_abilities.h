@@ -97,8 +97,9 @@ public:
     rules::Match gate(const ContinuousStatic &line, const rules::StaticCondition &condition);
     /// Whether the walked card is one of the line's affected cards.
     /// KEYWORD-FACTS: with @p keywords the walked card is judged as having exactly that keyword list (a selector
-    /// reading `withFlying` sees it), instead of the printed one a keyword walk otherwise gives. @p keywordsIncomplete says the list may be missing
-    /// keywords (an earlier grant was undecidable), so an absent keyword is Unknown rather than No.
+    /// reading `withFlying` sees it), instead of the printed one a keyword walk otherwise gives.
+    /// @p keywordsIncomplete says the list may be missing keywords (an earlier grant was undecidable), so an
+    /// absent keyword is Unknown rather than No.
     rules::Match affects(const ContinuousStatic &line,
                          const rules::ValidSelector &affected,
                          const QStringList *keywords = nullptr,
