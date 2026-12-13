@@ -125,6 +125,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
+  counter_remove_up_to_test
   counter_removed_test
   counter_targeting_test
   crew_test
