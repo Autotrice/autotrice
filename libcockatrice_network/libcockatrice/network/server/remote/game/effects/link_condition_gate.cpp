@@ -6,6 +6,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "guarded_effect.h"
 
 #include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
@@ -136,13 +137,25 @@ const QString &skip()
     return value;
 }
 
-QString check(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
+const QString &dependsOnEarlier()
+{
+    static const QString value =
+        QStringLiteral("this effect's condition depends on what an earlier part of it does; resolve it by hand");
+    return value;
+}
+
+namespace
+{
+
+/// check() with @p earlier links counted as having run before the gate is read: all of them at planning, none when a
+/// guard reads the board as its step is reached (the earlier links have then really run).
+QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
 {
     const rules::ScriptAbility &link = links.at(index);
     rules::linkfacts::Writes writes; // what the earlier links write (link_facts.h, shared with the support check)
     bool effectEarlier = false;
     bool nonMoveEarlier = false;
-    for (int i = 0; i < index && i < links.size(); ++i) {
+    for (int i = 0; i < earlier && i < links.size(); ++i) {
         const QString &api = links.at(i).api;
         const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
@@ -196,7 +209,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
             }
             if (hasAscendPermanent) {
                 bool onlyTokensEarlier = true;
-                for (int i = 0; i < index && i < links.size(); ++i) {
+                for (int i = 0; i < earlier && i < links.size(); ++i) {
                     const QString &api = links.at(i).api;
                     if (api != QLatin1String("Token") && api != QLatin1String("TargetOnly") &&
                         api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
@@ -206,8 +219,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
                     }
                 }
                 if (!onlyTokensEarlier) {
-                    return QStringLiteral(
-                        "this effect's condition depends on what an earlier part of it does; resolve it by hand");
+                    return dependsOnEarlier();
                 }
                 int plannedOwnTokens = 0;
                 if (ctx.plannedTokenFacts) {
@@ -219,8 +231,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
                 }
                 if (ctx.tokensPlanned &&
                     (!ctx.plannedTokenFacts || ctx.plannedTokenFacts->size() < *ctx.tokensPlanned)) {
-                    return QStringLiteral(
-                        "this effect's condition depends on what an earlier part of it does; resolve it by hand");
+                    return dependsOnEarlier();
                 }
                 hasBlessing = serverrules::countControlledPermanents(ctx.caster) + plannedOwnTokens >= 10;
             }
@@ -238,7 +249,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     if (rules::linkfacts::conflicts(gate.reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
          !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
-        return QStringLiteral("this effect's condition depends on what an earlier part of it does; resolve it by hand");
+        return dependsOnEarlier();
     }
     // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
     rules::ValidSelector selector = gate.selector;
@@ -315,6 +326,18 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         return manual;
     }
     return gate.compare.test(count, right) ? QString() : skip();
+}
+
+} // namespace
+
+QString check(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
+{
+    return measure(links, index, index, ctx);
+}
+
+QString measureNow(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
+{
+    return measure(links, index, 0, ctx);
 }
 
 } // namespace linkgate
