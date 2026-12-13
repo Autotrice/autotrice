@@ -1,6 +1,7 @@
 // Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
 
 #include "../script_support.h"
+#include "../static_condition.h"
 #include "../trigger_mode.h"
 
 #include <QHash>
@@ -81,7 +82,33 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
             ready = false;
         }
     }
-    const QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+    QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (who == QLatin1String("You.descended")) {
+        // "If you descended this turn" is "you" plus an intervening-if (CR 603.4) the shared gate judges as a count
+        // of the permanent cards put into your graveyard this turn. The shared gate holds one condition, so a
+        // trigger with a gate of its own stays manual rather than judging only one of the two.
+        static const QStringList otherGates = {
+            "CheckSVar",       "SVarCompare",     "IsPresent",   "PresentCompare",  "PresentZone",     "Condition",
+            "IsPresent2",      "PresentCompare2", "PresentZone2", "PresentPlayer",  "PresentDefined",  "CheckSecondSVar",
+            "SecondSVarCompare", "CheckThirdSVar", "ThirdSVarCompare", "IsPresent3", "PresentCompare3", "PresentZone3",
+            "PresentPlayer2",  "Delirium",        "LifeTotal",   "LifeAmount",      "Blessing",        "PlayerTurn",
+            "Threshold",       "Hellbent",        "Metalcraft"};
+        bool alone = true;
+        for (const QString &key : otherGates) {
+            alone = alone && !trigger.has(key);
+        }
+        if (alone) {
+            ScriptAbility gate;
+            gate.kind = QStringLiteral("Mode");
+            gate.api = QStringLiteral("Continuous");
+            gate.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Descended.1.0")});
+            gate.params.append({QStringLiteral("SVarCompare"), QStringLiteral("EQ1")});
+            spec.gate = StaticCondition::parseParams(gate);
+            if (spec.gate.isSupported()) {
+                who = QStringLiteral("You");
+            }
+        }
+    }
     if (who.isEmpty() || who == QLatin1String("Player")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {

@@ -4,6 +4,7 @@ cockatrice_add_test(NAME mill_default_one_test SOURCES mill_default_one_test.cpp
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME descend_spent_gate_test SOURCES descend_spent_gate_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_rolled_die_spec_test SOURCES trigger_rolled_die_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_discarded_all_spec_test SOURCES trigger_discarded_all_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_attacks_test SOURCES trigger_attacks_test.cpp LIBS libcockatrice_rules)
