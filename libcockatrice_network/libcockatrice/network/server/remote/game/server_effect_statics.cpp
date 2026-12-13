@@ -339,16 +339,16 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     for (const EndStepDuty &duty : game->getEndStepDuties()) {
         const Server_Card *token = game->endStepDutyCard(duty);
         if (token) {
-            const char *what = duty.what() == EndStepDuty::What::Exile        ? "exiled"
+            const char *what = duty.what() == EndStepDuty::What::Exile       ? "exiled"
                                : duty.what() == EndStepDuty::What::Sacrifice ? "sacrificed"
-                                                                              : "destroyed";
+                                                                             : "destroyed";
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
-                               : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
-                                                                                : "at the beginning of the next end step";
-            lines.append(QStringLiteral("%1: %2 (from %3) is %4 %5")
-                             .arg(token->getName(), token->getName(), duty.source, QLatin1String(what),
-                                  QLatin1String(when)));
+                               : duty.when() == EndStepDuty::When::YourUpkeep ? "at your next upkeep"
+                                                                              : "at the beginning of the next end step";
+            lines.append(
+                QStringLiteral("%1: %2 (from %3) is %4 %5")
+                    .arg(token->getName(), token->getName(), duty.source, QLatin1String(what), QLatin1String(when)));
         }
     }
     return lines;

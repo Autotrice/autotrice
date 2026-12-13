@@ -7128,7 +7128,8 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         record.steps.append(undoStep);
         game->pushResolveRecord(record);
         if (CombatAdvance *advance = game->activeCombatAdvance(); advance && advance->blockedBy.isEmpty()) {
-            advance->blockedBy = QStringLiteral("a delayed trigger of the step change moved a permanent"); // COMBAT-UNDO
+            advance->blockedBy =
+                QStringLiteral("a delayed trigger of the step change moved a permanent"); // COMBAT-UNDO
         }
         game->offerTriggers(ges); // dies / leaves triggers of what just left
     }

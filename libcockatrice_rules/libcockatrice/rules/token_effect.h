@@ -21,10 +21,11 @@ struct TokenEffect
     QStringList scripts; ///< Token script names (file base names), trimmed.
     int amount = 1;      ///< How many of each script.
     bool tapped = false;
-    /// `AtEOT$`: what happens to the tokens, and when. Exile, Sacrifice and Destroy are at the beginning of the next end
-    /// step (any player's). ExileCombat and SacrificeCombat are at the beginning of the next end of combat step. The
-    /// Your* forms are the token owner's own: YourSacrifice and YourExile at the beginning of that player's next end
-    /// step, YourSacrificeUpkeep at the beginning of that player's next upkeep (accepted only for `TokenOwner$ You`).
+    /// `AtEOT$`: what happens to the tokens, and when. Exile, Sacrifice and Destroy are at the beginning of the next
+    /// end step (any player's). ExileCombat and SacrificeCombat are at the beginning of the next end of combat step.
+    /// The Your* forms are the token owner's own: YourSacrifice and YourExile at the beginning of that player's next
+    /// end step, YourSacrificeUpkeep at the beginning of that player's next upkeep (accepted only for `TokenOwner$
+    /// You`).
     enum class EndStep
     {
         None,

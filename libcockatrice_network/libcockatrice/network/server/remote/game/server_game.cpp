@@ -2409,7 +2409,8 @@ Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player
     }
     for (Server_AbstractParticipant *participant : getParticipants().values()) {
         auto *player = qobject_cast<Server_Player *>(participant);
-        Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
             if (static_cast<const QObject *>(candidate) == duty.object.data()) {
                 if (candidate->getZoneChanges() != duty.zoneChanges) {
