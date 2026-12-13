@@ -2127,6 +2127,18 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         if (ability.api == QLatin1String("Mana") && triggerScope.hasTriggeredPlayer) {
             registeredReasons.removeAll(QStringLiteral("defined:Mana.TriggeredPlayer"));
         }
+        // TRIGGERED-PLAYER-DEFINED: Poison, RevealHand, Reveal and SkipPhase read one triggered player through the
+        // resolver; it stands only where the trigger names that player, and never beside the link's own ValidTgts$.
+        if ((ability.api == QLatin1String("Poison") || ability.api == QLatin1String("RevealHand") ||
+             ability.api == QLatin1String("Reveal") || ability.api == QLatin1String("SkipPhase")) &&
+            !ability.has(QStringLiteral("ValidTgts"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            if ((who == QLatin1String("TriggeredTarget") || who == QLatin1String("TriggeredDefendingPlayer") ||
+                 who == QLatin1String("TriggeredCardController")) &&
+                definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
+            }
+        }
         // TOKEN-AMOUNT-EXPR: a fixed-token API's computed amount (`Investigate | Num$X`) stands when the board or
         // trigger fills every value the amount reads, the same gate `Token | TokenAmount$` uses.
         if (const FixedTokenMaker *fixedMaker = fixedTokenMaker(ability.api)) {
