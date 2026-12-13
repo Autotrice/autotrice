@@ -293,6 +293,7 @@ set(MOVECARD_STANDARD_TESTS
   multi_targets_test
   multiply_counter_test
   must_attack_defender_server_test
+  must_block_chooser_test
   must_block_test
   mutators_test
   ninjutsu_test
