@@ -392,7 +392,7 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
     for (const char *link : {"DB$ Tap | UnlessCost$ SubCounter<2/OIL> | UnlessPayer$ You",
                              "DB$ Tap | UnlessCost$ SubCounter<1/P1P1> | UnlessPayer$ You",
                              "DB$ Tap | UnlessCost$ AddCounter<1/P1P1/CARDNAME> | UnlessPayer$ TriggeredPlayer",
-                             "DB$ Tap | UnlessCost$ Return<1/Land.nonLair/non-Lair land> | UnlessPayer$ You",
+                             "DB$ Tap | UnlessCost$ Return<1/Permanent.nonLand/nonland permanent> | UnlessPayer$ You",
                              "DB$ Tap | UnlessCost$ Return<1/Creature.Other/other creature> | UnlessPayer$ You",
                              "DB$ Tap | UnlessCost$ Return<3/Land.Basic> | UnlessPayer$ TriggeredCardController",
                              "DB$ Tap | UnlessCost$ ExileFromGrave<3/Card> | UnlessPayer$ You",
