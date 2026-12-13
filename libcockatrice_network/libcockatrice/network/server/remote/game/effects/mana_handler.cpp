@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mana.h"
 #include "../server_player.h"
 
@@ -249,6 +250,18 @@ public:
         } else {
             for (int i = 0; i < qMax(0, amount); ++i) {
                 letters += tokens.join(QString());
+            }
+        }
+        if (ctx.sourcePermanent && ctx.game && ctx.library && ctx.caster) {
+            // MANA-PRODUCE-GATE: mana a permanent's ability or trigger makes is made by a mana ability; an
+            // `Event$ ProduceMana` line that could apply changes it, so nothing is added and the player does it.
+            // A spell's own mana (Dark Ritual) is not made by a mana ability and is never held back.
+            const QString replacer =
+                manareplace::producingReplacer(ctx.game, *ctx.library, ctx.sourcePermanent, ctx.caster, amount);
+            if (!replacer.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:mana"), ctx.sourcePermanent->getName(), {},
+                                  QStringLiteral("Mana"), QStringLiteral("ProduceMana"), QStringLiteral("mana"));
+                return QStringLiteral("%1 may change the mana this makes; add it by hand").arg(replacer);
             }
         }
         QList<Server_Player *> receivers;
