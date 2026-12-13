@@ -70,6 +70,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
+  host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
   changezone_leave_exile_test
@@ -187,6 +188,7 @@ set(MOVECARD_STANDARD_TESTS
   disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
+  enter_counters_replacement_test
   enters_tapped_counters_test
   equip_effect_test
   etb_copy_test
@@ -374,6 +376,7 @@ set(MOVECARD_STANDARD_TESTS
   storm_test
   suspend_prereq_test
   suspend_test
+  taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
   tap_power_value_test

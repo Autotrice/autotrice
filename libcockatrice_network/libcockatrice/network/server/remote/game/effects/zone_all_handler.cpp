@@ -209,7 +209,9 @@ private:
             }
             const int slot = from->getCards().indexOf(m.card);
             const int fromId = m.card->getId();
-            effectsupport::moveCards(ges, owner, from, {m.card}, to, destination == ZoneNames::TABLE ? 0 : -1);
+            // The receiver makes the move: only a card a player moves onto their own battlefield is noted as entered,
+            // which its enters triggers and replacements need.
+            effectsupport::moveCards(ges, destPlayer, from, {m.card}, to, destination == ZoneNames::TABLE ? 0 : -1);
             if (tapped && destination == ZoneNames::TABLE && m.card->getZone() == to && !m.card->getTapped()) {
                 // `Tapped$ True`: state of this battlefield visit, so undo moving the card back clears it.
                 mutators::setCardTapped(destPlayer, ges, m.card->getId(), true, false);

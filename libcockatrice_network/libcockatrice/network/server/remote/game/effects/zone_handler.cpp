@@ -356,6 +356,7 @@ public:
             entry.sourceCardId = host->getId();
             entry.sourceCard = host;
             entry.exiledWith = true;
+            entry.sourceZoneChanges = host->getZoneChanges();
             entry.permanent = true;
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             ResolveUndoStep undoStep;
@@ -416,6 +417,40 @@ private:
     QList<Server_Card *> cards;
     EndOfTurnBuff buff;
 };
+
+/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
+/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
+/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
+int enterCounterCount(Server_Game *game, const Server_Card *card, const Server_Player *enterer, const QString &type, int amount)
+{
+    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    if (!library || !game->getAutomateCardEffects()) {
+        return amount;
+    }
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (auto *p = qobject_cast<Server_Player *>(each)) {
+            players.append(p);
+        }
+    }
+    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer);
+}
+
+/// ENTER-COUNTERS: why a permanent entering the battlefield with counters is left to the player: a counter
+/// replacement the server can't apply is on the board. Empty when the counters may be put.
+QString enterCountersRefusal(const EffectPlanContext &ctx, const QString &destination, int amount)
+{
+    if (amount <= 0 || destination != QLatin1String(ZoneNames::TABLE) || !ctx.library) {
+        return {};
+    }
+    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+        return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+    }
+    return {};
+}
 
 /// A card leaves a graveyard. Undo records the destination and the card's slot in the graveyard, and is refused
 /// once the card has left the destination again.
@@ -478,14 +513,20 @@ public:
                 card->setPtOverride(true);
             }
         } else {
-            moveCards(ges, owner, grave, {card}, to, x, enterFace);
+            // Whoever receives the card moves it: only a card a player moves onto their own battlefield is noted as
+            // entered, which its enters triggers and replacements need.
+            moveCards(ges, enterer, grave, {card}, to, x, enterFace);
         }
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(), counterAmount);
+                const int landing = enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount);
+                if (landing > 0) {
+                    (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(),
+                                                         landing);
+                }
             }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
@@ -597,7 +638,13 @@ public:
             // undo needs no step of its own: moving the card back to the hand clears them with the rest of its state.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), to, card, eachType.trimmed(), counterAmount);
+                const int landing = destination == QLatin1String(ZoneNames::TABLE)
+                                        ? enterCounterCount(game, card, owner, eachType.trimmed(), counterAmount)
+                                        : counterAmount;
+                if (landing > 0) {
+                    (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), to, card, eachType.trimmed(),
+                                                         landing);
+                }
             }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
@@ -810,13 +857,18 @@ public:
         const QString name = card->getName();
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
-        moveCards(ges, owner, from, {card}, to, x, enterFace); // enterFace: a card returned transformed shows its back
+        // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
+        moveCards(ges, enterer, from, {card}, to, x, enterFace); // enterFace: a card returned transformed shows its back
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
             // of its own: moving the card back off the battlefield clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(), counterAmount);
+                const int landing = enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount);
+                if (landing > 0) {
+                    (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(),
+                                                         landing);
+                }
             }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
@@ -1619,6 +1671,10 @@ public:
                     return QStringLiteral(
                         "only the card's owner can move it out of their hand here; resolve it by hand");
                 }
+                if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, each.card, each.controller, destination,
                                                                      x, spec.tapped, spec.withCountersType,
                                                                      counterAmount));
@@ -2413,6 +2469,10 @@ private:
             if (moved) {
                 moved->append(card);
             }
+            if (const QString reason = enterCountersRefusal(ctx, destination, pickCounterAmount);
+                !reason.isEmpty()) {
+                return reason;
+            }
             if (fromHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x,
                                                                      spec.tapped, pickCounterType, pickCounterAmount,
@@ -2730,6 +2790,10 @@ private:
             if (!counterAmountOf(spec, ctx, rememberedCounterAmount)) {
                 return QStringLiteral("the number of counters can't be worked out; do it by hand");
             }
+            if (const QString reason = enterCountersRefusal(ctx, destination, rememberedCounterAmount);
+                !reason.isEmpty()) {
+                return reason;
+            }
             out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, owner, origin, destination, x,
                                                                        spec.tapped, enterFace, anyOrigin, taker,
                                                                        spec.withCountersType, rememberedCounterAmount));
@@ -2828,6 +2892,9 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+        }
+        if (const QString reason = enterCountersRefusal(ctx, destination, counterAmount); !reason.isEmpty()) {
+            return reason;
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
