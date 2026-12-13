@@ -1,5 +1,6 @@
 #include "../cant_target.h"
 
+#include "../cant_prevent_static.h"
 #include "../life_static.h"
 #include "static_checks.h"
 
@@ -8,12 +9,19 @@ namespace rules
 namespace statics
 {
 
-/// Mode$ CantTarget (CANT-TARGET), and the life locks (CantChangeLife / CantGainLife / CantLoseLife).
+/// Mode$ CantTarget (CANT-TARGET), the life locks (CantChangeLife / CantGainLife / CantLoseLife)
+/// and Mode$ CantPreventDamage.
 bool checkCantTarget(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
 {
     if (const LifeStatic life = LifeStatic::parse(ability); life.present) {
         for (const QString &reason : life.reasons) {
             reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+        }
+        return true;
+    }
+    if (const CantPreventStatic prevent = CantPreventStatic::parse(ability); prevent.present) {
+        for (const QString &reason : prevent.reasons) {
+            reasons.append(QStringLiteral("static:CantPreventDamage:") + reason);
         }
         return true;
     }

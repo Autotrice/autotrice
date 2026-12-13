@@ -1,0 +1,149 @@
+#include "cant_prevent_static.h"
+
+#include "effects/effect_static.h"
+#include "link_condition.h"
+
+#include <QRegularExpression>
+#include <QSet>
+#include <algorithm>
+
+namespace rules
+{
+
+namespace
+{
+
+/// Whether the SVar @p value is an ability that deals damage.
+bool dealsDamage(const QString &value)
+{
+    const ScriptAbility line = ScriptAbility::parse(value);
+    return line.isValid() && line.kind != QLatin1String("Mode") && line.kind != QLatin1String("Event") &&
+           line.api != QLatin1String("PreventDamage") &&
+           (line.api.contains(QLatin1String("Damage")) || line.api == QLatin1String("Fight"));
+}
+
+/// Whether the SVar @p name, or anything it names, deals damage.
+bool leadsToDamage(const QString &name, const QMap<QString, QString> &svars, QSet<QString> &seen)
+{
+    if (seen.contains(name) || !svars.contains(name)) {
+        return false;
+    }
+    seen.insert(name);
+    const QString value = svars.value(name);
+    if (dealsDamage(value)) {
+        return true;
+    }
+    static const QRegularExpression separator(QStringLiteral("[^A-Za-z0-9_]+"));
+    const QStringList words = value.split(separator, Qt::SkipEmptyParts);
+    return std::any_of(words.begin(), words.end(),
+                       [&](const QString &word) { return leadsToDamage(word, svars, seen); });
+}
+
+} // namespace
+
+CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability)
+{
+    CantPreventStatic out;
+    out.present = ability.api == QLatin1String("CantPreventDamage");
+    if (!out.present) {
+        return out;
+    }
+    static const QSet<QString> known = {"Mode", "Description", "Secondary", "IsCombat", "ValidSource"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!known.contains(key)) {
+            out.reasons.append(QStringLiteral("param:") + key);
+        }
+    }
+    if (ability.has(QStringLiteral("IsCombat"))) {
+        out.combatOnly = ability.param(QStringLiteral("IsCombat")).trimmed() == QLatin1String("True");
+        if (!out.combatOnly) {
+            out.reasons.append(QStringLiteral("param:IsCombat"));
+        }
+    }
+    if (ability.has(QStringLiteral("ValidSource"))) {
+        const QString who = ability.param(QStringLiteral("ValidSource")).trimmed();
+        if (who == QLatin1String("Card.Self")) {
+            out.source = Self;
+        } else if (who == QLatin1String("Creature.YouCtrl") && out.combatOnly) {
+            out.source = YourCreatures;
+        } else {
+            out.reasons.append(QStringLiteral("source:") + who);
+        }
+    }
+    return out;
+}
+
+QStringList
+cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    QStringList reasons = spec.reasons;
+    if (spec.source == CantPreventStatic::Self) {
+        reasons.append(QStringLiteral("source:Card.Self")); // the Effect itself, which deals no damage
+    }
+    if (spec.combatOnly) {
+        return reasons; // the spell's own damage is never combat damage
+    }
+    bool unread = false;
+    if (link.kind != QLatin1String("SP")) {
+        // A mode, a trigger or an ability: what else resolves with this link isn't known here.
+        unread = std::any_of(svars.begin(), svars.end(), dealsDamage);
+    } else {
+        // A condition the resolver measures itself (LinkGate) isn't in the link any more: preventionStopper()'s caller
+        // measures it for the spell's own damage.
+        const bool conditional = std::any_of(link.params.begin(), link.params.end(), [](const auto &param) {
+            return param.first.startsWith(QLatin1String("Condition")) ||
+                   param.first.startsWith(QLatin1String("Unless")) || param.first == QLatin1String("Optional");
+        });
+        QSet<QString> links;
+        QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        while (!unread && svars.contains(next) && !links.contains(next)) {
+            links.insert(next);
+            const ScriptAbility line = ScriptAbility::parse(svars.value(next));
+            if (dealsDamage(svars.value(next))) {
+                const bool bySpell =
+                    (line.api == QLatin1String("DealDamage") || line.api == QLatin1String("DamageAll")) &&
+                    !line.has(QStringLiteral("DamageSource"));
+                unread = !bySpell || conditional;
+            }
+            static const QRegularExpression separator(QStringLiteral("[^A-Za-z0-9_]+"));
+            for (const auto &[key, value] : line.params) {
+                if (key == QLatin1String("SubAbility")) {
+                    continue;
+                }
+                for (const QString &word : value.split(separator, Qt::SkipEmptyParts)) {
+                    QSet<QString> seen;
+                    unread = unread || leadsToDamage(word, svars, seen);
+                }
+            }
+            next = line.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
+    if (unread) {
+        reasons.append(QStringLiteral("damage-in-same-resolve"));
+    }
+    return reasons;
+}
+
+const ScriptAbility *preventionStopper(const CardFace &face)
+{
+    for (const ScriptAbility &ability : face.abilities) {
+        if (ability.kind != QLatin1String("SP")) {
+            continue;
+        }
+        // A face with several spell abilities is never resolved by the server, so the first one decides.
+        if (ability.api != QLatin1String("Effect")) {
+            return nullptr;
+        }
+        const EffectStaticSpec effect = EffectStaticSpec::parse(LinkGate::without(ability), face.svars);
+        const bool stops = effect.reasons.isEmpty() &&
+                           std::any_of(effect.abilities.begin(), effect.abilities.end(), [](const ScriptAbility &line) {
+                               const CantPreventStatic spec = CantPreventStatic::parse(line);
+                               return spec.supported() && spec.source == CantPreventStatic::Any && !spec.combatOnly;
+                           });
+        return stops ? &ability : nullptr;
+    }
+    return nullptr;
+}
+
+} // namespace rules
