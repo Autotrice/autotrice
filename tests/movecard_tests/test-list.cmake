@@ -29,11 +29,13 @@ set(MOVECARD_STANDARD_TESTS
   ascend_blessing_test
   at_random_test
   attach_effect_test
+  attach_move_aura_test
   attach_nonspell_test
   attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
   attached_damage_source_test
+  attached_to_monstrous_test
   attack_restrict_test
   attackers_declared_aura_test
   attacks_triggers_test
