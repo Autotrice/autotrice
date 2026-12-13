@@ -80,7 +80,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
-        // Counters a spell on the stack (TargetType$ Spell only); remembered counters and so on are refused.
+        // Counters a spell, activated ability or triggered ability on the stack (TargetType$ words Spell, Activated,
+        // Triggered); remembered counters and so on are refused.
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter",
          {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax",
@@ -1282,9 +1283,9 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
                 }
             }
         }
-        // Countering an activated or triggered ability is not automated; only spells are.
+        // Spells and (an ability token on the stack) activated or triggered abilities; the dotted forms stay manual.
         const QString targetType = ability.param(QStringLiteral("TargetType")).trimmed();
-        if (targetType != QLatin1String("Spell")) {
+        if (!CounterKinds::parse(targetType).isSupported()) {
             reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
         }
         static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};

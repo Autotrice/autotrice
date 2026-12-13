@@ -1664,6 +1664,10 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const PendingResolve *opened = game->getPendingResolve();
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
+        if (!cursor.needed.valid) {
+            askNextMadness(ges);
+        }
     }
     if (cursor.paused) {
         cursor.paused->record = record;

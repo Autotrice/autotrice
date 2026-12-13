@@ -2241,7 +2241,7 @@ TEST_F(CardEffectsTest, NegateOnlyCountersNoncreatureSpells)
     EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Bear"), 1);
 }
 
-TEST_F(CardEffectsTest, CounterspellCanCounterItsOwnControllersSpellAndSkipsAbilitiesOnlyScripts)
+TEST_F(CardEffectsTest, CounterspellCanCounterItsOwnControllersSpellAndTheMixedFormCountersSpells)
 {
     startGame();
     Server_Card *own = put(players[0], "Test Insight", ZoneNames::STACK);
@@ -2251,14 +2251,14 @@ TEST_F(CardEffectsTest, CounterspellCanCounterItsOwnControllersSpellAndSkipsAbil
     ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Insight"), 1);
 
-    // Countering abilities too (TargetType$ Spell,Activated,Triggered) is not automated.
+    // TargetType$ Spell,Activated,Triggered (W21-7) also counters a spell: it goes to its owner's graveyard.
     Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *sequester = put(players[0], "Test Sequester", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], sequester, victim), Response::RespOk);
-    GameEventStorage refused;
-    ASSERT_EQ(resolve(players[0], sequester, refused), Response::RespContextError);
-    EXPECT_FALSE(refusalOf(refused).isEmpty());
-    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 1);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], sequester, second), Response::RespOk) << refusalOf(second).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Insight"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Insight"), 0);
 }
 
 TEST_F(CardEffectsTest, CounterspellDestinationIsExileOrTheLibrary)
