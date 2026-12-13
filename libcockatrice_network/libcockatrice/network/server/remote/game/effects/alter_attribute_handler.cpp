@@ -9,10 +9,11 @@
 // `AlternateMode:Prepare`) the prepared designation, `Activate$ False` removes it. Server_Card's `prepared` flag:
 // cleared when the permanent leaves the battlefield, kept through a change of control, captured by undo snapshots. A
 // permanent without a prepare spell, or one that already has the designation, is left alone and nothing is undone for
-// it. Casting the copy of the prepare spell stays manual: becoming prepared logs that and records a gap.
+// it. PREPARED-3: the cast of the copy of the prepare spell (Server_Player::castPreparedFromTable) is undone here too.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -37,6 +38,9 @@ const QString kFamily = QStringLiteral("AlterAttribute");
 const QString kAttrKey = QStringLiteral("attribute");
 const QString kBeforeKey = QStringLiteral("before");
 const QString kPrepared = QStringLiteral("Prepared");
+const QString kCastKey = QStringLiteral("castPrepared"); ///< PREPARED-3: the step undoes a cast of the prepare spell
+const QString kCopyKey = QStringLiteral("copyId");
+const QString kPaidKey = QStringLiteral("paid");
 
 /// Gives one permanent the prepared designation or takes it away (CR 723.3a, 723.3b). Nothing changes (and nothing is
 /// undone) for one that already is, is not, or has no prepare spell.
@@ -67,9 +71,6 @@ public:
         undoStep.data.insert(kAttrKey, kPrepared);
         undoStep.data.insert(kBeforeKey, !prepare);
         undoSteps.append(undoStep);
-        if (prepare) {
-            announcePrepared(ges, controller, card);
-        }
     }
 
 private:
@@ -174,6 +175,21 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        if (step.data.value(kCastKey).toBool()) {
+            // PREPARED-3: the copy must still be on its caster's stack, its permanent still there and unprepared.
+            Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
+            const int copyId = step.data.value(kCopyKey).toInt();
+            if (!permanent || permanent->isPrepared()) {
+                return QStringLiteral("the permanent that was cast from is no longer unprepared on the battlefield");
+            }
+            if (!stack || !stack->getCard(copyId)) {
+                return QStringLiteral("the copy of the prepare spell is no longer on the stack");
+            }
+            if (step.data.value(kPaidKey).toBool() && !p->lastPaymentIsFor(copyId)) {
+                return QStringLiteral("the payment for the copy of the prepare spell can't be taken back");
+            }
+            return {};
+        }
         if (step.data.value(kAttrKey).toString() == kPrepared) {
             if (!permanent) {
                 return QStringLiteral(
@@ -194,10 +210,27 @@ public:
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (step.data.value(kCastKey).toBool()) {
+            // PREPARED-3: one unit. The payment goes first (it needs the spell on the stack), then the copy, then the
+            // designation comes back.
+            Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
+            Server_CardZone *grave = p ? p->getZones().value(ZoneNames::GRAVE) : nullptr;
+            const int copyId = step.data.value(kCopyKey).toInt();
+            if (p && step.data.value(kPaidKey).toBool()) {
+                p->undoLastPaymentFor(copyId, ges);
+            }
+            if (Server_Card *copy = stack ? stack->getCard(copyId) : nullptr) {
+                effectsupport::moveCards(ges, p, stack, {copy}, grave, 0);
+            }
+            if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
+                permanent->setPrepared(true);
+            }
+            return;
+        }
         if (Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr) {
             if (step.data.value(kAttrKey).toString() == kPrepared) {
                 permanent->setPrepared(step.data.value(kBeforeKey).toBool());
@@ -225,21 +258,6 @@ bool hasPrepareSpell(const rules::CardScriptLibrary *library, const Server_Card 
     return lookup && lookup.script->alternateMode == QLatin1String("Prepare") && lookup.script->faces.size() >= 2;
 }
 
-void announcePrepared(GameEventStorage &ges, Server_AbstractPlayer *controller, Server_Card *card)
-{
-    // 723.3c: the copy of the prepare spell may be cast while this lasts; the server does not cast it yet.
-    gaplog::recordGap(controller->getGame(), QStringLiteral("partial:prepared-cast-copy"), card->getName(),
-                      QStringLiteral("AlterAttribute"), QStringLiteral("AlterAttribute"),
-                      QStringLiteral("prepared: the copy of the prepare spell is cast by hand"),
-                      QStringLiteral("resolve"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-    notice.set_card_id(card->getId());
-    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-    notice.set_reason(
-        QStringLiteral("%1 is prepared: its copy may be cast by hand").arg(effecthandlers::nameOf(card)).toStdString());
-    ges.enqueueGameEvent(notice, controller->getPlayerId());
-}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAlterAttributeHandler()
 {

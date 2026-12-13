@@ -32,4 +32,10 @@ message Command_ActivateAbility {
     // CONT-ADDABILITY: an ability a static grants the card is addressed by its key (`G:<controllerId>:<grantorCardId>:<SVar>`),
     // which wins over `ability_index`. Refused when no static gives the card that ability any more.
     optional string ability_key = 8;
+    // PREPARED-3 (CR 723.3c): cast a copy of the prepare spell of the prepared permanent `card_id` (zone "table"). The
+    // permanent loses `prepared` as the spell is cast; `pay_cost` pays the prepare spell's cost with its X and cost
+    // changes. Refused (nothing changes) when the permanent is not prepared, has no prepare spell, is face down, the
+    // sender does not control it, a "can't cast" static forbids it, or the cost cannot be paid. `ability_index` is
+    // ignored.
+    optional bool cast_prepared = 9 [default = false];
 }
