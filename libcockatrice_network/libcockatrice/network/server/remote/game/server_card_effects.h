@@ -19,6 +19,7 @@
 #include <memory>
 
 class CombatState;
+struct CombatAdvance;
 class GameEventStorage;
 class Server_Card;
 class Server_CardZone;
@@ -289,6 +290,8 @@ struct ResolveRecord
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
     /// CombatDamage: the whole combat before the deal, so undo can put back attackers and blockers that died
     std::shared_ptr<const CombatState> combatBefore;
+    /// CombatDamage: what the automatic step changes after the deal did (COMBAT-UNDO); null until one happened.
+    std::shared_ptr<CombatAdvance> advance;
     int casterPlayerId = -1;
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.

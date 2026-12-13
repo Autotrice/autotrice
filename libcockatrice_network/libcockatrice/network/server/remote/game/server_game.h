@@ -231,6 +231,8 @@ private:
     /// (history epoch). Once nothing waits, any later command in that step of that turn finishes the hop.
     int heldHopPhase = -1;
     int heldHopEpoch = -1;
+    /// COMBAT-UNDO: what the step hops after a combat damage deal change, while autoPassSteps is making them.
+    std::shared_ptr<CombatAdvance> combatAdvance;
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
@@ -1010,6 +1012,57 @@ public:
     /// A player's stop on the draw step or end of combat keeps the game there. Before the first step change the
     /// command's events queued in @p ges are sent, so clients see them before the new step.
     void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false);
+    /// COMBAT-UNDO: the capture of the step hops autoPassSteps is making after a combat damage deal (null otherwise).
+    CombatAdvance *activeCombatAdvance() const
+    {
+        return combatAdvance.get();
+    }
+    /// Starts the capture before the first automatic hop out of the combat damage step, when the last resolve is the
+    /// deal that put the game there; finishCombatAdvance ends it when autoPassSteps returns.
+    void beginCombatAdvance();
+    void finishCombatAdvance();
+    /// Ties @p advance to the last resolve record.
+    void attachCombatAdvance(const std::shared_ptr<CombatAdvance> &advance)
+    {
+        if (!resolveHistory.isEmpty()) {
+            resolveHistory.last().advance = advance;
+        }
+    }
+    /// Turn change: the snapshots of an earlier turn can never be used.
+    void dropCombatAdvances()
+    {
+        for (ResolveRecord &record : resolveHistory) {
+            record.advance.reset();
+        }
+        combatAdvance.reset();
+    }
+    /// COMBAT-UNDO: the rewind of an automatic step change. Sets the phase without any hook (no trigger offers, no
+    /// stop notices, no expiry), gives back the per-turn "already offered / announced" bits, and tells the clients.
+    void rewindStep(int phase, int offeredPhases, int stopsNotified, GameEventStorage &ges);
+    /// Whether this turn's history was edited since @p snapshot was taken (an edit copies it, see editTurnHistory).
+    bool turnHistoryChangedSince(const std::shared_ptr<const rules::TurnHistory> &snapshot) const
+    {
+        return turnHistory.get() != snapshot.get();
+    }
+    int getOfferedPhasesThisTurn() const
+    {
+        return offeredPhasesThisTurn;
+    }
+    int getStopsNotifiedThisTurn() const
+    {
+        return stopsNotifiedThisTurn;
+    }
+    /// Text that changes when a step change did more than move on: extra or skipped phases used, anything waiting.
+    QString stepBookkeepingDigest() const;
+    /// COMBAT-UNDO: put an expired effect back at the place it had in its list.
+    void insertEffectStaticAt(int index, const EffectStatic &entry)
+    {
+        effectStatics.insert(qBound(0, index, int(effectStatics.size())), entry);
+    }
+    void insertEotBuffAt(int index, const EndOfTurnBuff &buff)
+    {
+        eotBuffs.insert(qBound(0, index, int(eotBuffs.size())), buff);
+    }
     /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
     /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).
     bool heldHopReady() const

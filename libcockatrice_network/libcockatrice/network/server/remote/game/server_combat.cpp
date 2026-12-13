@@ -9,6 +9,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat_restrictions.h"
+#include "server_counter.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
@@ -2167,10 +2168,299 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
 
 } // namespace
 
+namespace combatadvance
+{
+
+namespace
+{
+
+struct Print
+{
+    QString core;  ///< everything a step change must leave alone
+    QString flags; ///< attacking flags (a step change clears them)
+    QString pt;    ///< derived power/toughness of battlefield cards (an expired effect changes them)
+};
+
+Print printOf(Server_Game *game)
+{
+    QStringList core, flags, pt;
+    const QMap<int, Server_AbstractPlayer *> players = game->getPlayers();
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        auto *player = qobject_cast<Server_Player *>(it.value());
+        if (!player) {
+            core << QStringLiteral("x%1").arg(it.key());
+            continue;
+        }
+        QStringList own;
+        own << QString::number(it.key()) << (player->getConceded() ? QStringLiteral("c") : QStringLiteral("-"))
+            << QString::number(player->getLifeTotal());
+        const QMap<int, Server_Counter *> &counters = player->getCounters();
+        for (auto c = counters.cbegin(); c != counters.cend(); ++c) {
+            own << QStringLiteral("k%1=%2").arg(c.key()).arg(c.value()->getCount());
+        }
+        for (int arrowId : player->getArrows().keys()) {
+            own << QStringLiteral("a%1").arg(arrowId);
+        }
+        QStringList zoneNames = player->getZones().keys();
+        zoneNames.sort();
+        for (const QString &name : zoneNames) {
+            const Server_CardZone *zone = player->getZones().value(name);
+            own << QStringLiteral("[%1").arg(name);
+            for (const Server_Card *card : zone->getCards()) {
+                QStringList marks;
+                for (auto k = card->getCounters().cbegin(); k != card->getCounters().cend(); ++k) {
+                    marks << QStringLiteral("%1=%2").arg(k.key()).arg(k.value());
+                }
+                const QStringList facts{QString::number(card->getId()),
+                                        QString::number(card->getZoneChanges()),
+                                        QString(card->getTapped() ? QLatin1Char('t') : QLatin1Char('-')) +
+                                            (card->getFaceDown() ? QLatin1Char('f') : QLatin1Char('-')) +
+                                            (card->getDoesntUntap() ? QLatin1Char('n') : QLatin1Char('-')),
+                                        QString::number(card->getX()),
+                                        QString::number(card->getY()),
+                                        QString::number(card->getDamage()),
+                                        QString::number(card->getParentCard() ? card->getParentCard()->getId() : -1),
+                                        card->getAnnotation(),
+                                        marks.join(QLatin1Char('+'))};
+                own << facts.join(QLatin1Char(':'));
+                if (name == QLatin1String(ZoneNames::TABLE)) {
+                    if (card->getAttacking()) {
+                        flags << QStringLiteral("%1:%2").arg(it.key()).arg(card->getId());
+                    }
+                    pt << QStringLiteral("%1:%2:%3").arg(it.key()).arg(card->getId()).arg(card->getPT());
+                }
+            }
+        }
+        core << own.join(QLatin1Char(','));
+    }
+    core << QString::number(game->getActivePlayer()) << game->stepBookkeepingDigest();
+    return {core.join(QLatin1Char('\n')), flags.join(QLatin1Char(',')), pt.join(QLatin1Char(','))};
+}
+
+QMap<int, QString> effectFlagsOf(Server_Game *game)
+{
+    QMap<int, QString> flags;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        flags.insert(entry.id, QStringLiteral("%1%2%3:%4")
+                                   .arg(entry.fired ? 'f' : '-')
+                                   .arg(entry.armed ? 'a' : '-')
+                                   .arg(entry.delayed ? 'd' : '-')
+                                   .arg(entry.remembered.size()));
+    }
+    return flags;
+}
+
+QString digestOf(const CombatState &state)
+{
+    QStringList parts;
+    parts << QString::number(state.isActive()) << QString::number(state.getDamageStep())
+          << QString::number(state.getAttackersConfirmed()) << QString::number(state.getBlockersConfirmed());
+    for (const CombatAttack &attack : state.getAttacks()) {
+        QStringList blockers;
+        for (const auto &blocker : attack.blockers) {
+            blockers << QStringLiteral("%1.%2").arg(blocker.first).arg(blocker.second);
+        }
+        parts << QStringLiteral("%1.%2>%3.%4%5[%6]")
+                     .arg(attack.attackerPlayerId)
+                     .arg(attack.attackerCardId)
+                     .arg(attack.defenderPlayerId)
+                     .arg(attack.defenderCardId)
+                     .arg(attack.blocked ? 'b' : '-')
+                     .arg(blockers.join(QLatin1Char('+')));
+    }
+    return parts.join(QLatin1Char('|'));
+}
+
+} // namespace
+
+std::shared_ptr<CombatAdvance> begin(Server_Game *game)
+{
+    if (!game->hasResolveHistory()) {
+        return nullptr;
+    }
+    const ResolveRecord &last = game->lastResolveRecord();
+    const CombatState &state = game->getCombat();
+    const int phase = game->getActivePhase();
+    constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
+    if (last.kind != ResolveRecord::CombatDamage || last.combatStepAfter < 2 ||
+        last.turnHistoryEpoch != game->getTurnHistoryEpoch() || state.getDamageStep() != last.combatStepAfter ||
+        (phase != combatDamagePhase && phase != combat::LAST_PHASE)) {
+        return nullptr;
+    }
+    if (last.advance) {
+        // An earlier run of hops already took this deal's snapshot: what came between (a trigger moved off the
+        // stack, a held hop finished later) is not something the snapshot can cover.
+        if (last.advance->blockedBy.isEmpty()) {
+            last.advance->blockedBy =
+                QStringLiteral("the step change was held back and finished later, after other actions");
+        }
+        return nullptr;
+    }
+    if (phase != combatDamagePhase) {
+        return nullptr; // a player moved the game on by hand first: not only the server's own step change
+    }
+    auto advance = std::make_shared<CombatAdvance>();
+    advance->phaseBefore = phase;
+    advance->activePlayer = game->getActivePlayer();
+    advance->turnEpoch = game->getTurnHistoryEpoch();
+    advance->offeredPhases = game->getOfferedPhasesThisTurn();
+    advance->stopsNotified = game->getStopsNotifiedThisTurn();
+    advance->combat = state;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getAttacking()) {
+                advance->attacking.append({player->getPlayerId(), card->getId(), card->getZoneChanges()});
+            }
+        }
+    }
+    const Print print = printOf(game);
+    advance->coreBefore = print.core;
+    advance->ptBefore = print.pt;
+    advance->effectFlagsBefore = effectFlagsOf(game);
+    advance->historyBefore = game->getTurnHistory();
+    game->attachCombatAdvance(advance);
+    return advance;
+}
+
+void finish(Server_Game *game, CombatAdvance &advance)
+{
+    advance.phaseAfter = game->getActivePhase();
+    const Print print = printOf(game);
+    advance.coreAfter = print.core;
+    advance.flagsAfter = print.flags;
+    advance.ptAfter = print.pt;
+    advance.effectFlagsAfter = effectFlagsOf(game);
+    advance.combatAfter = digestOf(game->getCombat());
+    advance.historyAfter = game->getTurnHistory();
+    advance.finished = true;
+    if (!advance.blockedBy.isEmpty()) {
+        return;
+    }
+    QMap<int, QString> expected = advance.effectFlagsBefore;
+    for (const auto &expired : advance.statics) {
+        expected.remove(expired.entry.id);
+    }
+    if (advance.coreAfter != advance.coreBefore) {
+        advance.blockedBy =
+            QStringLiteral("the step change offered a trigger or changed the board, so it can't be taken back exactly");
+    } else if (advance.historyBefore != advance.historyAfter) {
+        advance.blockedBy = QStringLiteral("the step change added to this turn's history");
+    } else if (advance.effectFlagsAfter != expected) {
+        advance.blockedBy = QStringLiteral("the step change used up a delayed trigger or changed an effect");
+    } else if (advance.statics.isEmpty() && advance.buffs.isEmpty() && advance.ptBefore != advance.ptAfter) {
+        advance.blockedBy = QStringLiteral("the step change changed a creature's power or toughness");
+    }
+}
+
+void noteExpired(Server_Game *game,
+                 CombatAdvance &advance,
+                 const QList<int> &staticIds,
+                 const QList<EndOfTurnBuff> &buffs)
+{
+    QList<EffectStatic> list = game->getEffectStatics();
+    for (int id : staticIds) {
+        for (int i = 0; i < list.size(); ++i) {
+            if (list.at(i).id == id) {
+                advance.statics.append({i, list.at(i)});
+                list.removeAt(i);
+                break;
+            }
+        }
+    }
+    QList<EndOfTurnBuff> work = game->getEotBuffs();
+    for (const EndOfTurnBuff &buff : buffs) {
+        const int index = work.indexOf(buff);
+        if (index >= 0) {
+            advance.buffs.append({index, buff});
+            work.removeAt(index);
+        }
+    }
+}
+
+QString check(Server_Game *game, const CombatAdvance &advance)
+{
+    if (!advance.blockedBy.isEmpty()) {
+        return advance.blockedBy;
+    }
+    if (!advance.finished) {
+        return QStringLiteral("the step change is still under way");
+    }
+    if (advance.turnEpoch != game->getTurnHistoryEpoch() || advance.activePlayer != game->getActivePlayer()) {
+        return QStringLiteral("the turn has changed since the damage was dealt");
+    }
+    if (game->getActivePhase() != advance.phaseAfter) {
+        return QStringLiteral("the phase was changed since the damage was dealt");
+    }
+    for (const CombatAttack &attack : advance.combat.getAttacks()) {
+        QList<int> involved{attack.attackerPlayerId, attack.defenderPlayerId};
+        for (const auto &blocker : attack.blockers) {
+            involved.append(blocker.first);
+        }
+        for (int playerId : involved) {
+            if (!findLivePlayer(game, playerId)) {
+                return QStringLiteral("a player in the combat is no longer in the game");
+            }
+        }
+    }
+    if (game->turnHistoryChangedSince(advance.historyAfter)) {
+        return QStringLiteral("this turn's history changed since the damage was dealt");
+    }
+    if (digestOf(game->getCombat()) != advance.combatAfter || effectFlagsOf(game) != advance.effectFlagsAfter) {
+        return QStringLiteral("the combat or an effect changed since the damage was dealt");
+    }
+    const Print now = printOf(game);
+    if (now.core != advance.coreAfter || now.flags != advance.flagsAfter ||
+        (advance.statics.isEmpty() && advance.buffs.isEmpty() && now.pt != advance.ptAfter)) {
+        return QStringLiteral("a player acted since the damage was dealt (the board is no longer as the step change "
+                              "left it)");
+    }
+    for (const CombatAdvance::Flag &flag : advance.attacking) {
+        const Server_Card *card = tableCard(game, flag.playerId, flag.cardId);
+        if (!card || card->getZoneChanges() != flag.zoneChanges) {
+            return QStringLiteral("an attacking creature has left the battlefield since");
+        }
+    }
+    return {};
+}
+
+void apply(Server_Game *game, const CombatAdvance &advance, GameEventStorage &ges)
+{
+    game->rewindStep(advance.phaseBefore, advance.offeredPhases, advance.stopsNotified, ges);
+    game->getCombat() = advance.combat;
+    for (const CombatAdvance::Flag &flag : advance.attacking) {
+        if (Server_Player *player = findLivePlayer(game, flag.playerId)) {
+            setAttr(ges, player, flag.cardId, AttrAttacking, "1");
+        }
+    }
+    for (int i = advance.statics.size() - 1; i >= 0; --i) {
+        game->insertEffectStaticAt(advance.statics.at(i).index, advance.statics.at(i).entry);
+    }
+    for (int i = advance.buffs.size() - 1; i >= 0; --i) {
+        game->insertEotBuffAt(advance.buffs.at(i).index, advance.buffs.at(i).buff);
+    }
+}
+
+} // namespace combatadvance
+
 QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
-    if (state.getDamageStep() != record.combatStepAfter || !state.isActive()) {
+    const CombatAdvance *advance = record.advance.get();
+    if (advance) {
+        // The server moved on by itself after the deal: the snapshot says whether that can be taken back exactly.
+        if (const QString problem = combatadvance::check(game, *advance); !problem.isEmpty()) {
+            return problem;
+        }
+        if (advance->combat.getDamageStep() != record.combatStepAfter || !advance->combat.isActive()) {
+            return QStringLiteral("the combat has moved on since the damage was dealt");
+        }
+    } else if (state.getDamageStep() != record.combatStepAfter || !state.isActive()) {
         return QStringLiteral("the combat has moved on since the damage was dealt");
     }
     // Phase 1: check everything before changing anything.
@@ -2204,6 +2494,9 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
         // Damage: damage that is gone already (turn change, card moved by hand) is skipped, not a refusal.
     }
     // Phase 2: the offers the deal made go first, then the inverse of each step, last first.
+    if (advance) {
+        combatadvance::apply(game, *advance, ges);
+    }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
     QMap<QPair<int, int>, int> restored;
     for (int i = record.steps.size() - 1; i >= 0; --i) {
@@ -2282,6 +2575,9 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
     state.setDamageStep(record.combatStepBefore);
     state.setDealtFirstStrike(dealtFirstStrike);
     undoslots::restore(game, record.tableSlots, ges);
+    if (advance) {
+        game->recomputeStatics(ges); // the effects that expired are back
+    }
     combat::sendChanged(game, ges);
     return {};
 }
