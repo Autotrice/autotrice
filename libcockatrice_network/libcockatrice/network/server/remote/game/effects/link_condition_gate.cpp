@@ -391,6 +391,17 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
 
 QString measureNow(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
 {
+    // F1-5: a gate on the spell's own target, behind a link that may have moved it, can't be read at step time: the
+    // guard would see the card where it is now (a destroyed tapped creature, untapped in the graveyard), not as it was
+    // when it left (CR 608.2h). It stays with the players.
+    if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
+        gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
+        for (int i = 0; i < index; ++i) {
+            if (!rules::linkfacts::Writes::isNeutral(links.at(i).api)) {
+                return manual;
+            }
+        }
+    }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
     if (links.at(index).has(QStringLiteral("ConditionPresent")) && !typeGrantsReadable(ctx)) {
         return manual;
