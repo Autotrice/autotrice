@@ -594,11 +594,68 @@ void Server_Player::addCounter(Server_Counter *counter)
     counters.insert(counter->getId(), counter);
 }
 
-Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int number)
+namespace
+{
+/// EMPTY-LIBRARY: a card whose replacement might turn a draw from an empty library into something else, or nullptr:
+/// a face-up battlefield permanent or an effect with a Draw line, or a card in the library owner's graveyard with
+/// Dredge. Deliberately wider than the monarch's check (any Draw line counts): the notice stays out when unsure.
+const Server_Card *drawReplacerNear(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *drawer)
+{
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (card->getFaceDown() || card->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, card);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                if (line.api == QLatin1String("Draw") || line.api == QLatin1String("DrawCards")) {
+                    return card;
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &line : source.lines) {
+            if (line.api == QLatin1String("Draw") || line.api == QLatin1String("DrawCards")) {
+                return source.card;
+            }
+        }
+    }
+    const Server_CardZone *graveyard = drawer->getZones().value(ZoneNames::GRAVE);
+    for (const Server_Card *card : graveyard ? graveyard->getCards() : QList<Server_Card *>()) {
+        const rules::CardFace *face = serverrules::faceOf(library, card);
+        for (const QString &keyword : face ? face->keywords : QStringList()) {
+            if (keyword.startsWith(QLatin1String("Dredge:"))) {
+                return card;
+            }
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary)
 {
     Server_CardZone *deckZone = zones.value(ZoneNames::DECK);
     Server_CardZone *handZone = zones.value(ZoneNames::HAND);
     if (deckZone->getCards().size() < number) {
+        // CR 704.5b, 121.4: asking for more than the library holds loses the game. Announced only (the player
+        // concedes), once per draw call, and left out when a replacement may change the draw.
+        if (announceEmptyLibrary && game->getGameStarted()) {
+            const rules::CardScriptLibrary *library =
+                game->getAutomateCardEffects() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            const Server_Card *replacer = library ? drawReplacerNear(game, *library, this) : nullptr;
+            if (replacer) {
+                gaplog::recordGap(game, QStringLiteral("refused:empty-library-draw"), replacer->getName(), {},
+                                  QStringLiteral("Draw"), QStringLiteral("a replacement may change this draw"),
+                                  QStringLiteral("drawCards"));
+            } else {
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::EMPTY_LIBRARY_DRAW);
+                ges.enqueueGameEvent(notice, playerId);
+            }
+        }
         number = deckZone->getCards().size();
     }
 
@@ -1039,7 +1096,7 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     _deck->shuffle();
     ges.enqueueGameEvent(Event_Shuffle(), playerId);
 
-    drawCards(ges, number);
+    drawCards(ges, number, false);
 
     Context_Mulligan context;
     context.set_number(static_cast<google::protobuf::uint32>(hand->getCards().size()));
