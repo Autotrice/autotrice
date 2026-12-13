@@ -468,6 +468,77 @@ TEST_F(DigMultipleTest, TheRestGoesToTheBottomWhenTheScriptSaysNothingAndRevealS
     EXPECT_EQ(library(players[0]), before);
 }
 
+TEST_F(DigMultipleTest, EveryPlayerPicksFromTheirOwnLibraryAndUndoRestoresAllOfThem)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Multi Each");
+    QList<int> before[3];
+    for (int i = 0; i < 3; ++i) {
+        arrangeStandard(players[i]);
+        before[i] = library(players[i]);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Each player is asked in turn, about their own cards; nothing moves until the last has answered.
+    const unsigned picks[3][2] = {{0, 1}, {1, 2}, {0, 2}}; // Dryad+Bear, Bear+Forest, Dryad+Forest
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(pendingId(), 0u) << i;
+        for (int j = 0; j < 3; ++j) {
+            EXPECT_EQ(library(players[j]), before[j]) << i << "/" << j;
+        }
+        GameEventStorage done;
+        const auto code = answer(players[i], pendingId(), {picks[i][0], picks[i][1]}, done);
+        EXPECT_EQ(code, Response::RespOk) << i;
+    }
+    EXPECT_EQ(pendingId(), 0u);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(library(players[i]), before[i].mid(4)) << i;
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::GRAVE)->getCards().size(), (i == 0 ? 1 : 0) + 2) << i;
+    }
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(library(players[i]), before[i]) << i;
+    }
+}
+
+TEST_F(DigMultipleTest, APlayerWithAnEmptyLibraryIsSkippedWhileTheOthersStillPick)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Multi Each");
+    QList<int> before[3];
+    for (int i = 0; i < 3; ++i) {
+        arrangeStandard(players[i]);
+    }
+    trimLibraryTo(players[1], 0);
+    for (int i = 0; i < 3; ++i) {
+        before[i] = library(players[i]);
+    }
+    ASSERT_TRUE(before[1].isEmpty());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    while (pendingId() != 0) {
+        // Whoever is asked picks the first two options (Dryad and Bear: a land and a creature).
+        bool answered = false;
+        for (int i = 0; i < 3 && !answered; ++i) {
+            if (i == 1) {
+                continue;
+            }
+            GameEventStorage tryDone;
+            if (answer(players[i], pendingId(), {0, 1}, tryDone) == Response::RespOk) {
+                answered = true;
+            }
+        }
+        ASSERT_TRUE(answered);
+    }
+    EXPECT_TRUE(library(players[1]).isEmpty());
+    EXPECT_EQ(library(players[0]), before[0].mid(4));
+    EXPECT_EQ(library(players[2]), before[2].mid(4));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(library(players[i]), before[i]) << i;
+    }
+}
+
 TEST_F(DigMultipleTest, ARestBlockedByAReplacementEffectStaysManual)
 {
     startGame();
