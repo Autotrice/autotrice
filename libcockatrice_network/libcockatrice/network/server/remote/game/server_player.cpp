@@ -480,8 +480,23 @@ bool Server_Player::isCommanderDamageCounter(int counterId) const
                        [counterId](int id) { return id == counterId; });
 }
 
+void Server_Player::syncRestrictedMana()
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        const Server_Counter *counter = counters.value(ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)));
+        restrictedLots.clamp(i, counter ? counter->getCount() : 0);
+    }
+}
+
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)
 {
+    // F4-S3: a hand edit of a pool counter. Raising adds free mana; lowering takes free mana first (the lots that no
+    // longer fit are dropped, newest first); zero drops them all. This runs for every game, commander rules or not.
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
+            restrictedLots.clamp(i, newValue);
+        }
+    }
     if (!game->getCommanderRules()) {
         return;
     }
@@ -560,6 +575,7 @@ void Server_Player::clearZones()
     Server_AbstractPlayer::clearZones();
     commanders.clear();
     manaHistory.clear();
+    restrictedLots.clear();
     commanderTaxCounters.clear();
     commanderDamageCounters.clear();
     detachedCommanderDamage.clear();
@@ -1224,6 +1240,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     counters.remove(counterId);
     delete counter;
+    syncRestrictedMana(); // F4-S3: a deleted pool counter holds no mana, so its lots go
     // Counter ids get reused, so forget commander links to a deleted counter.
     for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
         for (auto it = links->begin(); it != links->end();) {
@@ -2269,6 +2286,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         const ServerInfo_ManaPool &p = cmd.payment();
         request.payment = rules::ManaPool{p.w(), p.u(), p.b(), p.r(), p.g(), p.c()};
     }
+    // F4-S4: `force` means something only together with a chosen payment.
+    request.understandsRefusal = cmd.understands_restriction_refusal();
+    request.force = cmd.force() && request.hasPayment;
     request.hasLife = cmd.has_life();
     request.life = cmd.life();
     request.hasX = cmd.has_x();
@@ -2376,6 +2396,12 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.outcome == CostPayResult::Refused) {
         re->add_issues(result.reason.toStdString());
+    }
+    for (const QString &line : result.restrictionRefusals) {
+        re->add_restriction_refusals(line.toStdString());
+    }
+    if (result.restrictedPool.total() > 0) {
+        fillManaPool(re->mutable_restricted_pool(), result.restrictedPool);
     }
     for (const ManaSource &source : result.sources) {
         auto *out = re->add_sources();

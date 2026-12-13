@@ -5,8 +5,11 @@
 // damage). Each picked permanent gets one more of each kind of counter it has, each picked player one more of each
 // such counter. Amount$ N asks that question N times (a separate choice each time, CR 701.34); the options are the same
 // each time, because proliferating adds no new kind of counter. Nothing is cached: the kinds are read from the live
-// board when the effect runs. The undo step lists every counter actually raised with the value it reached, and refuses
-// when one has changed since.
+// board when the effect runs. Counter replacement effects apply: each counter added to a permanent goes through
+// effectsupport::replacedCounterCount and each added to a player through replacedPlayerCounterCount (the proliferating
+// player puts them), counted on the board as each round finds it. A replacement line the server can't read that could
+// apply refuses the resolve before the question. The undo step lists every counter actually raised with the value it
+// reached, and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -18,6 +21,9 @@
 #include "../server_prompt.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <tuple>
 
@@ -82,7 +88,11 @@ public:
         QList<Server_Player *> players;
     };
 
-    ProliferateEffect(QList<Round> _rounds, Server_Player *_caster) : rounds(std::move(_rounds)), caster(_caster)
+    ProliferateEffect(QList<Round> _rounds,
+                      Server_Player *_caster,
+                      const rules::CardScriptLibrary *_library,
+                      QList<Server_Player *> _players)
+        : rounds(std::move(_rounds)), caster(_caster), library(_library), players(std::move(_players))
     {
     }
 
@@ -105,11 +115,23 @@ public:
                         continue;
                     }
                     const int before = card->getCounter(it.key());
+                    int added = 1;
+                    if (library) {
+                        QString kind = card->getCounterType(it.key());
+                        if (kind.isEmpty()) {
+                            kind = Server_Card::canonicalCounterType(it.key());
+                        }
+                        added = effectsupport::replacedCounterCount(*library, players, card, pick.controller, kind, 1,
+                                                                    caster);
+                    }
+                    if (added <= 0) {
+                        continue;
+                    }
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
                     cmd.set_card_id(card->getId());
                     cmd.set_counter_id(it.key());
-                    cmd.set_counter_value(before + 1);
+                    cmd.set_counter_value(before + added);
                     ResponseContainer rc(0);
                     pick.controller->cmdSetCardCounter(cmd, rc, ges);
                     const int after = card->getCounter(it.key());
@@ -127,7 +149,14 @@ public:
                     }
                     const int id = counter->getId();
                     const int before = counter->getCount();
-                    p->changeCounter(id, 1, ges);
+                    const int added =
+                        library ? effectsupport::replacedPlayerCounterCount(
+                                      *library, players, p, rules::playerCounterName(counter->getName()), 1, caster)
+                                : 1;
+                    if (added <= 0) {
+                        continue;
+                    }
+                    p->changeCounter(id, added, ges);
                     const Server_Counter *now = p->getCounters().value(id, nullptr);
                     if (now && now->getCount() != before) {
                         auto &total = playerTotals[{p->getPlayerId(), id}];
@@ -160,6 +189,8 @@ public:
 private:
     QList<Round> rounds;
     Server_Player *caster;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
 };
 
 class ProliferateHandler : public EffectHandler
@@ -202,6 +233,13 @@ public:
                 if (!cardHasCounters(card)) {
                     continue;
                 }
+                if (ctx.library) {
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, card)) {
+                        return QStringLiteral("%1 changes how counters are put on %2; proliferate by hand")
+                            .arg(nameOf(replacer), nameOf(card));
+                    }
+                }
                 PromptOption o;
                 o.key = QStringLiteral("c%1:%2").arg(p->getPlayerId()).arg(card->getId());
                 o.label = nameOf(card);
@@ -213,6 +251,14 @@ public:
         }
         for (Server_Player *p : ctx.players) {
             if (playerHasCounters(p)) {
+                if (ctx.library) {
+                    // A line about players can't be told from one about permanents when it can't be read.
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                        return QStringLiteral("%1 changes how counters are put on players; proliferate by hand")
+                            .arg(nameOf(replacer));
+                    }
+                }
                 PromptOption o;
                 o.key = QStringLiteral("p%1").arg(p->getPlayerId());
                 o.label = p->getPlayerName();
@@ -259,7 +305,7 @@ public:
             }
         }
         if (!rounds.isEmpty()) {
-            out.effects.append(std::make_shared<ProliferateEffect>(rounds, ctx.caster));
+            out.effects.append(std::make_shared<ProliferateEffect>(rounds, ctx.caster, ctx.library, ctx.players));
         }
         return {};
     }

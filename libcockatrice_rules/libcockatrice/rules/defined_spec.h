@@ -64,7 +64,10 @@ struct DefinedSpec
         ExiledWith,
         /// TriggeredSource / TriggeredSourceLKICopy: the object that dealt the damage of a DamageDone trigger. Only
         /// PutCounter reads it, gated by the trigger's scope in script_support; isSupported() keeps it from the rest.
-        TriggeredSource
+        TriggeredSource,
+        /// TriggeredBlocker / TriggeredBlockerLKICopy: the creature whose block set this AttackerBlockedByCreature
+        /// trigger off. Only Destroy, Pump and PutCounter read it (reasons() refuses the rest).
+        TriggeredBlocker
     };
 
     Kind kind = Unsupported;
@@ -116,6 +119,11 @@ struct DefinedSpec
     [[nodiscard]] bool usesTriggeredAttacker() const
     {
         return kind == TriggeredAttacker || anyPart(&DefinedSpec::usesTriggeredAttacker);
+    }
+    /// Reads the blocking creature (TriggeredBlocker*), so the trigger must be an AttackerBlockedByCreature trigger.
+    [[nodiscard]] bool usesTriggeredBlocker() const
+    {
+        return kind == TriggeredBlocker || anyPart(&DefinedSpec::usesTriggeredBlocker);
     }
     /// Reads the permanent the damage went to (TriggeredTarget*), so the trigger must be a DamageDone trigger.
     [[nodiscard]] bool usesTriggeredTargetCard() const

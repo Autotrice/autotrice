@@ -1328,6 +1328,23 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         addIssue(out, Plan::Issue::REFUSED, pid, cid, reason);
     };
     auto finish = [&]() {
+        // CANT-PREVENT: "prevent that damage and make tokens / put counters" against damage that can't be prevented.
+        for (const CombatAssignment &a : QList<CombatAssignment>(out.assignment().begin(), out.assignment().end())) {
+            const Server_Player *victim = findLivePlayer(game, a.target_player_id());
+            const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+            const Server_Card *target =
+                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            if (!victim || !source || (a.target_card_id() != -1 && !target)) {
+                continue;
+            }
+            if (const Server_Card *line = effectsupport::unreadPreventionExtra(
+                    game, library, source, a.source_player_id(), victim, target, a.amount())) {
+                refuse(QStringLiteral("%1 does something more when it prevents damage, but the damage from %2 can't be "
+                                      "prevented; send the damage by hand")
+                           .arg(nameOf(line), nameOf(source)),
+                       a.source_player_id(), source->getId());
+            }
+        }
         bool refused = false;
         for (const Plan::Issue &issue : out.issue()) {
             refused |= issue.severity() == Plan::Issue::REFUSED;
@@ -1429,7 +1446,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         // KW-PROTECTION: damage from a source the creature has protection from is prevented when it is applied; a
         // protection quality the server can't decide is left to the players.
-        if (protectedFrom(library, target, source) == rules::Match::Unknown) {
+        if (protectedFrom(library, target, source) == rules::Match::Unknown &&
+            !effectsupport::damageCantBePrevented(game, library, source, sourcePid, true)) {
             refuse(QStringLiteral("%1 has protection that isn't checked; send the damage to it by hand")
                        .arg(nameOf(target)),
                    targetPid, target->getId());
@@ -1895,7 +1913,9 @@ QString CombatResolver::deal(Server_Player *dealer,
                     break;
                 }
             }
-            if (fogged) {
+            // CANT-PREVENT: Fog does nothing to damage that can't be prevented (CR 615.12).
+            if (fogged &&
+                !effectsupport::damageCantBePrevented(game, library, source, controller->getPlayerId(), true)) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), fogBy);
                 preventedTotal += a.amount();
                 continue;

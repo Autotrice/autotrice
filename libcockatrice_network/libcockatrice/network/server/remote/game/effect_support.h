@@ -243,6 +243,27 @@ int usePreventShields(Server_Game *game,
                       GameEventStorage &ges,
                       int noticePlayerId);
 
+/// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
+/// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose
+/// own Effect says so before it deals the damage counts too: its damage is planned before that Effect exists. The
+/// prevention functions below ask this themselves; only Fog and the combat plan need to call it.
+bool damageCantBePrevented(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *source,
+                           int sourceControllerId,
+                           bool combat);
+
+/// CANT-PREVENT: the card whose "prevent that damage and make tokens / put counters" line applies to this combat
+/// damage although it can't be prevented, or null. What such a line still does depends on its wording ("that many" or
+/// "for each 1 damage prevented this way"), which the script doesn't tell apart, so the damage is left to the players.
+const Server_Card *unreadPreventionExtra(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const Server_Card *source,
+                                         int sourceControllerId,
+                                         const Server_Player *victim,
+                                         const Server_Card *victimCard,
+                                         int amount);
+
 /// FX-PREVENT: true when a resolved Effect's `Prevent$ True` DamageDone line stops the damage of @p amount that
 /// @p source (controlled by @p sourceControllerId; null for unknown) would deal to @p victim, or to @p victimCard on
 /// its battlefield; @p effectName gets the name of the card whose effect did it. Nothing is changed on the board, so

@@ -29,11 +29,13 @@ set(MOVECARD_STANDARD_TESTS
   ascend_blessing_test
   at_random_test
   attach_effect_test
+  attach_move_aura_test
   attach_nonspell_test
   attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
   attached_damage_source_test
+  attached_to_monstrous_test
   attack_restrict_test
   attackers_declared_aura_test
   attacks_triggers_test
@@ -42,10 +44,12 @@ set(MOVECARD_STANDARD_TESTS
   becomes_target_valiant_test
   behold_exile_test
   blessing_gates_server_test
+  blight_test
   blocking_selector_test
   branch_test
   cant_block_by_shapes_test
   cant_change_life_test
+  cant_prevent_damage_test
   cant_target_test
   card_effects_test
   card_eot_buffs_test
@@ -57,6 +61,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   cda_condition_test
   change_targets_test
+  change_zone_forget_targets_test
   change_zone_forget_test
   changezone_attached_to_test
   changezone_attacking_return_test
@@ -125,6 +130,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
+  counter_remove_up_to_test
   counter_removed_test
   counter_targeting_test
   crew_test
@@ -149,6 +155,7 @@ set(MOVECARD_STANDARD_TESTS
   destroy_remember_test
   devour_test
   dice_coins_test
+  dig_until_gain_control_test
   dig_until_test
   discard_any_number_test
   discard_defined_targeted_test
@@ -214,6 +221,8 @@ set(MOVECARD_STANDARD_TESTS
   grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
+  guard_ask_test
+  guarded_effect_test
   ignore_landwalk_test
   immediate_trigger_play_test
   immediate_trigger_remember_test
@@ -292,10 +301,13 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  proliferate_replacement_test
   proliferate_test
+  protection_choices_test
   protection_test
   prowess_test
   pump_count_terms_test
+  pump_cant_attack_or_block_test
   pump_defined_test
   pump_durations_test
   pump_keywords_test
@@ -304,6 +316,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_perpetual_test
   pump_tail_test
   reconnect_test
+  recruit_test
   reducecost_amount_test
   reducecost_relative_test
   regenerate_test
@@ -321,6 +334,9 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_mana_effect_test
+  restricted_mana_ledger_test
+  restricted_mana_refusal_test
   restricted_source_test
   reveal_look_test
   reveal_random_test
@@ -376,6 +392,7 @@ set(MOVECARD_STANDARD_TESTS
   token_order_test
   token_pump_test
   token_row_test
+  token_unread_test
   trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
@@ -386,11 +403,13 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  triggered_blocker_cards_test
   triggered_blocker_players_test
   triggered_blocker_record_test
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_face_down_test
   turn_history_test
   descend_spent_gate_resolve_test
   turn_hooks_test

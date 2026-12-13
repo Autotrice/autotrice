@@ -402,7 +402,7 @@ TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)
 }
 } // namespace
 
-TEST_F(ManaEffectTest, RestrictedManaIsAddedWithANotice)
+TEST_F(ManaEffectTest, RestrictedManaIsAddedAsALot)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Rimebound", ZoneNames::STACK);
@@ -412,21 +412,15 @@ TEST_F(ManaEffectTest, RestrictedManaIsAddedWithANotice)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 2);
-    bool noticed = false;
+    // F4-S5: the restriction is enforced by the ledger now, so no "spend it only" notice is posted.
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {
-            const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
-            const bool ours = notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
-                              notice.card_name() == "Test Rimebound";
-            noticed = noticed || ours;
-            if (ours) {
-                EXPECT_EQ(notice.reason(), "the mana was added; spend it only on spells with mana value 4 or more "
-                                           "(the server does not check this yet)");
-            }
+            EXPECT_NE(event.GetExtension(Event_GameLogNotice::ext).notice_type(),
+                      Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         }
     }
-    EXPECT_TRUE(noticed) << "the restriction is not tracked, so the players are told";
+    EXPECT_EQ(players[0]->restrictedMana().total(rules::ManaPool::indexOf(QLatin1Char('R'))), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 0);
 }

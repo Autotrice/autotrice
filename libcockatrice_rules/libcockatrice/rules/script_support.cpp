@@ -412,6 +412,56 @@ static bool hasRegisteredCondition(const ScriptAbility &ability)
            !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
 }
 
+/// The `Condition*` parameters of @p ability as one comparable text; empty when it has none.
+static QString conditionTextOf(const ScriptAbility &ability)
+{
+    QStringList parts;
+    for (const auto &pair : ability.params) {
+        if (pair.first.startsWith(QLatin1String("Condition"))) {
+            parts.append(pair.first + QLatin1Char('=') + pair.second.trimmed());
+        }
+    }
+    parts.sort();
+    return parts.join(QLatin1Char('|'));
+}
+
+/// F1-3: true when the resolver wraps @p ability in a guard that reads its condition when the step runs: a registered
+/// family, whose later links (along SubAbility$) change nothing a condition can read or are guarded by the very same
+/// condition. Mirrors guardedeffect::laterLinksAgree on the server. The caller still refuses what the guard can't
+/// re-read (Remembered cards, a computed amount the handler works out when planning, Optional$).
+static bool guardedWhenReached(const CardFace &face, const ScriptAbility &ability)
+{
+    // The server resolves the plain forms of these outside their registered handlers (which take only special forms),
+    // so no guard exists for them.
+    const auto plainFormOutsideHandler = [](const QString &api) {
+        return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
+               api == QLatin1String("Token") || api == QLatin1String("Draw");
+    };
+    if (!EffectRegistry::instance().find(ability.api) || plainFormOutsideHandler(ability.api)) {
+        return false;
+    }
+    const QString condition = conditionTextOf(ability);
+    ScriptAbility current = ability;
+    for (int depth = 0; depth < 16; ++depth) {
+        const QString sub = current.param(QStringLiteral("SubAbility")).trimmed();
+        if (sub.isEmpty()) {
+            return true;
+        }
+        current = ScriptAbility::parse(face.svars.value(sub));
+        if (!current.isValid()) {
+            return false;
+        }
+        if (linkfacts::Writes::isNeutral(current.api)) {
+            continue;
+        }
+        if (condition.isEmpty() || conditionTextOf(current) != condition ||
+            !EffectRegistry::instance().find(current.api) || plainFormOutsideHandler(current.api)) {
+            return false;
+        }
+    }
+    return false;
+}
+
 /// Amount parameters the server can compute from the board when the effect resolves (X SVars, `Count$...`,
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
@@ -943,7 +993,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("KWChoice") && allowed.contains(key)) {
             // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the controller picks one keyword as the pump resolves.
             QStringList unsupported;
-            if (pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
+            // One choice can't stand for two keywords: the can't-attack-or-block text stays manual here.
+            if (value.contains(QLatin1String("can't attack or block")) ||
+                pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
                 reasons.append(QStringLiteral("param:%1.KWChoice").arg(ability.api));
             }
             for (const QString &keyword : unsupported) {
@@ -1309,7 +1361,8 @@ void checkChain(const CardFace &face,
             const bool xMayChange =
                 gate.selector.usesX() && !flow.earlier.isEmpty() &&
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
-            if (disturbed || xMayChange) {
+            const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
+            if ((disturbed || xMayChange) && !(guardedWhenReached(face, ability) && !remembered)) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             }
             if (gate.sacrificed && !flow.sacRecorded) {
@@ -1331,7 +1384,10 @@ void checkChain(const CardFace &face,
         !flow.earlier.isEmpty()) {
         const QString name = ability.param(QStringLiteral("ConditionCheckSVar")).trimmed();
         const QString count = face.svars.value(name, name).trimmed();
-        if (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty()) {
+        // F1-3: the resolver reads it again when the step runs, except a Remembered count (the guard is handed the
+        // cards as planned).
+        const bool reread = guardedWhenReached(face, ability) && !count.contains(QLatin1String("Remembered"));
+        if (!reread && (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty())) {
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
     }
@@ -1366,7 +1422,9 @@ void checkChain(const CardFace &face,
                                       : ability.api == QLatin1String("Investigate") ? QStringLiteral("Num")
                                                                                     : QString();
             const QString amount = amountKey.isEmpty() ? QString() : ability.param(amountKey).trimmed();
-            if (!stable(count) || !stable(operand) || !(amount.isEmpty() || isInteger(amount))) {
+            // F1-3: the guard re-reads the condition, never an amount the handler works out when planning.
+            const bool reread = guardedWhenReached(face, ability);
+            if ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount))) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
         }
@@ -2039,6 +2097,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !diedCard) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
+            (named.usesTriggeredBlocker() && !triggerScope.hasTriggeredBlocker) ||
             (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
@@ -2333,6 +2392,15 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
+        if (keyword == QLatin1String("HIDDEN CARDNAME can't attack or block.")) {
+            // PUMP-CANT-ATTACK: one text, two keywords (hiddenPumpKeyword names one, so it stays out of there).
+            for (const char *name : {kPumpCantBlock, kPumpCantAttack}) {
+                if (!result.contains(QString::fromLatin1(name))) {
+                    result.append(QString::fromLatin1(name));
+                }
+            }
+            continue;
+        }
         if (const QString hidden = hiddenPumpKeyword(keyword); !hidden.isEmpty()) {
             if (!result.contains(hidden)) {
                 result.append(hidden);

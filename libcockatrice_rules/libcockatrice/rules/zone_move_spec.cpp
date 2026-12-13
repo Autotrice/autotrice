@@ -213,6 +213,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("ForgetOtherRemembered") && !spec.all) {
             isTrue(key, value, spec.forgetOtherRemembered);
+        } else if (key == QLatin1String("ForgetOtherTargets") && !spec.all) {
+            isTrue(key, value, spec.forgetOtherRemembered); // the targeted move's name for the same flag
         } else if ((key == QLatin1String("RememberTargets") || key == QLatin1String("RememberLKI")) && !spec.all) {
             isTrue(key, value, spec.rememberTargets);
         } else if (key == QLatin1String("Tapped")) {

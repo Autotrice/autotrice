@@ -34,6 +34,10 @@ struct ManaRecord
     int cardId = -1;              ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     QString cardName;             ///< empty for a face-down spell, so notices don't name it
     QMap<int, int> counterDeltas; ///< pool counter id -> net mana added (negative: spent)
+    /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
+    /// spent. Undo puts `lotsSpent` back, then removes `lotsAdded`, with the counters, as one unit.
+    QList<rules::ManaLot> lotsAdded;
+    QList<rules::ManaLot> lotsSpent;
     /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
     QString exhaustKey;
     int exhaustZoneChanges = 0;
@@ -268,7 +272,13 @@ struct CostPayRequest
     };
 
     bool preview = false;
-    bool hasPayment = false;  ///< the caster picked `payment` (paid as given, never refused for not matching)
+    bool hasPayment = false;  ///< the caster picked `payment` (paid as given; refused only by F4-S4, below)
+    /// F4-S4: the client can show a restriction refusal. Without it a chosen payment is never refused for its
+    /// restriction (it is paid with a warning). With it, a chosen spend (or requested tap) of restricted mana its restriction
+    /// forbids changes nothing and is answered with the reasons, unless `force` is set. `force` counts only together
+    /// with `hasPayment`. Both are kept in the stored request, so the re-run after a prompt behaves the same.
+    bool understandsRefusal = false;
+    bool force = false;
     rules::ManaPool payment;
     bool hasLife = false;     ///< `life` overrides the cost's own PayLife amount
     int life = 0;
@@ -309,6 +319,10 @@ struct CostPayResult
     rules::ManaPool pool;      ///< the pool after the requested taps
     rules::PaymentChoice spend; ///< what is (or was, or would be) spent
     QStringList issues;        ///< advisory, in words
+    /// F4-S4: set only for a client that understands them. A refusal is outcome NotPaid with these filled (and also in
+    /// `issues`); an unpaid auto-pay lists the restricted mana left out. Never names a face-down spell.
+    QStringList restrictionRefusals;
+    rules::ManaPool restrictedPool; ///< floating mana whose restriction forbids this payment
     bool xCharged = false;     ///< the cost had X and the request's x is in the plan
     int xValue = 0;
     bool giftCharged = false;   ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
@@ -346,8 +360,10 @@ struct CostPayResult
 /**
  * Pays the cost of a spell on the player's own stack from their pool (plan-mana-costs.md decisions 3, 4, 7,
  * 9; MANA-S3b), using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
- * match the cost, and the mismatch becomes an issue. Recomputes everything from the board on each call; the
- * only remembered state is the undo record, kept in the player's mana history. Knows nothing about commands.
+ * match the cost, and the mismatch becomes an issue; the one exception is F4-S4 (CostPayRequest::understandsRefusal):
+ * restricted mana its restriction forbids is refused unless the request is forced. Recomputes everything from the
+ * board on each call; the only remembered state is the undo record, kept in the player's mana history. Knows nothing
+ * about commands.
  */
 class CostPayer
 {
@@ -362,8 +378,10 @@ public:
                       const QList<ManaRecord> &history,
                       GameEventStorage *ges) const;
 
-    /// The six pool counters as a ManaPool.
+    /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
     static rules::ManaPool poolOf(Server_Player *player);
+    /// All six pool counters as a ManaPool, restricted mana included.
+    static rules::ManaPool countersOf(Server_Player *player);
 
 private:
     Server_Game *game;

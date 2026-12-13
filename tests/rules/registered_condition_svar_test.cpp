@@ -76,18 +76,29 @@ TEST(RegisteredConditionSvar, AnUnreadableCountIsRefused)
     }
 }
 
-TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsRefused)
+TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsReadWhenTheStepRuns)
 {
+    // F1-3: the resolver guards the link and reads the count again when the step runs, so it stands after any link.
     for (const auto &[api, link] : kApis) {
-        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$ValidHand Card.YouOwn"), "condition:after-draw")) << api;
-        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$LifeYouGainedThisTurn"), "condition:after-draw")) << api;
-        // Counts that link can't change stand after it.
+        EXPECT_EQ(chain(kDraw, link, "Count$ValidHand Card.YouOwn"), QStringList{}) << api;
+        EXPECT_EQ(chain(kDraw, link, "Count$LifeYouGainedThisTurn"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$Monarch.1.0"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$PromisedGift.1.0"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$ResolvedThisTurn"), QStringList{}) << api;
     }
     // The same board count is fine on the first link.
     EXPECT_EQ(alone(kApis[1][1], "Count$ValidGraveyard Card.YouOwn$CardTypes"), QStringList{});
+}
+
+TEST(RegisteredConditionSvar, APlainCounterLinkIsNotGuarded)
+{
+    // The server resolves a plain PutCounter / RemoveCounter outside its handlers, so nothing re-reads the gate.
+    CardFace face;
+    face.svars.insert("Gate", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+                              "ConditionPresent$ Creature.YouCtrl | PresentCompare$ GE3");
+    const QStringList reasons = checkAbilityChain(face, ScriptAbility::parse("DB$ Token | TokenScript$ w_1_1_soldier | "
+                                                                             "SubAbility$ Gate"));
+    EXPECT_TRUE(hasReason(reasons, "condition:after-"));
 }
 
 TEST(RegisteredConditionSvar, ARememberedCountIsRefused)
