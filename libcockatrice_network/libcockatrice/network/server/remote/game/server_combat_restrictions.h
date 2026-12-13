@@ -32,8 +32,30 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
 
-/// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`, `Mountainwalk`)
-/// blockable as though they didn't have it.
+/// ILLEGAL-BLOCKS: whether @p blocker may block @p attacker. Illegal only when the server is certain (a static can't
+/// block / can't be blocked by it could read in full, flying, protection, shadow, landwalk), with the reason; Unknown
+/// when a restriction or a keyword couldn't be read; Legal otherwise. Menace and blocker counts are not judged here
+/// (they are judged when blocks are confirmed). @p attack is the attack @p attacker is in.
+struct BlockVerdict
+{
+    enum Kind
+    {
+        Legal,
+        Illegal,
+        Unknown
+    };
+    Kind kind = Legal;
+    QString reason;
+};
+
+BlockVerdict blockVerdict(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const CombatAttack &attack,
+                          const Server_Card *attacker,
+                          const Server_Card *blocker);
+
+/// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`,
+/// `Mountainwalk`) blockable as though they didn't have it.
 bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword);
 
 /// Whether a `Mode$ CanAttackDefender` static (condition holding, attacker matching) lets @p attacker, controlled by
