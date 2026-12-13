@@ -336,7 +336,7 @@ Response::ResponseCode castAt(PreparedDesignationTest &t, Server_Player *p, cons
     return PreparedDesignationTest::resolve(p, spell, ges);
 }
 
-TEST_F(PreparedDesignationTest, ACreatureWithAPrepareSpellBecomesPreparedAndTheCopyIsLeftToThePlayer)
+TEST_F(PreparedDesignationTest, ACreatureWithAPrepareSpellBecomesPreparedAndNothingIsLeftToThePlayer)
 {
     startGame();
     Server_Player *p = players[0];
@@ -348,7 +348,7 @@ TEST_F(PreparedDesignationTest, ACreatureWithAPrepareSpellBecomesPreparedAndTheC
     EXPECT_TRUE(fox->isPrepared());
     bool found = false;
     noticeAbout(ges, "by hand", found);
-    EXPECT_TRUE(found) << "the log says the copy may be cast by hand";
+    EXPECT_FALSE(found) << "casting the copy is automated now (PREPARED-3): no by-hand notice";
 }
 
 TEST_F(PreparedDesignationTest, APermanentWithoutAPrepareSpellStaysUnpreparedWithNoNotice)

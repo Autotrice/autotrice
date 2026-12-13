@@ -1,6 +1,6 @@
 // PREPARED-1 (CR 723): `AlterAttribute | Attributes$ Prepared` is understood by the support side (also with
-// `Activate$ False`), the other attributes stay manual, and the prepare spell face keeps the card from counting as
-// fully automated until the copy can be cast (`prepared:cast-copy`). Fixtures are made-up cards.
+// `Activate$ False`), the other attributes stay manual, and since PREPARED-3 the prepare spell face adds no reason
+// of its own (the server casts the copy). Fixtures are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -32,7 +32,7 @@ TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ X").isEmpty());
 }
 
-TEST(PreparedSpec, PrepareSpellFaceIsMarkedAndCountsAsNotFull)
+TEST(PreparedSpec, PrepareSpellFaceIsMarkedAndAddsNoManualReason)
 {
     const CardScript script = CardScript::parse(
         "Name:Test Fox\nManaCost:2 W\nTypes:Creature Fox\nPT:2/3\nT:Mode$ Attacks | ValidCard$ Card.Self | Execute$ Prep"
@@ -45,15 +45,10 @@ TEST(PreparedSpec, PrepareSpellFaceIsMarkedAndCountsAsNotFull)
     ASSERT_EQ(front.abilities.size(), 1);
     EXPECT_TRUE(front.abilities[0].supported) << "the designation itself is automated";
     const FaceSupport back = checkSupport(script.faces[1]);
-    bool named = false;
     for (const AbilitySupport &a : back.abilities) {
-        if (a.reasons.contains("prepared:cast-copy")) {
-            named = true;
-            EXPECT_FALSE(a.supported);
-        }
+        EXPECT_FALSE(a.reasons.contains("prepared:cast-copy"));
     }
-    EXPECT_TRUE(named);
-    EXPECT_EQ(back.abilities.size(), 2);
+    EXPECT_EQ(back.abilities.size(), 1) << "the spell is the only ability; no extra manual entry";
 }
 
 TEST(PreparedSpec, OrdinaryBackFacesAreNotMarked)
