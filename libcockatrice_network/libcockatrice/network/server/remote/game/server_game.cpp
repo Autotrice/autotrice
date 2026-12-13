@@ -3283,9 +3283,8 @@ bool drawLineMayApply(const rules::ScriptAbility &line, const Server_Player *con
 /// MONARCH-DRAW: a card whose replacement could change the monarch's end-step draw, or nullptr. A face-up battlefield
 /// permanent or an effect with a Draw line that may apply (drawLineMayApply), or a card in the monarch's graveyard with
 /// Dredge N while the library holds N cards. Interim helper until draws go through the replacement layer.
-const Server_Card *monarchDrawReplacer(Server_Game *game,
-                                       const rules::CardScriptLibrary &library,
-                                       Server_Player *monarch)
+const Server_Card *
+monarchDrawReplacer(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *monarch)
 {
     for (Server_Player *controller : serverrules::livePlayers(game)) {
         const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
@@ -3353,9 +3352,8 @@ void Server_Game::runEndStepHooks()
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             notice.set_card_name("Monarch draw");
-            notice.set_reason(QStringLiteral("%1 may change this draw; draw by hand")
-                                  .arg(replacer->getName())
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("%1 may change this draw; draw by hand").arg(replacer->getName()).toStdString());
             ges.enqueueGameEvent(notice, monarchId);
             ges.sendToGame(this);
             return;
