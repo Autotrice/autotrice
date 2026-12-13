@@ -61,6 +61,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   cda_condition_test
   change_targets_test
+  change_zone_forget_targets_test
   change_zone_forget_test
   changezone_attached_to_test
   changezone_attacking_return_test
