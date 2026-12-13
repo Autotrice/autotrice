@@ -1,7 +1,8 @@
 // ChooseType and ChooseColor: the support side. The resolve side is game/effects/choose_handler.cpp in the network
 // library. The player picks one value from a closed list through the prompt protocol and the value is stored on the
 // source permanent (ServerInfo_Card.chosen), where statics read it as `ChosenType`. Random choices, secret choices, a
-// choice made by another player and types read from a zone stay manual.
+// choice made by another player and types read from a zone stay manual. A colour choice of `OrColors$ True` (one to
+// five colours) or `Random$ True` is read when only Animate links of the same chain read it (readOnlyByAnimate).
 //
 // ChooseDirection: a different pick (left or right, for a later link of the same resolve); its resolve side is the
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
@@ -39,14 +40,80 @@ QString capitalised(QString word)
 
 } // namespace
 
-ChooseSpec ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes)
+namespace
+{
+
+/// An Animate or Cleanup link whose only mention of `ChosenColor` is an Animate's `Colors$`. @p reads is set when it is
+/// that Animate.
+bool animateOrCleanupOnly(const ScriptAbility &step, bool &reads)
+{
+    const QLatin1String chosen("ChosenColor");
+    if (!step.isValid() || (step.api != QLatin1String("Animate") && step.api != QLatin1String("Cleanup"))) {
+        return false;
+    }
+    for (const auto &[key, value] : step.params) {
+        if (step.api == QLatin1String("Animate") && key == QLatin1String("Colors")) {
+            reads = reads || splitList(value).contains(chosen);
+        } else if (value.contains(chosen)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    QSet<QString> chain;
+    bool reads = false;
+    QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+        const ScriptAbility step = ScriptAbility::parse(svars.value(next));
+        if (chain.contains(next) || !animateOrCleanupOnly(step, reads)) {
+            return false;
+        }
+        chain.insert(next);
+        next = step.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    if (!reads || !next.isEmpty()) {
+        return false;
+    }
+    // Every other SVar that names the colour must be such a link too (another ability of the card choosing into it).
+    for (auto it = svars.constBegin(); it != svars.constEnd(); ++it) {
+        bool ignored = false;
+        if (!chain.contains(it.key()) && it.value().contains(QLatin1String("ChosenColor")) &&
+            !animateOrCleanupOnly(ScriptAbility::parse(it.value()), ignored)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+ChooseSpec
+ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, const QMap<QString, QString> *svars)
 {
     ChooseSpec spec;
     if (link.api == QLatin1String("ChooseColor")) {
         spec.kind = Color;
         spec.options = kColors;
-        if (link.has(QStringLiteral("Random")) || link.has(QStringLiteral("TwoColors")) ||
-            link.has(QStringLiteral("OrColors")) || link.has(QStringLiteral("ColorsFrom")) ||
+        const auto flag = [&](const QString &key, bool &on) {
+            const QString value = link.param(key).trimmed();
+            if (value == QLatin1String("True")) {
+                on = true;
+            } else if (link.has(key) && value != QLatin1String("False")) {
+                spec.reasons.append(QStringLiteral("choose:color-shape"));
+            }
+        };
+        flag(QStringLiteral("OrColors"), spec.anyNumber);
+        flag(QStringLiteral("Random"), spec.random);
+        // Several colours stored (or a pick nobody sees) are fine only for an Animate to read; both together are not
+        // a form the server knows.
+        const bool unread = !svars || !readOnlyByAnimate(link, *svars);
+        if ((spec.anyNumber && spec.random) || ((spec.anyNumber || spec.random) && unread)) {
+            spec.reasons.append(QStringLiteral("choose:color-shape"));
+        }
+        if (link.has(QStringLiteral("TwoColors")) || link.has(QStringLiteral("ColorsFrom")) ||
             link.has(QStringLiteral("ExcludeColorsFrom")) || link.has(QStringLiteral("Choices")) ||
             link.has(QStringLiteral("UpTo"))) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
@@ -94,7 +161,7 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link, const QStringList *creat
 namespace
 {
 
-QStringList checkChoose(const ScriptAbility &ability, bool playerChosen)
+QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> typeKeys = {"Type",
                                            "ValidTypes",
@@ -115,7 +182,7 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen)
     if (defined != QLatin1String("You")) {
         reasons.append(QStringLiteral("choose:defined"));
     }
-    reasons.append(ChooseSpec::parse(ability).reasons);
+    reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
     return reasons;
 }
 
@@ -123,7 +190,7 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkChooseLink(const ScriptAbility &link)
 {
-    return checkChoose(link, false);
+    return checkChoose(link, false, nullptr);
 }
 
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
@@ -315,7 +382,10 @@ void registerChooseChecks(EffectRegistry &registry)
     card.check = checkChooseCard;
     registry.add(QStringLiteral("ChooseCard"), card);
     EffectCheck check;
-    check.check = checkChoose;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChoose(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkChoose;
     registry.add(QStringLiteral("ChooseType"), check);
     registry.add(QStringLiteral("ChooseColor"), check);
     EffectCheck direction;
