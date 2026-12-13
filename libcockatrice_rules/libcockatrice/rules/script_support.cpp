@@ -627,7 +627,7 @@ void checkParams(const ScriptAbility &ability,
                 hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("Discard") || ability.api == QLatin1String("Sacrifice")));
     };
-    const bool playerProtection = isPlayerProtectionPump(ability);
+    const bool playerProtection = isPlayerProtectionPump(ability) || isPlayerKeywordPump(ability);
     for (const auto &[key, value] : ability.params) {
         if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
@@ -2380,6 +2380,25 @@ bool isPlayerProtectionPump(const ScriptAbility &ability)
            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
            ability.param(QStringLiteral("KW")).trimmed() == QLatin1String(kPlayerProtectionKeyword) &&
            !ability.has(QStringLiteral("NumAtt")) && !ability.has(QStringLiteral("NumDef"));
+}
+
+bool isPlayerKeywordPump(const ScriptAbility &ability)
+{
+    const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.api != QLatin1String("Pump") || ability.has(QStringLiteral("ValidTgts")) ||
+        ability.has(QStringLiteral("NumAtt")) || ability.has(QStringLiteral("NumDef")) ||
+        (who != QLatin1String("You") && who != QLatin1String("Player"))) {
+        return false;
+    }
+    bool any = false;
+    for (const QString &part : ability.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        const QString keyword = part.trimmed();
+        if (keyword != QLatin1String("Hexproof") && keyword != QLatin1String("Shroud")) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
 }
 
 QString hiddenPumpKeyword(const QString &keyword)

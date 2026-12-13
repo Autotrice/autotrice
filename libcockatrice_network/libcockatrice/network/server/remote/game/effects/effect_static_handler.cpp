@@ -37,8 +37,13 @@ EffectStatic entryOf(const ResolveUndoStep &step)
         step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.permanent = step.data.value(QStringLiteral("permanent")).toBool();
-    entry.untilNextTurn = step.data.value(QStringLiteral("untilNextTurn")).toBool();
+    if (step.data.contains(QStringLiteral("duration"))) {
+        entry.duration = serverrules::durationFrom(step.data.value(QStringLiteral("duration")));
+    } else if (step.data.value(QStringLiteral("permanent")).toBool()) { // a step written before durations were recorded
+        entry.duration = serverrules::Duration::permanent();
+    } else if (step.data.value(QStringLiteral("untilNextTurn")).toBool()) {
+        entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
+    }
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
@@ -167,8 +172,7 @@ public:
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoStep.data.insert(QStringLiteral("deduped"), deduped);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
-        undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
-        undoStep.data.insert(QStringLiteral("untilNextTurn"), entry.untilNextTurn);
+        undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
         undoSteps.append(undoStep);
@@ -350,9 +354,13 @@ public:
         entry.triggers = spec.triggers;
         // A permission-only effect keeps no entry of its own, so the lapse flags belong to the stored grants.
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
-        entry.permanent = spec.permanent && !permissionsOnly;
-        entry.untilNextTurn = spec.untilNextTurn && !permissionsOnly;
-        entry.untilEndOfCombat = spec.untilEndOfCombat;
+        if (spec.permanent && !permissionsOnly) {
+            entry.duration = serverrules::Duration::permanent();
+        } else if (spec.untilNextTurn && !permissionsOnly) {
+            entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
+        } else if (spec.untilEndOfCombat) {
+            entry.duration = serverrules::Duration::endOfCombat();
+        }
         entry.oneOff = spec.oneOff;
         if (spec.rememberObjects.isEmpty()) {
             auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);

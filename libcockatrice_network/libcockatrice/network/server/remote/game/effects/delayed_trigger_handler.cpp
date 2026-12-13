@@ -148,9 +148,8 @@ public:
         entry.sourceCard = source;
         entry.triggers = {spec.svar};
         entry.delayed = true;
-        entry.thisTurn = spec.thisTurn;
+        entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
-        entry.permanent = !spec.thisTurn;
         entry.remembers = !spec.rememberObjects.isEmpty();
         out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards));
         return {};

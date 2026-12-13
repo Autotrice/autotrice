@@ -257,19 +257,19 @@ protected:
     static EffectStatic staticPermanent(const Server_Card *card, int controller)
     {
         EffectStatic entry = staticEndOfTurn(card, controller);
-        entry.permanent = true;
+        entry.duration = serverrules::Duration::permanent();
         return entry;
     }
     static EffectStatic staticUntilNextTurn(const Server_Card *card, int controller)
     {
         EffectStatic entry = staticEndOfTurn(card, controller);
-        entry.untilNextTurn = true;
+        entry.duration = serverrules::Duration::untilTurnOf(controller);
         return entry;
     }
     static EffectStatic staticEndOfCombat(const Server_Card *card, int controller)
     {
         EffectStatic entry = staticEndOfTurn(card, controller);
-        entry.untilEndOfCombat = true;
+        entry.duration = serverrules::Duration::endOfCombat();
         return entry;
     }
 

@@ -73,7 +73,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "Affected",   "AffectedDefined", "AddAbility",   "AddTrigger",     "AddStaticAbility", "AddSVar",
         "AddKeyword", "AddPower",        "AddToughness", "AddType",        "AffectedZone",     "EffectZone",
         "CheckSVar",  "SVarCompare",     "IsPresent",    "PresentCompare", "PresentZone",      "Condition",
-        "Station",    "SetPower",        "SetToughness"}; // the Add* / Set* of other grants are judged by theirs
+        "Station",    "SetPower",        "SetToughness",
+        // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second presence).
+        "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
+        "PresentZone2", "PresentPlayer2"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

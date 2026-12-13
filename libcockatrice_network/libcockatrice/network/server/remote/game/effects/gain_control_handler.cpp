@@ -73,22 +73,19 @@ struct ReturnEntry
     int holderId = -1; ///< whose battlefield the card is on now
     int cardId = -1;   ///< its id there
     int returnTo = -1; ///< whom it goes back to
-    /// True: due back when the turn ends. False: due back when the source ends the effect (below).
-    bool untilEndOfTurn = true;
-    /// GAINCONTROL-NEXTTURN, for untilEndOfTurn == true: the turn hook runs as a turn changes, with the incoming player
-    /// active. The entry is armed when this player's next turn begins (a turn number past `afterTurn`, so the turn the
-    /// effect began in does not count) and due back at the following change, the end of that turn. -1: any turn end.
-    int endTurnPlayer = -1;
-    int afterTurn = 0;
-    bool armed = false;
-    // GAINCONTROL-DURATION, for untilEndOfTurn == false. The source is compared by address only (never dereferenced
-    // unless a live battlefield lists that address) and told apart from a new object by its zone-change count.
-    quintptr source = 0;
-    int sourceZoneChanges = 0;
-    int sourceController = -1; ///< who controlled the source when the effect began
-    QString sourceName;
-    bool endOnControlChange = false; ///< `LoseControl$ LoseControl`
-    bool endOnUntap = false;         ///< `LoseControl$ Untap`
+    /// How long the effect lasts (D2 DURATION-EFFECTS). EndOfTurn: due back when the turn ends. UntilEndOfPlayerTurn
+    /// (GAINCONTROL-NEXTTURN): due back at the end of that player's next turn, a turn later than the one the effect began
+    /// in. Permanent with a source (GAINCONTROL-DURATION): due back when the source ends the effect (below). The source
+    /// is compared by address only (never dereferenced unless a live battlefield lists that address) and told apart from
+    /// a new object by its zone-change count; sourceController is the controller `LoseControl$ LoseControl` makes it
+    /// keep (-1: any) and sourceTapped is `LoseControl$ Untap`.
+    serverrules::Duration duration;
+    QString sourceName; ///< the source's name, which with the zone-change count tells it is the same object
+    /// Whether the effect lasts as long as a source permanent does rather than for a time.
+    bool whileSource() const
+    {
+        return duration.tiedToSource();
+    }
     /// CR 613.7: earlier until-source effects on the same card that a later one is layered over, oldest first
     /// (each a ReturnEntry map with no layers of its own). The newest live effect decides the controller.
     QVariantList under;
@@ -100,16 +97,8 @@ QVariantMap entryToMap(const ReturnEntry &e)
     return QVariantMap{{QStringLiteral("holder"), e.holderId},
                        {QStringLiteral("card"), e.cardId},
                        {QStringLiteral("to"), e.returnTo},
-                       {QStringLiteral("eot"), e.untilEndOfTurn},
-                       {QStringLiteral("etp"), e.endTurnPlayer},
-                       {QStringLiteral("aft"), e.afterTurn},
-                       {QStringLiteral("arm"), e.armed},
-                       {QStringLiteral("src"), static_cast<qulonglong>(e.source)},
-                       {QStringLiteral("srcZc"), e.sourceZoneChanges},
-                       {QStringLiteral("srcCtl"), e.sourceController},
+                       {QStringLiteral("dur"), serverrules::toVariant(e.duration)},
                        {QStringLiteral("srcName"), e.sourceName},
-                       {QStringLiteral("onCtl"), e.endOnControlChange},
-                       {QStringLiteral("onUntap"), e.endOnUntap},
                        {QStringLiteral("under"), e.under},
                        {QStringLiteral("base"), e.baseline}};
 }
@@ -120,16 +109,21 @@ ReturnEntry mapToEntry(const QVariantMap &m)
     e.holderId = m.value(QStringLiteral("holder")).toInt();
     e.cardId = m.value(QStringLiteral("card")).toInt();
     e.returnTo = m.value(QStringLiteral("to")).toInt();
-    e.untilEndOfTurn = m.value(QStringLiteral("eot"), true).toBool();
-    e.endTurnPlayer = m.value(QStringLiteral("etp"), -1).toInt();
-    e.afterTurn = m.value(QStringLiteral("aft")).toInt();
-    e.armed = m.value(QStringLiteral("arm")).toBool();
-    e.source = static_cast<quintptr>(m.value(QStringLiteral("src")).toULongLong());
-    e.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
-    e.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
+    if (m.contains(QStringLiteral("dur"))) {
+        e.duration = serverrules::durationFrom(m.value(QStringLiteral("dur")));
+    } else if (!m.value(QStringLiteral("eot"), true).toBool()) {
+        // An entry written before durations were recorded: until its source ends the effect.
+        e.duration = serverrules::Duration::permanent();
+        e.duration.sourceKey = static_cast<quintptr>(m.value(QStringLiteral("src")).toULongLong());
+        e.duration.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
+        e.duration.sourceController =
+            m.value(QStringLiteral("onCtl")).toBool() ? m.value(QStringLiteral("srcCtl"), -1).toInt() : -1;
+        e.duration.sourceTapped = m.value(QStringLiteral("onUntap")).toBool();
+    } else if (m.value(QStringLiteral("etp"), -1).toInt() >= 0) {
+        e.duration = serverrules::Duration::untilEndOfTurnOf(m.value(QStringLiteral("etp")).toInt(),
+                                                             m.value(QStringLiteral("aft")).toInt());
+    }
     e.sourceName = m.value(QStringLiteral("srcName")).toString();
-    e.endOnControlChange = m.value(QStringLiteral("onCtl")).toBool();
-    e.endOnUntap = m.value(QStringLiteral("onUntap")).toBool();
     e.under = m.value(QStringLiteral("under")).toList();
     e.baseline = m.value(QStringLiteral("base"), -1).toInt();
     return e;
@@ -185,10 +179,10 @@ bool hasEntry(const Server_Game *game,
     for (const ReturnEntry &e : loadReturns(game)) {
         if (e.holderId == holderId && e.cardId == cardId) {
             if (turnBound) {
-                *turnBound = e.endTurnPlayer >= 0;
+                *turnBound = e.duration.kind == serverrules::Duration::Kind::UntilEndOfPlayerTurn;
             }
             if (whileSource) {
-                *whileSource = !e.untilEndOfTurn;
+                *whileSource = e.whileSource();
             }
             return true;
         }
@@ -385,7 +379,7 @@ public:
         // An earlier until-end-of-turn gain of this card still due back: both end together, so the card goes
         // back to whoever it was taken from first.
         const std::optional<ReturnEntry> prior = moves ? takeEntry(game, holderId, card->getId()) : std::nullopt;
-        const int dueBack = prior && prior->untilEndOfTurn ? prior->returnTo : -1;
+        const int dueBack = prior && !prior->whileSource() ? prior->returnTo : -1;
 
         if (moves && !giveCard(ges, holder, taker, card)) {
             if (prior) {
@@ -403,7 +397,7 @@ public:
         step.data.insert(QStringLiteral("reattached"), reattached);
         step.data.insert(QStringLiteral("reattachedChildren"), reattachedChildren);
         step.data.insert(QStringLiteral("dueBack"), dueBack);
-        if (prior && !prior->untilEndOfTurn) {
+        if (prior && prior->whileSource()) {
             // An until-source effect this one replaced (a later permanent gain wins, CR 613.7): undo puts it back.
             step.data.insert(QStringLiteral("prior"), entryToMap(*prior));
         }
@@ -416,8 +410,7 @@ public:
             if (moves) {
                 ReturnEntry back{takerId, card->getId(), dueBack >= 0 ? dueBack : holderId};
                 if (endsAtPlayerTurn >= 0) {
-                    back.endTurnPlayer = endsAtPlayerTurn;
-                    back.afterTurn = game->getTurnNumber();
+                    back.duration = serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber());
                 }
                 addReturn(game, back);
             }
@@ -437,15 +430,14 @@ public:
             entry.holderId = takerId;
             entry.cardId = card->getId();
             entry.returnTo = holderId;
-            entry.untilEndOfTurn = false;
-            entry.source = reinterpret_cast<quintptr>(whileSource->source);
-            entry.sourceZoneChanges = whileSource->source->getZoneChanges();
-            entry.sourceController = whileSource->controllerId;
+            entry.duration = serverrules::Duration::permanent();
+            entry.duration.sourceKey = reinterpret_cast<quintptr>(whileSource->source);
+            entry.duration.sourceZoneChanges = whileSource->source->getZoneChanges();
+            entry.duration.sourceController = whileSource->endOnControlChange ? whileSource->controllerId : -1;
+            entry.duration.sourceTapped = whileSource->endOnUntap;
             entry.sourceName = whileSource->source->getName();
-            entry.endOnControlChange = whileSource->endOnControlChange;
-            entry.endOnUntap = whileSource->endOnUntap;
             entry.baseline = holderId;
-            if (prior && !prior->untilEndOfTurn) {
+            if (prior && prior->whileSource()) {
                 // CR 613.7: the earlier effect keeps running underneath; the card goes back to the original holder
                 // only when no layer is left.
                 entry.under = prior->under;
@@ -909,15 +901,15 @@ void effecthandlers::returnGainedControl(Server_Game &game)
 {
     QList<ReturnEntry> due;
     QList<ReturnEntry> kept; // until-source entries wait for their source, not the turn
-    for (ReturnEntry entry : loadReturns(&game)) {
-        bool turnDue = entry.untilEndOfTurn && (entry.endTurnPlayer < 0 || entry.armed);
-        if (entry.untilEndOfTurn && !turnDue && game.getActivePlayer() == entry.endTurnPlayer &&
-            game.getTurnNumber() > entry.afterTurn) {
-            entry.armed = true; // their next turn has begun: the end of it is the next change
-        }
+    const QList<serverrules::DurationMoment> ends = game.turnEndMoments();
+    for (const ReturnEntry &entry : loadReturns(&game)) {
+        // The turn hooks run after the active player changed: the moments say which turns ended (D2 DURATION-EFFECTS).
+        const bool turnDue = std::any_of(ends.begin(), ends.end(), [&entry](const serverrules::DurationMoment &moment) {
+            return serverrules::expiredAt(entry.duration, moment);
+        });
         (turnDue ? due : kept).append(entry);
     }
-    saveReturns(&game, kept); // also keeps entries armed above
+    saveReturns(&game, kept);
     if (due.isEmpty()) {
         return;
     }
@@ -958,17 +950,19 @@ bool whileSourceEnded(Server_Game &game, const ReturnEntry &entry)
         Server_Player *player = findLivePlayer(&game, playerId);
         Server_CardZone *zone = tableOf(player);
         for (Server_Card *candidate : zone ? zone->getCards() : QList<Server_Card *>()) {
-            if (reinterpret_cast<quintptr>(candidate) == entry.source) {
+            if (reinterpret_cast<quintptr>(candidate) == entry.duration.sourceKey) {
                 source = candidate;
                 sourceController = player;
             }
         }
     }
-    const bool sameObject = source && source->getZoneChanges() == entry.sourceZoneChanges &&
+    const bool sameObject = source && source->getZoneChanges() == entry.duration.sourceZoneChanges &&
                             source->getName() == entry.sourceName && sourceController &&
                             !sourceController->getConceded();
-    return !sameObject || (entry.endOnControlChange && sourceController->getPlayerId() != entry.sourceController) ||
-           (entry.endOnUntap && !source->getTapped());
+    return !sameObject ||
+           (entry.duration.sourceController >= 0 &&
+            sourceController->getPlayerId() != entry.duration.sourceController) ||
+           (entry.duration.sourceTapped && !source->getTapped());
 }
 } // namespace
 
@@ -980,7 +974,7 @@ void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventSto
     const QList<ReturnEntry> all = loadReturns(&game);
     bool any = false;
     for (const ReturnEntry &entry : all) {
-        any = any || !entry.untilEndOfTurn;
+        any = any || entry.whileSource();
     }
     if (!any || game.property(kRunningProperty).toBool()) {
         return;
@@ -988,7 +982,7 @@ void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventSto
     game.setProperty(kRunningProperty, true);
     QList<ReturnEntry> kept;
     for (const ReturnEntry &entry : all) {
-        if (entry.untilEndOfTurn) {
+        if (!entry.whileSource()) {
             kept.append(entry);
             continue;
         }

@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -242,6 +243,45 @@ QString planPumpArm(PlanArmContext &arm,
             step.noUntap.append({proto.targetPlayerId, proto.targetCardId});
         }
     };
+    // PLAYER-HEXPROOF-2: the Hexproof and Shroud among the keywords: all a player can hold from a Pump (no other
+    // keyword means anything on a player, and a quality hexproof is not read by the server).
+    auto playerKeywords = [&]() {
+        QStringList kept;
+        for (const QString &keyword : proto.addKeywords) {
+            if (keyword == QLatin1String("Hexproof") || keyword == QLatin1String("Shroud")) {
+                kept.append(keyword);
+            }
+        }
+        return kept;
+    };
+    // A player buff with no end (`Duration$ Permanent`) would stay for the whole game and nothing could take it off.
+    auto untiedForever = [&]() -> QString {
+        if ((proto.duration.kind == serverrules::Duration::Kind::Permanent ||
+             proto.duration.kind == serverrules::Duration::Kind::Perpetual) &&
+            !proto.duration.tiedToSource()) {
+            return QStringLiteral("this gives a player a keyword with no end; apply it by hand");
+        }
+        return {};
+    };
+    // Puts Hexproof or Shroud on @p holder (card id -1), once; undone with the rest of the step.
+    auto addPlayerBuff = [&](Server_Player *holder) {
+        if (!holder || durationOver) {
+            return;
+        }
+        for (const EndOfTurnBuff &have : step.buffs) {
+            if (have.targetPlayerId == holder->getPlayerId() && have.targetCardId == -1) {
+                return;
+            }
+        }
+        EndOfTurnBuff buff = proto;
+        buff.targetPlayerId = holder->getPlayerId();
+        buff.targetCardId = -1;
+        buff.addPower = 0;
+        buff.addToughness = 0;
+        buff.addKeywords = playerKeywords();
+        buff.duration.card = nullptr;
+        step.buffs.append(buff);
+    };
     const bool readsTokens =
         api == QLatin1String("PumpAll")
             ? link.param(QStringLiteral("ValidCards")).endsWith(QLatin1String(".IsRemembered"))
@@ -275,16 +315,41 @@ QString planPumpArm(PlanArmContext &arm,
         proto.addKeywords = {QString::fromLatin1(rules::kPlayerProtectionKeyword)};
         hasBuff = true;
         addSubject();
+    } else if (api == QLatin1String("Pump") && !targeted && rules::isPlayerKeywordPump(link)) {
+        // PLAYER-HEXPROOF-2: `Defined$ You` / `Defined$ Player` with Hexproof or Shroud: the buff sits on each player.
+        QList<Server_Player *> holders;
+        if (const QString reason = definedresolver::resolvePlayers(
+                rules::PlayerSpec::parse(link.param(QStringLiteral("Defined"))), handlerContext, holders);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        if (const QString reason = untiedForever(); !reason.isEmpty()) {
+            return reason;
+        }
+        for (Server_Player *holder : holders) {
+            addPlayerBuff(holder);
+        }
     } else if (api == QLatin1String("Pump") && !targeted) {
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
         QList<EffectTarget> subjects;
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
-        if (definedSpec.hasPlayerPart() && (proto.addKeywords.contains(QStringLiteral("Hexproof")) ||
-                                            proto.addKeywords.contains(QStringLiteral("Shroud")))) {
-            // The server keeps no keywords on players (targeting a player is not checked), so the player's
-            // Hexproof or Shroud stays a manual note; the permanents among the subjects get theirs.
-            arm.skippedWarnings.append(
-                QStringLiteral("Hexproof or Shroud for the player part of %1").arg(definedSpec.form));
+        // PLAYER-HEXPROOF-2: a player part of `You & Valid ...` gets the Hexproof or Shroud among the keywords.
+        QList<Server_Player *> playerHolders;
+        if (definedSpec.hasPlayerPart() && !playerKeywords().isEmpty()) {
+            if (const QString reason = untiedForever(); !reason.isEmpty()) {
+                return reason;
+            }
+            for (const rules::DefinedSpec &part : definedSpec.parts) {
+                if (part.kind != rules::DefinedSpec::PlayerPart) {
+                    continue;
+                }
+                QList<Server_Player *> found;
+                if (const QString reason = definedresolver::resolvePlayers(part.player, handlerContext, found);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                playerHolders.append(found);
+            }
         }
         // A card is in one zone: the value is read in each pumped zone, and fails only if it fails in all of them.
         QString failure;
@@ -310,6 +375,9 @@ QString planPumpArm(PlanArmContext &arm,
         for (const EffectTarget &each : subjects) {
             aim(each.card, each.controller);
             addSubject();
+        }
+        for (Server_Player *holder : playerHolders) {
+            addPlayerBuff(holder);
         }
     } else if (api == QLatin1String("Pump")) {
         if (!target.card || !target.controller) {

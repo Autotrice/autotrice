@@ -194,7 +194,7 @@ public:
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
                     exiledRecord.insert(QStringLiteral("sourceCard"),
                                         qulonglong(reinterpret_cast<quintptr>(entry.sourceCard)));
-                    exiledRecord.insert(QStringLiteral("permanent"), entry.permanent);
+                    exiledRecord.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
                     exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
                     break;
                 }
@@ -682,7 +682,11 @@ public:
                 quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
             entry.exiledWith = true;
             entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
-            entry.permanent = record.value(QStringLiteral("permanent")).toBool();
+            // A record written before durations were recorded has only the flag.
+            entry.duration = record.contains(QStringLiteral("duration"))
+                                 ? serverrules::durationFrom(record.value(QStringLiteral("duration")))
+                             : record.value(QStringLiteral("permanent")).toBool() ? serverrules::Duration::permanent()
+                                                                                    : serverrules::Duration();
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             game->addEffectStatic(entry);
         }

@@ -266,7 +266,7 @@ public:
         entry.exileLink = true;
         entry.exileOnMoved = true;
         entry.remembers = true;
-        entry.permanent = true;
+        entry.duration = serverrules::Duration::permanent();
         entry.remembered.append(exiled);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -357,7 +357,7 @@ public:
             entry.sourceCard = host;
             entry.exiledWith = true;
             entry.sourceZoneChanges = host->getZoneChanges();
-            entry.permanent = true;
+            entry.duration = serverrules::Duration::permanent();
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             ResolveUndoStep undoStep;
             undoStep.kind = ResolveUndoStep::Handler;
