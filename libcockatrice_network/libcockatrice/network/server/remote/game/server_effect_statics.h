@@ -73,6 +73,10 @@ struct EffectStatic
     /// the host's id then, which tells a host that left and came back (a new object) from the one that exiled the card.
     /// Kept while the card stays in exile.
     bool exiledWith = false;
+    /// EXILED-WITH: sourceCard's zone-change count when the record was made (-1: unstamped, compare sourceCardId).
+    /// A host that left and came back is a new object: its count differs. A change of controller leaves it
+    /// alone, though it gives the card a new id.
+    int sourceZoneChanges = -1;
 
     bool operator==(const EffectStatic &o) const
     {

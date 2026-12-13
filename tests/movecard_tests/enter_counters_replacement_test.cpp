@@ -1,0 +1,349 @@
+/** @file enter_counters_replacement_test.cpp
+ *  @brief A permanent a ChangeZone returns "with a counter on it" gets the counters the board's counter lines say
+ *         (one more, twice), also when another player takes it, and one counter line the server can't apply leaves the
+ *         move to the player with nothing changed. Undo puts everything back. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"revive", "Name:Test Revive\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+               "Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 1 | ValidTgts$ Creature\n"},
+    {"takeback", "Name:Test Takeback\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+                 "Battlefield | GainControl$ True | WithCountersType$ P1P1 | WithCountersAmount$ 1 | ValidTgts$ Creature\n"},
+    {"scales", "Name:Test Scales\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+               "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters | Description$ one more\n"
+               "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+               "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
+                "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+                "SVar:X:ReplaceCount$CounterNum/Twice\n"},
+    {"meddler", "Name:Test Meddler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                "ReplaceWith$ Odd | Description$ odd\nSVar:Odd:DB$ Draw | NumCards$ 1\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class EnterCountersTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static QList<Server_Card *> cards(Server_Player *player, const char *zone)
+    {
+        return player->getZones().value(zone)->getCards();
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> library = deck->getCards();
+        for (int i = 0; i < library.size(); ++i) {
+            if (library[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, player->getZones().value(zone), 0, 0), Response::RespOk);
+                return library[i];
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Resolves players[0]'s @p spellName (at @p target in its graveyard, if set) as a client's command.
+    void resolveAt(const char *spellName, const Server_Card *target)
+    {
+        spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        if (target) {
+            Command_CreateArrow arrow;
+            arrow.set_start_player_id(players[0]->getPlayerId());
+            arrow.set_start_zone(ZoneNames::STACK);
+            arrow.set_start_card_id(spell->getId());
+            arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+            arrow.set_target_zone(ZoneNames::GRAVE);
+            arrow.set_target_card_id(target->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+        }
+        game->clearTriggerEvents(); // the moves that set the game up
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
+        if (!refusalExpected) {
+            ASSERT_EQ(code, Response::RespOk);
+        }
+        movers.clear();
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_MoveCard::ext) &&
+                item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) &&
+                event.GetExtension(Event_MoveCard::ext).target_zone() == ZoneNames::TABLE) {
+                movers.append(event.player_id());
+            }
+        }
+    }
+
+    void undo()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    static int offers(Server_Player *player)
+    {
+        int found = 0;
+        for (const Server_Card *card : cards(player, ZoneNames::STACK)) {
+            found += card->isOfferedTrigger() ? 1 : 0;
+        }
+        return found;
+    }
+
+    void expectNoOffers()
+    {
+        for (Server_Player *player : players) {
+            EXPECT_EQ(offers(player), 0) << player->getPlayerName().toStdString();
+        }
+    }
+
+    static int plusCounters(Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
+    }
+
+    bool refusalExpected = false; ///< the resolve may be refused: the spell is left to the player
+    Server_Card *spell = nullptr;
+    QList<int> movers; ///< the player each public move onto a battlefield was sent as (who the client's log names)
+};
+
+} // namespace
+
+TEST_F(EnterCountersTest, ReturnedCreatureEntersWithOneCounterAndUndoClearsIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", bear);
+    ASSERT_EQ(cards(players[1], ZoneNames::TABLE), QList<Server_Card *>{bear});
+    EXPECT_EQ(plusCounters(bear), 1);
+    undo();
+    EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
+    EXPECT_EQ(plusCounters(bear), 0);
+}
+
+TEST_F(EnterCountersTest, AnAddOneLineOfTheEntererApplies)
+{
+    startGame();
+    put(players[1], "Test Scales", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    // players[0] casts it, but the card is players[1]'s: it returns under its owner, who controls the line.
+    resolveAt("Test Revive", bear);
+    ASSERT_EQ(cards(players[1], ZoneNames::TABLE).size(), 2);
+    EXPECT_EQ(plusCounters(bear), 2);
+    undo();
+    EXPECT_EQ(plusCounters(bear), 0);
+    EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
+}
+
+TEST_F(EnterCountersTest, ATakenCardGetsTheTakersLinesNotTheOwners)
+{
+    startGame();
+    put(players[0], "Test Doubler", ZoneNames::TABLE);
+    put(players[2], "Test Scales", ZoneNames::TABLE); // YouCtrl: its own controller only
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Takeback", bear);
+    ASSERT_EQ(cards(players[0], ZoneNames::TABLE).size(), 2);
+    EXPECT_EQ(plusCounters(bear), 2); // doubled by the doubler, untouched by the other player's scales
+    undo();
+    EXPECT_EQ(plusCounters(bear), 0);
+    EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
+    EXPECT_EQ(cards(players[0], ZoneNames::TABLE).size(), 1);
+}
+
+TEST_F(EnterCountersTest, ATakenCardIsNotGivenThePlayersLinesItDoesNotMatch)
+{
+    startGame();
+    put(players[1], "Test Scales", ZoneNames::TABLE); // YouCtrl: players[1]'s creatures only
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Takeback", bear);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
+    EXPECT_EQ(plusCounters(bear), 1);
+}
+
+TEST_F(EnterCountersTest, ACounterLineTheServerCannotApplyLeavesTheMoveToThePlayer)
+{
+    startGame();
+    refusalExpected = true;
+    put(players[2], "Test Meddler", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Takeback", bear);
+    EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
+    EXPECT_EQ(plusCounters(bear), 0);
+    EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).isEmpty());
+}
