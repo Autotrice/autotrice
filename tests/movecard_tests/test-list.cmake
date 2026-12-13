@@ -241,6 +241,7 @@ set(MOVECARD_STANDARD_TESTS
   immediate_trigger_remember_test
   initiative_undercity_test
   issue_sweep_test
+  keyword_param_grant_test
   keyword_selector_test
   keyword_statics_test
   kicker_test
