@@ -3347,6 +3347,9 @@ void Server_Game::runEndStepHooks()
     if (automateCardEffects) {
         const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
         if (const Server_Card *replacer = library ? monarchDrawReplacer(this, *library, monarch) : nullptr) {
+            gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), replacer->getName(), {},
+                              QStringLiteral("Draw"), QStringLiteral("a replacement may change the end-step draw"),
+                              QStringLiteral("monarch"));
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             notice.set_card_name("Monarch draw");
