@@ -56,6 +56,20 @@ bool isUnsureWord(const QString &word)
     return words.contains(word);
 }
 
+/// The card type word of `AttachedTo <type>` (plain card types only: a host with further properties, such as
+/// `AttachedTo Creature.YouCtrl`, is a different property text and is not matched), or empty.
+QString attachedToWord(const QString &prop)
+{
+    static const QString prefix = QStringLiteral("AttachedTo ");
+    static const QSet<QString> words = {"Creature",    "Permanent",    "Land",   "Artifact",
+                                        "Enchantment", "Planeswalker", "Battle", "Card"};
+    if (!prop.startsWith(prefix)) {
+        return QString();
+    }
+    const QString word = prop.mid(prefix.size());
+    return words.contains(word) ? word : QString();
+}
+
 Match hasType(const CardFacts &card, const QString &word)
 {
     if (card.typesMutable) {
@@ -394,7 +408,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "ControlledBy TriggeredPlayer",
                                         "ControlledBy Remembered",
                                         "modified",
-                                        "!modified"};
+                                        "!modified",
+                                        "IsMonstrous"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "attackedThisTurn",
@@ -444,8 +459,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                 }
                 continue;
             }
-            if (!props.contains(prop) && !stateProps.contains(prop) && !negatedType && !isColorProp(prop) &&
-                !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
+            if (!props.contains(prop) && !stateProps.contains(prop) && attachedToWord(prop).isEmpty() && !negatedType &&
+                !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
                 !parseKeywordProp(prop, keyword, flag) && !parseEnteredProp(prop, enteredFrom, flag)) {
                 selector.unsupported.append(prop);
@@ -527,8 +542,32 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             m = any                  ? (want ? Match::Yes : Match::No)
                 : card.countersKnown ? (want ? Match::No : Match::Yes)
                                      : Match::Unknown;
+        } else if (prop == QLatin1String("IsMonstrous")) {
+            m = !card.monstrousKnown ? Match::Unknown : card.monstrous ? Match::Yes : Match::No;
+        } else if (!attachedToWord(prop).isEmpty()) {
+            // Not attached (or attached to a player) is a firm No; the host is read from its own facts, never
+            // recursively.
+            const QString word = attachedToWord(prop);
+            if (!card.attachedKnown) {
+                m = Match::Unknown;
+            } else if (!card.attached) {
+                m = Match::No;
+            } else if (word == QLatin1String("Permanent") || word == QLatin1String("Card")) {
+                m = Match::Yes; // a card attached to a permanent: the host is on the battlefield
+            } else if (!card.attachedToTypesKnown) {
+                m = Match::Unknown;
+            } else {
+                CardFacts host;
+                host.typesKnown = true;
+                host.types = card.attachedToTypes;
+                host.changeling = card.attachedToChangeling;
+                host.typesMutable = card.typesMutable;
+                m = hasType(host, word);
+            }
         } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached")) {
-            m = !card.attachedKnown ? Match::Unknown : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes : Match::No;
+            m = !card.attachedKnown                                      ? Match::Unknown
+                : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes
+                                                                         : Match::No;
 
         } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
                    prop == QLatin1String("!AttachedBy")) {

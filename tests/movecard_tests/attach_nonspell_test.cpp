@@ -422,10 +422,13 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick | Object$ Self | Optional$ True",
           "DB$ Attach | Choices$ Equipment.YouCtrl | Defined$ Self | Optional$ True | Move$ True",
           "DB$ Attach | Object$ Remembered | Choices$ Creature.YouCtrl | Chooser$ You",
-          "DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent"}) {
+          "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ Creature | "
+          "Move$ True"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
-    // Players, a chosen host, moving an Aura, several hosts and a host the ability both targets and names stay manual.
+    // Players, a chosen host, an Aura moved by an earlier link's target (Aura Graft's GainControl takes it first),
+    // several hosts and a host the ability both targets and names stay manual. The activated "move target Aura attached
+    // to a creature" shape with `Choices$ Creature` is automated (attach_move_aura_test).
     for (const char *line : {"DB$ Attach | ValidTgts$ Player", "DB$ Attach | Choices$ Opponent",
                              "DB$ Attach | Choices$ Creature | Chooser$ Opponent",
                              "DB$ Attach | Choices$ Creature.sharesControllerWith Targeted",
@@ -434,8 +437,7 @@ TEST_F(AttachNonSpellTest, SupportCheck)
                              "DB$ Attach | Choices$ Creature.YouCtrl | RememberAttached$ Maybe",
                              "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
                              "DB$ Attach | Choices$ Creature | PlayerChoices$ Player",
-                             "AB$ Attach | Cost$ 1 | ValidTgts$ Aura.AttachedTo Creature | Object$ Targeted | Choices$ "
-                             "Creature | Move$ True",
+                             "DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent",
                              "DB$ Attach | Defined$ Self & Remembered",
                              "DB$ Attach | ValidTgts$ Creature | Defined$ Self", "DB$ Attach | Defined$ Valid Creature",
                              "DB$ Attach", "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",
