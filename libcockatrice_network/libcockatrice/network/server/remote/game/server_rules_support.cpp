@@ -421,12 +421,17 @@ void fillCombatRelations(rules::CardFacts &facts,
     }
 }
 
-rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
-                         const Server_Card *card,
-                         bool youControl,
-                         bool isSource,
-                         bool sourceAttachedTo,
-                         const Server_Card *source)
+namespace
+{
+/// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
+/// permanents attached to each other can't loop.
+rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
+                            const Server_Card *card,
+                            bool youControl,
+                            bool isSource,
+                            bool sourceAttachedTo,
+                            const Server_Card *source,
+                            bool readHost)
 {
     rules::CardFacts facts;
     if (source) {
@@ -499,6 +504,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.dealtDamage = card->getDamage() > 0;
     facts.attachedKnown = true;
     facts.attached = card->getParentCard() != nullptr;
+    // `AttachedTo <card type>`: the host's current types (animated, type-changed or face-down), read from its own
+    // facts.
+    if (readHost && card->getParentCard()) {
+        const rules::CardFacts host = buildFacts(library, card->getParentCard(), false, false, false, nullptr, false);
+        facts.attachedToTypesKnown = host.typesKnown;
+        facts.attachedToTypes = host.types;
+        facts.attachedToChangeling = host.changeling;
+    }
+    facts.monstrousKnown = true;
+    facts.monstrous = card->isMonstrous();
     // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
     if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
         card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
@@ -734,6 +749,17 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
     }
     return facts;
+}
+} // namespace
+
+rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
+                         const Server_Card *card,
+                         bool youControl,
+                         bool isSource,
+                         bool sourceAttachedTo,
+                         const Server_Card *source)
+{
+    return buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true);
 }
 
 namespace
