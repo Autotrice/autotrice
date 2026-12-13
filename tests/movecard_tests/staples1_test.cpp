@@ -554,12 +554,14 @@ TEST_F(Staples1Test, RakdosCharmExileModeTakesTheTargetedGraveyard)
     Server_Card *spell = put(p, "Rakdos Charm", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(arrowAtPlayer(p, spell, players[2]), Response::RespOk);
+    // MODES-AT-CAST (#383): the mode is chosen before the spell can resolve; Exile is the first.
+    const PendingResolve *modes = game->getPendingResolve();
+    ASSERT_NE(modes, nullptr);
+    GameEventStorage chosen;
+    ASSERT_EQ(answer(p, modes->promptId, {0}, chosen), Response::RespOk) << refusalOf(chosen).toStdString();
+    ASSERT_TRUE(spell->getCastModesChosen());
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    const Event_PromptRequest ask = requestOf(ges);
-    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
-    GameEventStorage ges2;
-    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(graveSize(players[2]), 0);
     EXPECT_EQ(exileSize(players[2]), 2);
     EXPECT_EQ(graveSize(players[1]), 2);
