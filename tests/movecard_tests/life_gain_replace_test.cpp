@@ -1,6 +1,6 @@
 /** @file life_gain_replace_test.cpp
- *  @brief LIFE-GAIN-REPLACE: "plus N" and "twice" life gain replacements apply to GainLife, lifelink, SetLife, ExchangeLife
- *         and an alternative cost, in the order that gives the most life, and undo takes back what really came.
+ *  @brief LIFE-GAIN-REPLACE: "plus N" and "twice" life gain replacements apply to GainLife, lifelink, SetLife,
+ * ExchangeLife and an alternative cost, in the order that gives the most life, and undo takes back what really came.
  *  @ingroup Tests
  */
 
@@ -8,8 +8,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_life_statics.h"
@@ -25,15 +25,15 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -101,9 +101,10 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"plus1", "Name:Test PlusOne\nManaCost:2 W\nTypes:Enchantment\n"
-              "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ More | Description$ x\n"
-              "SVar:More:DB$ ReplaceEffect | VarName$ LifeGained | VarValue$ X\nSVar:X:ReplaceCount$LifeGained/Plus.1\n"},
+    {"plus1",
+     "Name:Test PlusOne\nManaCost:2 W\nTypes:Enchantment\n"
+     "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ More | Description$ x\n"
+     "SVar:More:DB$ ReplaceEffect | VarName$ LifeGained | VarValue$ X\nSVar:X:ReplaceCount$LifeGained/Plus.1\n"},
     {"twice", "Name:Test Twice\nManaCost:2 W\nTypes:Enchantment\n"
               "R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Dbl | Description$ x\n"
               "SVar:Dbl:DB$ ReplaceEffect | VarName$ LifeGained | VarValue$ X\nSVar:X:ReplaceCount$LifeGained/Twice\n"},
@@ -113,7 +114,8 @@ const char *kScripts[][2] = {
     {"owngate", "Name:Test OwnGate\nManaCost:2\nTypes:Artifact\nS:Mode$ CantGainLife | ValidPlayer$ You\n"},
     {"gain3", "Name:Test Gain Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
     {"gain0", "Name:Test Gain Zero\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 0\n"},
-    {"give3", "Name:Test Give Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 3\n"},
+    {"give3",
+     "Name:Test Give Three\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 3\n"},
     {"lose3", "Name:Test Lose Three\nManaCost:1 B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ You | LifeAmount$ 3\n"},
     {"set50", "Name:Test Set Fifty\nManaCost:2 U\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 50\n"},
     {"set40", "Name:Test Set Forty\nManaCost:2 U\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 40\n"},
@@ -132,8 +134,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test PlusOne", "Test Twice", "Test GainDraw", "Test OwnGate", "Test Gain Three",
-                             "Test Gain Zero", "Test Give Three", "Test Lose Three", "Test Set Fifty",
-                             "Test Set Forty", "Test Swap", "Test Pay Alt", "Test Give Alt", "Test Vampire"}) {
+                             "Test Gain Zero", "Test Give Three", "Test Lose Three", "Test Set Fifty", "Test Set Forty",
+                             "Test Swap", "Test Pay Alt", "Test Give Alt", "Test Vampire"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -318,7 +320,9 @@ protected:
         }
     }
 
-    Response::ResponseCode run(Server_Player *caster, const char *name, GameEventStorage &ges,
+    Response::ResponseCode run(Server_Player *caster,
+                               const char *name,
+                               GameEventStorage &ges,
                                std::initializer_list<Server_Player *> targets = {})
     {
         return resolve(caster, cast(caster, name, targets), ges);
@@ -384,7 +388,6 @@ protected:
         return player->cmdUndoMana(cmd, rc, ges);
     }
 };
-
 
 TEST_F(LifeGainReplaceTest, PlusThenDoubleTakesTheBiggerOrder)
 {
@@ -528,7 +531,7 @@ TEST_F(LifeGainReplaceTest, UndoTakesBackFullReplacedGain)
 TEST_F(LifeGainReplaceTest, AltCostOpponentGainUndoExact)
 {
     startGame();
-    table(players[1], "Test Twice"); // the opponent who gains doubles it
+    table(players[1], "Test Twice");   // the opponent who gains doubles it
     table(players[2], "Test OwnGate"); // the third player can't gain, so there is one opponent to ask for
     Server_Card *spell = put(players[0], "Test Give Alt", ZoneNames::STACK);
     GameEventStorage ges;

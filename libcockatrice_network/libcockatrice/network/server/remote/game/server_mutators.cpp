@@ -1,5 +1,8 @@
 #include "server_mutators.h"
 
+#include "../server.h"
+#include "../server_room.h"
+#include "effects/life_replace.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -8,9 +11,6 @@
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
 #include "server_player.h"
-#include "effects/life_replace.h"
-#include "../server.h"
-#include "../server_room.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>

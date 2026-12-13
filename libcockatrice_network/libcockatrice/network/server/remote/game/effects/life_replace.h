@@ -83,8 +83,8 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                if ((spec.events & rules::ReplacementSpec::LifeGainEvent) && spec.kind != rules::ReplacementSpec::Inert &&
-                    couldNameGainer(r, source.controller)) {
+                if ((spec.events & rules::ReplacementSpec::LifeGainEvent) &&
+                    spec.kind != rules::ReplacementSpec::Inert && couldNameGainer(r, source.controller)) {
                     if (unknownReplacer) {
                         *unknownReplacer = source.card;
                     }

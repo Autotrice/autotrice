@@ -20,14 +20,15 @@ ReplacementSpec parse(const QString &line, const QString &body, const QString &v
     return ReplacementSpec::parse(face, face.replacements[0]);
 }
 
-const QString kLine = QStringLiteral("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body");
+const QString kLine =
+    QStringLiteral("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body");
 const QString kBody = QStringLiteral("DB$ ReplaceEffect | VarName$ LifeGained | VarValue$ X");
 } // namespace
 
 TEST(LifeGainReplaceSpec, PlusN)
 {
-    const ReplacementSpec spec = parse(kLine + " | AILogic$ DoubleLife | Description$ x", kBody,
-                                       "ReplaceCount$LifeGained/Plus.3");
+    const ReplacementSpec spec =
+        parse(kLine + " | AILogic$ DoubleLife | Description$ x", kBody, "ReplaceCount$LifeGained/Plus.3");
     ASSERT_EQ(spec.kind, ReplacementSpec::LifeGainAmountLine);
     EXPECT_EQ(spec.lifeGain.add, 3);
     EXPECT_EQ(spec.lifeGain.multiplier, 1);

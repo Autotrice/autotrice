@@ -758,12 +758,14 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
     return out;
 }
 
-/// LIFE-GAIN-REPLACE: a permanent's `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar>`
-/// line whose body is `DB$ ReplaceEffect | VarName$ LifeGained | VarValue$ ReplaceCount$LifeGained/Plus.<N>|Twice`.
-/// Anything else (a condition, another player, a non-literal amount, another body) is not read.
+/// LIFE-GAIN-REPLACE: a permanent's `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$
+/// <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ LifeGained | VarValue$
+/// ReplaceCount$LifeGained/Plus.<N>|Twice`. Anything else (a condition, another player, a non-literal amount, another
+/// body) is not read.
 static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::LifeGainAmount &out)
 {
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "AILogic", "Description"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidPlayer",
+                                           "ReplaceWith", "AILogic",     "Description"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("GainLife") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
