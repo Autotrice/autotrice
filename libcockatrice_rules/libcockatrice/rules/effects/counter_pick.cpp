@@ -78,9 +78,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         return out;
     }
     const bool move = ability.api == QLatin1String("MoveCounter");
-    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",
-                                                "ValidTgts",   "TargetMin",  "TargetMax", "RememberRemoved",
-                                                "UpTo"};
+    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",         "ValidTgts",
+                                                "TargetMin",   "TargetMax",  "RememberRemoved", "UpTo"};
     static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);

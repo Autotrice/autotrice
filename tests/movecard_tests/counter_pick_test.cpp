@@ -438,8 +438,10 @@ TEST_F(CounterPickTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1"))
                     .contains(QStringLiteral("defined:MoveCounter.Source.ParentTarget")));
     // UpTo$ True with a fixed number is automated now (counter_remove_up_to_test); a computed one stays manual.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ X | UpTo$ True"))
-                    .contains(QStringLiteral("param:RemoveCounter.UpTo")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse(
+                             "SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ X | UpTo$ True"))
+            .contains(QStringLiteral("param:RemoveCounter.UpTo")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("MoveCounter")), nullptr);
     EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(
         ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1")));

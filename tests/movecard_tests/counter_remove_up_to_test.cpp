@@ -376,10 +376,13 @@ TEST_F(CounterRemoveUpToTest, HandlerTakesUpToOnlyAndOnlyWhenSet)
     using rules::ScriptAbility;
     const auto handler = EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"));
     ASSERT_NE(handler, nullptr);
-    EXPECT_TRUE(handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ True")));
-    EXPECT_TRUE(handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ Any | CounterNum$ 4 | UpTo$ True")));
+    EXPECT_TRUE(
+        handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ True")));
+    EXPECT_TRUE(
+        handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ Any | CounterNum$ 4 | UpTo$ True")));
     EXPECT_FALSE(handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4")));
-    EXPECT_FALSE(handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ False")));
+    EXPECT_FALSE(handler->handles(
+        ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ False")));
 }
 
 TEST_F(CounterRemoveUpToTest, FewerCountersThanNTopsTheAmountPrompt)
