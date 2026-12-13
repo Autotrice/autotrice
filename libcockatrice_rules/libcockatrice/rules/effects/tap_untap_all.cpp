@@ -11,12 +11,21 @@ namespace
 {
 
 /// Taps or untaps every permanent matching ValidCards$. A ValidTgts$ player limits it to that player's permanents. The
-/// selector is the only other parameter, so anything else the script says (RememberTapped$, Defined$...) keeps the link
-/// manual.
+/// selector is the only other parameter besides `RememberTapped$ True` (TapAll) / `RememberUntapped$ True` (UntapAll),
+/// which remember the permanents this link changed (not those already tapped or untapped); anything else the script says
+/// (Defined$...) keeps the link manual.
 QStringList checkTapUntapAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "ValidTgts"};
+    static const QSet<QString> allowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    for (const char *key : {"RememberTapped", "RememberUntapped"}) {
+        const bool own = QLatin1String(key) == (ability.api == QLatin1String("TapAll") ? QLatin1String("RememberTapped")
+                                                                                        : QLatin1String("RememberUntapped"));
+        if (ability.has(QLatin1String(key)) &&
+            (!own || ability.param(QLatin1String(key)).trimmed() != QLatin1String("True"))) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, QLatin1String(key)));
+        }
+    }
     if (!ability.has(QStringLiteral("ValidCards"))) {
         reasons.append(QStringLiteral("valid:%1.nothing-valid").arg(ability.api));
     }
