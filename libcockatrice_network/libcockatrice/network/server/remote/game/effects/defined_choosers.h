@@ -68,8 +68,8 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
         // W21-9 ZONE-CHOOSER: one player the link already names (a trigger's player, the player the source is attached
         // to). `DefendingPlayer` is Forge's spelling of TriggeredDefendingPlayer. Several players (every opponent) or
         // none can't choose as one.
-        const rules::PlayerSpec spec =
-            rules::PlayerSpec::parse(who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
+        const rules::PlayerSpec spec = rules::PlayerSpec::parse(
+            who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
         out = nullptr;
         if (spec.kind != rules::PlayerSpec::Kind::Unsupported && spec.kind != rules::PlayerSpec::Kind::Each &&
             spec.kind != rules::PlayerSpec::Kind::Opponents &&

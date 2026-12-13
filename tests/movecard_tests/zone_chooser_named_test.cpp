@@ -98,9 +98,10 @@ const char *kScripts[][2] = {
               "A:AB$ ChangeZone | Cost$ 0 | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Player.EnchantedBy | "
               "ChangeType$ Card | ChangeNum$ 2 | Mandatory$ True | Hidden$ True\n"},
     // The enchanted player picks one of their own creatures to return to its owner's hand.
-    {"bounce", "Name:Test Bounce\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
-               "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand | DefinedPlayer$ EnchantedPlayer | "
-               "ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ True | Hidden$ True\n"},
+    {"bounce",
+     "Name:Test Bounce\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
+     "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand | DefinedPlayer$ EnchantedPlayer | "
+     "ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ True | Hidden$ True\n"},
     // The enchanted player chooses which card leaves the Curse controller's hand.
     {"choose", "Name:Test Choose\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
                "A:AB$ ChangeZone | Cost$ 0 | Origin$ Hand | Destination$ Exile | Chooser$ Player.EnchantedBy | "
@@ -301,10 +302,9 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
         if (name == QLatin1String("bear") || name == QLatin1String("zombie")) {
             continue;
         }
-        const auto lookup = server.library.find(
-            name == QLatin1String("curse")    ? QStringLiteral("Test Curse")
-            : name == QLatin1String("bounce") ? QStringLiteral("Test Bounce")
-                                              : QStringLiteral("Test Choose"));
+        const auto lookup = server.library.find(name == QLatin1String("curse")    ? QStringLiteral("Test Curse")
+                                                : name == QLatin1String("bounce") ? QStringLiteral("Test Bounce")
+                                                                                  : QStringLiteral("Test Choose"));
         ASSERT_TRUE(lookup);
         for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
             EXPECT_TRUE(ability.supported) << name.toStdString() << ": " << ability.reasons.join(',').toStdString();
