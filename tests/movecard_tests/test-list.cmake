@@ -383,6 +383,7 @@ set(MOVECARD_STANDARD_TESTS
   shockland_fetch_test
   sick_state_test
   skip_phase_test
+  special_cost_mana_test
   spell_cast_triggers_test
   spellcast_origins_test
   stack_order_test

@@ -30,6 +30,9 @@ struct SpendPurpose
     Kind kind = Other;
     CardFacts facts;            ///< the spell, or the ability's source
     bool onBattlefield = false; ///< Ability: the source is a permanent
+    /// F4-S7 TurnFaceUp: which keyword the face-down card is turned up with ("Morph" or "Disguise"; empty = not said).
+    /// `Static.MorphUp` is Yes only for Morph. Never the card's name or any other part of its hidden face.
+    QString turnUpKeyword;
     /// MANA-FACTS: the cost being paid (before X is chosen). Each Known flag is false where the server can't say, which
     /// makes `CostContainsX` / `CostContainsC` Unknown. Having an X cost is about the cost, not the value: X = 0 counts.
     bool costKnown = false;
@@ -98,9 +101,18 @@ public:
         CantCastNonArtifactSpells,
         NonSpell,
     };
+    /// F4-S7: `Static.<word>` terms: a special action (CR 116) the mana may pay for.
+    enum StaticKind
+    {
+        NoStatic,
+        IsTurnFaceUp, ///< turning a permanent face up (CR 116.2b)
+        MorphUp,      ///< turning a morph face up (CR 702.37)
+        Foretelling,  ///< foretelling a card (CR 702.143a)
+    };
     struct Term
     {
         Bare bare = NoBare;
+        StaticKind staticKind = NoStatic;
         bool isSpell = false;
         bool readable = false;
         QList<Prop> props;

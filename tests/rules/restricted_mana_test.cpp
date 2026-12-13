@@ -83,7 +83,7 @@ TEST(RestrictedMana, CommaMeansAnyTerm)
 
 TEST(RestrictedMana, UnreadableTermIsUnknownNotNo)
 {
-    for (const char *text : {"Static.isTurnFaceUp", "Spell.YouDontOwn", "", "Spell.Equip", "Spell.YouCtrl",
+    for (const char *text : {"Static.Equip", "Spell.YouDontOwn", "", "Spell.Equip", "Spell.YouCtrl",
                              "Spell.Other", "Spell.Creature+powerGE4X", "Activated.Creature+Foo bar"}) {
         EXPECT_FALSE(ManaRestriction::parse(text).isReadable()) << text;
         EXPECT_EQ(allows(text, spell({"Creature"})), Match::Unknown) << text;
@@ -139,7 +139,7 @@ TEST(RestrictedMana, DescribeUsesWordsOrTheRawText)
     EXPECT_EQ(ManaRestriction::parse("Spell.nonCreature").describe(), "noncreature spells");
     EXPECT_EQ(ManaRestriction::parse("Spell.cmcGE4").describe(), "spells with mana value 4 or more");
     EXPECT_EQ(ManaRestriction::parse("Spell.Creature+cmcGE4").describe(), "creature spells with mana value 4 or more");
-    EXPECT_EQ(ManaRestriction::parse("Static.isTurnFaceUp").describe(), "\"Static.isTurnFaceUp\"");
+    EXPECT_EQ(ManaRestriction::parse("Static.Equip").describe(), "\"Static.Equip\"");
     EXPECT_EQ(ManaRestriction::parse("Activated.Creature").describe(), "\"Activated.Creature\"");
 }
 
@@ -171,7 +171,7 @@ TEST(RestrictedMana, UsableCountsFreeAndMatchingAndUnknown)
 {
     RestrictedMana r;
     r.add(lot(4, 2, "Spell.Creature"));
-    r.add(lot(4, 1, "Static.isTurnFaceUp"));
+    r.add(lot(4, 1, "Static.Equip")); // unreadable: Unknown
     ManaPool counters;
     counters.g = 4; // one free
     EXPECT_EQ(r.usable(counters, spell({"Instant"}), false).g, 1);
@@ -198,7 +198,7 @@ TEST(RestrictedMana, TakeSpendsNonMatchingLast)
 {
     RestrictedMana r;
     r.add(lot(4, 1, "Spell.Instant", "No"));
-    r.add(lot(4, 1, "Static.isTurnFaceUp", "Unknown"));
+    r.add(lot(4, 1, "Static.Equip", "Unknown"));
     r.add(lot(4, 1, "Spell.Creature", "Yes"));
     ManaPool counters;
     counters.g = 4; // one free
