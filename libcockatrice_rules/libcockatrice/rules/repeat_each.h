@@ -37,6 +37,11 @@ int rememberedPlayerId(const QString &defined);
  * iteration player's cards through `Choices$` or `ControlledByPlayer$ Remembered`. Everything else stays unsupported
  * with a reason.
  *
+ * REPEAT-COUNTS: a LoseLife LifeAmount$ or DealDamage NumDmg$ may also count the iteration player's
+ * cards: `Count$Valid <sel>.RememberedPlayerCtrl` (battlefield, by controller) or `Count$ValidGraveyard
+ * <sel>.RememberedPlayerCtrl` (that player's graveyard), with literal math suffixes. Every count is read before
+ * anything runs, so one that an earlier link or an earlier iteration may change is refused (link_facts.h).
+ *
  * REPEAT-CARDS: `RepeatCards$ <valid>` (with `Zone$ Battlefield | Graveyard | Hand`, default Battlefield) and
  * `DefinedCards$ Self` run the chain once for each card, in the listed order or, with `ChooseOrder$ True`, in the order
  * the caster picks. The card the iteration is on stands in for `Remembered`, but only through
@@ -61,6 +66,9 @@ struct RepeatEachPlan
         /// The amount reads the card the iteration is on (`Remembered$CardPower | CardToughness | CardManaCost` in a
         /// LoseLife LifeAmount$ or DealDamage NumDmg$); stat then names that card stat.
         bool card = false;
+        /// REPEAT-COUNTS: stat is a whole count expression (rules::CountExpr) in which the iteration's player stands in
+        /// for the targeted player; the resolver evaluates it with that player as the target.
+        bool count = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS): players, the cards `RepeatCards$` matches, or `DefinedCards$ Self`.
@@ -99,6 +107,9 @@ struct RepeatEachPlan
     /// @p cardStat reads `CardPower`, `CardToughness` or `CardManaCost` of the iteration's card (null: 1, for the check).
     [[nodiscard]] QList<ScriptAbility> instantiateCard(int controllerId,
                                                        const std::function<int(const QString &stat)> &cardStat = {}) const;
+    /// True when a count amount (Amount::count) may no longer be what the board says now once @p earlier has run: the
+    /// links of this resolve that come before the RepeatEach.
+    [[nodiscard]] bool countsDisturbedBy(const QList<ScriptAbility> &earlier) const;
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };

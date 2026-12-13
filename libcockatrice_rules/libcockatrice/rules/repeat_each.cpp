@@ -3,8 +3,10 @@
 
 #include "repeat_each.h"
 
+#include "count_expr.h"
 #include "effect_registry.h"
 #include "flow_spec.h"
+#include "link_facts.h"
 #include "script_support.h"
 #include "valid_selector.h"
 
@@ -64,6 +66,99 @@ bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
     out.stat = m.captured(1);
     out.round = m.captured(2);
     return true;
+}
+
+/// REPEAT-COUNTS: `Count$Valid <sel>` / `Count$ValidGraveyard <sel>` where every alternative is limited to the
+/// iteration player's cards by the word `RememberedPlayerCtrl`. @p out.stat becomes the same count of the targeted
+/// player's cards. The words left over must be ones CountExpr can judge, and none may name another player or card of
+/// the chain.
+bool parseCountAmount(const QString &text, RepeatEachPlan::Amount &out)
+{
+    static const QRegularExpression shape(QStringLiteral(
+        "^Count\\$(Valid|ValidGraveyard) ([^$/]+)"
+        "((?:/(?:Twice|Thrice|HalfUp|HalfDown|(?:Plus|Minus|Times|LimitMax|LimitMin|DivideEvenlyUp|DivideEvenlyDown)"
+        "\\.\\d+))*)$"));
+    static const QRegularExpression chainState(
+        QStringLiteral("Remember|Target|Trigger|Chosen|Imprint|Defend|Source|AttachedBy|EquippedBy|EnchantedBy"));
+    // A graveyard is read from its owner's side, with no source card among its cards.
+    static const QRegularExpression viewpoint(QStringLiteral("You|Opp|Self|Other"));
+    const QRegularExpressionMatch m = shape.match(text.trimmed());
+    if (!m.hasMatch()) {
+        return false;
+    }
+    const bool graveyard = m.captured(1) == QLatin1String("ValidGraveyard");
+    QStringList counted;
+    for (const QString &alternative : m.captured(2).split(QLatin1Char(','))) {
+        const QString base = alternative.trimmed().section(QLatin1Char('.'), 0, 0);
+        QStringList props = alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'));
+        if (props.removeAll(QStringLiteral("RememberedPlayerCtrl")) != 1) {
+            return false;
+        }
+        const QString rest = base + QLatin1Char('.') + props.join(QLatin1Char('+'));
+        if (chainState.match(rest).hasMatch() || (graveyard && viewpoint.match(rest).hasMatch())) {
+            return false;
+        }
+        props.append(graveyard ? QStringLiteral("YouOwn") : QStringLiteral("TargetedPlayerCtrl"));
+        counted << base + QLatin1Char('.') + props.join(QLatin1Char('+'));
+    }
+    out.stat = (graveyard ? QStringLiteral("TargetedPlayer$ValidGraveyard ") : QStringLiteral("Count$Valid ")) +
+               counted.join(QLatin1Char(',')) + m.captured(3);
+    out.count = true;
+    return CountExpr::parse(out.stat, {}).isSupported();
+}
+
+bool takesCountAmount(const QString &api, const QString &key)
+{
+    return (api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
+           (api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg")) ||
+           (api == QLatin1String("Sacrifice") && key == QLatin1String("Amount"));
+}
+
+/// The selector of a count parseCountAmount() wrote.
+QString countedSelector(const RepeatEachPlan::Amount &amount)
+{
+    return amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0);
+}
+
+linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount)
+{
+    linkfacts::Reads reads;
+    reads.facts = linkfacts::selectorFacts(countedSelector(amount));
+    reads.facts.bits |=
+        amount.stat.startsWith(QLatin1String("Count$")) ? linkfacts::Members | linkfacts::Control : linkfacts::Other;
+    return reads;
+}
+
+/// The links that run before @p link in the same chain, as far as the SVars tell: whatever reaches it through
+/// `SubAbility$`. (The face's own ability line is not among the SVars; the resolver checks the links it really ran.)
+QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    const QString key = QStringLiteral("RepeatSubAbility");
+    QMap<QString, ScriptAbility> links;
+    QStringList pending;
+    for (auto it = svars.cbegin(); it != svars.cend(); ++it) {
+        const ScriptAbility parsed = ScriptAbility::parse(it.value());
+        if (!parsed.isValid()) {
+            continue;
+        }
+        links.insert(it.key(), parsed);
+        if (parsed.api == link.api && parsed.param(key).trimmed() == link.param(key).trimmed()) {
+            pending << it.key();
+        }
+    }
+    QList<ScriptAbility> before;
+    QSet<QString> seen(pending.cbegin(), pending.cend());
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeFirst();
+        for (auto it = links.cbegin(); it != links.cend(); ++it) {
+            if (it->param(QStringLiteral("SubAbility")).trimmed() == name && !seen.contains(it.key())) {
+                seen.insert(it.key());
+                pending << it.key();
+                before << it.value();
+            }
+        }
+    }
+    return before;
 }
 
 /// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards is
@@ -317,7 +412,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (svars.contains(value.trimmed()) &&
                        svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
                 Amount amount;
-                if (!parseAmount(svars.value(value.trimmed()), amount)) {
+                if (!parseAmount(svars.value(value.trimmed()), amount) &&
+                    !(takesCountAmount(sub.api, key) && parseCountAmount(svars.value(value.trimmed()), amount))) {
                     r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
                 } else if (linkIndex != 0) {
                     r << QStringLiteral("repeat:%1.%2.after-effect").arg(sub.api, key);
@@ -332,8 +428,44 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         sub.params = params;
         plan.chain.append(sub);
     }
+    // REPEAT-COUNTS: every iteration's count is read before the first iteration runs, so none may write what it reads.
+    // (A Sacrifice writes the board, so its own Amount$ is always refused here: the resolver plans no second one.)
+    const bool damageTogether = link.param(QStringLiteral("DamageMap")).trimmed() == QLatin1String("True");
+    for (const Amount &amount : plan.amounts) {
+        if (!amount.count) {
+            continue;
+        }
+        linkfacts::Writes iteration;
+        for (const ScriptAbility &sub : plan.chain) {
+            // `DamageMap$ True` deals all the damage at once, after the last iteration.
+            if (!damageTogether || sub.api != QLatin1String("DealDamage")) {
+                iteration.add(sub);
+            }
+        }
+        const QString where = QStringLiteral("repeat:%1.%2").arg(plan.chain[amount.link].api, amount.key);
+        if (linkfacts::conflicts(countReads(amount), iteration)) {
+            r << where + QStringLiteral(".after-iteration");
+        }
+        if (plan.countsDisturbedBy(linksBefore(link, svars))) {
+            r << where + QStringLiteral(".after-effect");
+        }
+    }
     r.removeDuplicates();
     return plan;
+}
+
+bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) const
+{
+    linkfacts::Writes writes;
+    for (const ScriptAbility &link : earlier) {
+        writes.add(link);
+    }
+    for (const Amount &amount : amounts) {
+        if (amount.count && linkfacts::conflicts(countReads(amount), writes)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,

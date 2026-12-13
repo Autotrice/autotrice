@@ -115,6 +115,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_setcolor_test
   copy_spell_controller_test
   copy_spell_test
+  copy_token_test
   copy_triggeredcards_test
   copy_types_test
   cost_change_test
@@ -128,6 +129,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_targeting_test
   crew_test
   cumulative_upkeep_test
+  cycle_offer_test
   cycling_test
   damage_amount_test
   damage_amount_trigger_test
@@ -305,10 +307,12 @@ set(MOVECARD_STANDARD_TESTS
   reducecost_amount_test
   reducecost_relative_test
   regenerate_test
+  registered_condition_svar_test
   remember_tokens_test
   remembered_play_test
   remove_counter_remember_test
   repeat_choose_card_test
+  repeat_each_player_counts_test
   repeat_each_test
   repeat_starting_with_test
   repl_moved_2_test
@@ -386,6 +390,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_blocker_players_test
   triggered_blocker_record_test
   triggered_mana_spent_test
+  triggered_player_poison_test
   triggered_source_counter_test
   turn_history_test
   turn_hooks_test
