@@ -224,7 +224,7 @@ public:
 
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
 /// phase) did, kept with the deal's ResolveRecord so the deal can still be undone. Taken before the first hop; the
-/// hops fill in the rest. When something besides the step change happened, `refusal` says what and undo refuses.
+/// hops fill in the rest. When something besides the step change happened, `blockedBy` says what and undo refuses.
 struct CombatAdvance
 {
     struct Flag
@@ -253,7 +253,7 @@ struct CombatAdvance
     QList<Flag> attacking; ///< permanents that carried the attacking flag before the hops
     QList<ExpiredStatic> statics;
     QList<ExpiredBuff> buffs;
-    QString refusal; ///< non-empty: undo is refused with this reason
+    QString blockedBy; ///< non-empty: undo is refused with this reason
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
     QString flagsAfter, combatAfter; ///< attacking flags and the combat after the hops

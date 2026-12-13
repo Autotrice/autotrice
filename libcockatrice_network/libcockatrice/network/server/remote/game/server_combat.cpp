@@ -2290,8 +2290,8 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     if (last.advance) {
         // An earlier run of hops already took this deal's snapshot: what came between (a trigger moved off the
         // stack, a held hop finished later) is not something the snapshot can cover.
-        if (last.advance->refusal.isEmpty()) {
-            last.advance->refusal =
+        if (last.advance->blockedBy.isEmpty()) {
+            last.advance->blockedBy =
                 QStringLiteral("the step change was held back and finished later, after other actions");
         }
         return nullptr;
@@ -2339,7 +2339,7 @@ void finish(Server_Game *game, CombatAdvance &advance)
     advance.combatAfter = digestOf(game->getCombat());
     advance.historyAfter = game->getTurnHistory();
     advance.finished = true;
-    if (!advance.refusal.isEmpty()) {
+    if (!advance.blockedBy.isEmpty()) {
         return;
     }
     QMap<int, QString> expected = advance.effectFlagsBefore;
@@ -2347,14 +2347,14 @@ void finish(Server_Game *game, CombatAdvance &advance)
         expected.remove(expired.entry.id);
     }
     if (advance.coreAfter != advance.coreBefore) {
-        advance.refusal = QStringLiteral(
+        advance.blockedBy = QStringLiteral(
             "the step change offered a trigger or changed the board, so it can't be taken back exactly");
     } else if (advance.historyBefore != advance.historyAfter) {
-        advance.refusal = QStringLiteral("the step change added to this turn's history");
+        advance.blockedBy = QStringLiteral("the step change added to this turn's history");
     } else if (advance.effectFlagsAfter != expected) {
-        advance.refusal = QStringLiteral("the step change used up a delayed trigger or changed an effect");
+        advance.blockedBy = QStringLiteral("the step change used up a delayed trigger or changed an effect");
     } else if (advance.statics.isEmpty() && advance.buffs.isEmpty() && advance.ptBefore != advance.ptAfter) {
-        advance.refusal = QStringLiteral("the step change changed a creature's power or toughness");
+        advance.blockedBy = QStringLiteral("the step change changed a creature's power or toughness");
     }
 }
 
@@ -2385,8 +2385,8 @@ void noteExpired(Server_Game *game,
 
 QString check(Server_Game *game, const CombatAdvance &advance)
 {
-    if (!advance.refusal.isEmpty()) {
-        return advance.refusal;
+    if (!advance.blockedBy.isEmpty()) {
+        return advance.blockedBy;
     }
     if (!advance.finished) {
         return QStringLiteral("the step change is still under way");
