@@ -216,6 +216,33 @@ protected:
         return nullptr;
     }
 
+    /// Moves @p card to @p to with the move command, so the server also notes what entered (a trigger can be offered).
+    Server_Card *commandMove(Server_Player *player, Server_Card *card, const char *to)
+    {
+        Server_CardZone *from = card->getZone();
+        const QList<Server_Card *> before = zone(player, to)->getCards();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from->getName().toStdString());
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(from->getName() == QLatin1String(ZoneNames::DECK)
+                                                                  ? from->getCards().indexOf(card)
+                                                                  : card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        for (Server_Card *added : zone(player, to)->getCards()) {
+            if (!before.contains(added)) {
+                return added;
+            }
+        }
+        return nullptr;
+    }
+
     Response::ResponseCode cast(Server_Player *player, const QString &name)
     {
         Server_Card *card = place(player, name, ZoneNames::HAND);
@@ -275,7 +302,10 @@ protected:
 
     void endStepOf(int player)
     {
-        game->setActivePlayer(player);
+        // Starting a turn clears the turn history, so only a different player's turn is started here.
+        if (game->getActivePlayer() != players[player]->getPlayerId()) {
+            game->setActivePlayer(players[player]->getPlayerId());
+        }
         game->setActivePhase(10);
     }
 
@@ -285,7 +315,9 @@ protected:
         Server_CardZone *from = card->getZone();
         const QList<Server_Card *> before = zone(player, to)->getCards();
         CardToMove move;
-        move.set_card_id(card->getId());
+        // A library is addressed by position, every other zone by card id.
+        move.set_card_id(from->getName() == QLatin1String(ZoneNames::DECK) ? from->getCards().indexOf(card)
+                                                                           : card->getId());
         GameEventStorage ges;
         EXPECT_EQ(player->moveCard(ges, from, {&move}, zone(player, to), 0, 0), Response::RespOk);
         ges.sendToGame(game);
@@ -331,15 +363,28 @@ protected:
     /// Hand -> stack (mana recorded as @p spent) -> battlefield. An empty list is a cast the server did not charge.
     Server_Card *castPaid(Server_Player *player, const QString &name, const QList<int> &spent)
     {
-        Server_Card *hand = place(player, name, ZoneNames::HAND);
-        Server_Card *onStack = hand ? moveTo(player, hand, ZoneNames::STACK) : nullptr;
+        Server_Card *onStack = nullptr;
+        if (spent.isEmpty()) {
+            // The real cast command: the server notes the cast but nobody paid through it.
+            if (cast(player, name) != Response::RespOk) {
+                return nullptr;
+            }
+            for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+                if (card->getName() == name) {
+                    onStack = card;
+                }
+            }
+        } else {
+            Server_Card *hand = place(player, name, ZoneNames::HAND);
+            onStack = hand ? moveTo(player, hand, ZoneNames::STACK) : nullptr;
+        }
         if (!onStack) {
             return nullptr;
         }
         if (!spent.isEmpty()) {
             onStack->setManaSpent(spent);
         }
-        return moveTo(player, onStack, ZoneNames::TABLE);
+        return commandMove(player, onStack, ZoneNames::TABLE);
     }
 
     int offerCount(Server_Player *player)
@@ -347,23 +392,6 @@ protected:
         return static_cast<int>(offers(player).size());
     }
 };
-
-TEST_F(DescendSpentGateTest, DiagnoseCounts)
-{
-    startGame();
-    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    ASSERT_NE(bear, nullptr);
-    ASSERT_NE(moveTo(players[0], bear, ZoneNames::GRAVE), nullptr);
-    for (const char *text : {"Count$ThisTurnEntered_Graveyard_Creature", "Count$ThisTurnEntered_Graveyard_Creature.YouOwn",
-                             "Count$ThisTurnEntered_Graveyard_Creature.nonToken+YouOwn", "Count$Descended.1.0"}) {
-        const rules::CountExpr parsed = rules::CountExpr::parse(QString::fromLatin1(text), {});
-        rules::BoardView board;
-        board.turnHistory = game->getTurnHistory();
-        board.viewerId = players[0]->getPlayerId();
-        const auto value = parsed.evaluate(board);
-        ADD_FAILURE() << text << " -> " << (value ? QString::number(*value).toStdString() : "unknown");
-    }
-}
 
 TEST_F(DescendSpentGateTest, NothingDescendedMeansNoOffer)
 {
@@ -445,8 +473,13 @@ TEST_F(DescendSpentGateTest, OnlyTheWatchersOwnerAndOnlyOnTheirEndStep)
     ASSERT_NE(moveTo(players[1], bear, ZoneNames::GRAVE), nullptr);
     endStepOf(0);
     EXPECT_EQ(offerCount(players[1]), 0) << "another player's end step";
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    Server_Card *second = place(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(moveTo(players[1], second, ZoneNames::GRAVE), nullptr);
     endStepOf(1);
-    EXPECT_EQ(offerCount(players[1]), 1) << "its own end step, the same turn";
+    EXPECT_EQ(offerCount(players[1]), 1) << "its own end step, after it descended on its own turn";
 }
 
 TEST_F(DescendSpentGateTest, NextTurnResetsIt)
@@ -479,20 +512,23 @@ TEST_F(DescendSpentGateTest, AdamantNeedsTheMinimumOfTheColour)
 TEST_F(DescendSpentGateTest, AdamantPutInUncastSpentNothingAndAManualCastIsUnknown)
 {
     startGame();
-    Server_Card *uncast = place(players[0], "Test Kithkin", ZoneNames::TABLE);
+    Server_Card *hand = place(players[0], "Test Kithkin", ZoneNames::HAND);
+    ASSERT_NE(hand, nullptr);
+    Server_Card *uncast = commandMove(players[0], hand, ZoneNames::TABLE);
     ASSERT_NE(uncast, nullptr);
     EXPECT_EQ(offerCount(players[0]), 0) << "put onto the battlefield: nothing was spent";
     Server_Card *manual = castPaid(players[1], "Test Kithkin", {});
     ASSERT_NE(manual, nullptr);
-    EXPECT_EQ(offerCount(players[1]), 0) << "a manual cast: unknown, so not offered";
+    EXPECT_EQ(offerCount(players[1]), 1) << "a manual cast: unknown, so left to the player";
 }
 
-TEST_F(DescendSpentGateTest, AdamantSpellCastIsJudgedFromTheSpellOnTheStack)
+TEST_F(DescendSpentGateTest, AdamantSpellCastWithUnrecordedManaIsUnknownSoStillOffered)
 {
     startGame();
     ASSERT_EQ(cast(players[0], "Test Drowner"), Response::RespOk);
-    // The server did not charge this cast, so the mana is unknown and the trigger is not offered.
-    EXPECT_EQ(offerCount(players[0]), 0);
+    // The server did not charge this cast, so the spent mana is unknown (never "none spent") and the trigger is
+    // offered for the player to judge, as for any gate the server cannot read.
+    EXPECT_EQ(offerCount(players[0]), 1);
 }
 
 } // namespace

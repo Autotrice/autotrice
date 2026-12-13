@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
@@ -1026,6 +1027,15 @@ rules::Match phaseGateHolds(Server_Game *game,
         }
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
+        }
+    }
+    // The mana spent to cast the source (`CastSA>Count$Adamant_N`, Converge): recorded by CostPayer for a cast the
+    // server charged, zero for a permanent put onto the battlefield without being cast, otherwise left unknown.
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        if (!source->getManaSpent().isEmpty()) {
+            board.manaSpent = source->getManaSpent();
+        } else if (source->getEnteredCastFrom().isEmpty()) {
+            board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0);
         }
     }
     // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
