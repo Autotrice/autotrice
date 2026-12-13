@@ -17,7 +17,7 @@ bool isTypeWord(const QString &word)
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
     // spells or other non-card things are not types.
     static const QRegularExpression shape(QStringLiteral("^[A-Z][A-Za-z]*$"));
-    static const QSet<QString> notTypes = {"Player", "Opponent", "You", "Any",   "Spell", "Ability",
+    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",     "Ability",
                                            "Emblem", "Targeted", "Defined", "Triggered", "Remembered"};
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
@@ -35,24 +35,24 @@ Match both(Match a, Match b)
 const QSet<QString> &nonCreatureWords()
 {
     static const QSet<QString> words = {
-        "Basic",     "Legendary", "Snow",      "World",    "Ongoing",  "Artifact",  "Creature",  "Enchantment",
-        "Instant",   "Land",      "Planeswalker", "Sorcery", "Battle", "Kindred",   "Tribal",    "Plane",
-        "Phenomenon", "Scheme",   "Vanguard",  "Conspiracy", "Dungeon", "Plains",   "Island",    "Swamp",
-        "Mountain",  "Forest",    "Equipment", "Aura",     "Saga",     "Vehicle",   "Treasure",  "Food",
-        "Clue",      "Blood",     "Gold",      "Fortification", "Contraption", "Curse", "Shrine", "Arcane",
-        "Trap",      "Adventure", "Lesson",    "Siege",    "Class",    "Case",      "Room",      "Background",
-        "Attraction", "Powerstone", "Incubator", "Map",    "Junk",     "Shard",     "Role",      "Desert",
-        "Gate",      "Lair",      "Locus",     "Mine",     "Tower",    "Cave",      "Sphere",    "Town",
-        "Rune",      "Spell",     "Cartouche", "Spacecraft"};
+        "Basic",         "Legendary",   "Snow",       "World",        "Ongoing",   "Artifact",   "Creature",
+        "Enchantment",   "Instant",     "Land",       "Planeswalker", "Sorcery",   "Battle",     "Kindred",
+        "Tribal",        "Plane",       "Phenomenon", "Scheme",       "Vanguard",  "Conspiracy", "Dungeon",
+        "Plains",        "Island",      "Swamp",      "Mountain",     "Forest",    "Equipment",  "Aura",
+        "Saga",          "Vehicle",     "Treasure",   "Food",         "Clue",      "Blood",      "Gold",
+        "Fortification", "Contraption", "Curse",      "Shrine",       "Arcane",    "Trap",       "Adventure",
+        "Lesson",        "Siege",       "Class",      "Case",         "Room",      "Background", "Attraction",
+        "Powerstone",    "Incubator",   "Map",        "Junk",         "Shard",     "Role",       "Desert",
+        "Gate",          "Lair",        "Locus",      "Mine",         "Tower",     "Cave",       "Sphere",
+        "Town",          "Rune",        "Spell",      "Cartouche",    "Spacecraft"};
     return words;
 }
 
 /// Words that look like types but whose meaning here is not a creature subtype either way.
 bool isUnsureWord(const QString &word)
 {
-    static const QSet<QString> words = {"Token",   "Historic", "Colorless", "Multicolored", "Monocolored",
-                                        "Colored", "Nontoken", "Red",       "Blue",         "Green",
-                                        "White",   "Black"};
+    static const QSet<QString> words = {"Token",    "Historic", "Colorless", "Multicolored", "Monocolored", "Colored",
+                                        "Nontoken", "Red",      "Blue",      "Green",        "White",       "Black"};
     return words.contains(word);
 }
 
@@ -132,9 +132,9 @@ Match permanentPropMatch(const CardFacts &card)
 /// anything the server doesn't know (Token, Colorless, subtypes) stay unsupported; Historic is a property of its own.
 const QSet<QString> &typeProps()
 {
-    static const QSet<QString> words = {"Basic",   "Legendary", "Snow",     "World",  "Artifact", "Creature",
-                                        "Enchantment", "Instant", "Land",   "Planeswalker", "Sorcery", "Battle",
-                                        "Plains",  "Island",    "Swamp",    "Mountain", "Forest"};
+    static const QSet<QString> words = {"Basic",       "Legendary", "Snow",  "World",        "Artifact", "Creature",
+                                        "Enchantment", "Instant",   "Land",  "Planeswalker", "Sorcery",  "Battle",
+                                        "Plains",      "Island",    "Swamp", "Mountain",     "Forest"};
     return words;
 }
 
@@ -182,7 +182,13 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
 }
 
 /// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY.
-bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX, bool allowY = true)
+bool parseNumeric(const QString &prop,
+                  QString &stat,
+                  QString &op,
+                  int &value,
+                  bool &isX,
+                  bool allowX,
+                  bool allowY = true)
 {
     static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|X|Y)$"));
     const QRegularExpressionMatch m = shape.match(prop);
@@ -228,7 +234,8 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
 /// parameterised forms (`withCounterP1P1`) are not keywords.
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
 {
-    static const QRegularExpression shape(QStringLiteral("^with(out)?([A-Z][A-Za-z]*)$"));
+    // `hasKeywordFlash` is the same test as `withFlash`.
+    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch() || m.captured(2).startsWith(QLatin1String("Counter")) ||
         m.captured(2).startsWith(QLatin1String("Total")) || m.captured(2).startsWith(QLatin1String("Lethal"))) {
@@ -251,6 +258,42 @@ Match hasKeywordFact(const CardFacts &card, const QString &keyword)
         }
     }
     return card.keywordsIncomplete ? Match::Unknown : Match::No;
+}
+
+/// `namedFoo`: the card's name is "Foo". Returns false when @p prop is not that form.
+bool parseNamedProp(const QString &prop, QString &name)
+{
+    static const QString prefix = QStringLiteral("named");
+    if (!prop.startsWith(prefix) || prop.size() <= prefix.size()) {
+        return false;
+    }
+    const QChar first = prop.at(prefix.size());
+    if (!first.isUpper() && !first.isDigit() && first != QLatin1Char('"') && first != QLatin1Char('\'')) {
+        return false;
+    }
+    name = prop.mid(prefix.size()).trimmed();
+    return true;
+}
+
+/// A face-down card has no name (CR 708.2), so it is named nothing; a name the server can't read is Unknown. A split
+/// card away from the stack is named by both halves, which the facts do not tell apart, so a half match is Unknown.
+Match namedMatch(const CardFacts &card, const QString &name)
+{
+    if (card.nameless) {
+        return Match::No;
+    }
+    if (!card.nameKnown) {
+        return Match::Unknown;
+    }
+    if (card.name == name) {
+        return Match::Yes;
+    }
+    for (const QString &half : card.name.split(QStringLiteral(" // "))) {
+        if (card.name.contains(QLatin1String(" // ")) && half.trimmed() == name) {
+            return Match::Unknown;
+        }
+    }
+    return Match::No;
 }
 
 Match notType(Match m)
@@ -385,6 +428,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "wasCastFromYourHandByYou",
                                         "!wasCastFromYourHand",
                                         "wasCastFromExile",
+                                        "wasCastFromGraveyard",
                                         "hasXCost",
                                         "IsCommander",
                                         "IsNotCommander",
@@ -436,10 +480,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
-            const bool negatedType = prop.startsWith(QLatin1String("non")) &&
-                                     (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)));
-            QString stat, keyword, counterOp, counterKind, enteredFrom;
-            bool flag = false;
+            QString stat;
             bool isX = false;
             int number = 0;
             QString numOp;
@@ -459,10 +500,24 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                 }
                 continue;
             }
-            if (!props.contains(prop) && !stateProps.contains(prop) && attachedToWord(prop).isEmpty() && !negatedType &&
-                !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
-                !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
-                !parseKeywordProp(prop, keyword, flag) && !parseEnteredProp(prop, enteredFrom, flag)) {
+            // A property the server can answer on its own; @p xOk lets an `X` numeric test count.
+            auto known = [&](const QString &p, bool xOk) {
+                QString s, k, o, ck, ef;
+                bool f = false;
+                bool ix = false;
+                int n = 0;
+                const bool negType = p.startsWith(QLatin1String("non")) &&
+                                     (typeProps().contains(p.mid(3)) || subtypeProps().contains(p.mid(3)));
+                QString named;
+                return props.contains(p) || stateProps.contains(p) || !attachedToWord(p).isEmpty() || negType ||
+                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
+                       parseCounterProp(p, o, n, ck) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY) ||
+                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named);
+            };
+            // The generic `!` prefix negates any such property (an Unknown stays Unknown); `X` tests and combat
+            // references are not negated, as their bookkeeping (X binding, combat refs) is read from the plain form.
+            const bool negatedKnown = prop.size() > 1 && prop.startsWith(QLatin1Char('!')) && known(prop.mid(1), false);
+            if (!known(prop, true) && !negatedKnown) {
                 selector.unsupported.append(prop);
             }
         }
@@ -486,6 +541,8 @@ QStringList ValidSelector::keywordsRead() const
     return names;
 }
 
+static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
+
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX)
 {
     // On the battlefield every card is a permanent, so Card and Permanent match anything.
@@ -496,15 +553,27 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                    : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
                                                              : hasType(card, term.base);
     for (const QString &prop : term.props) {
+        result = both(result, matchProp(prop, card, boundX));
+    }
+    return result;
+}
+
+static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX)
+{
+    {
         Match m = Match::Yes;
         bool enteredNegated = false;
         if (prop == QLatin1String("YouCtrl")) {
             m = card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
             // Controlled by the player (or planeswalker controller) the trigger's attacker is attacking.
-            m = !card.triggeredDefenderKnown ? Match::Unknown : card.controlledByTriggeredDefender ? Match::Yes : Match::No;
+            m = !card.triggeredDefenderKnown         ? Match::Unknown
+                : card.controlledByTriggeredDefender ? Match::Yes
+                                                     : Match::No;
         } else if (prop == QLatin1String("modified") || prop == QLatin1String("!modified")) {
-            m = !card.modifiedKnown ? Match::Unknown : (card.modified == (prop == QLatin1String("modified"))) ? Match::Yes : Match::No;
+            m = !card.modifiedKnown                                      ? Match::Unknown
+                : (card.modified == (prop == QLatin1String("modified"))) ? Match::Yes
+                                                                         : Match::No;
         } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
             m = card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
@@ -521,7 +590,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("ControlledBy Remembered")) {
             // Controlled by a player an Effect remembered (RememberObjects$ TriggeredPlayer); unanswerable outside
             // that effect's own static being judged.
-            m = !card.rememberedPlayerKnown ? Match::Unknown : card.controlledByRememberedPlayer ? Match::Yes : Match::No;
+            m = !card.rememberedPlayerKnown         ? Match::Unknown
+                : card.controlledByRememberedPlayer ? Match::Yes
+                                                    : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -538,13 +609,15 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             const bool held = card.enteredThisTurn && (from.isEmpty() || card.enteredFromZone == from);
             m = !card.enteredKnown ? Match::Unknown : (held != enteredNegated) ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attackedThisTurn") || prop == QLatin1String("!attackedThisTurn")) {
-            m = !card.attackedKnown ? Match::Unknown
+            m = !card.attackedKnown                                                      ? Match::Unknown
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
                                                                                          : Match::No;
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
-            m = !card.equippedKnown ? Match::Unknown : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes : Match::No;
+            m = !card.equippedKnown                                      ? Match::Unknown
+                : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes
+                                                                         : Match::No;
         } else if (prop == QLatin1String("enchanted") || prop == QLatin1String("!enchanted")) {
             m = !card.enchantedKnown                                       ? Match::Unknown
                 : (card.enchanted == (prop == QLatin1String("enchanted"))) ? Match::Yes
@@ -604,7 +677,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("blockedBySource")) {
             m = !card.blockedBySourceKnown ? Match::Unknown : card.blockedBySource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("blockingTriggeredAttacker")) {
-            m = !card.blockingTriggeredAttackerKnown ? Match::Unknown : card.blockingTriggeredAttacker ? Match::Yes : Match::No;
+            m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
+                : card.blockingTriggeredAttacker     ? Match::Yes
+                                                     : Match::No;
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
@@ -613,16 +688,16 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             m = !card.commanderKnown ? Match::Unknown : card.isCommander ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("ChosenType")) {
             // The card has the type its source chose; with nothing chosen it matches nothing.
-            m = !card.sourceChosenKnown ? Match::Unknown
+            m = !card.sourceChosenKnown           ? Match::Unknown
                 : card.sourceChosenType.isEmpty() ? Match::No
                                                   : hasType(card, card.sourceChosenType);
         } else if (prop == QLatin1String("ChosenColor")) {
             // CHOSEN-STATE: the card is of the colour its source chose; with nothing chosen it matches nothing.
-            m = !card.sourceChosenKnown ? Match::Unknown
-                : card.sourceChosenColor.isEmpty() ? Match::No
-                : !card.colorsKnown                ? Match::Unknown
+            m = !card.sourceChosenKnown                                             ? Match::Unknown
+                : card.sourceChosenColor.isEmpty()                                  ? Match::No
+                : !card.colorsKnown                                                 ? Match::Unknown
                 : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
-                                                                                     : Match::No;
+                                                                                    : Match::No;
         } else if (prop == QLatin1String("IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
@@ -638,11 +713,15 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("evoked")) {
             m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasCastFromHand")) {
-            m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
+            m = !card.castFromKnown                          ? Match::Unknown
+                : card.castFromZone == QLatin1String("hand") ? Match::Yes
+                                                             : Match::No;
         } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {
-            // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it from hand.
-            m = !card.castFromKnown ? Match::Unknown
-                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
+            // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it
+            // from hand.
+            m = !card.castFromKnown                                             ? Match::Unknown
+                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes
+                                                                                : Match::No;
         } else if (prop == QLatin1String("!wasCastFromYourHand")) {
             // Not cast from your hand. A card the server never saw cast (castFromKnown false) is Unknown, not "not cast
             // from hand": the same rule as the positive form.
@@ -653,6 +732,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             m = !card.castFromKnown                         ? Match::Unknown
                 : card.castFromZone == QLatin1String("rfg") ? Match::Yes
                                                             : Match::No;
+        } else if (prop == QLatin1String("wasCastFromGraveyard")) {
+            m = !card.castFromKnown                           ? Match::Unknown
+                : card.castFromZone == QLatin1String("grave") ? Match::Yes
+                                                              : Match::No;
         } else if (prop == QLatin1String("hasXCost")) {
             // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
             m = !card.manaCostKnown                           ? Match::Unknown
@@ -713,17 +796,17 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                 } else {
                     const int rhs = isX ? *xValue : number;
                     const bool holds = numOp == QLatin1String("GE")   ? have >= rhs
-                                   : numOp == QLatin1String("LE") ? have <= rhs
-                                   : numOp == QLatin1String("LT") ? have < rhs
-                                   : numOp == QLatin1String("GT") ? have > rhs
-                                                                  : have == rhs;
+                                       : numOp == QLatin1String("LE") ? have <= rhs
+                                       : numOp == QLatin1String("LT") ? have < rhs
+                                       : numOp == QLatin1String("GT") ? have > rhs
+                                                                      : have == rhs;
                     m = holds ? Match::Yes : Match::No;
                 }
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
                 const int have = card.counters.value(kind, 0);
-                const bool holds = op == QLatin1String("GE") ? have >= number
+                const bool holds = op == QLatin1String("GE")   ? have >= number
                                    : op == QLatin1String("LE") ? have <= number
                                                                : have == number;
                 // A counter the server does not track by name may be on the card: without the full picture only a
@@ -736,13 +819,16 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             } else if (prop.startsWith(QLatin1String("non")) &&
                        (typeProps().contains(prop.mid(3)) || subtypeProps().contains(prop.mid(3)))) {
                 m = notType(hasType(card, prop.mid(3)));
+            } else if (QString name; parseNamedProp(prop, name)) {
+                m = namedMatch(card, name);
+            } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
+                m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
             } else {
                 m = Match::Unknown; // a property the server does not know can't be answered
             }
         }
-        result = both(result, m);
+        return m;
     }
-    return result;
 }
 
 Match ValidSelector::matches(const CardFacts &card) const
