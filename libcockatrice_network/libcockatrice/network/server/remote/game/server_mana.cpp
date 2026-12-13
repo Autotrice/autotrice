@@ -3460,14 +3460,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (answer == rules::Match::Yes || fromTap) {
                 continue;
             }
-            const QString what = QStringLiteral("%1 %2 from %3").arg(lot.count).arg(
-                rules::ManaPool::letter(lot.type), lot.sourceName);
-            result.issues << (answer == rules::Match::No
-                                  ? QStringLiteral("%1 pays only for %2; paid anyway")
-                                        .arg(what, lot.restriction.describe())
-                                  : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
-                                                   "this, paid anyway")
-                                        .arg(what, lot.restriction.describe()));
+            const QString what =
+                QStringLiteral("%1 %2 from %3").arg(lot.count).arg(rules::ManaPool::letter(lot.type), lot.sourceName);
+            result.issues
+                << (answer == rules::Match::No
+                        ? QStringLiteral("%1 pays only for %2; paid anyway").arg(what, lot.restriction.describe())
+                        : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
+                                         "this, paid anyway")
+                              .arg(what, lot.restriction.describe()));
         }
     }
     if (plan.status == rules::PaymentPlan::Insufficient && !request.hasPayment && pool.total() > sure.total()) {
