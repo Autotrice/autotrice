@@ -102,7 +102,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
                                 spec.removeCardTypes || spec.removeSubTypes;
-        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions) ||
+        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness ||
+            (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
