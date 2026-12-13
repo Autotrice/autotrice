@@ -35,6 +35,8 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_mulligan.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
@@ -150,31 +152,13 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"maniac", "Name:Test Maniac
-ManaCost:2 U
-Types:Creature Human Wizard
-PT:2/2
-"
+    {"maniac", "Name:Test Maniac\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
-               "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win
-"
-               "SVar:Win:DB$ WinsGame | Defined$ You
-"},
-    {"swap", "Name:Test Swap
-ManaCost:2 U
-Types:Sorcery
-A:SP$ ExchangeLife | ValidTgts$ Opponent
-"},
-    {"drain", "Name:Test Drain
-ManaCost:2
-Types:Sorcery
-A:SP$ SetLife | Defined$ You | LifeAmount$ 0
-"},
-    {"poison", "Name:Test Poison
-ManaCost:2 U
-Types:Sorcery
-A:SP$ Poison | Defined$ You | Num$ 10
-"},
+               "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"swap", "Name:Test Swap\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ExchangeLife | ValidTgts$ Opponent\n"},
+    {"drain", "Name:Test Drain\nManaCost:2\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 0\n"},
+    {"poison", "Name:Test Poison\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 10\n"},
 };
 
 std::string makeDeck()
@@ -345,6 +329,8 @@ protected:
         ges.sendToGame(game);
     }
 };
+
+} // namespace
 
 TEST_F(LossNoticesTest, DrawingMoreThanTheLibraryHoldsAnnouncesOnce)
 {
