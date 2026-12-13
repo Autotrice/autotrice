@@ -131,9 +131,8 @@ namespace
 thread_local bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
 }
 
-rules::TypeGrant typeGrantOf(const rules::ScriptAbility &ability,
-                             const QMap<QString, QString> &svars,
-                             bool *removesLandTypes)
+rules::TypeGrant
+typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars, bool *removesLandTypes)
 {
     rules::TypeGrant grant = rules::TypeGrant::parse(ability, svars);
     bool remove = false;
@@ -486,6 +485,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
+    facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
     if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
         facts.nameKnown = true;
         facts.name = card->getName();
@@ -526,9 +526,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
         facts.attackedKnown = true;
         if (history) {
-            facts.attackedThisTurn = !history->attackedPlayersBySource
-                                          .value(qMakePair(quintptr(card), card->getZoneChanges()))
-                                          .isEmpty();
+            facts.attackedThisTurn =
+                !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges())).isEmpty();
         }
     }
     bool attachmentsKnown = true;

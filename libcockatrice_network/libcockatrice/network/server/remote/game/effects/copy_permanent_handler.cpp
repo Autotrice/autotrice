@@ -57,11 +57,15 @@ const QString kBeforeRemoveCardTypes = QStringLiteral("beforeRemoveCardTypes");
 const QString kBeforeRemoveSubTypes = QStringLiteral("beforeRemoveSubTypes");
 const QString kBeforeSetsCreatureTypes = QStringLiteral("beforeSetsCreatureTypes");
 const QString kBeforeCreatureTypes = QStringLiteral("beforeCreatureTypes");
+const QString kBeforeNewName = QStringLiteral("beforeNewName");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
 {
     QStringList extras;
+    if (!mods.newName.isEmpty()) {
+        extras.append(QStringLiteral("named ") + mods.newName);
+    }
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
@@ -104,6 +108,7 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforeRemoveSubTypes, mods.removeSubTypes);
     step.data.insert(kBeforeSetsCreatureTypes, mods.setsCreatureTypes);
     step.data.insert(kBeforeCreatureTypes, mods.creatureTypes);
+    step.data.insert(kBeforeNewName, mods.newName);
 }
 
 CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
@@ -118,6 +123,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.removeSubTypes = step.data.value(kBeforeRemoveSubTypes).toBool();
     mods.setsCreatureTypes = step.data.value(kBeforeSetsCreatureTypes).toBool();
     mods.creatureTypes = step.data.value(kBeforeCreatureTypes).toStringList();
+    mods.newName = step.data.value(kBeforeNewName).toString();
     const QVariant power = step.data.value(kBeforePower);
     const QVariant toughness = step.data.value(kBeforeToughness);
     mods.setsPower = power.isValid() && !power.isNull();
@@ -148,6 +154,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
             }
         }
     }
+    mods.newName = spec.newName;
     mods.nonLegendary = spec.nonLegendary;
     mods.setsColor = spec.setsColor;
     mods.colors = spec.setColors;
