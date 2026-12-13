@@ -113,6 +113,9 @@ const char *kScripts[][2] = {
                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
                  "ReplaceWith$ OnlyOne | Description$ one\n"
                  "SVar:OnlyOne:DB$ ReplaceCounter | ValidCounterType$ POISON | Amount$ 1\n"},
+    {"plusone", "Name:Test PlusOne\nManaCost:2 G\nTypes:Enchantment\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ More | Description$ x\n"
+                "SVar:More:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\nSVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -120,7 +123,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Swap", "Test Pair", "Test SetTo", "Test Poison", "Test GainYou", "Test LossYou",
-                             "Test GainOpp", "Test Poisoner"}) {
+                             "Test GainOpp", "Test Poisoner", "Test PlusOne"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -260,6 +263,12 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int poisonOf(const Server_Player *player)
+    {
+        const Server_Counter *c = player->getCounters().value(player->getPoisonCounterId(), nullptr);
+        return c ? c->getCount() : -1;
     }
 
     static int life(const Server_Player *player)
@@ -412,24 +421,36 @@ TEST_F(LifeTotalsTest, ExchangeOfEqualTotalsIsNeverRefused)
 
 TEST_F(LifeTotalsTest, PoisonCountersGoThroughAPlayerCounterReplacement)
 {
+    commanderRules = true; // the poison counter comes with Commander rules
     startGame();
-    put(players[1], "Test Poisoner", ZoneNames::TABLE); // "if you would get poison counters, you get one instead"
+    put(players[1], "Test PlusOne", ZoneNames::TABLE); // "if you would get counters, you get that many plus one"
     GameEventStorage ges;
     Server_Card *spell = cast(players[0], "Test Poison", {players[1]});
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    const Server_Counter *poison = players[1]->getCounters().value(players[1]->getPoisonCounterId());
-    ASSERT_NE(poison, nullptr);
-    EXPECT_EQ(poison->getCount(), 1);
+    EXPECT_EQ(poisonOf(players[1]), 4);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 0);
+    EXPECT_EQ(poisonOf(players[1]), 0);
+}
+
+TEST_F(LifeTotalsTest, PoisonIsRefusedWhileAnUnreadableCounterReplacementIsInPlay)
+{
+    commanderRules = true;
+    startGame();
+    put(players[2], "Test Poisoner", ZoneNames::TABLE); // a line the server can't apply
+    GameEventStorage ges;
+    Server_Card *spell = cast(players[0], "Test Poison", {players[1]});
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("Test Poisoner")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(poisonOf(players[1]), 0);
 }
 
 TEST_F(LifeTotalsTest, PoisonOnAPlayerTheReplacementIsNotAboutIsUnchanged)
 {
+    commanderRules = true; // the poison counter comes with Commander rules
     startGame();
-    put(players[2], "Test Poisoner", ZoneNames::TABLE);
+    put(players[2], "Test PlusOne", ZoneNames::TABLE);
     GameEventStorage ges;
     Server_Card *spell = cast(players[0], "Test Poison", {players[1]});
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 3);
+    EXPECT_EQ(poisonOf(players[1]), 3) << poisonOf(players[0]) << poisonOf(players[2]);
 }

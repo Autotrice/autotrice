@@ -406,6 +406,14 @@ public:
         } else {
             // Poison counters put on a player go through the player-counter replacements (CR 122.6); removal doesn't.
             QList<int> amounts;
+            if (amount > 0 && ctx.library) {
+                // A line about players can't be told from one about permanents when it can't be read.
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                    return QStringLiteral("%1 changes how counters are put on players; resolve it by hand")
+                        .arg(nameOf(replacer));
+                }
+            }
             for (const Server_Player *p : affected) {
                 int landed = amount;
                 if (amount > 0 && ctx.library) {
