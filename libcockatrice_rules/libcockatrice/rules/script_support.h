@@ -78,6 +78,7 @@ struct TriggerScope
     bool hasTriggeredNewCard =
         false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
     bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
+    bool hasTriggeredBlocker = false;  ///< the record names the one blocking creature and its controller
     bool hasTriggeredSource = false; ///< Defined$ TriggeredSource(LKICopy): the one object that dealt the damage
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller

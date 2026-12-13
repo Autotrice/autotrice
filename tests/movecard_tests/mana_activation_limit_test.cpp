@@ -350,8 +350,8 @@ TEST_F(LimitTest, OnlyAnIntegerLimitIsRead)
     startGame();
     Server_Card *words = put(players[0], QStringLiteral("Test Words"));
     floatMana(1);
-    const char *expected[] = {"ActivationLimit", "PlayerTurn", "ActivationZone", "ActivationLimit", "RestrictValid"};
-    for (int i = 0; i < 5; ++i) {
+    const char *expected[] = {"ActivationLimit", "PlayerTurn", "ActivationZone", "ActivationLimit"};
+    for (int i = 0; i < 4; ++i) {
         GameEventStorage ges;
         const auto result = tap(players[0], words, ges, i, {QStringLiteral("G")});
         EXPECT_NE(result.code, Response::RespOk) << i;
@@ -359,6 +359,18 @@ TEST_F(LimitTest, OnlyAnIntegerLimitIsRead)
         EXPECT_NE(QString::fromStdString(result.response.reason()).indexOf(expected[i]), -1) << i;
     }
     EXPECT_EQ(totalPool(players[0]), 1);
+}
+
+TEST_F(LimitTest, LimitedAndRestrictedSourceIsSupported)
+{
+    startGame();
+    Server_Card *words = put(players[0], QStringLiteral("Test Words"));
+    floatMana(1);
+    GameEventStorage ges;
+    // F4-S2: the restriction is read, so a limited ability that adds restricted mana is no longer manual.
+    EXPECT_EQ(tap(players[0], words, ges, 4, {QStringLiteral("G")}).code, Response::RespOk);
+    GameEventStorage again;
+    EXPECT_NE(tap(players[0], words, again, 4, {QStringLiteral("G")}).code, Response::RespOk);
 }
 
 TEST_F(LimitTest, ASecondActivationInTheTurnIsRefusedAndChangesNothing)

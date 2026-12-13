@@ -506,6 +506,18 @@ QString bonusLetters(Server_Game *game,
     return letters;
 }
 
+/// The restriction's answer for @p purpose, with the chosen type and colour of the permanent the mana comes from.
+rules::Match restrictionAnswer(const rules::ManaRestriction &restriction,
+                               const rules::SpendPurpose &purpose,
+                               const Server_Card *source)
+{
+    rules::SpendPurpose judged = purpose;
+    judged.facts.sourceChosenKnown = true;
+    judged.facts.sourceChosenType = source->getChosenType();
+    judged.facts.sourceChosenColor = source->getChosenColor();
+    return restriction.allows(judged);
+}
+
 ManaTapResult refused(const QString &reason, bool unsupported = false)
 {
     ManaTapResult r;
@@ -983,6 +995,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             r.abilityIndex = abilityIndex;
             r.abilityKey = isGranted(ability) ? ability.source : QString();
             r.restricted = ability.restricted;
+            r.restriction = ability.restriction;
             return r;
         }
         if (picks.isEmpty()) {
@@ -1029,6 +1042,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             r.abilityIndex = abilityIndex;
             r.abilityKey = isGranted(ability) ? ability.source : QString();
             r.restricted = ability.restricted;
+            r.restriction = ability.restriction;
             return r;
         } else if (choice.size() == amount) {
             picks = choice;
@@ -1110,6 +1124,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 r.abilityIndex = abilityIndex;
                 r.abilityKey = isGranted(ability) ? ability.source : QString();
                 r.restricted = ability.restricted;
+                r.restriction = ability.restriction;
                 return r;
             }
             const QString pick = bonusPicks.takeFirst();
@@ -1131,6 +1146,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         r.abilityIndex = abilityIndex;
         r.abilityKey = isGranted(ability) ? ability.source : QString();
         r.restricted = ability.restricted;
+        r.restriction = ability.restriction;
         for (Server_Card *candidate : sacCandidates) {
             r.sacrificeCandidates.append(candidate->getId());
         }
@@ -1196,6 +1212,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.abilityKey = isGranted(ability) ? ability.source : QString();
     r.amount = produced.size();
     r.restricted = ability.restricted;
+    r.restriction = ability.restriction;
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.sacValid.isEmpty() || ability.exhaust ||
                   ability.activationLimit > 0 || !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() ||
                   !ability.counterCostType.isEmpty();
@@ -1365,7 +1382,14 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
                     combined.detailedOptions.append(opt);
                 }
             }
-            combined.restricted = combined.restricted || r.restricted;
+            if (r.restricted) {
+                if (!combined.restricted) {
+                    combined.restriction = r.restriction;
+                } else if (combined.restriction.text() != r.restriction.text()) {
+                    combined.restrictionMixed = true;
+                }
+                combined.restricted = true;
+            }
         } else if (r.status == ManaTapResult::Done && !r.produced.isEmpty()) {
             const QString mana = r.produced.size() == 1 ? r.produced : r.produced.left(1);
             const bool uniform = r.produced == QString(r.produced.size(), r.produced.at(0));
@@ -1386,7 +1410,14 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
                 opt.triggerDamage = trigDmg;
                 combined.detailedOptions.append(opt);
             }
-            combined.restricted = combined.restricted || r.restricted;
+            if (r.restricted) {
+                if (!combined.restricted) {
+                    combined.restriction = r.restriction;
+                } else if (combined.restriction.text() != r.restriction.text()) {
+                    combined.restrictionMixed = true;
+                }
+                combined.restricted = true;
+            }
         }
     }
     if (combined.detailedOptions.size() == 1) {
@@ -1395,7 +1426,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     return combined;
 }
 
-QList<ManaSource> ManaTapper::sources() const
+QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
 {
     QList<ManaSource> result;
     if (!manaChangingPermanent(game, library).isEmpty()) {
@@ -1426,6 +1457,12 @@ QList<ManaSource> ManaTapper::sources() const
                 continue; // life, damage, mana, a sacrifice or a once-only use is never spent by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
+                continue;
+            }
+            // F4-S2: restricted mana is spent only on what its restriction allows; No and Unknown (an unreadable
+            // restriction, or no purpose given) are never auto-paid.
+            if (ability.restricted && (!purpose || restrictionAnswer(ability.restriction, *purpose, card) !=
+                                                       rules::Match::Yes)) {
                 continue;
             }
             if (!serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
@@ -3009,6 +3046,32 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             hasConvoke = hasConvoke || line.trimmed() == QLatin1String("Convoke");
         }
     }
+    // F4-S2: what the payment is for, so restricted sources are judged against it. A keyword cost (`hasCost`) does not
+    // say what it is, so it stays Other and every restriction answers Unknown.
+    rules::SpendPurpose purpose;
+    if (!request.hasCost && library) {
+        if (spell->isOfferedAbility()) {
+            const Server_Card *abilitySource = spell->getOfferedTriggerSource();
+            if (abilitySource) {
+                purpose.kind = rules::SpendPurpose::Ability;
+                purpose.facts = serverrules::factsOf(*library, abilitySource, true);
+                purpose.onBattlefield = abilitySource->getZone() &&
+                                        abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            }
+        } else {
+            purpose.kind = rules::SpendPurpose::Spell;
+            if (spell->getFaceDown()) {
+                // A face-down spell is a colourless creature spell with mana value 0; its face stays hidden.
+                purpose.facts.youControl = true;
+                purpose.facts.typesKnown = true;
+                purpose.facts.types = {QStringLiteral("Creature")};
+                purpose.facts.cmcKnown = true;
+                purpose.facts.cmc = 0;
+            } else {
+                purpose.facts = serverrules::spellFactsOf(*library, spell, true).card;
+            }
+        }
+    }
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
     for (const int id : request.convokePicks) {
         CostPayRequest::Tap pick;
@@ -3077,6 +3140,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (checked.status == ManaTapResult::Refused) {
             return refusedPayment(result, QStringLiteral("%1: %2").arg(source->getName(), checked.reason));
         }
+        if (!convokeTap && checked.status == ManaTapResult::Done && checked.restricted) {
+            // F4-S2: a tap the caster asked for still works; mana that may not pay for this is an issue.
+            const rules::Match answer = checked.restrictionMixed
+                                            ? rules::Match::Unknown
+                                            : restrictionAnswer(checked.restriction, purpose, source);
+            if (answer == rules::Match::No) {
+                result.issues << QStringLiteral("%1's mana pays only for %2")
+                                     .arg(source->getName(), checked.restriction.describe());
+            } else if (answer == rules::Match::Unknown) {
+                result.issues << QStringLiteral("%1's mana pays only for %2; the server can't tell whether it may "
+                                                "pay for this")
+                                     .arg(source->getName(), checked.restrictionMixed
+                                                                 ? QStringLiteral("what its restriction allows")
+                                                                 : checked.restriction.describe());
+            }
+        }
         for (const QChar letter : checked.produced) {
             pool.at(rules::ManaPool::indexOf(letter)) += 1;
         }
@@ -3084,7 +3163,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     result.pool = pool;
     if (library) {
-        for (const ManaSource &source : ManaTapper(game, player, *library).sources()) {
+        for (const ManaSource &source : ManaTapper(game, player, *library).sources(&purpose)) {
             if (!tapIds.contains(source.cardId)) {
                 result.sources.append(source);
             }

@@ -71,6 +71,25 @@ void runDelayedExecute(Server_Game *game,
     ges.sendToGame(game);
 }
 
+/// `ConditionPhases$` is a comma list of phase names. Plain "Main" is refused: phaseNumber() reads it as Main1
+/// only, and it would have to stand for both main phases.
+bool parseConditionPhases(const QString &list, QList<int> *out)
+{
+    QList<int> phases;
+    for (const QString &raw : list.split(QLatin1Char(','))) {
+        const QString name = raw.trimmed();
+        int number = -1;
+        if (name == QLatin1String("Main") || !rules::addphase::phaseNumber(name, &number)) {
+            return false;
+        }
+        phases.append(number);
+    }
+    if (out) {
+        *out = phases;
+    }
+    return true;
+}
+
 class AddPhaseEffect : public PlannedEffect
 {
 public:
@@ -126,6 +145,16 @@ public:
             const bool isOwnTurn = ctx.caster && ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
             if (wantsOwnTurn != isOwnTurn) {
                 return {}; // the condition failed: this link does nothing, like any other Condition*.
+            }
+        }
+        if (link.has(QStringLiteral("ConditionPhases"))) {
+            QList<int> phases;
+            if (!parseConditionPhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
+                return QStringLiteral("%1 has a ConditionPhases$ the server does not know; resolve it by hand")
+                    .arg(link.api);
+            }
+            if (!phases.contains(ctx.game->getActivePhase())) {
+                return {}; // the condition failed: this link does nothing and the rest of the chain runs.
             }
         }
         int startPhase = -1;
