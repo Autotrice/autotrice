@@ -402,6 +402,16 @@ bool isCounterApi(const QString &api)
            api == QLatin1String("PutCounterAll") || api == QLatin1String("MoveCounter");
 }
 
+/// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
+/// ability (`AB$ Mana`) is resolved by server_mana, not the link resolver, so only a link (`DB$`/`SP$`) counts.
+static bool hasRegisteredCondition(const ScriptAbility &ability)
+{
+    static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",  "UntapAll",
+                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent"};
+    return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
+           !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
+}
+
 /// Amount parameters the server can compute from the board when the effect resolves (X SVars, `Count$...`,
 /// `Targeted$CardPower`), not only read as an integer.
 const QSet<QString> &computedAmountParams()
@@ -1325,6 +1335,42 @@ void checkChain(const CardFace &face,
             reasons.append(QStringLiteral("condition:after-") + flow.earlier);
         }
     }
+    // REG-COND-SVAR: a registered family's ConditionCheckSVar$ is read when the link is planned, before the earlier
+    // links have run. After one it stands only for counts that link can't change; Remembered counts, a computed
+    // amount read after an earlier link, and Optional$ (asked before the condition is known) stay manual.
+    if (hasRegisteredCondition(ability)) {
+        const auto textOf = [&](const QString &name) { return face.svars.value(name, name).trimmed(); };
+        const QString count = textOf(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed());
+        ConditionCompare cmp;
+        QString operand;
+        if (ability.has(QStringLiteral("ConditionSVarCompare")) &&
+            ConditionCompare::parse(ability.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
+            operand = cmp.operandSVar.isEmpty() ? QString() : textOf(cmp.operandSVar);
+        }
+        if (count.contains(QLatin1String("Remembered")) || operand.contains(QLatin1String("Remembered"))) {
+            reasons.append(QStringLiteral("condition:Remembered"));
+        }
+        if (ability.has(QStringLiteral("Optional"))) {
+            reasons.append(QStringLiteral("condition:Optional"));
+        }
+        if (!flow.earlier.isEmpty()) {
+            const auto stable = [](const QString &text) {
+                return text.isEmpty() || isInteger(text) || text.startsWith(QLatin1String("Number$")) ||
+                       text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
+                       text.startsWith(QLatin1String("Count$Monarch")) ||
+                       text.startsWith(QLatin1String("Count$PromisedGift")) ||
+                       text.startsWith(QLatin1String("TriggerCount$")) ||
+                       text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
+            };
+            const QString amountKey = ability.api == QLatin1String("Mana")          ? QStringLiteral("Amount")
+                                      : ability.api == QLatin1String("Investigate") ? QStringLiteral("Num")
+                                                                                    : QString();
+            const QString amount = amountKey.isEmpty() ? QString() : ability.param(amountKey).trimmed();
+            if (!stable(count) || !stable(operand) || !(amount.isEmpty() || isInteger(amount))) {
+                reasons.append(QStringLiteral("condition:after-") + flow.earlier);
+            }
+        }
+    }
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -2158,7 +2204,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
         }
         // SetState's ConditionCheckSVar$ gate is the resolver's generic one; judge it as for any built-in effect.
-        if (ability.api == QLatin1String("SetState")) {
+        if (ability.api == QLatin1String("SetState") || hasRegisteredCondition(ability)) {
+            if (ability.api != QLatin1String("SetState")) {
+                registeredReasons.removeAll(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
+                registeredReasons.removeAll(QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+            }
             ScriptAbility gateOnly = ability;
             gateOnly.params.clear();
             for (const auto &pair : ability.params) {
