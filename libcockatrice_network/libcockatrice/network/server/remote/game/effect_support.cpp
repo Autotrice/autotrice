@@ -1040,11 +1040,13 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
                 // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never
                 // blocks. DAMAGE-AMOUNT: an Effect's amount line is never applied, so it always blocks.
-                const bool blocks = ((spec.kind == rules::ReplacementSpec::Unsupported ||
-                                      spec.kind == rules::ReplacementSpec::DamagePrevention) &&
-                                     !spec.prevention.supported()) ||
-                                    spec.kind == rules::ReplacementSpec::DamageAmountLine ||
-                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                const bool blocks =
+                    ((spec.kind == rules::ReplacementSpec::Unsupported ||
+                      spec.kind == rules::ReplacementSpec::DamagePrevention) &&
+                     !spec.prevention.supported()) ||
+                    spec.kind == rules::ReplacementSpec::DamageAmountLine ||
+                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine || // never applied from an Effect
+                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
                     return source.card;
                 }

@@ -488,11 +488,10 @@ TEST_F(PumpParamsTest, DurationEotIsTheDefaultEndOfTurn)
 TEST_F(PumpParamsTest, RealCardsAreFullySupported)
 {
     NEED_SCRIPTS();
-    for (const char *name : {"Alchemist's Gift", "Mage's Guile", "Advanced Hoverguard"}) {
+    // Gilded Light: a player gaining shroud is modelled since PLAYER-HEXPROOF-2 (#1056).
+    for (const char *name : {"Alchemist's Gift", "Mage's Guile", "Advanced Hoverguard", "Gilded Light"}) {
         EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(", ").toStdString();
     }
-    // A player with shroud is not modelled (the server keeps no keywords on players): Gilded Light stays manual.
-    EXPECT_FALSE(reasonsOf("Gilded Light").isEmpty());
 }
 
 TEST_F(PumpParamsTest, AlchemistsGiftGrantsTheChosenKeyword)

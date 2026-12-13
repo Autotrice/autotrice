@@ -2553,10 +2553,13 @@ void applyAltPicks(Server_Game *game,
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
         if (opponent) {
+            // LIFE-GAIN-REPLACE: the opponent's gain may be replaced (+1, twice); undo takes back what really came.
+            const int lifeBefore = opponent->getLifeTotal();
             mutators::changeLife(opponent, ges, pick.count);
+            const int gained = opponent->getLifeTotal() - lifeBefore;
             record.altLifePlayer = opponent->getPlayerId();
-            record.altLifeAmount = pick.count; // payable only if they can gain (checked when offered)
-            issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(pick.count);
+            record.altLifeAmount = gained; // payable only if they can gain (checked when offered)
+            issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(gained);
         }
         return;
     }

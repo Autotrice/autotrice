@@ -21,13 +21,22 @@ struct TokenEffect
     QStringList scripts; ///< Token script names (file base names), trimmed.
     int amount = 1;      ///< How many of each script.
     bool tapped = false;
-    /// `AtEOT$`: the tokens are exiled, sacrificed or destroyed at the beginning of the next end step.
+    /// `AtEOT$`: what happens to the tokens, and when. Exile, Sacrifice and Destroy are at the beginning of the next
+    /// end step (any player's). ExileCombat and SacrificeCombat are at the beginning of the next end of combat step.
+    /// The Your* forms are the token owner's own: YourSacrifice and YourExile at the beginning of that player's next
+    /// end step, YourSacrificeUpkeep at the beginning of that player's next upkeep (accepted only for `TokenOwner$
+    /// You`).
     enum class EndStep
     {
         None,
         Exile,
         Sacrifice,
-        Destroy
+        Destroy,
+        ExileCombat,
+        SacrificeCombat,
+        YourSacrifice,
+        YourExile,
+        YourSacrificeUpkeep
     } atEot = EndStep::None;
     /// `RememberTokens$ True`: later links of the chain read the new tokens as `Defined$ Remembered`. Parsing accepts
     /// it only when every later link that reads them is a `PutCounter` (or the `Cleanup` that forgets them).

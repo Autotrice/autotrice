@@ -424,17 +424,28 @@ TEST_F(BranchTest, ConditionAfterAnEffectThatCannotChangeItRuns)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(BranchTest, ConditionAnEarlierEffectChangesAndNestingStayManual)
+TEST_F(BranchTest, NestingStaysManual)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    for (const char *name : {"Test Wiped", "Test Nested"}) {
-        CAST(spell, name, players[0]);
-        GameEventStorage ges;
-        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
-        EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
-        EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE) << name;
-    }
+    CAST(spell, "Test Nested", players[0]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE);
+}
+
+// F1-5: a Branch behind an earlier effect now reads its count when it is reached (CR 608.2c). The wipe kills the only
+// creature first, so the count is 0, the condition fails and the hit does not happen. It used to stay manual.
+TEST_F(BranchTest, ConditionAnEarlierEffectChangesIsMeasuredAfterIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    CAST(spell, "Test Wiped", players[0]);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(bear->getZone()->getName(), ZoneNames::GRAVE);
 }
 
 } // namespace

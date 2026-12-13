@@ -429,6 +429,10 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "!wasCastFromYourHand",
                                         "wasCastFromExile",
                                         "wasCastFromGraveyard",
+                                        "wasCast",
+                                        "wasCastByYou",
+                                        "wasCastFromYourGraveyard",
+                                        "wasCastFromYourGraveyardByYou",
                                         "hasXCost",
                                         "IsCommander",
                                         "IsNotCommander",
@@ -736,6 +740,18 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.castFromKnown                           ? Match::Unknown
                 : card.castFromZone == QLatin1String("grave") ? Match::Yes
                                                               : Match::No;
+        } else if (prop == QLatin1String("wasCast")) {
+            // WASCAST-SELECTORS: the spell was cast from anywhere. Unknown for a card the server never saw cast: it
+            // might be a permanent put onto the battlefield, so "not cast" cannot be said.
+            m = card.castFromKnown ? Match::Yes : Match::Unknown;
+        } else if (prop == QLatin1String("wasCastByYou")) {
+            // The caster is the spell's controller (as for wasCastFromYourHandByYou).
+            m = !card.castFromKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasCastFromYourGraveyard") ||
+                   prop == QLatin1String("wasCastFromYourGraveyardByYou")) {
+            m = !card.castFromKnown                                              ? Match::Unknown
+                : card.castFromZone == QLatin1String("grave") && card.youControl ? Match::Yes
+                                                                                 : Match::No;
         } else if (prop == QLatin1String("hasXCost")) {
             // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
             m = !card.manaCostKnown                           ? Match::Unknown

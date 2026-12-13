@@ -167,8 +167,18 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 effect.atEot = TokenEffect::EndStep::Sacrifice;
             } else if (value == QLatin1String("Destroy")) {
                 effect.atEot = TokenEffect::EndStep::Destroy;
+            } else if (value == QLatin1String("ExileCombat")) {
+                effect.atEot = TokenEffect::EndStep::ExileCombat;
+            } else if (value == QLatin1String("SacrificeCombat")) {
+                effect.atEot = TokenEffect::EndStep::SacrificeCombat;
+            } else if (value == QLatin1String("YourSacrifice")) {
+                effect.atEot = TokenEffect::EndStep::YourSacrifice;
+            } else if (value == QLatin1String("YourExile")) {
+                effect.atEot = TokenEffect::EndStep::YourExile;
+            } else if (value == QLatin1String("YourSacrificeUpkeep")) {
+                effect.atEot = TokenEffect::EndStep::YourSacrificeUpkeep;
             } else {
-                refuse(QStringLiteral("token-param:") + key); // ExileCombat, YourSacrifice, ...
+                refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("ActivationZone")) {
             // TOKEN-TAIL: where the ability may be activated from; the server's activation check reads it
@@ -290,6 +300,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (!effect.attachedTo.isEmpty() && !effect.pumpKeywords.isEmpty()) {
         refuse(QStringLiteral("token-param:PumpKeywords")); // the attached-token path grants nothing
+    }
+    // "Your" is the one who makes the tokens: for another owner's tokens the player the duty belongs to is not the one
+    // who controls them, so those forms stay manual.
+    if ((effect.atEot == EndStep::YourSacrifice || effect.atEot == EndStep::YourExile ||
+         effect.atEot == EndStep::YourSacrificeUpkeep) &&
+        effect.owner.kind != PlayerSpec::Kind::You) {
+        refuse(QStringLiteral("token-param:AtEOT"));
     }
     if (!effect.attachedTo.isEmpty() && (effect.rememberTokens || effect.atEot != EndStep::None ||
                                          effect.attacking != Attacking::None || effect.tapped)) {

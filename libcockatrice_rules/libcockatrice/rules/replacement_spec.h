@@ -69,6 +69,11 @@ struct ReplacementSpec
         /// "that creature enters with additional counters"). The server applies it in
         /// Server_Game::applyEnterReplacements, reading the entering card against the Effect's remembered set.
         RememberedEntersWithCounters,
+        /// `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ LifeGained | VarValue$ <SVar: ReplaceCount$LifeGained/Plus.<N> or /Twice>>` on a permanent
+        /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
+        /// automates (GainLife, lifelink, SetLife and ExchangeLife upwards), in the order that gives the most life.
+        LifeGainAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -269,6 +274,14 @@ struct ReplacementSpec
         Prevention filter;
     } damageAmount;
 
+    /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
+    /// (`Twice`: multiplier 2; `Plus.N`: add N). The line is the gainer's own (`ValidPlayer$ You`).
+    struct LifeGainAmount
+    {
+        int add = 0;
+        int multiplier = 1;
+    } lifeGain;
+
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid;
 
@@ -337,7 +350,7 @@ struct ReplacementSpec
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == RememberedEntersWithCounters;
+               kind == RememberedEntersWithCounters || kind == LifeGainAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

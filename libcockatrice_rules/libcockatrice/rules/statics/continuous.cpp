@@ -35,7 +35,7 @@ bool isGrantableKeyword(const QString &keyword)
         "Infect", "Wither", "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
         // Shown on the card; the trigger or replacement they stand for stays manual.
         "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry"};
-    return grantable.contains(keyword) || isFixedWard(keyword);
+    return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword);
 }
 
 } // namespace
@@ -54,7 +54,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const ColorStatic color = ColorStatic::parse(ability, face.svars);
     const bool colorOk = color.supported();
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
-    const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
+    const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
@@ -95,9 +95,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const BlockCountGrant block = BlockCountGrant::parse(ability, face.svars);
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
                          (!grant.present || grantOk);
-    // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the grants
-    // below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T: GRANT-STATIC); every
-    // other grant keeps reporting its legacy reason.
+    // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the
+    // grants below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T: GRANT-STATIC);
+    // every other grant keeps reporting its legacy reason.
     const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
     // CONT-GRANTS-2: a grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
     const bool abilityGrantRuns =

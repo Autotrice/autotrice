@@ -293,11 +293,26 @@ TEST(LibraryCountExpr, OtherPlayersLibrariesAndUnknownWordsAreRefused)
     libraryAmount("Count$ValidLibrary Card.OppOwn", board, false);
     libraryAmount("Count$ValidLibrary Creature.OppCtrl", board, false);
     libraryAmount("Count$ValidLibrary Creature.NoSuchWordXyz", board, false);
-    libraryAmount("Count$ValidLibrary Card.YouOwn+namedAlpha", board, false); // a name test is not judged yet
     const CountExpr refused = CountExpr::parseAmount("Count$ValidLibrary Card.OppOwn", {});
     EXPECT_FALSE(refused.unsupported.isEmpty()); // carries its reason
     EXPECT_FALSE(refused.usesLibraryCards());
     EXPECT_TRUE(CountExpr::parseAmount("Count$ValidLibrary Artifact.YouOwn", {}).usesLibraryCards());
+}
+
+TEST(LibraryCountExpr, NamedCardsAreCountedOnlyWhenEveryNameIsKnown)
+{
+    CardFacts alpha = libraryCard({"Creature"});
+    alpha.nameKnown = true;
+    alpha.name = "Alpha";
+    CardFacts beta = alpha;
+    beta.name = "Beta";
+    BoardView board;
+    board.yourLibrary = QList<CardFacts>{alpha, beta, alpha};
+    EXPECT_EQ(libraryAmount("Count$ValidLibrary Card.YouOwn+namedAlpha", board), 2);
+    EXPECT_EQ(libraryAmount("Count$ValidLibrary Card.YouOwn+namedGamma", board), 0);
+    beta.nameKnown = false;
+    board.yourLibrary = QList<CardFacts>{alpha, beta};
+    EXPECT_EQ(libraryAmount("Count$ValidLibrary Card.YouOwn+namedAlpha", board), std::nullopt);
 }
 
 TEST(LibraryCountExpr, LibrarySizeStaysAPlayerStat)

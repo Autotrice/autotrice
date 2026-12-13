@@ -28,6 +28,7 @@ set(MOVECARD_STANDARD_TESTS
   api_small_3_test
   api_small_4_test
   ascend_blessing_test
+  at_random_owner_test
   at_random_test
   attach_effect_test
   attach_move_aura_test
@@ -183,6 +184,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_then_land_test
   duration_effects_test
   duration_host_leaves_test
+  duration_duties_test
   duration_order_test
   durations_pump_test
   earthbend_permanent_creature_test
@@ -205,6 +207,7 @@ set(MOVECARD_STANDARD_TESTS
   event_triggers_test
   exchange_life_test
   life_totals_replacement_test
+  life_gain_replace_test
   exhaust_test
   evoke_test
   filter_mana_test
@@ -236,6 +239,7 @@ set(MOVECARD_STANDARD_TESTS
   granted_mana_test
   graveyard_redirect_mill_counter_test
   guard_ask_test
+  guarded_branch_test
   guarded_effect_test
   ignore_landwalk_test
   illegal_blocks_test
@@ -243,6 +247,7 @@ set(MOVECARD_STANDARD_TESTS
   immediate_trigger_remember_test
   initiative_undercity_test
   issue_sweep_test
+  keyword_param_grant_test
   keyword_selector_test
   keyword_statics_test
   kicker_test
@@ -287,6 +292,7 @@ set(MOVECARD_STANDARD_TESTS
   multi_targets_test
   multiply_counter_test
   must_attack_defender_server_test
+  must_block_chooser_test
   must_block_test
   mutators_test
   ninjutsu_test
@@ -428,6 +434,7 @@ set(MOVECARD_STANDARD_TESTS
   token_unread_test
   trigger_attacker_dig_test
   trigger_gates_3_test
+  trigger_event_phase_server_test
   trigger_gates_test
   trigger_life_turn_gate_resolve_test
   trigger_modes_3_test
