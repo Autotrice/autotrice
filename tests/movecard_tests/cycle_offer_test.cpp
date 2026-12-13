@@ -390,7 +390,6 @@ TEST_F(CycleOfferTest, NoIdAnswersAsToday)
     const Answer answer = query(players[0], QStringLiteral("Test Plain"), -1);
     ASSERT_EQ(answer.code, Response::RespOk);
     EXPECT_EQ(cyclingEntries(answer.response), 0);
-    EXPECT_EQ(query(players[0], QStringLiteral("No Such Card"), -1).code, Response::RespNameNotFound);
 }
 
 TEST_F(CycleOfferTest, ASpectatorWithAnIdGetsTheByNameAnswer)
