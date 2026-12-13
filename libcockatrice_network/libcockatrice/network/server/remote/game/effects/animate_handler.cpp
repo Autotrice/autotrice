@@ -314,7 +314,9 @@ public:
         buff.addKeywords = spec.keywords;
         buff.removeKeywords = spec.removeKeywords;
         buff.addTypes = spec.types + spec.subTypes;
-        buff.permanent = spec.duration == rules::AnimateSpec::Permanent;
+        if (spec.duration == rules::AnimateSpec::Permanent) {
+            buff.duration = serverrules::Duration::permanent();
+        }
         buff.removeCardTypes = spec.removeCardTypes;
         buff.removeSubTypes = spec.removeSubTypes;
         buff.removeCreatureTypes = spec.removeCreatureTypes;
@@ -342,7 +344,7 @@ public:
             if (!ctx.caster) {
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
-            buff.untilControllerId = ctx.caster->getPlayerId();
+            buff.duration = serverrules::Duration::untilTurnOf(ctx.caster->getPlayerId());
         }
         if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty()) {
             // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.

@@ -322,8 +322,8 @@ TEST_F(GoadDefinedTest, PermanentDurationOutlastsGoadersNextTurnAndUndoes)
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     const EndOfTurnBuff buff = game->getEotBuffs().first();
     EXPECT_EQ(buff.goadedBy, 0);
-    EXPECT_TRUE(buff.permanent);
-    EXPECT_EQ(buff.untilControllerId, -1);
+    EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
+    EXPECT_EQ(buff.duration.playerId, -1);
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

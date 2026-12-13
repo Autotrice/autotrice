@@ -446,7 +446,7 @@ TEST_F(PlayerProtectionTest, ProtectionLapsesWhenItsControllersNextTurnBegins)
     ASSERT_NE(aegis, nullptr);
     ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].untilControllerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getEotBuffs()[0].duration.playerId, players[0]->getPlayerId());
     game->setActivePlayer(1);
     EXPECT_EQ(game->getEotBuffs().size(), 1) << "an until-your-next-turn buff survives the end of the turn";
     game->setActivePlayer(0); // its controller's next turn begins

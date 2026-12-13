@@ -177,6 +177,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_params_test
   draw_then_land_test
   duration_host_leaves_test
+  duration_order_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test
@@ -250,6 +251,7 @@ set(MOVECARD_STANDARD_TESTS
   lki_paid_test
   lock_token_script_test
   loselife_targeted_test
+  madness_more_test
   madness_test
   mana_activation_limit_test
   mana_eachcolor_test

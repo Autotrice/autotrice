@@ -123,7 +123,7 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
     }
     QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.untilEndOfCombat) {
+        if (expiredAt(buff.duration, {serverrules::DurationMoment::EndOfCombat, -1})) {
             buffs.append(buff);
         }
     }

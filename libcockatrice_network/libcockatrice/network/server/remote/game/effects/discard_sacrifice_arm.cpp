@@ -408,42 +408,45 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
         for (const Server_Card *c : step.discarded) {
             ids.append(c->getId());
         }
-        // KW-MADNESS: the first discarded card with madness is exiled instead and its owner asked whether to cast it
-        // (one question at a time: any further madness card goes to the graveyard, to be cast by hand if wanted).
-        Server_Card *madnessCard = nullptr;
+        // KW-MADNESS / MADNESS-MORE: every discarded card with madness is exiled instead and marked pending; its owner
+        // is asked one at a time, in discard order. With another (non-madness) question already open nothing is exiled
+        // (the cards go to the graveyard, to be cast by hand if wanted): no hook there reopens the asking.
+        const PendingResolve *open = game->getPendingResolve();
+        const bool canQueue = !open || open->madness;
+        QList<Server_Card *> madnessCards;
         QList<Server_Card *> toGrave;
         const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
         Server_CardZone *exileZone = p->getZones().value(ZoneNames::EXILE);
         for (Server_Card *c : step.discarded) {
-            if (!madnessCard && library && exileZone && !game->getPendingResolve()) {
+            if (library && exileZone && canQueue) {
                 const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
                     *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
                 if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
-                    madnessCard = c;
+                    madnessCards.append(c);
                     continue;
                 }
             }
             toGrave.append(c);
         }
-        if (madnessCard) {
-            moveCards(ges, p, hand, {madnessCard}, exileZone, 0);
+        for (Server_Card *c : madnessCards) {
+            moveCards(ges, p, hand, {c}, exileZone, 0);
         }
         moveCards(ges, p, hand, toGrave, grave, 0);
-        for (int id : ids) {
+        for (int k = 0; k < ids.size(); ++k) {
+            const int id = ids.at(k);
             Server_Card *gone = grave->getCard(id);
-            if (!gone && madnessCard && exileZone->getCard(id)) {
+            if (!gone && madnessCards.contains(step.discarded.at(k)) && exileZone->getCard(id)) {
                 gone = exileZone->getCard(id);
                 gone->setMadness(Server_Card::MadnessPending);
+                p->queueMadness(id);
             }
             if (gone) {
                 undoStep.discardedCardIds.append(id);
                 game->noteDiscard(gone, p->getPlayerId());
             }
         }
-        if (madnessCard) {
-            if (Server_Card *waiting = exileZone->getCard(ids.at(step.discarded.indexOf(madnessCard)))) {
-                p->openMadnessPrompt(waiting, ges);
-            }
+        if (!madnessCards.isEmpty()) {
+            p->askNextMadness(ges);
         }
         if (!undoStep.discardedCardIds.isEmpty()) {
             recordSteps.append(undoStep);
@@ -484,8 +487,9 @@ void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventSt
         for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
             const Server_Card *waiting = exile ? exile->getCard(step.discardedCardIds.at(k)) : nullptr;
             if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
-                // KW-MADNESS: withdraw the question; its fallback puts the card in the graveyard, which is then undone.
-                game->closePrompt(Event_PromptClosed::SUPERSEDED, QString(), ges);
+                // KW-MADNESS: withdraw the question (and every other waiting card of this discard without asking the
+                // next); the card goes to the graveyard, which is then undone.
+                p->withdrawMadness(step.discardedCardIds.at(k), ges);
             }
             CardToMove ret;
             ret.set_card_id(step.discardedCardIds.at(k));

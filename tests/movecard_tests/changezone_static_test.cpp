@@ -404,7 +404,7 @@ TEST_F(ChangeZoneStaticTest, ReturnedCardBecomesAnEnchantmentAndUndoTakesItBack)
     ASSERT_EQ(table->getCard(bear->getId()), bear) << "the bear came back";
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     const EndOfTurnBuff &buff = game->getEotBuffs().first();
-    EXPECT_TRUE(buff.permanent);
+    EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
     EXPECT_TRUE(buff.removeCardTypes);
     EXPECT_EQ(buff.addTypes, QStringList{QStringLiteral("Enchantment")});
     EXPECT_EQ(buff.targetCardId, bear->getId());
