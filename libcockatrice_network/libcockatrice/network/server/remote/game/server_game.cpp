@@ -1577,8 +1577,20 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
     const QList<Server_Player *> live = serverrules::livePlayers(this);
 
     bool untappedByLine = false; // F2-6: set per entering card below; tapCard then does nothing
+    bool untappedManual = false; // F2-6: an untapped line can't be read, so the tap is left to the players
+    bool untappedGapDone = false;
+    auto recordUntappedGap = [&](const Server_Card *card) {
+        if (!untappedGapDone) {
+            untappedGapDone = true;
+            gaplog::recordGap(this, QStringLiteral("refused:enters-untapped"), card->getName(), {},
+                              QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
+        }
+    };
     auto tapCard = [&](Server_Player *controller, Server_CardZone *table, Server_Card *card) {
         if (untappedByLine) {
+            if (untappedManual) {
+                recordUntappedGap(card);
+            }
             return;
         }
         const int playerId = controller->getPlayerId();
@@ -1611,7 +1623,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         bool untappedUnreadable = false;
         untappedByLine = !card->getTapped() &&
                          entersUntappedByLine(*library, live, card, controller, enteringSet, untappedUnreadable);
-        const bool untappedManual = untappedUnreadable && !untappedByLine;
+        untappedManual = untappedUnreadable && !untappedByLine;
+        untappedGapDone = false;
         untappedByLine = untappedByLine || untappedManual; // unreadable: no automatic tap either
         if (!card->getTapped() && entersTappedByLine(*library, live, card, controller, enteringSet)) {
             tapCard(controller, table, card);
@@ -1762,8 +1775,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         const int playerId = controller->getPlayerId();
         if (untappedByLine) {
             if (untappedManual && (tap || tapUnlessLife > 0 || tapUnlessReveal)) {
-                gaplog::recordGap(this, QStringLiteral("refused:enters-untapped"), card->getName(), {},
-                                  QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
+                recordUntappedGap(card);
             }
             // Entering untapped: nothing to tap and no question about paying life or revealing.
             tap = false;

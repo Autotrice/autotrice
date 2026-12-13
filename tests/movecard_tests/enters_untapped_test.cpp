@@ -12,6 +12,7 @@
 #include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -101,6 +102,7 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"token", "Name:Test Token\nManaCost:no cost\nTypes:Creature Bear\nPT:1/1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"tapland", "Name:Test Tapland\nManaCost:no cost\nTypes:Land\n"
                 "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LandTapped | "
@@ -120,6 +122,10 @@ const char *kScripts[][2] = {
                  "ReplacementResult$ Updated | ActiveZones$ Battlefield | Description$ Lands you control enter "
                  "untapped.\n"
                  "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"creatureuntapper", "Name:Test Creature Untapper\nManaCost:2 G\nTypes:Enchantment\n"
+                         "R:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | "
+                         "ReplaceWith$ ETBUntapped | ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                         "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
     {"oppuntapper", "Name:Test Opp Untapper\nManaCost:2 G\nTypes:Enchantment\n"
                     "R:Event$ Moved | ValidCard$ Land.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBUntapped | "
                     "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
@@ -138,7 +144,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Tapland", "Test Tapland", "Test Vivid",
-                             "Test Shock", "Test Untapper", "Test Opp Untapper", "Test Kismet", "Test Archelos"}) {
+                             "Test Shock", "Test Untapper", "Test Opp Untapper", "Test Creature Untapper", "Test Kismet", "Test Archelos"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -358,6 +364,45 @@ TEST_F(EntersUntappedTest, AnUnreadableConditionStaysManual)
     EXPECT_FALSE(put(players[0], "Test Tapland")->getTapped());
     put(players[0], "Test Untapper");
     EXPECT_FALSE(put(players[0], "Test Tapland")->getTapped());
+}
+
+TEST_F(EntersUntappedTest, AnotherPermanentsTapIsLeftAloneAndRecordedOnce)
+{
+    startGame();
+    put(players[0], "Test Archelos"); // unreadable untapped line
+    put(players[1], "Test Kismet");   // would tap player 0's lands and creatures
+    Server_Card *land = put(players[0], "Forest");
+    EXPECT_FALSE(land->getTapped());
+    int hits = 0;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code == QLatin1String("refused:enters-untapped") && gap.card == land->getName()) {
+            hits += gap.count;
+        }
+    }
+    EXPECT_EQ(hits, 1);
+}
+
+TEST_F(EntersUntappedTest, ATokenUnderATappedLineAndAnUntappedLineEntersUntapped)
+{
+    startGame();
+    put(players[1], "Test Kismet"); // player 0's creatures enter tapped
+    ResponseContainer rc(0);
+    auto makeToken = [&]() {
+        GameEventStorage ges;
+        Command_CreateToken token;
+        token.set_zone(ZoneNames::TABLE);
+        token.set_card_name("Test Token");
+        token.set_pt("1/1");
+        EXPECT_EQ(players[0]->cmdCreateToken(token, rc, ges), Response::RespOk);
+        Server_Card *made = zone(players[0], ZoneNames::TABLE)->getCards().last();
+        game->noteEntered(made); // what a resolving effect does for each token it creates (TOKEN-ETB)
+        game->applyEnterReplacements(ges);
+        game->clearTriggerEvents();
+        return made;
+    };
+    EXPECT_TRUE(makeToken()->getTapped()); // control: the tapped line reaches tokens
+    put(players[0], "Test Creature Untapper");
+    EXPECT_FALSE(makeToken()->getTapped());
 }
 
 TEST_F(EntersUntappedTest, AutomationOffAutomatesNothing)
