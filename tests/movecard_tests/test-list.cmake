@@ -193,6 +193,7 @@ set(MOVECARD_STANDARD_TESTS
   etb_counters_test
   event_triggers_test
   exchange_life_test
+  life_totals_replacement_test
   exhaust_test
   evoke_test
   filter_mana_test
