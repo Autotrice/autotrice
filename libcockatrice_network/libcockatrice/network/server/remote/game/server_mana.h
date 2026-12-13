@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/cost_payment.h>
+#include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
 #include "server_card_effects.h"
@@ -148,6 +149,8 @@ struct ManaTapResult
     int abilityIndex = 0;
     QString abilityKey;        ///< set when the ability is a granted one
     bool restricted = false;   ///< the ability's mana is restricted; it was added as plain mana
+    rules::ManaRestriction restriction; ///< F4-S2: that restriction, read by CostPayer to warn about a mismatch
+    bool restrictionMixed = false;      ///< several abilities with different restrictions were combined
     bool convoke = false;      ///< KW-CONVOKE: a creature tapped to help cast a spell; its "mana" is not mana (no tapped-for-mana event)
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
@@ -203,7 +206,9 @@ public:
 
     /// The player's untapped, face-up permanents with a mana ability the server can use. Empty while a
     /// permanent that may change what lands tap for is out (tap() refuses then too).
-    QList<ManaSource> sources() const;
+    /// @p purpose: what is being paid for. A restricted source is listed only when its restriction answers Yes for it;
+    /// without a purpose no restricted source is listed.
+    QList<ManaSource> sources(const rules::SpendPurpose *purpose = nullptr) const;
 
     /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices (Command_TapForMana::sacrifice_card_id); -1: not chosen,
     /// so check() answers NeedsChoice with the candidates.

@@ -311,6 +311,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_source_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
