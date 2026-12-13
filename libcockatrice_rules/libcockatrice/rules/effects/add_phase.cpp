@@ -76,11 +76,35 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     return reasons;
 }
 
+/// `ConditionPhases$` is a comma list of phase names. Plain "Main" is refused: phaseNumber() reads it as Main1
+/// only, and it would have to stand for both main phases.
+bool parseConditionPhases(const QString &list, QList<int> *out)
+{
+    QList<int> phases;
+    for (const QString &raw : list.split(QLatin1Char(','))) {
+        const QString name = raw.trimmed();
+        int number = -1;
+        if (name == QLatin1String("Main") || !addphase::phaseNumber(name, &number)) {
+            return false;
+        }
+        phases.append(number);
+    }
+    if (out) {
+        *out = phases;
+    }
+    return true;
+}
+
 QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ExtraPhase", "AfterPhase", "FollowedBy", "NumPhases",
-                                           "ConditionPlayerTurn", "ExtraPhaseDelayedTrigger",
-                                           "ExtraPhaseDelayedTriggerExecute"};
+    static const QSet<QString> allowed = {"ExtraPhase",
+                                          "AfterPhase",
+                                          "FollowedBy",
+                                          "NumPhases",
+                                          "ConditionPlayerTurn",
+                                          "ConditionPhases",
+                                          "ExtraPhaseDelayedTrigger",
+                                          "ExtraPhaseDelayedTriggerExecute"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (!ability.has(QStringLiteral("ExtraPhase")) || !addphase::phaseNumber(ability.param(QStringLiteral("ExtraPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.ExtraPhase"));
@@ -105,6 +129,10 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
         if (value != QLatin1String("True") && value != QLatin1String("False")) {
             reasons.append(QStringLiteral("value:AddPhase.ConditionPlayerTurn"));
         }
+    }
+    if (ability.has(QStringLiteral("ConditionPhases")) &&
+        !parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
+        reasons.append(QStringLiteral("param:AddPhase.ConditionPhases"));
     }
     reasons.append(checkDelayedTrigger(ability, svars));
     return reasons;

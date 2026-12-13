@@ -7,6 +7,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_word_gate_test
   activation_zone_test
   active_face_test
+  add_phase_condition_phases_test
   add_phase_test
   affected_x_test
   alt_cost_test
