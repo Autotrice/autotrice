@@ -2403,6 +2403,15 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
                 seatHistory.append(id);
             }
         }
+        // Seats that were never ordered take turns by id (see nextTurn).
+        QList<int> unordered = getPlayers().keys();
+        unordered.append(participant->getPlayerId());
+        std::sort(unordered.begin(), unordered.end());
+        for (int id : unordered) {
+            if (!seatHistory.contains(id)) {
+                seatHistory.append(id);
+            }
+        }
     }
     seatOrder.removeAll(participant->getPlayerId());
     extraTurnQueue.removeAll(participant->getPlayerId());
@@ -3701,7 +3710,7 @@ void Server_Game::nextTurn()
     // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
     // their turns would have begun: effects waiting for them end there, in turn order.
     pendingSkippedSeats.clear();
-    const QList<int> &history = seatHistory.isEmpty() ? seatOrder : seatHistory;
+    const QList<int> &history = seatHistory.isEmpty() ? keys : seatHistory;
     const int from = lastRegularTurnPlayer != -1 ? lastRegularTurnPlayer : activePlayer;
     int pos = history.indexOf(from);
     if (activePlayer != -1 && pos >= 0 && history.contains(keys[listPos])) {
