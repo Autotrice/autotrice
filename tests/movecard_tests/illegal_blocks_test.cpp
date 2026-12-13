@@ -349,6 +349,8 @@ protected:
     }
 };
 
+} // namespace
+
 namespace
 {
 QString refusalOf(const GameEventStorage &ges)
