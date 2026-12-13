@@ -342,6 +342,35 @@ private:
     QList<Server_Player *> players;
 };
 
+/// The most cards that can each be given a different kind they fit (`fits[card][kind]`), found with augmenting paths so
+/// that a card fitting two kinds never blocks the other.
+bool augmentKind(const QList<QList<bool>> &fits, int card, QList<int> &owner, QList<bool> &seen)
+{
+    for (int k = 0; k < owner.size(); ++k) {
+        if (fits[card].value(k) && !seen[k]) {
+            seen[k] = true;
+            if (owner[k] < 0 || augmentKind(fits, owner[k], owner, seen)) {
+                owner[k] = card;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+int maxAssignment(const QList<QList<bool>> &fits, int kindCount)
+{
+    QList<int> owner(kindCount, -1);
+    int matched = 0;
+    for (int card = 0; card < fits.size(); ++card) {
+        QList<bool> seen(kindCount, false);
+        if (augmentKind(fits, card, owner, seen)) {
+            ++matched;
+        }
+    }
+    return matched;
+}
+
 class LibraryLookHandler : public EffectHandler
 {
 public:
@@ -352,13 +381,16 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Scry"), QStringLiteral("Surveil"), QStringLiteral("Dig")};
+        return {QStringLiteral("Scry"), QStringLiteral("Surveil"), QStringLiteral("Dig"),
+                QStringLiteral("DigMultiple")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QString api = link.api;
-        const bool isDig = api == QLatin1String("Dig");
+        // W22-13: DigMultiple is a Dig that takes up to one card for each kind in ChangeValid$.
+        const bool multiple = api == QLatin1String("DigMultiple");
+        const bool isDig = api == QLatin1String("Dig") || multiple;
         const QString countKey =
             isDig ? QStringLiteral("DigNum")
                   : (api == QLatin1String("Scry") ? QStringLiteral("ScryNum") : QStringLiteral("Amount"));
@@ -389,14 +421,33 @@ public:
             }
         }
         const QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
-        const rules::ValidSelector selector =
-            rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true);
-        if (!selector.isSupported()) {
-            return QStringLiteral("Dig can't check %1; resolve it by hand").arg(changeValid);
+        // One selector, or one per kind of a DigMultiple (`Creature,Land`).
+        QList<rules::ValidSelector> kinds;
+        if (multiple) {
+            for (const QString &kind : changeValid.split(QLatin1Char(','))) {
+                if (!kind.trimmed().isEmpty()) {
+                    kinds.append(rules::ValidSelector::parse(kind.trimmed(), true));
+                }
+            }
+            if (kinds.isEmpty()) {
+                kinds.append(rules::ValidSelector::parse(QStringLiteral("Card"), true));
+            }
+        } else {
+            kinds.append(rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
+        }
+        bool kindsUseX = false;
+        for (const rules::ValidSelector &kind : kinds) {
+            if (!kind.isSupported()) {
+                return QStringLiteral("Dig can't check %1; resolve it by hand").arg(changeValid);
+            }
+            kindsUseX = kindsUseX || kind.usesX();
+        }
+        if (multiple) {
+            change = int(kinds.size()); // at most one card for each kind
         }
         // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
         std::optional<int> selectorX;
-        if (selector.usesX()) {
+        if (kindsUseX) {
             int xv = 0;
             if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
                 return QStringLiteral("Dig can't work out X for %1; resolve it by hand").arg(changeValid);
@@ -408,10 +459,13 @@ public:
             zoneOfForge(link.param(QStringLiteral("DestinationZone"), QStringLiteral("Hand")).trimmed());
         const QString restZone =
             zoneOfForge(link.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed());
-        const bool pickedOnTop =
-            link.param(QStringLiteral("LibraryPosition"), QStringLiteral("-1")).trimmed() == QLatin1String("0");
+        // A DigMultiple has one LibraryPosition$, for the rest.
+        const bool pickedOnTop = !multiple && link.param(QStringLiteral("LibraryPosition"), QStringLiteral("-1"))
+                                                      .trimmed() == QLatin1String("0");
         const bool restOnTop =
-            link.param(QStringLiteral("LibraryPosition2"), QStringLiteral("-1")).trimmed() == QLatin1String("0");
+            link.param(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"),
+                       QStringLiteral("-1"))
+                .trimmed() == QLatin1String("0");
         const bool revealAll = link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
@@ -549,18 +603,34 @@ public:
                 // Only cards that match ChangeValid$ can be taken; without it every looked card can.
                 QList<Server_Card *> eligible;
                 QSet<const Server_Card *> unchecked; // offered by hand, marked; never taken for the player
+                // Per eligible card, the kinds it surely fits and the kinds it may fit (a DigMultiple's matching).
+                QList<QList<bool>> surelyFits;
+                QList<QList<bool>> mayFit;
                 for (Server_Card *c : looked) {
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
                     facts.ownerKnown = true; // a library is its owner's
                     facts.youOwn = true;
                     facts.xValue = selectorX;
-                    const rules::Match m = selector.matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        unchecked.insert(c); // the player is looking at it anyway; the label says it wasn't checked
-                        eligible.append(c);
-                    } else if (m == rules::Match::Yes) {
-                        eligible.append(c);
+                    QList<bool> sure;
+                    QList<bool> may;
+                    bool anySure = false;
+                    bool anyMay = false;
+                    for (const rules::ValidSelector &kind : kinds) {
+                        const rules::Match m = kind.matches(facts);
+                        sure.append(m == rules::Match::Yes);
+                        may.append(m != rules::Match::No);
+                        anySure = anySure || m == rules::Match::Yes;
+                        anyMay = anyMay || m != rules::Match::No;
                     }
+                    if (!anyMay) {
+                        continue;
+                    }
+                    if (!anySure) {
+                        unchecked.insert(c); // the player is looking at it anyway; the label says it wasn't checked
+                    }
+                    eligible.append(c);
+                    surelyFits.append(sure);
+                    mayFit.append(may);
                 }
                 for (Server_Card *c : eligible) {
                     // A card that goes to a zone another effect watches, or onto the battlefield, is checked up front.
@@ -580,21 +650,47 @@ public:
                         }
                     }
                 }
-                const int take = qMin(change, int(eligible.size()));
-                const int least = (optional || takeAny) ? 0 : qMin(take, int(eligible.size() - unchecked.size()));
+                int take = qMin(change, int(eligible.size()));
+                int sureCount = int(eligible.size() - unchecked.size());
+                if (multiple) {
+                    // Cards that fill different kinds: no more than the best matching of cards to kinds.
+                    take = qMin(take, maxAssignment(mayFit, int(kinds.size())));
+                    QList<QList<bool>> sureRows;
+                    for (int i = 0; i < eligible.size(); ++i) {
+                        if (!unchecked.contains(eligible[i])) {
+                            sureRows.append(surelyFits[i]);
+                        }
+                    }
+                    sureCount = maxAssignment(sureRows, int(kinds.size()));
+                }
+                const int least = (optional || takeAny) ? 0 : qMin(take, sureCount);
                 uncheckedCards = unchecked;
                 if (take == 0) {
                     // nothing to take
-                } else if (unchecked.isEmpty() && least == eligible.size()) {
+                } else if (unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
                                          .arg(n)
-                                         .arg(take == 1 ? QStringLiteral("a card")
-                                                        : QStringLiteral("up to %1 cards").arg(take),
+                                         .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
+                                                             .arg(changeValid)
+                                                             .arg(take)
+                                         : take == 1 ? QStringLiteral("a card")
+                                                     : QStringLiteral("up to %1 cards").arg(take),
                                               pickedName, yours) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
                     return {};
+                }
+                if (multiple && !chosen.isEmpty()) {
+                    // One card for each kind at most: the chosen cards must fill different kinds.
+                    QList<QList<bool>> rows;
+                    for (const Server_Card *c : chosen) {
+                        rows.append(mayFit.value(int(eligible.indexOf(const_cast<Server_Card *>(c)))));
+                    }
+                    if (maxAssignment(rows, int(kinds.size())) != chosen.size()) {
+                        return QStringLiteral("those cards can't each be a different kind of %1; nothing was changed")
+                            .arg(changeValid);
+                    }
                 }
                 if (revealAll) {
                     for (const Server_Card *c : looked) {
@@ -713,7 +809,7 @@ public:
             result.exileFaceDown = exileFaceDown;
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;
-            result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
+            result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
                                                       : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
             out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library,
                                                                  ctx.players));
