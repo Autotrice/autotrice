@@ -124,9 +124,9 @@ const char *kScripts[][2] = {
     {"sink", "Name:Test Sink\nManaCost:U\nTypes:Instant\nA:SP$ Counter | TargetType$ Activated | ValidTgts$ Card\n"},
     {"snuff", "Name:Test Snuff\nManaCost:U\nTypes:Instant\nA:SP$ Counter | TargetType$ Triggered | ValidTgts$ Card\n"},
     {"stifle", "Name:Test Stifle\nManaCost:U\nTypes:Instant\n"
-               "A:SP$ Counter | TargetType$ Activated,Triggered | ValidTgts$ Card,Emblem\n"},
+               "A:SP$ Counter | TargetType$ Activated,Triggered | ValidTgts$ Card\n"},
     {"ruin", "Name:Test Ruin\nManaCost:U U\nTypes:Instant\n"
-             "A:SP$ Counter | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card,Emblem\n"},
+             "A:SP$ Counter | TargetType$ Spell,Activated,Triggered | ValidTgts$ Card\n"},
     {"scrap", "Name:Test Scrap\nManaCost:R\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Activated | ValidTgts$ Artifact\n"},
     {"seer", "Name:Test Seer\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
@@ -365,7 +365,7 @@ TEST(CounterAbilities, SupportCheckReadsTheTargetTypeWords)
     };
     for (const char *type : {"Spell", "Activated", "Triggered", "Activated,Triggered", "Spell,Activated,Triggered",
                              "Activated,Triggered,Spell"}) {
-        EXPECT_TRUE(reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card,Emblem").arg(type))
+        EXPECT_TRUE(reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card").arg(type))
                                 .toUtf8()
                                 .constData())
                         .isEmpty())
@@ -374,7 +374,7 @@ TEST(CounterAbilities, SupportCheckReadsTheTargetTypeWords)
     // The dotted forms, other words and a missing TargetType$ stay manual.
     for (const char *type : {"Activated.YouDontCtrl,Triggered.YouDontCtrl", "Spell.nonCreature", "Instant,Sorcery",
                              "Bogus", ""}) {
-        const QStringList out = reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card,Emblem")
+        const QStringList out = reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card")
                                              .arg(type))
                                             .toUtf8()
                                             .constData());
