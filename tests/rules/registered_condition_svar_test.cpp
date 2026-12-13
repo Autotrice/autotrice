@@ -1,0 +1,169 @@
+// A registered family's link accepts ConditionCheckSVar$ / ConditionSVarCompare$ (the resolver gates every link before
+// its handler plans), except where the count can't be judged: an unreadable count, a Remembered count, a count an
+// earlier link may change, a computed amount read after an earlier link, and Optional$ with a condition.
+#include <QFile>
+#include <QProcessEnvironment>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+const char *kApis[][2] = {
+    {"Mana", "DB$ Mana | Produced$ R | Amount$ 2"},
+    {"MultiplyCounter", "DB$ MultiplyCounter | Defined$ Self | CounterType$ P1P1"},
+    {"MakeCard", "DB$ MakeCard | Conjure$ True | Name$ Dig Up the Body | Zone$ Hand"},
+    {"Investigate", "DB$ Investigate"},
+    {"UntapAll", "DB$ UntapAll | ValidCards$ Creature.YouCtrl"},
+    {"TapAll", "DB$ TapAll | ValidCards$ Creature.attacking"},
+    {"DigUntil", "DB$ DigUntil | Valid$ Creature | FoundDestination$ Hand | RevealedDestination$ Library"},
+    {"CopySpellAbility", "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ 1"},
+    {"CopyPermanent", "DB$ CopyPermanent | Defined$ Self"},
+};
+
+/// The reasons of the chain `AB$ <first> -> Gate`, where Gate is @p link with a condition on SVar X = @p count.
+QStringList chain(const QString &first, const QString &link, const QString &count, const QString &extra = QString())
+{
+    CardFace face;
+    face.svars.insert("Gate", link + " | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3" + extra);
+    face.svars.insert("X", count);
+    return checkAbilityChain(face, ScriptAbility::parse(first));
+}
+
+QStringList alone(const QString &link, const QString &count, const QString &extra = QString())
+{
+    const QMap<QString, QString> svars = {{"X", count}};
+    return checkAbilityLink(ScriptAbility::parse(link + " | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ3" + extra),
+                            false, &svars);
+}
+
+bool hasReason(const QStringList &reasons, const QString &prefix)
+{
+    for (const QString &reason : reasons) {
+        if (reason.startsWith(prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const QString kDraw = "AB$ Draw | Cost$ T | SubAbility$ Gate";
+} // namespace
+
+TEST(RegisteredConditionSvar, EveryFamilyAcceptsAReadableCount)
+{
+    for (const auto &[api, link] : kApis) {
+        EXPECT_EQ(alone(link, "Count$ResolvedThisTurn"), QStringList{}) << api;
+        EXPECT_EQ(chain(kDraw, link, "Count$ResolvedThisTurn"), QStringList{}) << api;
+    }
+}
+
+TEST(RegisteredConditionSvar, AnUnreadableCountIsRefused)
+{
+    for (const auto &[api, link] : kApis) {
+        EXPECT_FALSE(alone(link, "Count$NoSuchThing").isEmpty()) << api;
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QString(link) + " | ConditionCheckSVar$ X")).isEmpty())
+            << api; // no SVars at all
+        const QMap<QString, QString> none;
+        EXPECT_FALSE(
+            checkAbilityLink(ScriptAbility::parse(QString(link) + " | ConditionCheckSVar$ Missing"), false, &none)
+                .isEmpty())
+            << api;
+    }
+}
+
+TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsRefused)
+{
+    for (const auto &[api, link] : kApis) {
+        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$ValidHand Card.YouOwn"), "condition:after-draw")) << api;
+        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$LifeYouGainedThisTurn"), "condition:after-draw")) << api;
+        // Counts that link can't change stand after it.
+        EXPECT_EQ(chain(kDraw, link, "Count$Monarch.1.0"), QStringList{}) << api;
+        EXPECT_EQ(chain(kDraw, link, "Count$PromisedGift.1.0"), QStringList{}) << api;
+        EXPECT_EQ(chain(kDraw, link, "Count$ResolvedThisTurn"), QStringList{}) << api;
+    }
+    // The same board count is fine on the first link.
+    EXPECT_EQ(alone(kApis[1][1], "Count$ValidGraveyard Card.YouOwn$CardTypes"), QStringList{});
+}
+
+TEST(RegisteredConditionSvar, ARememberedCountIsRefused)
+{
+    for (const auto &[api, link] : kApis) {
+        EXPECT_TRUE(hasReason(chain("AB$ Draw | RememberDrawn$ True | SubAbility$ Gate", link, "Count$RememberedSize"),
+                              "condition:Remembered"))
+            << api;
+        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$RememberedSize"), "condition:Remembered")) << api;
+    }
+}
+
+TEST(RegisteredConditionSvar, AComputedAmountAfterAnEarlierLinkIsRefused)
+{
+    // The count is a trigger value, but Amount$ reads the power the earlier link is about to change.
+    CardFace face;
+    face.svars.insert("Gate", "DB$ Mana | Produced$ R | Amount$ Y | ConditionCheckSVar$ X | ConditionSVarCompare$ GE5");
+    face.svars.insert("X", "TriggeredCard$CastTotalManaSpent");
+    face.svars.insert("Y", "Count$CardPower");
+    const QStringList reasons = checkAbilityChain(
+        face, ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
+                                   "SubAbility$ Gate"));
+    EXPECT_TRUE(hasReason(reasons, "condition:after-"));
+}
+
+TEST(RegisteredConditionSvar, OptionalWithAConditionIsRefused)
+{
+    for (const auto &[api, link] : kApis) {
+        EXPECT_FALSE(chain(kDraw, link, "Count$ResolvedThisTurn", " | Optional$ True").isEmpty()) << api;
+    }
+}
+
+TEST(RegisteredConditionSvar, AManaAbilityKeepsItsCondition)
+{
+    // `AB$ Mana` is resolved by server_mana, which does not run the link gate.
+    EXPECT_FALSE(alone("AB$ Mana | Cost$ T | Produced$ R", "Count$ResolvedThisTurn").isEmpty());
+}
+
+TEST(RegisteredConditionSvar, TheSampleCardsFollowTheirScripts)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    const auto supported = [&](const QString &file) {
+        QFile f(folder + "/" + file);
+        EXPECT_TRUE(f.open(QIODevice::ReadOnly)) << file.toStdString();
+        const CardScript script = CardScript::parse(QString::fromUtf8(f.readAll()));
+        QStringList all;
+        for (const CardFace &face : script.faces) {
+            for (const AbilitySupport &ability : checkSupport(face).abilities) {
+                all += ability.reasons;
+            }
+        }
+        return all;
+    };
+    // Cards whose conditioned link must no longer be what blocks them (other links may still).
+    for (const char *file :
+         {"a/ashling_flame_dancer.txt", "o/omnath_locus_of_creation.txt", "s/soulbright_seeker.txt",
+          "s/scythecat_cub.txt", "j/jake_sisko_war_correspondent.txt", "n/nissa_leyline_tamer.txt",
+          "n/nissa_resurgent_animist.txt", "c/court_of_garenbrig.txt", "o/omnivorous_flytrap.txt",
+          "s/syndicate_recruiter.txt", "d/drag_the_canal.txt", "b/betor_kin_to_all.txt", "m/motivated_pony.txt",
+          "c/clinging_mists.txt", "l/lumarets_favor.txt", "c/coiling_rebirth.txt"}) {
+        const QStringList reasons = supported(file);
+        std::cout << "SAMPLE " << file << ": " << (reasons.isEmpty() ? "supported" : reasons.join(",").toStdString())
+                  << std::endl;
+        EXPECT_FALSE(hasReason(reasons, "param:Mana.Condition") || hasReason(reasons, "param:DigUntil.Condition") ||
+                     hasReason(reasons, "param:MultiplyCounter.Condition") ||
+                     hasReason(reasons, "param:Investigate.Condition") ||
+                     hasReason(reasons, "param:MakeCard.Condition") || hasReason(reasons, "param:UntapAll.Condition") ||
+                     hasReason(reasons, "param:TapAll.Condition") ||
+                     hasReason(reasons, "param:CopySpellAbility.Condition") ||
+                     hasReason(reasons, "param:CopyPermanent.Condition"))
+            << file << ": " << reasons.join(",").toStdString();
+    }
+    for (const char *file : {"b/bounty_of_the_luxa.txt", "m/molten_core_maestro.txt", "s/soulbright_flamekin.txt"}) {
+        EXPECT_FALSE(supported(file).isEmpty()) << file;
+    }
+}
