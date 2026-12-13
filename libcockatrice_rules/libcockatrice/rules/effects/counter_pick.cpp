@@ -6,7 +6,9 @@
 // amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
 // every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
 // amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between two
-// targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets). Anything else
+// targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
+// `TargetsWithSameController$ True`), or from the earlier link's target onto this link's target (`Source$ ParentTarget`).
+// `CounterNum$ All` moves every counter of the fixed kind, or of every kind with `CounterType$ All`. Anything else
 // says why it stays manual.
 
 #include "../defined_spec.h"
@@ -81,12 +83,13 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",         "ValidTgts",
                                                 "TargetMin",   "TargetMax",  "RememberRemoved", "UpTo"};
     static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
-                                              "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
+                                              "TargetMin",   "TargetMax",  "NonZero", "RememberPut",
+                                              "TargetsWithSameController"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
     const bool anyNum = num == QLatin1String("Any");
-    const bool allNum = !move && num == QLatin1String("All");
+    const bool allNum = num == QLatin1String("All");
     if (anyNum || allNum) {
         reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
     }
@@ -109,6 +112,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     }
     if (!ability.has(QStringLiteral("CounterType")) || counterType.isEmpty() ||
         (counterType == QLatin1String("All") && !allNum) ||
+        (move && allNum && counterType == QLatin1String("Any")) || // which kind is "all"? the player would have to say
+
         (counterType == QLatin1String("EachNotOn") && (!move || anyNum))) {
         reasons.append(QStringLiteral("counter:%1.type").arg(ability.api));
     }
@@ -150,7 +155,18 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
                             !ability.has(QStringLiteral("Defined")) &&
                             ability.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("2") &&
                             ability.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+    if (ability.has(QStringLiteral("TargetsWithSameController")) &&
+        (!twoTargets || ability.param(QStringLiteral("TargetsWithSameController")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:MoveCounter.TargetsWithSameController"));
+    }
     if (twoTargets) {
+        return reasons;
+    }
+    // Source$ ParentTarget with a target of its own: the earlier link's target gives, this link's target gets.
+    if (targeted && ability.param(QStringLiteral("Source")).trimmed() == QLatin1String("ParentTarget") &&
+        !ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1") &&
+        ability.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
         return reasons;
     }
     if (ability.has(QStringLiteral("Source")) && !sourceSelf) {
