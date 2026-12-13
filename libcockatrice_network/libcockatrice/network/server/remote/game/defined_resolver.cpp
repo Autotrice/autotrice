@@ -231,8 +231,8 @@ QString resolveCards(const rules::DefinedSpec &spec,
                                  host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             // A host on the battlefield reads only what it exiled as this object; one that left, what its last object
             // to exile anything did (rule 400.7).
-            // A record is this object's when it carries the host's zone-change count (a blinked or re-controlled host
-            // keeps its pointer but is a new object); an unstamped one falls back to the host's id.
+            // A record is this object's when it carries the host's zone-change count (a blinked host keeps its
+            // pointer but is a new object; a change of controller is not one); an unstamped one compares the host's id.
             int hostId = delayedId >= 0 ? delayedId : onTable ? host->getId() : -1;
             int hostChanges = onTable ? host->getZoneChanges() : -1;
             for (int i = entries.size() - 1; delayedId < 0 && host && i >= 0 && hostId < 0; --i) {
