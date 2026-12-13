@@ -314,6 +314,10 @@ struct CostPayRequest
     QList<int> convokePicks;
     bool convokePrompt = false; ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
     bool hasCost = false;     ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
+    /// F4-S7: what a @c hasCost payment is for, so restricted mana is judged against it: Ability (cycling, unearth: the
+    /// card is the source), Foretell or TurnFaceUp (special actions, CR 116). Other leaves every restriction Unknown.
+    rules::SpendPurpose::Kind purposeKind = rules::SpendPurpose::Other;
+    QString turnUpKeyword; ///< TurnFaceUp: "Morph" or "Disguise" (never anything from the card's hidden face)
     rules::Cost cost;
 };
 
