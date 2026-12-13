@@ -2655,12 +2655,15 @@ void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
     // D4: an end step that never came (the turn went straight on) still does what it was due to do, once. Before
-    // clearEffectStaticsAtTurnEnd lets what was made during the end step wait for the next one.
+    // the sweep lets what was made during the end step wait for the next one.
     turnHooks.addTurnEnded([](Server_Game &game) { game.runDuties(DutyMoment::TurnEnded); });
-    turnHooks.addTurnEnded([](Server_Game &game) { game.clearEotBuffsAtTurnEnd(); });
-    turnHooks.addTurnEnded([](Server_Game &game) { game.clearEffectStaticsAtTurnEnd(); });
-    turnHooks.addTurnEnded([](Server_Game &game) { game.clearUntilNextTurnAtTurnStart(); });
-    turnHooks.addTurnEnded([](Server_Game &game) { effecthandlers::returnGainedControl(game); });
+    // D5: what lasted until the end of the turn that is over, then what lasted until the turn that begins.
+    turnHooks.addTurnEnded([](Server_Game &game) {
+        GameEventStorage ges;
+        game.sweepDurations(
+            {serverrules::DurationMoment::TurnEnd, game.turnChange.outgoingPlayer, game.turnChange.outgoingTurn}, ges);
+        game.sweepDurations({serverrules::DurationMoment::TurnStart, game.activePlayer}, ges);
+    });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
     });
@@ -2698,8 +2701,8 @@ void Server_Game::runDuties(DutyMoment moment)
         Server_Player *controller = nullptr;
         Server_Card *card = duty.source == QLatin1String(UNEARTH_DUTY) ? endStepDutyCard(duty, &controller) : nullptr;
         if (card) {
-            unearthed.append({card, controller->getPlayerId(), card->getId(),
-                              card->getFaceDown() ? QString() : card->getName()});
+            unearthed.append(
+                {card, controller->getPlayerId(), card->getId(), card->getFaceDown() ? QString() : card->getName()});
         }
     }
     GameEventStorage ges;
@@ -2720,121 +2723,113 @@ void Server_Game::runDuties(DutyMoment moment)
     ges.sendToGame(this);
 }
 
-void Server_Game::clearEotBuffsAtTurnEnd()
+void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges)
 {
+    using serverrules::DurationMoment;
+    const auto lapsesAt = [](const serverrules::Duration &duration, const QList<DurationMoment> &moments) {
+        return std::any_of(moments.begin(), moments.end(),
+                           [&duration](const DurationMoment &when) { return serverrules::expiredAt(duration, when); });
+    };
     // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
-    const auto dropExpired = [this]() {
-        const int before = eotBuffs.size();
-        const QList<serverrules::DurationMoment> ends = turnEndMoments();
+    const auto dropBuffs = [&](const QList<DurationMoment> &moments) {
+        const int before = int(eotBuffs.size());
         eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
-                                      [&ends](const EndOfTurnBuff &b) {
-                                          return std::any_of(ends.begin(), ends.end(),
-                                                             [&b](const serverrules::DurationMoment &moment) {
-                                                                 return serverrules::expiredAt(b.duration, moment);
-                                                             });
-                                      }),
+                                      [&](const EndOfTurnBuff &buff) { return lapsesAt(buff.duration, moments); }),
                        eotBuffs.end());
         return before - int(eotBuffs.size());
     };
-    if (automateCardEffects && !eotBuffs.isEmpty()) {
-        const int expired = dropExpired();
-        if (expired == 0) {
+    // One notice for everything that ended together, then the board without it. Sent before the next group ends.
+    const auto announce = [&](Event_GameLogNotice::NoticeType type, int count) {
+        if (count == 0) {
             return;
         }
-        GameEventStorage ges;
         Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::EOT_BUFFS_CLEARED);
-        notice.set_value(expired);
+        notice.set_notice_type(type);
+        notice.set_value(count);
         ges.enqueueGameEvent(notice, -1);
         recomputeStatics(ges);
         applyAdvisorySbas(ges);
-        ges.sendToGame(this);
-    } else {
-        dropExpired();
-    }
-}
-
-void Server_Game::clearEffectStaticsAtTurnEnd()
-{
-    for (EndStepDuty &duty : endStepDuties) {
-        duty.madeInEndStep = false; // the end step it was made in is over; the next one is its
-    }
-    if (effectStatics.isEmpty()) {
-        return;
-    }
-    int expired = 0;
-    const QList<serverrules::DurationMoment> ends = turnEndMoments();
-    const auto lapses = [&ends](const EffectStatic &entry) {
-        return std::any_of(ends.begin(), ends.end(), [&entry](const serverrules::DurationMoment &moment) {
-            return serverrules::expiredAt(entry.duration, moment);
-        });
+        ges.flushToGame(this);
     };
-    for (int i = effectStatics.size() - 1; i >= 0; --i) {
-        if (effectStatics[i].delayed) {
-            // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and been
-            // dealt with.
-            EffectStatic &entry = effectStatics[i];
-            if ((entry.fired && !delayedOfferPending(entry.id)) || (lapses(entry) && entry.armed)) {
-                effectStatics.removeAt(i);
-            } else {
-                entry.armed = true;
+
+    switch (moment.kind) {
+        case DurationMoment::TurnEnd: {
+            const QList<DurationMoment> ends = turnEndMoments();
+            const int buffsEnded = dropBuffs(ends);
+            if (automateCardEffects) {
+                announce(Event_GameLogNotice::EOT_BUFFS_CLEARED, buffsEnded);
             }
-            continue;
+            for (EndStepDuty &duty : endStepDuties) {
+                duty.madeInEndStep = false; // the end step it was made in is over; the next one is its
+            }
+            int staticsEnded = 0;
+            for (int i = effectStatics.size() - 1; i >= 0; --i) {
+                EffectStatic &entry = effectStatics[i];
+                const bool lapses = lapsesAt(entry.duration, ends);
+                if (entry.delayed) {
+                    // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and
+                    // been dealt with.
+                    if ((entry.fired && !delayedOfferPending(entry.id)) || (lapses && entry.armed)) {
+                        effectStatics.removeAt(i);
+                    } else {
+                        entry.armed = true;
+                    }
+                } else if (lapses) { // emblems and until-next-turn effects stay
+                    effectStatics.removeAt(i);
+                    ++staticsEnded;
+                }
+            }
+            if (automateCardEffects && gameStarted) {
+                announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, staticsEnded);
+            }
+            break;
         }
-        if (lapses(effectStatics[i])) { // emblems and until-next-turn effects stay
-            effectStatics.removeAt(i);
-            ++expired;
+        case DurationMoment::TurnStart: {
+            // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. CR 800.4m: so does what a player who
+            // has left made, when the turn of their seat would have begun.
+            const QList<DurationMoment> starts = turnStartMoments();
+            int ended = 0;
+            for (int i = effectStatics.size() - 1; i >= 0; --i) {
+                if (lapsesAt(effectStatics[i].duration, starts)) {
+                    effectStatics.removeAt(i);
+                    ++ended;
+                }
+            }
+            ended += dropBuffs(starts);
+            if (automateCardEffects && gameStarted) {
+                announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, ended);
+            }
+            // Last of the whole change of turn: permanents taken for the turn that ended go back.
+            effecthandlers::returnGainedControl(*this);
+            break;
+        }
+        case DurationMoment::EndOfCombat: {
+            QList<int> ids;
+            for (const EffectStatic &entry : effectStatics) {
+                if (lapsesAt(entry.duration, {moment})) {
+                    ids.append(entry.id);
+                }
+            }
+            QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
+            for (const EndOfTurnBuff &buff : eotBuffs) {
+                if (lapsesAt(buff.duration, {moment})) {
+                    buffs.append(buff);
+                }
+            }
+            if (ids.isEmpty() && buffs.isEmpty()) {
+                return;
+            }
+            if (CombatAdvance *advance = activeCombatAdvance()) {
+                combatadvance::noteExpired(this, *advance, ids, buffs); // COMBAT-UNDO: the hop can be taken back
+            }
+            for (int id : ids) {
+                removeEffectStaticById(id);
+            }
+            removeEotBuffs(buffs);
+            announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, int(ids.size() + buffs.size()));
+            break;
         }
     }
-    if (expired == 0) {
-        return;
-    }
-    if (automateCardEffects && gameStarted) {
-        GameEventStorage ges;
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
-        notice.set_value(expired);
-        ges.enqueueGameEvent(notice, -1);
-        recomputeStatics(ges);
-        applyAdvisorySbas(ges);
-        ges.sendToGame(this);
-    }
-}
-
-void Server_Game::clearUntilNextTurnAtTurnStart()
-{
-    // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. Turn-ended hooks run with activePlayer
-    // already set to the player whose turn begins, so what that player made for "until your next turn" lapses now.
-    // CR 800.4m: so does what a player who has left made, when the turn of their seat would have begun.
-    const QList<serverrules::DurationMoment> starts = turnStartMoments();
-    const auto lapses = [&starts](const serverrules::Duration &duration) {
-        return std::any_of(starts.begin(), starts.end(), [&duration](const serverrules::DurationMoment &moment) {
-            return serverrules::expiredAt(duration, moment);
-        });
-    };
-    int expired = 0;
-    for (int i = effectStatics.size() - 1; i >= 0; --i) {
-        if (lapses(effectStatics[i].duration)) {
-            effectStatics.removeAt(i);
-            ++expired;
-        }
-    }
-    const int before = eotBuffs.size();
-    eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
-                                  [&lapses](const EndOfTurnBuff &b) { return lapses(b.duration); }),
-                   eotBuffs.end());
-    expired += before - int(eotBuffs.size());
-    if (expired == 0 || !automateCardEffects || !gameStarted) {
-        return;
-    }
-    GameEventStorage ges;
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
-    notice.set_value(expired);
-    ges.enqueueGameEvent(notice, -1);
-    recomputeStatics(ges);
-    applyAdvisorySbas(ges);
-    ges.sendToGame(this);
 }
 
 void Server_Game::setActivePlayer(int _activePlayer)

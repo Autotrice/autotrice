@@ -6,7 +6,7 @@
 // until-end-of-turn effect, `AddKWs$` grants keywords through the same until-end-of-turn buffs Pump uses.
 //
 // Until end of turn, the card is registered on the game's return list and the turn-ended hook
-// (effecthandlers::returnGainedControl, registered in Server_Game::registerTurnHooks) gives it back. The list
+// (effecthandlers::returnGainedControl, called last by Server_Game::sweepDurations) gives it back. The list
 // stores ids only: the (holder, card id) of the card on the taker's battlefield and the player it goes back to.
 // A card that has left that battlefield (or moved again by hand, which gives it a new id) simply no longer
 // matches, so its entry is dropped when the hook runs. Undo moves the card back and is refused once it has left.

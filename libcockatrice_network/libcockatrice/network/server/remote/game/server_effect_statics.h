@@ -97,9 +97,9 @@ struct EffectStatic
 namespace serverrules
 {
 
-/// Drops the `UntilEndOfCombat` effects when a change from @p fromPhase to @p toPhase ends a combat phase: the game
-/// leaves begin of combat..end of combat, or goes back from end of combat into another combat. Call before anything
-/// of @p toPhase happens, so an effect made as the next combat begins is kept.
+/// Sweeps the `UntilEndOfCombat` effects (Server_Game::sweepDurations) when a change from @p fromPhase to @p toPhase
+/// ends a combat phase: the game leaves begin of combat..end of combat, or goes back from end of combat into another
+/// combat. Call before anything of @p toPhase happens, so an effect made as the next combat begins is kept.
 void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 
 /// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its

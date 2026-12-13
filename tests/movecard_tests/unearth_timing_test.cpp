@@ -110,10 +110,11 @@ public:
 };
 const char *kScripts[][2] = {
     {"eot", "Name:Test Eot\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_soldier | AtEOT$ Exile\n"},
-    {"phoenix", "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\n"
-                "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigDraw "
-                "| TriggerDescription$ When this leaves the battlefield, draw a card.\n"
-                "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"phoenix",
+     "Name:Test Phoenix\nManaCost:2 R\nTypes:Creature Bird\nPT:2/2\nK:Unearth:R\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigDraw "
+     "| TriggerDescription$ When this leaves the battlefield, draw a card.\n"
+     "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"purge", "Name:Test Purge\nManaCost:1\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
     {"whip", "Name:Test Whip\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | AtEOT$ Sacrifice\n"},
