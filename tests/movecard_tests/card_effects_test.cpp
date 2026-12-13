@@ -414,6 +414,10 @@ const char *kScripts[][2] = {
               "SVar:DBMake:DB$ Token | TokenScript$ no_such_script\n"},
     {"census", "Name:Test Census\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ X\n"
                "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"crescendo", "Name:Test Crescendo\nManaCost:X G W\nTypes:Instant\n"
+                  "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
+                  "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
+                  "SVar:X:Count$xPaid\n"},
     {"horde", "Name:Test Horde\nManaCost:9\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 101\n"},
     {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\n"
             "A:SP$ Scry | ScryNum$ X | SubAbility$ DBDraw\n"
@@ -485,7 +489,8 @@ std::string makeDeck()
                              "Test Twin Mode", "Test Favor", "Test Bad Favor", "Test Hollow", "Test Blast",
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
                              "Test Fang", "Test Sweep", "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt",
-                             "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census", "Test Pair",
+                             "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census",
+                             "Test Crescendo", "Test Pair",
                              "Test Study", "Test Gift Spirit", "Test Cond Low", "Test Cond High", "Test Ghost", "Test Horde", "Test Opt", "Test Draw Scry", "Test Draw Scry Gain",
                              "Test Draw Target Tail", "Test Draw Scry Desc", "Test Scry Opt Draw", "Test Evendo",
                              "Test Reanimate Land", "Test Plow", "Test Rollick",
@@ -3420,6 +3425,20 @@ TEST_F(TokenEffectsTest, TokenAmountCountsYourCreaturesWhenItResolves)
     ASSERT_EQ(cast("Test Census", ges), Response::RespOk);
     EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 2);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Census"), 1);
+}
+
+TEST_F(TokenEffectsTest, TokenAmountXIsTheXTheSpellWasCastWith)
+{
+    // #743 (Grand Crescendo): "create X tokens" with X from the mana paid, then a PumpAll over them.
+    addTokens();
+    startGame();
+    Server_Card *spell = put(players[0], "Test Crescendo", ZoneNames::STACK);
+    spell->setXPaid(3);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto tokens = tokensOn(players[0], "Test Soldier Token");
+    EXPECT_EQ(tokens.size(), 3);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Crescendo"), 1);
 }
 
 TEST_F(TokenEffectsTest, ScriptListMakesEachAmountTappedInTheRightRows)
