@@ -21,7 +21,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -102,6 +105,19 @@ const char *kScripts[][2] = {
      "Name:Test Bounce\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
      "A:AB$ ChangeZone | Cost$ 0 | Origin$ Battlefield | Destination$ Hand | DefinedPlayer$ EnchantedPlayer | "
      "ChangeType$ Creature | ChangeNum$ 1 | Mandatory$ True | Hidden$ True\n"},
+    // Combat damage to a player: that player chooses a card from the attacker's controller's hand to exile.
+    {"scout", "Name:Test Scout\nManaCost:1 B\nTypes:Creature Rogue\nPT:2/2\n"
+              "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+              "TriggerZones$ Battlefield | Execute$ TrigExile | TriggerDescription$ Test.\n"
+              "SVar:TrigExile:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Hidden$ True | "
+              "ChangeType$ Card | ChangeNum$ 1 | Chooser$ TriggeredTarget | Mandatory$ True\n"},
+    // Attacks: the defending player exiles a permanent they control.
+    {"raider", "Name:Test Raider\nManaCost:1 B\nTypes:Creature Rogue\nPT:2/2\n"
+               "T:Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExile | "
+               "TriggerDescription$ Test.\n"
+               "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | DefinedPlayer$ "
+               "TriggeredDefendingPlayer | Chooser$ DefendingPlayer | ChangeType$ Permanent | ChangeNum$ 1 | "
+               "Mandatory$ True | Hidden$ True\n"},
     // The enchanted player chooses which card leaves the Curse controller's hand.
     {"choose", "Name:Test Choose\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
                "A:AB$ ChangeZone | Cost$ 0 | Origin$ Hand | Destination$ Exile | Chooser$ Player.EnchantedBy | "
@@ -111,7 +127,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Curse", "Test Bounce", "Test Choose"}) {
+    for (const char *name : {"Test Curse", "Test Bounce", "Test Choose", "Test Scout", "Test Raider"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -265,6 +281,64 @@ protected:
         return players[0]->cmdResolveCard(cmd, rc, asked);
     }
 
+    /// Puts @p name on A's battlefield, declares it against player 1 and confirms the attackers and blockers.
+    Server_Card *attackPlayerOne(const QString &name)
+    {
+        game->setActivePhase(5); // declare attackers
+        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
+        EXPECT_NE(card, nullptr);
+        card->setPT(QStringLiteral("2/2"));
+        Command_DeclareAttacker declare;
+        declare.set_card_id(card->getId());
+        declare.set_defender_player_id(players[1]->getPlayerId());
+        declare.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage g2;
+        EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, g2), Response::RespOk);
+        return card;
+    }
+
+    void confirmBlocks()
+    {
+        game->setActivePhase(6); // declare blockers
+        ResponseContainer rc(0);
+        Command_ConfirmCombat blocks;
+        blocks.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage g3;
+        EXPECT_EQ(players[1]->cmdConfirmCombat(blocks, rc, g3), Response::RespOk);
+    }
+
+    /// The first trigger offer on A's stack, resolved by A; @p asked collects the events.
+    Response::ResponseCode resolveOffer(GameEventStorage &asked)
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                Command_ResolveCard cmd;
+                cmd.set_card_id(card->getId());
+                ResponseContainer rc(0);
+                return players[0]->cmdResolveCard(cmd, rc, asked);
+            }
+        }
+        return Response::RespContextError;
+    }
+
+    static Event_PromptRequest chooserRequest(const GameEventStorage &ges)
+    {
+        Event_PromptRequest request;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                request = event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return request;
+    }
+
     /// True when a prompt that lists cards went to anyone but its chooser.
     static bool leaked(const GameEventStorage &ges)
     {
@@ -302,11 +376,12 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
         if (name == QLatin1String("bear") || name == QLatin1String("zombie")) {
             continue;
         }
-        const auto lookup = server.library.find(name == QLatin1String("curse")    ? QStringLiteral("Test Curse")
-                                                : name == QLatin1String("bounce") ? QStringLiteral("Test Bounce")
-                                                                                  : QStringLiteral("Test Choose"));
+        const auto lookup = server.library.find(QStringLiteral("Test ") + name.left(1).toUpper() + name.mid(1));
         ASSERT_TRUE(lookup);
-        for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
+        const rules::FaceSupport face = rules::checkSupport(lookup.script->faces[lookup.face]);
+        EXPECT_FALSE(face.abilitiesVetoed) << name.toStdString() << ": " << face.vetoReasons.join(',').toStdString();
+        EXPECT_FALSE(face.abilities.isEmpty()) << name.toStdString();
+        for (const rules::AbilitySupport &ability : face.abilities) {
             EXPECT_TRUE(ability.supported) << name.toStdString() << ": " << ability.reasons.join(',').toStdString();
         }
     }
@@ -315,10 +390,12 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
                       "TriggeredDefendingPlayer | Mandatory$ True | ChangeType$ Permanent | ChangeNum$ 2 | "
                       "Chooser$ DefendingPlayer | Hidden$ True"),
               QStringList{});
-    EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | ChangeType$ "
-                      "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
-                      "Mandatory$ True"),
-              QStringList{});
+    // "Returns a permanent they control" by the trigger's player: the selector can't read the trigger's player, so
+    // this stays manual (coverage reason: the type filter).
+    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Hidden$ True | ChangeType$ "
+                        "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
+                        "Mandatory$ True")
+                    .contains(QStringLiteral("param:ChangeZone.ChangeType")));
     // Another player picking in the same chain keeps working; an opponent of the caster's choice does not.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
                     .contains(QStringLiteral("param:ChangeZone.Chooser")));
@@ -472,4 +549,55 @@ TEST_F(ZoneChooserNamedTest, ACurseWithNobodyEnchantedChangesNothing)
     players[0]->cmdResolveCard(cmd, rc, asked);
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1);
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(ZoneChooserNamedTest, DamagedPlayerChoosesThroughARealCombatDamageTrigger)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Zombie"), ZoneNames::HAND);
+    put(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    put(players[1], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    attackPlayerOne(QStringLiteral("Test Scout"));
+    confirmBlocks();
+    Command_DealCombatDamage damage;
+    ResponseContainer rc(0);
+    GameEventStorage dealt;
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(damage, rc, dealt), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(resolveOffer(asked), Response::RespOk);
+    EXPECT_FALSE(leaked(asked));
+    const Event_PromptRequest request = chooserRequest(asked);
+    ASSERT_EQ(request.prompt().options_size(), 2) << "the attacker's controller's hand";
+    EXPECT_NE(answer(players[0], request, {0}), Response::RespOk) << "the attacker does not choose";
+    EXPECT_NE(answer(players[2], request, {0}), Response::RespOk) << "a bystander does not choose";
+    ASSERT_EQ(answer(players[1], request, {0}), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "their own hand is untouched";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+TEST_F(ZoneChooserNamedTest, DefendingPlayerChoosesThroughARealAttackTrigger)
+{
+    startGame();
+    put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    put(players[1], QStringLiteral("Test Zombie"), ZoneNames::TABLE);
+    put(players[2], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    attackPlayerOne(QStringLiteral("Test Raider"));
+    GameEventStorage asked;
+    ASSERT_EQ(resolveOffer(asked), Response::RespOk);
+    EXPECT_FALSE(leaked(asked));
+    const Event_PromptRequest request = chooserRequest(asked);
+    ASSERT_EQ(request.prompt().options_size(), 2);
+    EXPECT_NE(answer(players[0], request, {0}), Response::RespOk);
+    EXPECT_NE(answer(players[2], request, {0}), Response::RespOk);
+    ASSERT_EQ(answer(players[1], request, {1}), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
 }
