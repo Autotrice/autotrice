@@ -1,7 +1,9 @@
 #ifndef SERVER_SBA_H
 #define SERVER_SBA_H
 
+#include <QHash>
 #include <QList>
+#include <QPair>
 #include <QSet>
 #include <QString>
 
@@ -80,6 +82,13 @@ struct SbaState
     QSet<QString> declinedCancels;
     /// Cards whose P/T recomputePtStatics could not fully work out (filled by Server_Game::recomputeStatics).
     QSet<const Server_Card *> ptUncertain;
+    /// Creatures with marked damage as the last pass saw them: card -> (damage, toughness). Every trusted creature is
+    /// listed, with 0 damage too. A creature dies for lethal damage here only when it was not lethal under its old
+    /// toughness (so the damage step that dealt the damage already handled it) and either its damage is unchanged or
+    /// the newest resolve record's Damage steps account for the change. Damage a player set by hand is never acted on.
+    QHash<const Server_Card *, QPair<int, int>> damageSeen;
+    /// A print of the newest resolve record the last pass saw, so its damage steps count as new only once.
+    QString recordSeen;
 };
 
 /**
@@ -99,6 +108,9 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
  * creatures present now are not moved again until their P/T changes. Then notices SBA_LEGEND_RULE,
  * SBA_ZERO_TOUGHNESS and SBA_UNATTACHED_AURA go out for findings not announced before: at most SBA_NOTICE_CAP per
  * command, then one notice with card_id -1 and the number left out. Counter cancellation has no notice.
+ * Lethal damage: a creature the server can trust whose toughness dropped to at or below its unchanged marked damage
+ * is destroyed through creaturedamage::applyLethal (indestructible, regeneration and the other refusals keep their
+ * LETHAL_DAMAGE notice, once), in the same undo unit as the zero-toughness moves.
  */
 void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges, bool afterUndo);
 

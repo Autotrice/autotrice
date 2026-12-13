@@ -418,6 +418,82 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     return {};
 }
 
+/// A creature on a battlefield with marked damage, as the lethal-damage check reads it.
+struct DamagedCreature
+{
+    Server_Player *controller;
+    Server_Card *card;
+    int damage;
+    int toughness;
+};
+
+/// Face-up creatures with marked damage and a positive toughness the server can trust (ptUntrustedReason empty).
+/// Empty while a static changes types, since the creature types are then unreliable.
+QList<DamagedCreature> damagedCreatures(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const SbaState &state,
+                                        bool includeUndamaged)
+{
+    QList<DamagedCreature> out;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    if (anyStatic(players, library, QString(), true)) {
+        return out;
+    }
+    for (Server_Player *player : players) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (card->getFaceDown() || !serverrules::exists(card) ||
+                (card->getDamage() <= 0 && !includeUndamaged)) {
+                continue;
+            }
+            if (!serverrules::factsOf(library, card, true).types.contains(QStringLiteral("Creature"))) {
+                continue;
+            }
+            int power = 0;
+            int toughness = 0;
+            if (!rules::parsePT(card->getPT(), power, toughness) || toughness <= 0 ||
+                !ptUntrustedReason(library, card, state).isEmpty()) {
+                continue;
+            }
+            out.append({player, card, card->getDamage(), toughness});
+        }
+    }
+    return out;
+}
+
+/// A print of the newest resolve record: its kind, caster and Damage steps. Empty without a record.
+QString recordPrint(const Server_Game *game)
+{
+    if (!game->hasResolveHistory()) {
+        return QString();
+    }
+    const ResolveRecord &record = game->lastResolveRecord();
+    QString print = QStringLiteral("%1:%2:%3:%4:%5").arg(record.kind).arg(record.casterPlayerId).arg(record.spellCardId)
+                        .arg(record.steps.size()).arg(record.turnHistoryEpoch);
+    for (const ResolveUndoStep &step : record.steps) {
+        if (step.kind == ResolveUndoStep::Damage) {
+            print += QStringLiteral(";%1.%2.%3").arg(step.playerId).arg(step.cardId).arg(step.delta);
+        }
+    }
+    return print;
+}
+
+/// Damage the newest resolve record marked on this creature (0 when the record is old or has none).
+int damageInNewRecord(const Server_Game *game, const SbaState &state, const DamagedCreature &d)
+{
+    if (!game->hasResolveHistory() || recordPrint(game) == state.recordSeen) {
+        return 0;
+    }
+    int sum = 0;
+    for (const ResolveUndoStep &step : game->lastResolveRecord().steps) {
+        if (step.kind == ResolveUndoStep::Damage && step.playerId == d.controller->getPlayerId() &&
+            step.cardId == d.card->getId()) {
+            sum += step.delta;
+        }
+    }
+    return sum;
+}
+
 void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges, bool afterUndo)
 {
     if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
@@ -440,6 +516,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     };
     QList<Moved> moved;
     QMap<QString, QString> leftReasons; // "player:card" -> why the server left it
+    QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
+    int lethalController = -1;
     const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
     for (int pass = 0; pass < 8; ++pass) {
         QList<QPair<Server_Player *, Server_Card *>> candidates;
@@ -474,9 +552,6 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             toughnessOfCandidate.insert(local, toughness);
             candidates.append({player, card});
         }
-        if (candidates.isEmpty()) {
-            break;
-        }
         bool movedAny = false;
         for (const creaturedamage::ZeroToughnessMove &result :
              creaturedamage::moveZeroToughness(game, library, candidates, record, ges)) {
@@ -488,16 +563,49 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
+        // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
+        QList<creaturedamage::Damaged> lethal;
+        if (!afterUndo) {
+            for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
+                const auto seen = state.damageSeen.constFind(d.card);
+                if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) || d.damage < d.toughness ||
+                    d.damage >= seen->second) { // not lethal now, or the damage step already saw it as lethal
+                    continue;
+                }
+                // Same damage as before (toughness dropped), or damage the server itself marked in this command.
+                if (d.damage != seen->first && d.damage - seen->first != damageInNewRecord(game, state, d)) {
+                    continue;
+                }
+                lethalHandled.insert(d.card);
+                lethal.append({d.card, d.controller, 0, false});
+            }
+        }
+        if (!lethal.isEmpty()) {
+            const QList<QPair<int, int>> died =
+                creaturedamage::applyLethal(game, library, lethal, record, ges, game->getActivePlayer());
+            if (!died.isEmpty()) {
+                lethalController = died.first().first;
+                movedAny = true;
+            }
+        }
         if (!movedAny) {
             break;
         }
         game->recomputeStatics(ges);
     }
     if (!record.steps.isEmpty()) {
-        record.casterPlayerId = moved.isEmpty() ? cancelController : moved.first().controllerId;
+        record.casterPlayerId = !moved.isEmpty() ? moved.first().controllerId
+                                                 : (lethalController >= 0 ? lethalController : cancelController);
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
     }
+
+    // What the lethal-damage check will compare against next time: damage and toughness as they stand now.
+    state.damageSeen.clear();
+    for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
+        state.damageSeen.insert(d.card, {d.damage, d.toughness});
+    }
+    state.recordSeen = recordPrint(game);
 
     // Notices: what the server just moved, then findings not announced before.
     const QList<SbaFinding> findings = computeAdvisorySbas(game, library);
