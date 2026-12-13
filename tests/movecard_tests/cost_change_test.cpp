@@ -165,6 +165,7 @@ std::string makeDeck(bool withBanner)
                              "Test King",
                              "Test Targeted Reducer",
                              "Otawara, Soaring City",
+                             "Gideon's Memorial",
                              "Test Petal",
                              "Test Edict",
                              "Test Mass Sac",
@@ -535,6 +536,42 @@ TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
     Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+}
+
+/// DanFLewis/webatrice#278: Gideon's Memorial's "{1}{W}, Discard this card: 4 damage to target attacking or blocking
+/// creature" is activated from the hand (ActivationZone$ Hand), after its mana ability.
+TEST_F(CostChangeTest, RealGideonsMemorialActivatesFromTheHand)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/g/gideons_memorial.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("g/gideons_memorial.txt", QString::fromUtf8(f.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *memorial = put(p, "Gideon's Memorial", ZoneNames::HAND);
+    ASSERT_NE(memorial, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(memorial->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk) << "the hand ability can be activated";
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    GameEventStorage preview;
+    Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    for (const auto &issue : planned.response.issues()) {
+        ADD_FAILURE() << "issue: " << issue;
+    }
+    EXPECT_EQ(planned.response.cost(), "1 W Discard<1/CARDNAME>");
+
+    act.set_ability_index(0);
+    GameEventStorage again;
+    EXPECT_NE(p->cmdActivateAbility(act, rc, again), Response::RespOk) << "its mana ability works only on the battlefield";
 }
 
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
