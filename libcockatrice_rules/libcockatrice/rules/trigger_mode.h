@@ -154,6 +154,8 @@ void registerExploitedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 void registerUnlockDoorTrigger(TriggerModeRegistry &registry);
+void registerCommitCrimeTrigger(TriggerModeRegistry &registry);
+void registerFullyUnlockTrigger(TriggerModeRegistry &registry);
 void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
 void registerAlwaysTrigger(TriggerModeRegistry &registry);
 void registerLibraryLookTriggers(TriggerModeRegistry &registry);

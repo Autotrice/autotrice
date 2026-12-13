@@ -15,7 +15,9 @@
  * UNLESS-COSTS: whether @p payer can pay the non-mana part of @p unless now (rule 118.3: a player can't pay a cost
  * without the resources). PayLife needs a life total at least the amount (rule 119.4); Discard and Sac need that many
  * matching cards in hand or on the battlefield (a card the server can't judge counts, and the Discard or Sacrifice
- * link then refuses with its own reason); DamageYou can always be paid. A mana-only cost is always payable here: its
+ * link then refuses with its own reason); DamageYou can always be paid. UNLESS-W24-6: SubCounter needs that many of the
+ * counter on the source, AddCounter a source that can hold the kind; Return and ExileFromGrave need that many matching
+ * cards of the payer's own battlefield or graveyard. A mana-only cost is always payable here: its
  * mana is planned as before. When this is false the resolver asks nothing and the payer has declined.
  */
 inline bool unlessPartPayable(const rules::UnlessSpec &unless,
@@ -33,6 +35,40 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
     }
     if (part.kind == QLatin1String("DamageYou")) {
         return true;
+    }
+    if (part.kind == QLatin1String("SubCounter") || part.kind == QLatin1String("AddCounter")) {
+        // UNLESS-W24-6: the source's own counters. Without the source the link refuses with its own reason.
+        if (!sourcePermanent) {
+            return true;
+        }
+        const int id = sourcePermanent->counterIdForType(part.selector);
+        if (part.kind == QLatin1String("AddCounter")) {
+            return id >= 0; // a permanent that can't hold the counter can't pay it (rule 118.3)
+        }
+        return id >= 0 && sourcePermanent->getCounter(id) >= part.amount;
+    }
+    if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
+        // UNLESS-W24-6: the payer picks N of their OWN permanents or graveyard cards; a card the server can't judge
+        // counts, and the ChangeZone link then refuses with its own reason.
+        const bool grave = part.kind == QLatin1String("ExileFromGrave");
+        const Server_CardZone *own = payer->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE, nullptr);
+        if (!own) {
+            return false;
+        }
+        QString type = part.selector;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        const rules::ValidSelector pick = rules::ValidSelector::parse(type, true);
+        int ours = 0;
+        for (const Server_Card *card : own->getCards()) {
+            rules::CardFacts facts =
+                serverrules::factsOf(library, card, true, sourcePermanent && card == sourcePermanent);
+            if (grave) {
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+            }
+            ours += pick.matches(facts) != rules::Match::No ? 1 : 0;
+        }
+        return ours >= part.amount;
     }
     const bool discard = part.kind == QLatin1String("Discard");
     const Server_CardZone *zone = payer->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);

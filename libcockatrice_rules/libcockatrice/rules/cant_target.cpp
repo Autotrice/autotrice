@@ -1,5 +1,7 @@
 #include "cant_target.h"
 
+#include "script_support.h"
+
 #include <QSet>
 
 namespace rules
@@ -117,6 +119,59 @@ CantTargetStatic CantTargetStatic::parse(const ScriptAbility &ability)
 
     out.condition = StaticCondition::parseParams(ability);
     out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
+{
+    PlayerKeywordStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("AddKeyword"))) {
+        return out;
+    }
+    bool affectsYou = false;
+    for (const QString &part : ability.param(QStringLiteral("Affected")).split(QLatin1Char(','))) {
+        affectsYou = affectsYou || part.trimmed() == QLatin1String("You");
+    }
+    if (!affectsYou || ability.has(QStringLiteral("AffectedDefined")) || ability.has(QStringLiteral("AffectedZone"))) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode",       "Description", "Secondary",     "Affected",
+                                        "AddKeyword", "EffectZone",  "AddPower",      "AddToughness"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (!plain.contains(key) && !StaticCondition::isGateKey(key) && !isIgnoredParam(key)) {
+            out.reasons.append(QStringLiteral("param:") + key);
+        }
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
+        out.reasons.append(QStringLiteral("zone:") + zone);
+    }
+    out.condition = StaticCondition::parse(ability);
+    out.reasons.append(out.condition.reasons);
+
+    for (const QString &raw : ability.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+        const QString keyword = raw.trimmed();
+        if (keyword == QLatin1String("Hexproof")) {
+            out.hexproof = true;
+        } else if (keyword == QLatin1String("Shroud")) {
+            out.shroud = true;
+        } else if (keyword.startsWith(QLatin1String("Protection:"))) {
+            // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
+            const QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+            if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
+                quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {
+                continue;
+            }
+            const ValidSelector selector = ValidSelector::parse(quality);
+            if (selector.unsupported.isEmpty()) {
+                out.protections.append(selector);
+            }
+        }
+    }
     out.reasons.removeDuplicates();
     return out;
 }

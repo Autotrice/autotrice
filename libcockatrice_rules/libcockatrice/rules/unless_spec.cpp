@@ -15,8 +15,17 @@ bool isUnlessKey(const QString &key)
            key == QLatin1String("UnlessSwitched") || key == QLatin1String("UnlessPerCounter");
 }
 
+/// UNLESS-W24-6: a counter type name as the Forge cost words it (`OIL`, `P1P1`, `Stun`); `LOYALTY` is a planeswalker
+/// cost, not an unless cost.
+bool plainCounterType(const QString &type)
+{
+    static const QRegularExpression name{QStringLiteral("^[A-Za-z][A-Za-z0-9]*$")};
+    return name.match(type).hasMatch() && type != QLatin1String("LOYALTY");
+}
+
 /// UNLESS-COSTS: a non-mana part the resolver can pay through an effect link: a literal amount of at least one, and
-/// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`).
+/// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`). UNLESS-W24-6 adds
+/// SubCounter and AddCounter on the source, and Return and ExileFromGrave of that many own cards of a type.
 bool payablePart(const CostPart &part)
 {
     if (part.amountIsX || part.amount < 1 || part.amountText != QString::number(part.amount)) {
@@ -25,14 +34,34 @@ bool payablePart(const CostPart &part)
     if (part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("DamageYou")) {
         return part.selector.isEmpty();
     }
+    if (part.kind == QLatin1String("SubCounter")) {
+        return plainCounterType(part.selector) && part.description.isEmpty();
+    }
+    if (part.kind == QLatin1String("AddCounter")) {
+        // Only `AddCounter<N/TYPE/CARDNAME>`: the counters go on the source. Another permanent is chosen or targeted.
+        return plainCounterType(part.selector) && part.description == QLatin1String("CARDNAME");
+    }
     if (part.kind == QLatin1String("Discard") &&
         (part.selector == QLatin1String("Hand") || part.selector == QLatin1String("Random"))) {
         return true;
     }
-    if (part.kind != QLatin1String("Discard") && part.kind != QLatin1String("Sac")) {
+    if (part.kind != QLatin1String("Discard") && part.kind != QLatin1String("Sac") &&
+        part.kind != QLatin1String("Return") && part.kind != QLatin1String("ExileFromGrave")) {
         return false;
     }
-    return !part.selector.isEmpty() && !part.targetsSelf() && ValidSelector::parse(part.selector).isSupported();
+    if (part.selector.isEmpty() || part.targetsSelf()) {
+        return false;
+    }
+    if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
+        // The cost words alternatives with `;`, a ChangeType$ with `,`; every alternative must be one the server reads.
+        for (const QString &each : part.selector.split(QLatin1Char(';'))) {
+            if (each.isEmpty() || !ValidSelector::parse(each).isSupported()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return ValidSelector::parse(part.selector).isSupported();
 }
 } // namespace
 
@@ -130,6 +159,21 @@ ScriptAbility UnlessSpec::paymentLink() const
         text = QStringLiteral("DB$ DealDamage | Defined$ %1 | NumDmg$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("Sac")) {
         text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3").arg(who, amount, part.selector);
+    } else if (part.kind == QLatin1String("SubCounter")) {
+        text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
+                   .arg(part.selector, amount);
+    } else if (part.kind == QLatin1String("AddCounter")) {
+        text = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
+                   .arg(part.selector, amount);
+    } else if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
+        // The payer picks exactly N of their own cards (Mandatory$ keeps the pick from being short).
+        const bool back = part.kind == QLatin1String("Return");
+        QString type = part.selector;
+        type.replace(QLatin1Char(';'), QLatin1Char(','));
+        text = QStringLiteral("DB$ ChangeZone | Origin$ %1 | Destination$ %2 | Hidden$ True | Mandatory$ True | "
+                              "ChangeType$ %3 | ChangeNum$ %4 | DefinedPlayer$ %5")
+                   .arg(back ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
+                        back ? QStringLiteral("Hand") : QStringLiteral("Exile"), type, amount, who);
     } else if (part.selector == QLatin1String("Hand")) {
         text = QStringLiteral("DB$ Discard | Defined$ %1 | Mode$ Hand").arg(who);
     } else if (part.selector == QLatin1String("Random")) {
@@ -152,6 +196,18 @@ QString UnlessSpec::partText() const
     }
     if (part.kind == QLatin1String("Sac")) {
         return QStringLiteral("sacrifice %1 %2").arg(part.amount).arg(what);
+    }
+    if (part.kind == QLatin1String("SubCounter")) {
+        return QStringLiteral("remove %1 %2 counter(s) from this permanent").arg(part.amount).arg(part.selector);
+    }
+    if (part.kind == QLatin1String("AddCounter")) {
+        return QStringLiteral("put %1 %2 counter(s) on this permanent").arg(part.amount).arg(part.selector);
+    }
+    if (part.kind == QLatin1String("Return")) {
+        return QStringLiteral("return %1 %2 you control to your hand").arg(part.amount).arg(what);
+    }
+    if (part.kind == QLatin1String("ExileFromGrave")) {
+        return QStringLiteral("exile %1 %2 from your graveyard").arg(part.amount).arg(what);
     }
     if (part.selector == QLatin1String("Hand")) {
         return QStringLiteral("discard your hand");

@@ -245,6 +245,9 @@ void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattl
     if (suspected && onBattlefield) {
         info->set_suspected(true);
     }
+    if (prepared && onBattlefield) {
+        info->set_prepared(true);
+    }
     if (onBattlefield && !faceDown) {
         for (const QString &door : unlockedDoors) {
             info->add_unlocked_doors(door.toStdString());

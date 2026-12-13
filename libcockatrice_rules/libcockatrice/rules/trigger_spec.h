@@ -72,6 +72,8 @@ struct TriggerSpec
         Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
         RolledDie,        ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
+        CommitCrime,       ///< a player committed a crime: targeted an opponent or their things (triggers/commit_crime.cpp)
+        FullyUnlock,       ///< a Room had its second door unlocked (triggers/fully_unlock.cpp)
         State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
