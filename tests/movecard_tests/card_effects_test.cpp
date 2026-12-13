@@ -1849,16 +1849,19 @@ TEST_F(CardEffectsTest, OpponentOnlyRedirectLeavesTheReplacersOwnCardsAlone)
     EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-TEST_F(CardEffectsTest, TwoRedirectsKeepTheRefusal)
+TEST_F(CardEffectsTest, TwoEqualRedirectsApplyOnce)
 {
+    // F2-2: both lines send the card to the same place, so there is nothing for the player to choose.
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Voidstone", ZoneNames::TABLE);
     put(players[2], "Test Voidstone", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
 }
 
 TEST_F(CardEffectsTest, OptionalRedirectKeepsTheRefusal)

@@ -1020,9 +1020,10 @@ int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines,
             if (!seen.insert(state).second) {
                 continue;
             }
+            // Nothing is put on once the count is 0: the lines left no longer apply.
             bool last = true;
             for (int m = 0; m < kModes; ++m) {
-                if (state[m] > 0) {
+                if (state[m] > 0 && state[kModes] > 0) {
                     last = false;
                     std::array<int, kModes + 1> next = state;
                     --next[m];
@@ -1040,6 +1041,9 @@ int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines,
          {rules::ReplacementSpec::CounterAmount::PlusOne, rules::ReplacementSpec::CounterAmount::Twice,
           rules::ReplacementSpec::CounterAmount::MinusOne}) {
         for (const auto &line : byMode[mode]) {
+            if (count <= 0) {
+                return 0;
+            }
             count = line.apply(count);
         }
     }

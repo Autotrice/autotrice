@@ -136,6 +136,11 @@ const char *kScripts[][2] = {
                "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
                "ReplaceWith$ ToHand | Description$ hand\n"
                "SVar:ToHand:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
+    {"constrictor", "Name:Test Constrictor\nManaCost:G G\nTypes:Creature Snake\nPT:2/2\n"
+                    "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl | "
+                    "ReplaceWith$ AddOneMore | Description$ one more\n"
+                    "SVar:AddOneMore:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
+                    "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"grow1", "Name:Test Grow One\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
 };
@@ -146,7 +151,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         for (const char *name : {"Test Any Bolt", "Test Bear", "Test Furnace", "Test Tusk", "Test Doubler",
                                  "Test Lessener", "Test Wither One", "Test Wither Two", "Test Grow One", "Test Doom",
-                                 "Test Rip A", "Test Rip B", "Test Hander"}) {
+                                 "Test Rip A", "Test Rip B", "Test Hander", "Test Constrictor"}) {
             deck.addCard(name, "main");
         }
     }
@@ -513,4 +518,32 @@ TEST_F(DamageOrderTest, ExileAndHandStillRefuse)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), 0);
+}
+
+TEST_F(DamageOrderTest, NoCountersPlaceNoneEvenWithAPlusOneLine)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Constrictor", ZoneNames::TABLE);
+    put(players[1], "Test Lessener", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Wither One", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "-1/-1"), 0); // one fewer first leaves none, and nothing more is added to none
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "-1/-1"), 0);
+}
+
+TEST_F(DamageOrderTest, PlusOneCounterIsNotReadByTheMinusOneCounterLine)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Constrictor", ZoneNames::TABLE);
+    put(players[1], "Test Lessener", ZoneNames::TABLE); // reads only -1/-1 counters
+    Server_Card *spell = put(players[0], "Test Grow One", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2); // the constrictor line applies; the lessener line does not
 }
