@@ -97,6 +97,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_assign_unblocked_test
   combat_damage_test
   combat_damage_toughness_test
+  combat_damage_undo_test
   combat_no_damage_test
   combat_restrictions_test
   combat_selector_props_test
