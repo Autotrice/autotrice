@@ -125,23 +125,24 @@ QString planPumpArm(PlanArmContext &arm,
         // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
         if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
-            proto.permanent = true;
+            proto.duration = duration == QLatin1String("Perpetual") ? serverrules::Duration{.kind = serverrules::Duration::Kind::Perpetual}
+                                                                    : serverrules::Duration::permanent();
         } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
             // W24: lapses at end of turn (not permanent), or sooner when the source leaves the battlefield.
             if (!sourcePermanent || !handlerContext.game) {
                 return QStringLiteral("this pump lasts only while its source does; apply it by hand");
             }
-            proto.whileSource = reinterpret_cast<quintptr>(sourcePermanent);
-            proto.whileSourceZoneChanges = sourcePermanent->getZoneChanges();
+            proto.duration.sourceKey = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.duration.sourceZoneChanges = sourcePermanent->getZoneChanges();
             durationOver = !handlerContext.game->buffSourceHolds(proto);
         } else if (duration == QLatin1String("UntilYourNextTurn") || duration == QLatin1String("UntilYourNextUpkeep")) {
             // UntilYourNextUpkeep ends at the untap step, which only precedes the upkeep (no priority between).
             if (!caster) {
                 return QStringLiteral("nobody controls this pump; apply it by hand");
             }
-            proto.untilControllerId = caster->getPlayerId();
+            proto.duration = serverrules::Duration::untilTurnOf(caster->getPlayerId());
         } else if (duration == QLatin1String("UntilEndOfCombat")) {
-            proto.untilEndOfCombat = true;
+            proto.duration = serverrules::Duration::endOfCombat();
         } else if (duration == QLatin1String("UntilUntaps") || duration == QLatin1String("AsLongAsControl") ||
                    duration == QLatin1String("AsLongAsInPlay")) {
             // PUMP-DURATIONS: tied to the source permanent. CR 611.2b: if the condition is already false as the
@@ -149,12 +150,12 @@ QString planPumpArm(PlanArmContext &arm,
             if (!sourcePermanent || !caster || !handlerContext.game) {
                 return QStringLiteral("this pump lasts only while its source does; apply it by hand");
             }
-            proto.permanent = true;
-            proto.whileSource = reinterpret_cast<quintptr>(sourcePermanent);
-            proto.whileSourceZoneChanges = sourcePermanent->getZoneChanges();
-            proto.whileSourceTapped = duration == QLatin1String("UntilUntaps");
+            proto.duration = serverrules::Duration::permanent();
+            proto.duration.sourceKey = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.duration.sourceZoneChanges = sourcePermanent->getZoneChanges();
+            proto.duration.sourceTapped = duration == QLatin1String("UntilUntaps");
             if (duration == QLatin1String("AsLongAsControl")) {
-                proto.whileSourceController = caster->getPlayerId();
+                proto.duration.sourceController = caster->getPlayerId();
             }
             durationOver = !handlerContext.game->buffSourceHolds(proto);
             if (durationOver) {
@@ -204,7 +205,7 @@ QString planPumpArm(PlanArmContext &arm,
         const Server_CardZone *zone = subject->getZone();
         const bool offTable = perpetual && zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
         proto.targetCardId = offTable ? EndOfTurnBuff::kOffBattlefield : subject->getId();
-        proto.perpetualCard = perpetual ? subject : nullptr;
+        proto.duration.card = perpetual ? subject : nullptr;
     };
     Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;

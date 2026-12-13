@@ -1,7 +1,7 @@
 // Goad: the resolve side. The support side is libcockatrice/rules/effects/goad.cpp.
 //
 // A goaded creature attacks each combat if able and attacks a player other than the goader if able (CR 701.15). The
-// goad is an EndOfTurnBuff (goadedBy) on the permanent, kept until the goader's next turn begins (untilControllerId,
+// goad is an EndOfTurnBuff (goadedBy) on the permanent, kept until the goader's next turn begins (Duration::untilTurnOf,
 // ended by Server_Game::clearUntilNextTurnAtTurnStart) and dropped when the permanent leaves the battlefield. Combat
 // declarations are advisory: combatRestrictionIssues (server_combat_restrictions.cpp) reports a goaded creature that
 // doesn't attack, or that attacks the goader while another opponent could be attacked. Undo removes the buff.
@@ -45,8 +45,8 @@ public:
         buff.targetCardId = card->getId();
         buff.sourceName = sourceName;
         buff.goadedBy = casterId;
-        buff.permanent = permanent; // Duration$ Permanent: kept past the goader's next turn
-        buff.untilControllerId = permanent ? -1 : casterId;
+        // Duration$ Permanent: kept past the goader's next turn
+        buff.duration = permanent ? serverrules::Duration::permanent() : serverrules::Duration::untilTurnOf(casterId);
         game->addEotBuffs({buff});
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;

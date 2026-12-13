@@ -123,6 +123,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"aegis", "Name:Test Aegis\nManaCost:1 W\nTypes:Instant\n"
               "A:SP$ Pump | Defined$ You | Duration$ UntilYourNextTurn | KW$ Protection from everything\n"},
+    {"quake", "Name:Test Quake\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ DamageAll | ValidPlayers$ Player | NumDmg$ 2\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -138,7 +140,7 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Shock", "Shock", "Test Aegis", "Test Aegis", "Test Bear"}) {
+    for (const char *name : {"Shock", "Shock", "Test Aegis", "Test Aegis", "Test Bear", "Test Quake"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -397,8 +399,9 @@ TEST_F(PlayerProtectionTest, ProtectedPlayerTakesNoDamage)
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
     ASSERT_EQ(arrowAtPlayer(players[1], shock, players[0]), Response::RespOk);
-    EXPECT_EQ(resolveCmd(players[1], shock), Response::RespOk);
-    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "protection from everything prevents the damage";
+    // CR 702.16b, 608.2b: the protected player is not a legal target, so the Shock is refused.
+    EXPECT_EQ(resolveCmd(players[1], shock), Response::RespContextError);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "a refused spell changes nothing";
     // Its controller's own player is not protected: the other player still takes damage.
     Server_Card *own = place(players[0], "Shock", ZoneNames::STACK);
     ASSERT_NE(own, nullptr);
@@ -406,6 +409,21 @@ TEST_F(PlayerProtectionTest, ProtectedPlayerTakesNoDamage)
     const int other = players[1]->getCounters().value(0)->getCount();
     EXPECT_EQ(resolveCmd(players[0], own), Response::RespOk);
     EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), other - 2);
+}
+
+TEST_F(PlayerProtectionTest, UntargetedDamageToAProtectedPlayerIsPrevented)
+{
+    startGame();
+    Server_Card *aegis = place(players[0], "Test Aegis", ZoneNames::STACK);
+    ASSERT_NE(aegis, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    const int other = players[2]->getCounters().value(0)->getCount();
+    Server_Card *quake = place(players[1], "Test Quake", ZoneNames::STACK);
+    ASSERT_NE(quake, nullptr);
+    ASSERT_EQ(resolveCmd(players[1], quake), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "CR 702.16e: the damage is prevented";
+    EXPECT_EQ(players[2]->getCounters().value(0)->getCount(), other - 2);
 }
 
 TEST_F(PlayerProtectionTest, UndoRemovesTheProtection)
@@ -428,7 +446,7 @@ TEST_F(PlayerProtectionTest, ProtectionLapsesWhenItsControllersNextTurnBegins)
     ASSERT_NE(aegis, nullptr);
     ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].untilControllerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getEotBuffs()[0].duration.playerId, players[0]->getPlayerId());
     game->setActivePlayer(1);
     EXPECT_EQ(game->getEotBuffs().size(), 1) << "an until-your-next-turn buff survives the end of the turn";
     game->setActivePlayer(0); // its controller's next turn begins
