@@ -59,7 +59,7 @@ struct TokenPlan
     QList<QPair<QString, int>> tokens; ///< token script names and how many of each
     bool tapped = false;               ///< they enter tapped
     rules::PlayerSpec owner{rules::PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player spec
-    rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None; ///< TokenAttacking$
+    rules::TokenEffect::Attacking attacking = rules::TokenEffect::Attacking::None;    ///< TokenAttacking$
     int attackPlayerId = -1;
     bool attackPlaneswalkers = false;
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
@@ -78,11 +78,12 @@ QString planTokens(const rules::CardScriptLibrary &library,
                    const EffectPlanContext *ctx = nullptr);
 
 /// What one token of @p script will be once it is on the battlefield, for counts later in the same resolve.
-rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
-                                   const QString &script,
-                                   bool youControl,
-                                   bool tapped,
-                                   const QString &pt = {}); ///< EXPR-COUNT-2: a TokenPower$/TokenToughness$ "P/T" override
+rules::CardFacts
+plannedTokenFacts(const rules::CardScriptLibrary &library,
+                  const QString &script,
+                  bool youControl,
+                  bool tapped,
+                  const QString &pt = {}); ///< EXPR-COUNT-2: a TokenPower$/TokenToughness$ "P/T" override
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
 /// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
@@ -153,10 +154,8 @@ void restoreCardState(Server_Player *owner,
                       GameEventStorage &ges);
 
 /// Makes a token again from its snapshot (undo of a token that left). Returns it, or nullptr.
-Server_Card *recreateToken(Server_Player *owner,
-                           const QString &zoneName,
-                           const ResolveSnapshotCard &snap,
-                           GameEventStorage &ges);
+Server_Card *
+recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges);
 
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
@@ -179,11 +178,12 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
 /// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller
-/// of the affected permanent orders the replacements, so the server takes the order that gives the most: plus one,
-/// then doubling, then minus one. @p count <= 0 comes back unchanged. Manual counter changes never pass through here.
-/// REPLACE-QW-2: @p sourceController is the player putting the counters (the resolving ability's controller; for a
-/// permanent entering with counters, or one of its own keywords, its controller). `ValidSource$ You` lines apply only
-/// when that is the line's controller.
+/// of the affected permanent orders the replacements, so the server tries every order. For counters that help
+/// (+1/+1, loyalty, energy, experience) it takes the most, for counters that hurt (-1/-1, stun, poison) the fewest;
+/// for any other kind it keeps the fixed order (plus one, doubling, minus one). @p count <= 0 comes back unchanged.
+/// Manual counter changes never pass through here. REPLACE-QW-2: @p sourceController is the player putting the counters
+/// (the resolving ability's controller; for a permanent entering with counters, or one of its own keywords, its
+/// controller). `ValidSource$ You` lines apply only when that is the line's controller.
 int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const QList<Server_Player *> &players,
                          const Server_Card *target,
@@ -246,8 +246,9 @@ int usePreventShields(Server_Game *game,
 /// FX-PREVENT: true when a resolved Effect's `Prevent$ True` DamageDone line stops the damage of @p amount that
 /// @p source (controlled by @p sourceControllerId; null for unknown) would deal to @p victim, or to @p victimCard on
 /// its battlefield; @p effectName gets the name of the card whose effect did it. Nothing is changed on the board, so
-/// there is no undo step. Manual damage never calls this. Also reads the face-up permanents' own supported `Prevent$ True`
-/// lines (rules::ReplacementSpec::DamagePrevention), with the permanent carrying the line as `Self` and `EnchantedBy`'s host.
+/// there is no undo step. Manual damage never calls this. Also reads the face-up permanents' own supported `Prevent$
+/// True` lines (rules::ReplacementSpec::DamagePrevention), with the permanent carrying the line as `Self` and
+/// `EnchantedBy`'s host.
 /// @p nonCombatOnly lines (`IsCombat$ False`) skip combat damage.
 bool effectPreventsDamage(Server_Game *game,
                           const rules::CardScriptLibrary &library,
@@ -268,6 +269,11 @@ bool effectPreventsDamage(Server_Game *game,
 /// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.
 /// A victim's own "put that many counters on it instead" line (ToCounters) is read only when @p counters is given: all
 /// the damage then counts as prevented, and @p counters / @p counterType say what to put on @p victimCard.
+/// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line, applied
+/// after the permanents' "prevent N" lines and before any doubling (CR 616.1: the damaged side picks the order, and
+/// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller
+/// takes that much from the shields (usePreventShields) or plans a Prevent step, and the return value already has it
+/// off. With card effects off nothing else applies and only the shield comes off.
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,
@@ -279,12 +285,15 @@ int replacedDamageAmount(Server_Game *game,
                          int *prevented = nullptr,
                          QString *preventedBy = nullptr,
                          int *counters = nullptr,
-                         QString *counterType = nullptr);
+                         QString *counterType = nullptr,
+                         int shield = 0,
+                         int *shieldUsed = nullptr);
 
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that
 /// player's untap step. Empty with card effects off.
-QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
+QList<std::pair<int, int>>
+untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
 
 /// PREVENT-TOKEN: an Effect's line that prevents this combat damage and makes that many tokens.
 struct DamageTokenPrevention
@@ -302,11 +311,16 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
                                             int amount);
 
 /// Lists @p ids (cards still in @p library, top first) as the DIG_UNTIL notice's revealed_cards: id, name and printing,
-/// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are skipped.
+/// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are
+/// skipped.
 void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
 
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
-void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName);
+void noticeEffectPrevented(GameEventStorage &ges,
+                           int noticePlayerId,
+                           const Server_Card *victimCard,
+                           int amount,
+                           const QString &effectName);
 
 /// The DamageDone event for @p source dealing damage to @p victim (a player) or to @p victimCard on @p victim's
 /// battlefield. Facts are captured now, so a creature that dies of it is still judged as it was. @p sourceController
