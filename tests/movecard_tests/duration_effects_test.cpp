@@ -572,26 +572,22 @@ TEST_F(DurationEffectsTest, UntilEndOfPlayerTurnIsNotUntilThatTurnBegins)
     EXPECT_EQ(serverrules::durationFrom(QVariant()), Duration());
 }
 
-// The same permanent gained twice, the older effect ending first: the newer one still holds, then it falls back to
-// the owner (nobody holds the card after both have ended).
-TEST_F(DurationEffectsTest, ControlGainedTwiceEndsTheOlderEffectFirstAndTheNewerOneStillHolds)
+// A turn-bound control effect over a permanent that is already under another change of control stays manual (the
+// refusal changes nothing); the first effect still ends at the end of its player's next turn.
+TEST_F(DurationEffectsTest, ASecondTurnBoundControlEffectIsRefusedAndTheFirstStillEndsOnTime)
 {
     startGame();
     Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(lease(players[0], bear), Response::RespOk); // until the end of player 0's next turn (turn 4)
     ASSERT_TRUE(onTableOf(players[0], bear));
-    advance(1); // turn 2: player 1 takes it until the end of player 1's next turn (turn 5)
+    advance(1); // turn 2: player 1 tries to take it too
     ASSERT_EQ(game->getActivePlayer(), 1);
-    ASSERT_EQ(lease(players[1], bear), Response::RespOk);
-    ASSERT_TRUE(onTableOf(players[1], bear));
+    EXPECT_NE(lease(players[1], bear), Response::RespOk);
+    EXPECT_TRUE(onTableOf(players[0], bear));
     advance(2); // turn 4: player 0's turn
     ASSERT_EQ(game->getActivePlayer(), 0);
-    EXPECT_TRUE(onTableOf(players[1], bear));
-    advance(1); // turn 4 ended: player 0's effect is over, player 1's still holds
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_TRUE(onTableOf(players[1], bear));
-    advance(1); // turn 5 ended: player 1's effect is over too
+    EXPECT_TRUE(onTableOf(players[0], bear));
+    advance(1); // turn 4 ended: it goes back to its owner
     EXPECT_TRUE(onTableOf(players[2], bear));
     EXPECT_EQ(tableSize(players[0]), 0);
-    EXPECT_EQ(tableSize(players[1]), 0);
 }
