@@ -1,0 +1,418 @@
+/** @file repeat_each_player_counts_test.cpp
+ *  @brief REPEAT-COUNTS: a RepeatEach over players whose amount counts the iteration player's own permanents or
+ *         graveyard cards (`Count$Valid <sel>.RememberedPlayerCtrl`, `Count$ValidGraveyard ...`). Scripts are made-up
+ *         cards in Forge syntax.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"creatures", "Name:Test Creatures\nManaCost:B\nTypes:Sorcery\n"
+                  "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+                  "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\nSVar:X:Count$Valid "
+                  "Creature.RememberedPlayerCtrl\n"},
+    {"graves", "Name:Test Graves\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | RepeatSubAbility$ DBA\n"
+               "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\nSVar:X:Count$ValidGraveyard "
+               "Creature.RememberedPlayerCtrl\n"},
+    {"burn", "Name:Test Burn\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA | DamageMap$ True\n"
+             "SVar:DBA:DB$ DealDamage | Defined$ Remembered | NumDmg$ X\nSVar:X:Count$Valid "
+             "Land.nonBasic+RememberedPlayerCtrl,Creature.RememberedPlayerCtrl/Times.2\n"},
+    {"less", "Name:Test Less\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+             "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\nSVar:X:Count$Valid "
+             "Creature.RememberedPlayerCtrl/Minus.2\n"},
+    {"cull", "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+             "SVar:DBA:DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ Creature\nSVar:X:Count$Valid "
+             "Creature.RememberedPlayerCtrl/HalfUp\n"},
+    {"turn", "Name:Test Turn\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+             "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\nSVar:X:Count$Valid "
+             "Creature.LastTurnAttacker+RememberedPlayerCtrl\n"},
+    {"wrath", "Name:Test Wrath\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ DestroyAll | ValidCards$ Creature | SubAbility$ DBRepeat\n"
+              "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+              "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\nSVar:X:Count$Valid "
+              "Creature.RememberedPlayerCtrl\n"},
+    {"gain", "Name:Test Gain\nManaCost:B\nTypes:Sorcery\n"
+             "A:SP$ GainLife | Defined$ You | LifeAmount$ 5 | SubAbility$ DBRepeat\n"
+             "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+             "SVar:DBA:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ X\nSVar:X:Count$Valid "
+             "Creature.RememberedPlayerCtrl\n"},
+    {"sac grave", "Name:Test Sac Grave\nManaCost:B\nTypes:Sorcery\n"
+                  "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA\n"
+                  "SVar:DBA:DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ "
+                  "Creature\nSVar:X:Count$ValidGraveyard Card.RememberedPlayerCtrl\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Creatures", "Test Graves", "Test Burn", "Test Less", "Test Cull", "Test Turn",
+                             "Test Wrath", "Test Gain", "Test Sac Grave"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    deck.addCard("Unscripted Thing", "main");
+    for (int i = 0; i < 40; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class RepeatEachPlayerCountsTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        CardToMove cardToMove;
+        cardToMove.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static int count(Server_Player *player, const char *zoneName)
+    {
+        return zone(player, zoneName)->getCards().size();
+    }
+
+    /// Puts @p spell on the first player's stack and resolves it.
+    Response::ResponseCode cast(const QString &name)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        GameEventStorage ges;
+        return resolve(players[0], spell, ges);
+    }
+
+    void expectLife(int a, int b, int c)
+    {
+        EXPECT_EQ(players[0]->getLifeTotal(), a);
+        EXPECT_EQ(players[1]->getLifeTotal(), b);
+        EXPECT_EQ(players[2]->getLifeTotal(), c);
+    }
+};
+
+TEST_F(RepeatEachPlayerCountsTest, EachPlayerLosesLifeForTheirOwnCreatures)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    put(players[1], "Forest");
+    put(players[2], "Forest");
+    ASSERT_EQ(cast("Test Creatures"), Response::RespOk);
+    expectLife(39, 38, 40);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    expectLife(40, 40, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, AStolenCreatureCountsForItsController)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CardToMove stolen;
+    stolen.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&stolen},
+                                   zone(players[2], ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(count(players[2], ZoneNames::TABLE), 1);
+    ASSERT_EQ(cast("Test Creatures"), Response::RespOk);
+    expectLife(40, 40, 39);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, GraveyardCountReadsThatPlayersGraveyard)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Forest", ZoneNames::GRAVE);
+    put(players[2], "Test Bear"); // on the battlefield
+    ASSERT_EQ(cast("Test Graves"), Response::RespOk);
+    expectLife(40, 38, 40);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    expectLife(40, 40, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, DamageCountsEveryAlternativeAndAppliesTheSuffix)
+{
+    startGame();
+    put(players[0], "Forest");
+    put(players[1], "Test Bear");
+    put(players[2], "Test Bear");
+    put(players[2], "Test Bear");
+    ASSERT_EQ(cast("Test Burn"), Response::RespOk);
+    expectLife(40, 38, 36);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, ANegativeAmountIsZero)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        put(players[1], "Test Bear");
+    }
+    put(players[2], "Test Bear");
+    ASSERT_EQ(cast("Test Less"), Response::RespOk);
+    expectLife(40, 39, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, AnUnknownCardMakesTheEffectManual)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[2], "Unscripted Thing");
+    EXPECT_NE(cast("Test Creatures"), Response::RespOk) << "never counted as 0";
+    expectLife(40, 40, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, AFaceDownCardMakesTheEffectManual)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    bear->setFaceDown(true);
+    EXPECT_NE(cast("Test Creatures"), Response::RespOk) << "as the other battlefield counts do";
+    expectLife(40, 40, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, ACountAnEarlierLinkMayChangeStaysManual)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    EXPECT_NE(cast("Test Wrath"), Response::RespOk);
+    expectLife(40, 40, 40);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1) << "nothing ran";
+}
+
+TEST_F(RepeatEachPlayerCountsTest, AnEarlierLinkThatLeavesTheBoardAloneIsFine)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    ASSERT_EQ(cast("Test Gain"), Response::RespOk);
+    expectLife(45, 39, 40);
+}
+
+TEST_F(RepeatEachPlayerCountsTest, UnsupportedCountsStayManual)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    for (const char *name : {"Test Turn", "Test Cull", "Test Sac Grave"}) {
+        EXPECT_NE(cast(name), Response::RespOk) << name;
+        expectLife(40, 40, 40);
+        EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1) << name;
+    }
+}
+
+TEST_F(RepeatEachPlayerCountsTest, AutomationOffAutomatesNothing)
+{
+    startGame(false, false);
+    put(players[1], "Test Bear");
+    cast("Test Creatures");
+    expectLife(40, 40, 40);
+}
+
+} // namespace

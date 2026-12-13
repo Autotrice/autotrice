@@ -1878,8 +1878,36 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
                     return;
                 }
+                if (plan.countsDisturbedBy(chain)) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral(
+                        "this counts cards an earlier part of the effect may change; resolve it by hand");
+                    return;
+                }
                 for (Server_Player *p : each) {
-                    const auto stat = [p](const QString &name) {
+                    const auto stat = [&](const QString &name) {
+                        if (name.contains(QLatin1Char('$'))) {
+                            // REPEAT-COUNTS: a count of this player's cards, read with them as the targeted player.
+                            EffectPlanContext countContext;
+                            countContext.game = game;
+                            countContext.caster = caster;
+                            countContext.library = &library;
+                            countContext.spell = card;
+                            countContext.svars = &face.svars;
+                            countContext.sourcePermanent = sourcePermanent;
+                            countContext.players = players;
+                            countContext.targetPlayer = p;
+                            rules::ScriptAbility counted;
+                            counted.params.append({QStringLiteral("Amount"), name});
+                            int value = 0;
+                            if (!effectsupport::amountOf(counted, QStringLiteral("Amount"), countContext, &value)) {
+                                halted = true;
+                                prompts.refusal = QStringLiteral("can't count the cards of %1 this effect asks about; "
+                                                                 "resolve it by hand")
+                                                      .arg(QString::fromStdString(p->getUserInfo()->name()));
+                            }
+                            return qMax(0, value);
+                        }
                         if (name == QLatin1String("LifeTotal")) {
                             return p->getLifeTotal();
                         }

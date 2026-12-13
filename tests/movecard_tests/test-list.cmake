@@ -305,6 +305,7 @@ set(MOVECARD_STANDARD_TESTS
   remembered_play_test
   remove_counter_remember_test
   repeat_choose_card_test
+  repeat_each_player_counts_test
   repeat_each_test
   repeat_starting_with_test
   repl_moved_2_test
