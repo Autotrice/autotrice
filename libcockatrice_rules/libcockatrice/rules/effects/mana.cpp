@@ -5,8 +5,9 @@
 // `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") needs nothing more:
 // the server never empties a mana pool itself, players do, so the mana is already there as long as the card says.
 // `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`, `Player`,
-// `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) stay manual: the Mana check carries no trigger
-// scope, so they are refused honestly. Other forms and conditions stay manual.
+// `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) are refused here: the Mana check carries no trigger
+// scope. checkAbilityLink lifts `TriggeredPlayer` alone, only where the trigger scope has hasTriggeredPlayer.
+// Other forms and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
