@@ -177,6 +177,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_params_test
   draw_then_land_test
   duration_host_leaves_test
+  duration_order_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test

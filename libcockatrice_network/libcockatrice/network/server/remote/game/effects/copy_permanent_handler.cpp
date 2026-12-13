@@ -362,7 +362,6 @@ public:
             for (int tokenId : undoStep.createdTokenIds) {
                 EndOfTurnBuff buff;
                 buff.addKeywords = {QStringLiteral("Haste")};
-                buff.permanent = false;
                 buff.sourceName = hasteSource;
                 buff.targetPlayerId = caster->getPlayerId();
                 buff.targetCardId = tokenId;

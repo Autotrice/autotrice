@@ -1941,7 +1941,7 @@ void Server_Game::pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey)
             if (cardKey != 0 && !eotBuffs[i].addTriggers.isEmpty() && departedTriggerBuffs.size() < 32) {
                 departedTriggerBuffs.append({cardKey, eotBuffs[i]});
             }
-            if (eotBuffs[i].perpetualCard) {
+            if (eotBuffs[i].duration.card) {
                 eotBuffs[i].targetCardId = EndOfTurnBuff::kOffBattlefield; // PUMP-PERPETUAL: stays with the card
             } else {
                 eotBuffs.removeAt(i);
@@ -2244,7 +2244,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     }
     // PUMP-PERPETUAL: follow each perpetual buff's card to wherever it is now.
     for (EndOfTurnBuff &buff : eotBuffs) {
-        const auto *card = qobject_cast<Server_Card *>(buff.perpetualCard.data());
+        const auto *card = qobject_cast<Server_Card *>(buff.duration.card.data());
         if (!card) {
             continue;
         }
@@ -2258,7 +2258,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
         if (eotBuffs[i].targetCardId == EndOfTurnBuff::kOffBattlefield) {
-            if (!eotBuffs[i].perpetualCard) {
+            if (!eotBuffs[i].duration.card) {
                 eotBuffs.removeAt(i); // the card object is gone (a token that left)
             }
             continue;
@@ -2275,7 +2275,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     effecthandlers::endGainedControlWhileSource(*this, ges);
     // PUMP-DURATIONS: buffs that last only while their source stays (tapped, under the same controller).
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
-        if (eotBuffs[i].whileSource != 0 && !buffSourceHolds(eotBuffs[i])) {
+        if (eotBuffs[i].duration.tiedToSource() && !buffSourceHolds(eotBuffs[i])) {
             eotBuffs.removeAt(i);
         }
     }
@@ -2294,10 +2294,10 @@ bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
         Server_CardZone *table =
             player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
-            if (reinterpret_cast<quintptr>(source) == buff.whileSource) {
-                return source->getZoneChanges() == buff.whileSourceZoneChanges &&
-                       (buff.whileSourceController < 0 || player->getPlayerId() == buff.whileSourceController) &&
-                       (!buff.whileSourceTapped || source->getTapped());
+            if (reinterpret_cast<quintptr>(source) == buff.duration.sourceKey) {
+                return source->getZoneChanges() == buff.duration.sourceZoneChanges &&
+                       (buff.duration.sourceController < 0 || player->getPlayerId() == buff.duration.sourceController) &&
+                       (!buff.duration.sourceTapped || source->getTapped());
             }
         }
     }
@@ -2606,7 +2606,9 @@ void Server_Game::clearEotBuffsAtTurnEnd()
     const auto dropExpired = [this]() {
         const int before = eotBuffs.size();
         eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
-                                      [](const EndOfTurnBuff &b) { return !b.permanent && b.untilControllerId < 0; }),
+                                      [](const EndOfTurnBuff &b) {
+                                          return serverrules::expiredAt(b.duration, {serverrules::DurationMoment::TurnEnd});
+                                      }),
                        eotBuffs.end());
         return before - int(eotBuffs.size());
     };
@@ -2682,7 +2684,10 @@ void Server_Game::clearUntilNextTurnAtTurnStart()
     }
     const int before = eotBuffs.size();
     eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
-                                  [this](const EndOfTurnBuff &b) { return b.untilControllerId == activePlayer; }),
+                                  [this](const EndOfTurnBuff &b) {
+                                      return serverrules::expiredAt(b.duration,
+                                                                    {serverrules::DurationMoment::TurnStart, activePlayer});
+                                  }),
                    eotBuffs.end());
     expired += before - int(eotBuffs.size());
     if (expired == 0 || !automateCardEffects || !gameStarted) {

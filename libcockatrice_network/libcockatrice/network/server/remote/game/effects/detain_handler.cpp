@@ -2,7 +2,7 @@
 //
 // A detained permanent can't attack or block and its activated abilities (mana abilities too) can't be activated
 // until the detainer's next turn. The detain is an EndOfTurnBuff (detainedBy) on each permanent, kept until the
-// detainer's next turn begins (untilControllerId, ended by Server_Game::clearUntilNextTurnAtTurnStart) and dropped when
+// detainer's next turn begins (Duration::untilTurnOf, ended by Server_Game::clearUntilNextTurnAtTurnStart) and dropped when
 // the permanent leaves the battlefield. The buff lives in the game, so it survives a reconnect with the rest of the
 // game state. Combat declarations are advisory (combatRestrictionIssues reports a detained attacker or blocker) and
 // activationRefusal refuses an automated activation; play by hand still works. Undo removes the buffs.
@@ -45,7 +45,7 @@ public:
             buff.targetCardId = each.card->getId();
             buff.sourceName = sourceName;
             buff.detainedBy = detainerId;
-            buff.untilControllerId = detainerId;
+            buff.duration = serverrules::Duration::untilTurnOf(detainerId);
             buffs.append(buff);
         }
         if (buffs.isEmpty()) {
