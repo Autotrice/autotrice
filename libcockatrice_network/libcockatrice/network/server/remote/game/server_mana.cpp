@@ -687,6 +687,7 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
 
 void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
 {
+    player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
     if (!checked.record.notTapped) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -2632,6 +2633,7 @@ rules::ManaPool CostPayer::countersOf(Server_Player *player)
 
 rules::ManaPool CostPayer::poolOf(Server_Player *player)
 {
+    player->syncRestrictedMana();
     rules::ManaPool pool = countersOf(player);
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         pool.at(i) = qMax(0, pool.at(i) - player->restrictedMana().total(i));
@@ -3148,6 +3150,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // F4-S3: `pool` is every counter (what an explicit payment may spend). Auto-pay plans from `sure` (free mana plus
     // restricted mana that answers Yes); `possible` adds mana whose restriction the server can't judge, and is what
     // the player is shown. Mana the caster taps on purpose joins all three: that tap is their choice.
+    player->syncRestrictedMana(); // lots no counter holds any more (a change that bypassed the hook) are dropped
     rules::ManaPool pool = countersOf(player);
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
@@ -3347,6 +3350,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     } else {
         result.plan.status = rules::PaymentPlan::Unsupported;
         result.plan.reasons = costProblems;
+    }
+    if (!request.hasPayment && costProblems.isEmpty() && result.plan.status == rules::PaymentPlan::Insufficient &&
+        possible.total() > sure.total()) {
+        // F4-S3: only mana the server can't judge makes up the difference: the player confirms it, never auto-paid.
+        rules::PaymentPlan withUnknown = rules::planPayment(cost, possible, result.commanderTax, changes.modifiers);
+        if (withUnknown.status != rules::PaymentPlan::Insufficient &&
+            withUnknown.status != rules::PaymentPlan::Unsupported) {
+            result.plan = withUnknown;
+            result.plan.status = rules::PaymentPlan::NeedsChoice;
+            result.issues << QStringLiteral("some of the mana has a restriction the server can't judge: confirm it");
+        }
     }
     const rules::PaymentPlan &plan = result.plan;
     const bool planned = plan.status != rules::PaymentPlan::Unsupported;
