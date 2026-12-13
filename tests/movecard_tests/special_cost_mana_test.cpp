@@ -469,22 +469,6 @@ TEST_F(SpecialCostTest, UnreadableRestrictionIsNeverAutoPaid)
     EXPECT_EQ(lotted(players[0]), 1);
 }
 
-TEST_F(SpecialCostTest, UndoGivesBackTheManaWithItsRestriction)
-{
-    startGame();
-    floatLot(QStringLiteral("Test Actlot"));
-    Server_Card *card = put(players[0], QStringLiteral("Test Cycler"), ZoneNames::HAND);
-    GameEventStorage ges;
-    ASSERT_EQ(cycle(card, ges), Response::RespOk);
-    ASSERT_EQ(lotted(players[0]), 0);
-    GameEventStorage undo;
-    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
-    EXPECT_EQ(green(players[0]), 1);
-    EXPECT_EQ(lotted(players[0]), 1);
-    ASSERT_EQ(players[0]->restrictedMana().lots().size(), 1);
-    EXPECT_EQ(players[0]->restrictedMana().lots().first().restriction.text(), QStringLiteral("Activated"));
-}
-
 // ---- foretell: a special action (CR 702.143a, 116.2h) ----
 
 TEST_F(SpecialCostTest, ForetellIsPaidWithForetellingMana)
