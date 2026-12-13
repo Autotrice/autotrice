@@ -16,6 +16,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
+#include <array>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -40,6 +41,7 @@
 #include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
+#include <set>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -975,16 +977,74 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
 
 namespace
 {
-/// Applies @p lines in the order that gives the most: plus one, then doubling, then minus one.
-int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines, int count)
+/// Which result the player who owns the counters wants (CR 616.1: the affected player orders the lines).
+enum class CounterWish
 {
-    for (const auto mode :
+    Most,   ///< a counter that helps (+1/+1, loyalty, energy, experience)
+    Fewest, ///< a counter that hurts (-1/-1, stun, poison)
+    Unknown ///< no clear wish: the fixed order (plus one, doubling, minus one) stays
+};
+
+CounterWish counterWish(const QString &normalizedType)
+{
+    static const QSet<QString> helps = {QStringLiteral("+1/+1"), QStringLiteral("loyalty"), QStringLiteral("energy"),
+                                        QStringLiteral("experience")};
+    static const QSet<QString> hurts = {QStringLiteral("-1/-1"), QStringLiteral("stun"), QStringLiteral("poison")};
+    if (helps.contains(normalizedType)) {
+        return CounterWish::Most;
+    }
+    return hurts.contains(normalizedType) ? CounterWish::Fewest : CounterWish::Unknown;
+}
+
+/// Tries every order of @p lines (lines of one mode are interchangeable, so the search is over how many of each
+/// are left) and returns the count the owner of the counters likes best. With no clear wish, or more lines than the
+/// search covers, the fixed order is used: plus one, then doubling, then minus one.
+int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines, int count, const QString &type)
+{
+    using Mode = rules::ReplacementSpec::CounterAmount::Mode;
+    constexpr int kModes = 3;
+    constexpr int kMostLines = 12;
+    QList<rules::ReplacementSpec::CounterAmount> byMode[kModes];
+    for (const auto &line : lines) {
+        byMode[line.mode].append(line);
+    }
+    const CounterWish wish = counterWish(Server_Card::normalizeCounterType(type));
+    if (wish != CounterWish::Unknown && lines.size() <= kMostLines) {
+        std::set<std::array<int, kModes + 1>> seen; // lines left of each mode, and the count so far
+        int best = -1;
+        QList<std::array<int, kModes + 1>> todo;
+        todo.append(
+            std::array<int, kModes + 1>{int(byMode[0].size()), int(byMode[1].size()), int(byMode[2].size()), count});
+        while (!todo.isEmpty()) {
+            const std::array<int, kModes + 1> state = todo.takeLast();
+            if (!seen.insert(state).second) {
+                continue;
+            }
+            // Nothing is put on once the count is 0: the lines left no longer apply.
+            bool last = true;
+            for (int m = 0; m < kModes; ++m) {
+                if (state[m] > 0 && state[kModes] > 0) {
+                    last = false;
+                    std::array<int, kModes + 1> next = state;
+                    --next[m];
+                    next[kModes] = byMode[m].first().apply(state[kModes]);
+                    todo.append(next);
+                }
+            }
+            if (last && (best < 0 || (wish == CounterWish::Most ? state[kModes] > best : state[kModes] < best))) {
+                best = state[kModes];
+            }
+        }
+        return best;
+    }
+    for (const Mode mode :
          {rules::ReplacementSpec::CounterAmount::PlusOne, rules::ReplacementSpec::CounterAmount::Twice,
           rules::ReplacementSpec::CounterAmount::MinusOne}) {
-        for (const auto &line : lines) {
-            if (line.mode == mode) {
-                count = line.apply(count);
+        for (const auto &line : byMode[mode]) {
+            if (count <= 0) {
+                return 0;
             }
+            count = line.apply(count);
         }
     }
     return count;
@@ -1037,7 +1097,7 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                 lines.append(line);
             }
         });
-    return applyCounterLines(lines, count);
+    return applyCounterLines(lines, count, wanted);
 }
 
 int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
@@ -1062,7 +1122,7 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
             }
             lines.append(line);
         });
-    return applyCounterLines(lines, count);
+    return applyCounterLines(lines, count, counterName);
 }
 
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
@@ -1144,6 +1204,18 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
         if (applied) {
+            // F2-2: two lines that send the card to the same place give the same result in either order, so the
+            // first one found applies and nothing needs choosing. Different places are the player's choice: by hand.
+            const auto &was = appliedSpec.redirect;
+            const bool samePlace =
+                was.newDestination == spec.redirect.newDestination &&
+                (was.newDestination != QLatin1String("Library") ||
+                 was.libraryPosition == spec.redirect.libraryPosition) &&
+                (was.newDestination == QLatin1String("Exile") || was.newDestination == QLatin1String("Hand") ||
+                 was.newDestination == QLatin1String("Library"));
+            if (samePlace) {
+                return false;
+            }
             verdict.blocker = holder; // two replacers: the affected player's choice, so by hand
             return true;
         }
@@ -1524,7 +1596,9 @@ int replacedDamageAmount(Server_Game *game,
                          int *prevented,
                          QString *preventedBy,
                          int *counters,
-                         QString *counterType)
+                         QString *counterType,
+                         int shield,
+                         int *shieldUsed)
 {
     if (prevented) {
         *prevented = 0;
@@ -1532,8 +1606,18 @@ int replacedDamageAmount(Server_Game *game,
     if (counters) {
         *counters = 0;
     }
-    if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+    if (shieldUsed) {
+        *shieldUsed = 0;
+    }
+    if (amount <= 0 || !victim) {
         return amount;
+    }
+    if (!game->getAutomateCardEffects()) {
+        const int used = qMax(0, qMin(amount, shield));
+        if (shieldUsed) {
+            *shieldUsed = used;
+        }
+        return amount - used;
     }
     int preventN = 0;
     int doublings = 0;
@@ -1591,11 +1675,12 @@ int replacedDamageAmount(Server_Game *game,
         }
     }
     // The affected player orders the replacements, so the server takes the order that deals the least: what is
-    // prevented comes off first, then the rest is doubled once per doubling line, then added to. A raise to a
-    // permanent's power applies either first (so prevention comes off the raised amount) or last (when the others
-    // may lift the damage past it); damage already prevented in full is never raised.
+    // prevented comes off first (the permanents' "prevent N" lines, then the shield, so the shield keeps the most
+    // it can), then the rest is doubled once per doubling line, then added to. A raise to a permanent's power
+    // applies either first (so prevention comes off the raised amount) or last (when the others may lift the damage
+    // past it); damage already prevented in full is never raised.
     std::sort(floors.begin(), floors.end(), std::greater<int>());
-    const auto apply = [&](bool raiseFirst, int *stoppedOut) {
+    const auto apply = [&](bool raiseFirst, int *stoppedOut, int *shieldOut) {
         int dealt = amount;
         QList<int> left = floors;
         if (raiseFirst && !left.isEmpty() && dealt < left.first()) {
@@ -1603,6 +1688,10 @@ int replacedDamageAmount(Server_Game *game,
         }
         *stoppedOut = qMin(dealt, preventN);
         dealt -= *stoppedOut;
+        // Damage that turns into counters keeps today's behaviour: the shield is not used (turning the counters into
+        // fewer or none is a choice for the player, F2-5).
+        *shieldOut = toCounters.isEmpty() ? qMax(0, qMin(dealt, shield)) : 0;
+        dealt -= *shieldOut;
         for (int i = 0; i < doublings && dealt > 0; ++i) {
             dealt *= 2;
         }
@@ -1617,14 +1706,20 @@ int replacedDamageAmount(Server_Game *game,
         return dealt;
     };
     int stopped = 0;
-    int result = apply(false, &stopped);
+    int shielded = 0;
+    int result = apply(false, &stopped, &shielded);
     if (!floors.isEmpty()) {
         int stoppedRaised = 0;
-        const int raised = apply(true, &stoppedRaised);
-        if (raised < result) {
+        int shieldedRaised = 0;
+        const int raised = apply(true, &stoppedRaised, &shieldedRaised);
+        if (raised < result || (raised == result && shieldedRaised < shielded)) {
             result = raised;
             stopped = stoppedRaised;
+            shielded = shieldedRaised;
         }
+    }
+    if (shieldUsed) {
+        *shieldUsed = shielded;
     }
     if (!toCounters.isEmpty() && result > 0) {
         // The victim takes none of it: what would have been dealt (after the other lines) becomes counters.

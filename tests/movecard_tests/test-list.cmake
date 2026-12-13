@@ -134,6 +134,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_dealt_once_test
   damage_done_offers_test
   damage_exile_test
+  damage_order_test
   damage_source_test
   damage_to_counters_test
   damaged_by_trigger_test
@@ -179,6 +180,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_etb_test
   etb_counters_test
   event_triggers_test
+  exchange_life_test
   exhaust_test
   evoke_test
   filter_mana_test
@@ -318,6 +320,7 @@ set(MOVECARD_STANDARD_TESTS
   ring_tempts_test
   rules_integration_test
   sac_discard_mode_test
+  sacrificed_link_gate_test
   saddle_test
   saga_chapters_test
   sba_test

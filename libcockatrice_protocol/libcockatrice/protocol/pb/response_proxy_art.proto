@@ -1,0 +1,52 @@
+syntax = "proto2";
+import "response.proto";
+
+// Proxy art (DanFLewis/webatrice#277).
+message Response_UploadProxyArt {
+    extend Response {
+        optional Response_UploadProxyArt ext = 1121;
+    }
+    enum Status {
+        OK = 0;
+        // Not a PNG or JPEG, or it doesn't decode.
+        NOT_AN_IMAGE = 1;
+        // Not exactly 745x1040 pixels.
+        WRONG_SIZE = 2;
+        // More than 2 MB.
+        TOO_LARGE = 3;
+        // The account has reached its upload cap; limit is set.
+        LIMIT_REACHED = 4;
+        // The card name is empty, too long or has control characters.
+        BAD_CARD_NAME = 5;
+        // The server couldn't store it, or proxy art isn't configured.
+        FAILED = 6;
+    }
+    optional Status status = 1;
+    // The image's id, set on OK (also when the caller had already uploaded the same picture).
+    optional string id = 2;
+    optional uint32 limit = 3;
+    optional uint32 count = 4;
+}
+
+message Response_GetProxyArt {
+    extend Response {
+        optional Response_GetProxyArt ext = 1122;
+    }
+    optional string id = 1;
+    // The re-encoded JPEG.
+    optional bytes image = 2;
+}
+
+message Response_ListMyProxyArt {
+    extend Response {
+        optional Response_ListMyProxyArt ext = 1123;
+    }
+    message Item {
+        optional string id = 1;
+        optional string card_name = 2;
+        // Upload time, seconds since the epoch.
+        optional uint64 created = 3;
+    }
+    repeated Item items = 1;
+    optional uint32 limit = 2;
+}

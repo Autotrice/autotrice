@@ -36,7 +36,6 @@
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/rules/change_targets.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -54,6 +53,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/change_targets.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/dice_spec.h>
@@ -1237,7 +1237,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
     // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
     const bool anonymousWardOffer = card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger());
-    const FaceChoice choice = syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
+    const FaceChoice choice =
+        syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
     if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice.script) {
         return QStringLiteral("no card script for this card");
     }
@@ -1842,8 +1843,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         cardFacts = factsOf(library, entry.first, entry.second == caster, false);
                         if ((wantsPower && !cardFacts.powerKnown) || (wantsCmc && !cardFacts.cmcKnown)) {
                             halted = true;
-                            prompts.refusal = QStringLiteral("can't tell the power or mana value of %1; resolve it by hand")
-                                                  .arg(nameOf(entry.first));
+                            prompts.refusal =
+                                QStringLiteral("can't tell the power or mana value of %1; resolve it by hand")
+                                    .arg(nameOf(entry.first));
                             return;
                         }
                     }
@@ -3056,24 +3058,36 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         effectPrevented.append({victimCard, amount, by});
         return true;
     };
-    // DAMAGE-AMOUNT: what is left of @p amount after face-up permanents' doubling and "prevent N" lines. A prevented
-    // part gets its notice like an Effect's prevention; the doubling needs none (the Step carries the final amount).
+    // DAMAGE-AMOUNT: what is left of @p amount after face-up permanents' doubling and "prevent N" lines and the
+    // victim's prevention shield. A prevented part gets its notice like an Effect's prevention; the doubling needs
+    // none (the Step carries the final amount). F2-2: the shield is ordered with the other lines (it comes off before
+    // any doubling), so the Prevent step for what it stops is planned here, not by the caller.
     auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
         int stopped = 0;
         int counters = 0;
+        int shieldUsed = 0;
         QString by;
         QString counterType;
-        const int result =
-            effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController, victim,
-                                                victimCard, amount, false, &stopped, &by, &counters, &counterType);
+        const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1) -
+                           (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
+        const int result = effectsupport::replacedDamageAmount(
+            game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
+            &stopped, &by, &counters, &counterType, shield, &shieldUsed);
+        if (shieldUsed > 0) {
+            (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
+            Step prevent{Step::Prevent, {}, shieldUsed};
+            prevent.card = victimCard;
+            prevent.controller = victim;
+            steps.append(prevent);
+        }
         if (stopped > 0) {
             effectPrevented.append({victimCard, stopped, by});
         }
         if (counters > 0 && victimCard) {
             // "Put that many counters on it instead": the victim's own line turns the damage into counters.
             // COUNTER-REPLACE: they are put on, so "that many plus one" / doubling lines apply (CR 614.5).
-            const int landing =
-                effectsupport::replacedCounterCount(library, players, victimCard, victim, counterType, counters, caster);
+            const int landing = effectsupport::replacedCounterCount(library, players, victimCard, victim, counterType,
+                                                                    counters, caster);
             Step put{Step::NamedCounter, {}, landing};
             put.card = victimCard;
             put.controller = victim;
@@ -3081,20 +3095,6 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             steps.append(put);
         }
         return result;
-    };
-    // A prevention shield on a player (PreventDamage targeting a player) stops what it can before life is lost.
-    // Returns the damage left to deal.
-    auto shieldPlayer = [&](Server_Player *victim, int amount) {
-        const int stopped =
-            qMin(amount, game->preventShieldOf(victim->getPlayerId(), -1) - plannedPlayerPrevented.value(victim));
-        if (stopped > 0) {
-            plannedPlayerPrevented[victim] += stopped;
-            Step prevent{Step::Prevent, {}, stopped};
-            prevent.card = nullptr;
-            prevent.controller = victim;
-            steps.append(prevent);
-        }
-        return amount - qMax(stopped, 0);
     };
     // Divided amounts (damage, counters): the caster splits @p total among the targets, at least 1 each, through a
     // DIVIDE prompt. One target takes it all without asking. False: the prompt is pending or refused (prompts.refusal).
@@ -3144,19 +3144,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             return QString();
         }
         amount = replacedByPermanents(battlefield, permanent, amount);
-        // REPL-S4: prevention shields on the permanent stop what they can before it is marked.
-        if (amount > 0) {
-            const int stopped = qMin(amount, game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
-                                                 plannedPrevented.value(permanent));
-            if (stopped > 0) {
-                plannedPrevented[permanent] += stopped;
-                Step prevent{Step::Prevent, {}, stopped};
-                prevent.card = permanent;
-                prevent.controller = battlefield;
-                steps.append(prevent);
-                amount -= stopped;
-            }
-        }
+        // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.
         int counterId = 0;
         if (isCreature(library, permanent)) {
             if (amount > 0) {
@@ -3882,7 +3870,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (replaced <= 0) {
                         continue;
                     }
-                    const int rest = shieldPlayer(p, replaced);
+                    const int rest = replaced; // the player's shield was used with the other lines
                     if (rest == amount) {
                         hurtNow.append(p);
                     } else if (rest > 0) {
@@ -3969,7 +3957,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         if (replaced <= 0) {
                             continue;
                         }
-                        const int rest = shieldPlayer(hit[i].player, replaced);
+                        const int rest = replaced; // the player's shield was used with the other lines
                         if (rest <= 0) {
                             continue;
                         }
