@@ -390,6 +390,7 @@ set(MOVECARD_STANDARD_TESTS
   token_order_test
   token_pump_test
   token_row_test
+  token_unread_test
   trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
@@ -406,6 +407,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_mana_spent_test
   triggered_player_poison_test
   triggered_source_counter_test
+  turn_face_down_test
   turn_history_test
   turn_hooks_test
   undo_fidelity_test
