@@ -7,6 +7,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_word_gate_test
   activation_zone_test
   active_face_test
+  add_phase_condition_phases_test
   add_phase_test
   affected_x_test
   alt_cost_test
@@ -69,6 +70,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_remember_pick_test
   changezone_reorder_test
   changezone_self_default_test
+  changezone_source_too_test
   changezone_static_test
   changezone_transformed_return_test
   changezone_trigger_controller_test
@@ -103,6 +105,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_ateot_test
   copy_attacking_test
   copy_controller_test
+  copy_count_test
   copy_definedname_test
   copy_lki_test
   copy_permanent_test
@@ -232,6 +235,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_sub_test
   mana_subability_test
   mana_subcounter_test
+  mana_triggered_player_test
   mana_test
   manifest_test
   manual_token_trigger_test
@@ -249,6 +253,7 @@ set(MOVECARD_STANDARD_TESTS
   mutators_test
   ninjutsu_test
   one_of_branches_resolve_test
+  opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
@@ -277,6 +282,7 @@ set(MOVECARD_STANDARD_TESTS
   populate_test
   power_up_test
   put_counter_remember_test
+  prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test
@@ -306,6 +312,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test
+  restricted_source_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
@@ -315,6 +322,7 @@ set(MOVECARD_STANDARD_TESTS
   saddle_test
   saga_chapters_test
   sba_test
+  scry_default_test
   search_each_test
   seek_make_card_test
   seek_to_zone_test
@@ -323,6 +331,7 @@ set(MOVECARD_STANDARD_TESTS
   set_state_test
   shockland_fetch_test
   sick_state_test
+  skip_phase_test
   spell_cast_triggers_test
   spellcast_origins_test
   stack_order_test
@@ -334,6 +343,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   tap_anynumber_explore_test
+  tap_defined_controller_test
   tap_power_value_test
   tap_remember_tapped_test
   tap_untap_all_test
@@ -365,6 +375,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
+  triggered_blocker_record_test
   triggered_mana_spent_test
   triggered_source_counter_test
   turn_history_test

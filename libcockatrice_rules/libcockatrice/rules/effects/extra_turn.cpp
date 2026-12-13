@@ -1,9 +1,15 @@
-// AddTurn and SkipTurn: the support side. The resolve side is game/effects/extra_turn_handler.cpp in the network
-// library.
+// AddTurn, SkipTurn and SkipPhase: the support side. The resolve side is game/effects/extra_turn_handler.cpp in the
+// network library.
 //
 // Supported: `Defined$` (You when absent) or a player `ValidTgts$`, and `NumTurns$` (an integer, or an SVar the
 // server can count). Refused with their own reason: ExtraTurnDelayedTrigger$ (the "lose at the end of that turn"
 // trigger), SkipUntap$, NoSchemes$, PlayerTurn$ and anything else.
+//
+// SkipPhase takes the same players, `Step$ Draw` or `Phase$ BeginCombat` (the whole combat phase), and one of these
+// spans: no Duration$ (the next one, whenever it comes), `Duration$ NextThisTurn` (the next one this turn),
+// `Duration$ EndOfTurn` (every one this turn), or `Start$ FromNext` with `Duration$ UntilTheEndOfTargetedNextTurn` on
+// a target player (every one of that player's next turn). The untap step, main phases and other spans are refused;
+// extra_turn_handler.cpp reads exactly the same shapes.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -15,16 +21,50 @@ namespace rules
 namespace
 {
 
-QStringList checkExtraTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+void checkPlayerTargets(const ScriptAbility &ability, QStringList &reasons)
 {
-    static const QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "NumTurns"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty()) {
             reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
         }
     }
+}
+
+QStringList checkSkipPhase(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax",
+                                          "Step",    "Phase",     "Start",     "Duration"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    checkPlayerTargets(ability, reasons);
+    const QString step = ability.param(QStringLiteral("Step")).trimmed();
+    const QString phase = ability.param(QStringLiteral("Phase")).trimmed();
+    if (!(step == QLatin1String("Draw") && phase.isEmpty()) &&
+        !(step.isEmpty() && phase == QLatin1String("BeginCombat"))) {
+        reasons.append(QStringLiteral("phase:SkipPhase.%1").arg(step.isEmpty() ? phase : step));
+    }
+    const QString start = ability.param(QStringLiteral("Start")).trimmed();
+    const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
+    if (duration == QLatin1String("UntilTheEndOfTargetedNextTurn")) {
+        if (start != QLatin1String("FromNext") || !ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("value:SkipPhase.Duration"));
+        }
+        return reasons;
+    }
+    if (!start.isEmpty()) {
+        reasons.append(QStringLiteral("value:SkipPhase.Start"));
+    }
+    if (!duration.isEmpty() && duration != QLatin1String("NextThisTurn") && duration != QLatin1String("EndOfTurn")) {
+        reasons.append(QStringLiteral("value:SkipPhase.Duration"));
+    }
+    return reasons;
+}
+
+QStringList checkExtraTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "NumTurns"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    checkPlayerTargets(ability, reasons);
     if (ability.has(QStringLiteral("NumTurns"))) {
         const QString text = ability.param(QStringLiteral("NumTurns")).trimmed();
         bool integer = false;
@@ -49,6 +89,14 @@ void registerExtraTurnChecks(EffectRegistry &registry)
     check.changesBoard = false;
     registry.add(QStringLiteral("AddTurn"), check);
     registry.add(QStringLiteral("SkipTurn"), check);
+
+    EffectCheck phaseCheck;
+    phaseCheck.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkSkipPhase(ability, playerChosen, nullptr);
+    };
+    phaseCheck.checkWithSvars = checkSkipPhase;
+    phaseCheck.changesBoard = false;
+    registry.add(QStringLiteral("SkipPhase"), phaseCheck);
 }
 
 } // namespace rules

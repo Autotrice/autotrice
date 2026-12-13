@@ -57,10 +57,9 @@ TEST(ManaActivationGates, ActivationLimitAloneIsSupported)
     EXPECT_TRUE(reasonsOf(QStringLiteral(" | ActivationLimit$ 1")).isEmpty());
 }
 
-TEST(ManaActivationGates, LimitWithRestrictValidStaysRefusedOnce)
+TEST(ManaActivationGates, LimitWithRestrictValidIsSupported)
 {
-    EXPECT_EQ(reasonsOf(QStringLiteral(" | ActivationLimit$ 1 | RestrictValid$ Spell")),
-              QStringList{QStringLiteral("param:RestrictValid")});
+    EXPECT_TRUE(reasonsOf(QStringLiteral(" | ActivationLimit$ 1 | RestrictValid$ Spell")).isEmpty());
 }
 
 TEST(ManaActivationGates, InstantSpeedStaysSupported)

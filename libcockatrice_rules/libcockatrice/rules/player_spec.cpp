@@ -48,6 +48,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredAttackerController;
     } else if (f == QLatin1String("TriggeredTarget")) {
         spec.kind = K::TriggeredTarget;
+    } else if (f == QLatin1String("OppNonTriggeredTarget")) {
+        spec.kind = K::OppNonTriggeredTarget;
     } else if (f == QLatin1String("EnchantedPlayer") || f == QLatin1String("Player.EnchantedBy")) {
         spec.kind = K::EnchantedPlayer;
     } else if (f == QLatin1String("EnchantedController")) {

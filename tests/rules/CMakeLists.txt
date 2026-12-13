@@ -1,5 +1,6 @@
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME blocker_attribution_test SOURCES blocker_attribution_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME mill_default_one_test SOURCES mill_default_one_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
@@ -70,6 +71,7 @@ cockatrice_add_test(NAME manifest_defined_player_test SOURCES manifest_defined_p
 cockatrice_add_test(NAME draw_triggered_player_test SOURCES draw_triggered_player_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME triggered_source_counter_spec_test SOURCES triggered_source_counter_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME untap_controlledby_triggeredplayer_test SOURCES untap_controlledby_triggeredplayer_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME tap_goad_defined_controller_test SOURCES tap_goad_defined_controller_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; indexes the whole cardsfolder (minutes).
 cockatrice_add_test(NAME opponent_tapland_corpus_test SOURCES opponent_tapland_corpus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
@@ -108,6 +110,7 @@ cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS li
 cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME player_target_forms_test SOURCES player_target_forms_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME dig_targeted_owner_test SOURCES dig_targeted_owner_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME opp_non_triggered_target_test SOURCES opp_non_triggered_target_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME dig_choser_test SOURCES dig_choser_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME scalar_amount_check_test SOURCES scalar_amount_check_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_all_single_origin_test SOURCES zone_all_single_origin_test.cpp LIBS libcockatrice_rules)
@@ -137,3 +140,4 @@ cockatrice_add_test(NAME color_static_test SOURCES color_static_test.cpp LIBS li
 cockatrice_add_test(NAME restricted_mana_test SOURCES restricted_mana_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME mana_activation_gates_test SOURCES mana_activation_gates_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_keyword_grant_test SOURCES zone_keyword_grant_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME skip_phase_spec_test SOURCES skip_phase_spec_test.cpp LIBS libcockatrice_rules)

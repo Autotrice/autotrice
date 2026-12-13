@@ -107,6 +107,9 @@ struct ZoneMoveSpec
     /// ORIGIN-ALT `OriginAlternative$` (`Graveyard`, `Hand`, `Sideboard`): zones a library search also looks in
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
+    /// `ThisDefinedAndTgts$ Self` (a targeted ChangeZone only): the source of the ability moves together with the
+    /// targets. Any other value, or a move parse() can't extend to the source, is refused.
+    bool sourceMovesToo = false;
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
