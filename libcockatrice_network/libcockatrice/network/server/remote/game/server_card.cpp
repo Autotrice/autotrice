@@ -111,6 +111,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     exerted = false;
     saddledEpoch = -1;
     suspected = false;
+    prepared = false;
     unlockedDoors.clear();
 }
 
@@ -184,6 +185,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         exerted = false; // OPT-ATTACK-COST: a new object is not exerted
         saddledEpoch = -1; // TRIGGER-VALID-SADDLE
         suspected = false; // ALTER-ATTRIBUTE: a new object is not suspected
+        prepared = false;  // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).

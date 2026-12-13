@@ -280,6 +280,7 @@ set(MOVECARD_STANDARD_TESTS
   opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
+  prepared_designation_test
   origin_alternative_test
   peek_reveal_target_test
   peek_reveal_test
