@@ -8,6 +8,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost_modifier.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
