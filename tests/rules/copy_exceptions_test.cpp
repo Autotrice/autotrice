@@ -54,10 +54,12 @@ TEST(CopyNewName, NearMissesStayManual)
 
 TEST(CopyNewName, EntersAsACopyLineReadsTheName)
 {
-    CardFace face = CardScript::parse("Name:Test Imitator\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
-                                      "K:ETBReplacement:Copy:DBCopy:Optional\n"
-                                      "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | NewName$ Test Impostor | AddTypes$ Legendary\n")
-                        .faces.value(0);
+    CardFace face =
+        CardScript::parse(
+            "Name:Test Imitator\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+            "K:ETBReplacement:Copy:DBCopy:Optional\n"
+            "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | NewName$ Test Impostor | AddTypes$ Legendary\n")
+            .faces.value(0);
     EtbCopySpec etb = EtbCopySpec::parse(face);
     EXPECT_TRUE(etb.isReadable()) << etb.unsupported.join(",").toStdString();
     EXPECT_EQ(etb.clone.newName, QString("Test Impostor"));
@@ -75,18 +77,18 @@ TEST(CopyRememberTokens, ReadWhenNothingLaterReadsTheTokens)
     EXPECT_TRUE(s.rememberTokens);
     // A chain that only forgets (Cleanup) reads nothing.
     const QMap<QString, QString> cleanupOnly{{"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
-    EXPECT_TRUE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCleanup",
-                          cleanupOnly)
-                    .isSupported());
-    EXPECT_TRUE(checkLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCleanup",
-                          cleanupOnly)
-                    .isEmpty());
+    EXPECT_TRUE(
+        parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCleanup", cleanupOnly)
+            .isSupported());
+    EXPECT_TRUE(
+        checkLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCleanup", cleanupOnly)
+            .isEmpty());
 }
 
 TEST(CopyRememberTokens, ALaterLinkThatReadsThemStaysManual)
 {
     const QMap<QString, QString> counters{{"DBCounter", "DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | "
-                                                         "CounterNum$ 2 | SubAbility$ DBCleanup"},
+                                                        "CounterNum$ 2 | SubAbility$ DBCleanup"},
                                           {"DBCleanup", "DB$ Cleanup | ClearRemembered$ True"}};
     const QString head = "SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCounter";
     EXPECT_EQ(parseLine(head, counters).unsupported, (QStringList{"param:CopyPermanent.RememberTokens"}));
@@ -94,17 +96,17 @@ TEST(CopyRememberTokens, ALaterLinkThatReadsThemStaysManual)
     // The reader may sit deeper in the chain, behind a link that reads nothing.
     const QMap<QString, QString> deep{{"DBDraw", "DB$ Draw | NumCards$ 1 | SubAbility$ DBGoad"},
                                       {"DBGoad", "DB$ Goad | Defined$ Remembered"}};
-    EXPECT_FALSE(parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDraw", deep)
-                     .isSupported());
+    EXPECT_FALSE(
+        parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDraw", deep).isSupported());
     // A condition on the remembered tokens, a delayed trigger that remembers them, or a link the check can't read.
     const QMap<QString, QString> cond{{"DBDraw", "DB$ Draw | ConditionDefined$ Remembered | ConditionPresent$ Card"}};
-    EXPECT_FALSE(parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDraw", cond)
-                     .isSupported());
+    EXPECT_FALSE(
+        parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDraw", cond).isSupported());
     const QMap<QString, QString> delayed{{"DBDel", "DB$ DelayedTrigger | RememberObjects$ Remembered | Mode$ Phase"}};
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ DBDel", delayed)
                      .isSupported());
-    EXPECT_FALSE(parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ Missing", {})
-                     .isSupported());
+    EXPECT_FALSE(
+        parseLine("SP$ CopyPermanent | Defined$ Self | RememberTokens$ True | SubAbility$ Missing", {}).isSupported());
     // Without RememberTokens$ the same chain is not this check's business.
     EXPECT_TRUE(parseLine("SP$ CopyPermanent | Defined$ Self | SubAbility$ DBCounter", counters).isSupported());
 }

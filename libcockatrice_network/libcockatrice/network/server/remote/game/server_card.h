@@ -171,7 +171,8 @@ struct CardRulesState
         QStringList creatureTypes;
         bool setsPower = false;
         bool setsToughness = false;
-        QString newName; ///< "except its name is X" (CR 707.9b): the copy keeps this name; empty = the copied card's own
+        QString
+            newName; ///< "except its name is X" (CR 707.9b): the copy keeps this name; empty = the copied card's own
         bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
         int power = 0;
         int toughness = 0;

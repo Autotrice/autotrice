@@ -98,9 +98,10 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
-              "K:ETBReplacement:Copy:DBCopy:Optional\n"
-              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as a copy.\n"},
+    {"clone",
+     "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+     "K:ETBReplacement:Copy:DBCopy:Optional\n"
+     "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as a copy.\n"},
     {"mandatory", "Name:Test Mandatory\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
                   "K:ETBReplacement:Copy:DBCopy\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
     {"fancy", "Name:Test Fancy\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
@@ -134,10 +135,11 @@ const char *kScripts[][2] = {
                    "T:Mode$ Taps | ValidCard$ Creature | Execute$ TrigDraw\n"
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"legendbear", "Name:Test Legend Bear\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
-    {"exceptionscopy", "Name:Test Exceptions Copy\nManaCost:3 U\nTypes:Legendary Creature Shapeshifter\nPT:0/0\n"
-                       "K:ETBReplacement:Copy:DBCopy:Optional\n"
-                       "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SetColor$ Black | SetCreatureTypes$ Zombie | "
-                       "RemoveCardTypes$ True | RemoveSubTypes$ True | AddTypes$ Artifact Creature | NonLegendary$ True\n"},
+    {"exceptionscopy",
+     "Name:Test Exceptions Copy\nManaCost:3 U\nTypes:Legendary Creature Shapeshifter\nPT:0/0\n"
+     "K:ETBReplacement:Copy:DBCopy:Optional\n"
+     "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SetColor$ Black | SetCreatureTypes$ Zombie | "
+     "RemoveCardTypes$ True | RemoveSubTypes$ True | AddTypes$ Artifact Creature | NonLegendary$ True\n"},
 };
 
 std::string makeDeck()

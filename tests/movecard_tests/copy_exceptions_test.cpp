@@ -21,15 +21,14 @@
 #include "server_test_helpers.h"
 
 #include <gtest/gtest.h>
-#include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -39,6 +38,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -94,16 +94,18 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"gift", "Name:Test Gift\nManaCost:1 U\nTypes:Instant\n"
-             "A:SP$ CopyPermanent | ValidTgts$ Creature | Controller$ Opponent | RememberTokens$ True | SubAbility$ DBCleanup\n"
-             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"gift",
+     "Name:Test Gift\nManaCost:1 U\nTypes:Instant\n"
+     "A:SP$ CopyPermanent | ValidTgts$ Creature | Controller$ Opponent | RememberTokens$ True | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"remember", "Name:Test Remember\nManaCost:1 U\nTypes:Instant\n"
                  "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCleanup\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"reader", "Name:Test Reader\nManaCost:1 U\nTypes:Instant\n"
-               "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCounter\n"
-               "SVar:DBCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBCleanup\n"
-               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"reader",
+     "Name:Test Reader\nManaCost:1 U\nTypes:Instant\n"
+     "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBCounter\n"
+     "SVar:DBCounter:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"plain", "Name:Test Plain\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"shell", "Name:Test Shell\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"},
@@ -118,8 +120,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gift", "Test Remember", "Test Reader", "Test Plain", "Test Shell", "Test Imposter",
-                             "Test Gainer"}) {
+    for (const char *name :
+         {"Test Gift", "Test Remember", "Test Reader", "Test Plain", "Test Shell", "Test Imposter", "Test Gainer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -296,7 +298,8 @@ protected:
     {
         int n = 0;
         for (const Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
-            n += card->getName() == QLatin1String("Test Bear") && card->getCopyOf() == QLatin1String("Test Bear") ? 1 : 0;
+            n += card->getName() == QLatin1String("Test Bear") && card->getCopyOf() == QLatin1String("Test Bear") ? 1
+                                                                                                                  : 0;
         }
         return n;
     }
@@ -374,9 +377,10 @@ TEST_F(CopyExceptionsTest, CloneNewNameIsAnExceptionAndUndoRestoresTheOldCopySta
     put(players[0], "Test Bear");
     Server_Card *shell = put(players[0], "Test Shell");
     EffectPlan plan;
-    ASSERT_EQ(planClone("DB$ Clone | Choices$ Creature.Other | NewName$ Test Mirror Image | AddTypes$ Legendary", shell, plan)
-                  .toStdString(),
-              std::string());
+    ASSERT_EQ(
+        planClone("DB$ Clone | Choices$ Creature.Other | NewName$ Test Mirror Image | AddTypes$ Legendary", shell, plan)
+            .toStdString(),
+        std::string());
     ASSERT_EQ(plan.effects.size(), 1);
     GameEventStorage ges;
     QList<ResolveUndoStep> steps;
