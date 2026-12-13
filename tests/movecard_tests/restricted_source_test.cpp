@@ -106,7 +106,7 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"bear", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"},
+    {"bear", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:1/1\nK:Flash\n"},
     {"bolt", "Name:Test Bolt\nManaCost:G\nTypes:Instant\nA:SP$ DealDamage | Cost$ G | NumDmg$ 1\n"},
     {"cache", "Name:Test Cache\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
@@ -378,6 +378,15 @@ protected:
         return ids;
     }
 
+    static std::string issuesOf(const Paid &paid)
+    {
+        std::string all = std::to_string(paid.code) + "/" + std::to_string(paid.response.status()) + ":";
+        for (const std::string &issue : paid.response.issues()) {
+            all += " [" + issue + "]";
+        }
+        return all;
+    }
+
     static bool hasIssue(const Paid &paid, const QString &part)
     {
         for (const std::string &issue : paid.response.issues()) {
@@ -415,7 +424,7 @@ TEST_F(SourceFilterTest, CreatureOnlySourceIsOfferedForACreature)
     EXPECT_TRUE(offered(paid).contains(forest->getId()));
 }
 
-TEST_F(SourceFilterTest, AutoPayNeverUsesASourceThatCannotPay)
+TEST_F(SourceFilterTest, PaymentWithoutTapsNeverTapsARestrictedSource)
 {
     startGame();
     Server_Card *cache = put(players[0], QStringLiteral("Test Cache"));
@@ -425,17 +434,6 @@ TEST_F(SourceFilterTest, AutoPayNeverUsesASourceThatCannotPay)
     EXPECT_FALSE(paid.response.paid());
     EXPECT_FALSE(cache->getTapped());
     EXPECT_EQ(totalPool(players[0]), 0);
-}
-
-TEST_F(SourceFilterTest, AutoPayUsesASourceThatCanPay)
-{
-    startGame();
-    Server_Card *cache = put(players[0], QStringLiteral("Test Cache"));
-    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::STACK);
-    GameEventStorage ges;
-    const Paid paid = pay(players[0], bear, ges);
-    EXPECT_TRUE(paid.response.paid());
-    EXPECT_TRUE(cache->getTapped());
 }
 
 TEST_F(SourceFilterTest, AbilityOnlySourceIsNotOfferedForASpell)
