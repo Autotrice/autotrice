@@ -117,6 +117,9 @@ const char *kScripts[][2] = {
                "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
                "ReplaceWith$ ToHand | Description$ hand\n"
                "SVar:ToHand:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ Discarded | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hander2", "Name:Test Hander Two\nManaCost:2 U\nTypes:Enchantment\n"
                 "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
                 "ReplaceWith$ ToHand | Description$ hand\n"
@@ -128,7 +131,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         for (const char *name : {"Test Bear", "Test Madman", "Test Doom", "Test Wrath", "Test Discarder", "Test Rip A",
-                                 "Test Hander", "Test Hander Two"}) {
+                                 "Test Hander", "Test Hander Two", "Test Watcher"}) {
             deck.addCard(name, "main");
         }
     }
@@ -540,4 +543,25 @@ TEST_F(ReplacementChoiceTest, TwoChoosersAreAskedActivePlayerFirst)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(ReplacementChoiceTest, ADiscardExiledInsteadStillTriggersDiscardWatchers)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Madman", ZoneNames::HAND);
+    put(players[0], "Test Watcher", ZoneNames::TABLE);
+    put(players[2], "Test Rip A", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Discarder", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest req = requestOf(ges);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {unsigned(1 - optionWith(req, "madness"))}, done),
+              Response::RespOk);
+    int offered = 0;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offered += card->isOfferedTrigger() ? 1 : 0;
+    }
+    EXPECT_EQ(offered, 1);
 }
