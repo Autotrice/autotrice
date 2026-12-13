@@ -305,6 +305,7 @@ set(MOVECARD_STANDARD_TESTS
   protection_test
   prowess_test
   pump_count_terms_test
+  pump_cant_attack_or_block_test
   pump_defined_test
   pump_durations_test
   pump_keywords_test
