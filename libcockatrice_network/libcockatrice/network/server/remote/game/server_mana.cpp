@@ -2606,6 +2606,15 @@ QString resolveCardPick(Server_Player *player,
     return {};
 }
 
+/// F4-S4: "2 G from Ancient Ziggurat pay only for creature spells". Names the mana's source, never the spell.
+QString restrictedLotLine(const rules::ManaLot &lot)
+{
+    return QStringLiteral("%1 %2 from %3 %4 only for %5")
+        .arg(lot.count)
+        .arg(rules::ManaPool::letter(lot.type), lot.sourceName,
+             lot.count == 1 ? QStringLiteral("pays") : QStringLiteral("pay"), lot.restriction.describe());
+}
+
 CostPayResult refusedPayment(CostPayResult result, const QString &reason)
 {
     result.outcome = CostPayResult::Refused;
@@ -3199,6 +3208,31 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     rules::ManaPool sure = ledger.usable(pool, purpose, false);
     rules::ManaPool possible = ledger.usable(pool, purpose, true);
+    // F4-S4: the floating restricted mana this payment may not use, for a client that can show it.
+    auto fillRestricted = [&]() {
+        if (!request.understandsRefusal) {
+            return;
+        }
+        for (const rules::ManaLot &lot : ledger.lots()) {
+            if (rules::RestrictedMana::lotAllows(lot, purpose) == rules::Match::No) {
+                result.restrictedPool.at(lot.type) += lot.count;
+                result.restrictionRefusals << restrictedLotLine(lot);
+            }
+        }
+    };
+    // Nothing has changed: the answer is a normal reply (not a context error) that says why. The lines are also issues,
+    // so the notice a re-run after a prompt prints carries them.
+    auto refuseRestricted = [&](const QStringList &lines) {
+        result.outcome = CostPayResult::NotPaid;
+        result.restrictionRefusals = lines;
+        result.issues << lines;
+        for (const rules::ManaLot &lot : ledger.lots()) {
+            if (rules::RestrictedMana::lotAllows(lot, purpose) == rules::Match::No) {
+                result.restrictedPool.at(lot.type) += lot.count;
+            }
+        }
+        return result;
+    };
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
     for (const int id : request.convokePicks) {
         CostPayRequest::Tap pick;
@@ -3273,6 +3307,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                             ? rules::Match::Unknown
                                             : restrictionAnswer(checked.restriction, purpose, source);
             if (answer == rules::Match::No) {
+                if (request.understandsRefusal && !(request.force && request.hasPayment)) {
+                    // F4-S4: nothing has been tapped yet; the caster sees why and may resend with force.
+                    result.pool = possible;
+                    return refuseRestricted({QStringLiteral("%1's mana pays only for %2")
+                                                 .arg(source->getName(), checked.restriction.describe())});
+                }
                 result.issues << QStringLiteral("%1's mana pays only for %2")
                                      .arg(source->getName(), checked.restriction.describe());
             } else if (answer == rules::Match::Unknown) {
@@ -3419,6 +3459,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                   .arg(request.payment.at(i)));
             }
         }
+        if (request.understandsRefusal && !request.force) {
+            // F4-S4: before any prompt and before anything changes. Spending takes matching and free mana first, so a
+            // lot that answers No is touched only when the payment is more than what may pay for this. Unknown
+            // lots (an unreadable restriction) are never refused.
+            QStringList lines;
+            rules::RestrictedMana simulated = ledger;
+            for (const rules::ManaLot &lot : simulated.take(request.payment, pool, purpose)) {
+                if (rules::RestrictedMana::lotAllows(lot, purpose) == rules::Match::No) {
+                    lines << restrictedLotLine(lot);
+                }
+            }
+            if (!lines.isEmpty()) {
+                return refuseRestricted(lines);
+            }
+        }
         if (result.spend.life < 0) {
             return refusedPayment(result, QStringLiteral("negative life payment"));
         }
@@ -3451,6 +3506,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // F4-S3: the restricted mana this payment would spend that may not pay for it. It is still paid (a warning only).
     // Mana from a tap the caster asked for in this payment was already warned about at the tap.
+    int forcedNoSpent = 0; // F4-S4: mana a forced payment takes from lots that may not pay for this
     if (result.spend.spend.total() > 0) {
         rules::RestrictedMana simulated = ledger;
         QList<rules::ManaLot> warnedAtTap;
@@ -3466,9 +3522,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             const QString what =
                 QStringLiteral("%1 %2 from %3").arg(lot.count).arg(rules::ManaPool::letter(lot.type), lot.sourceName);
+            if (answer == rules::Match::No) {
+                forcedNoSpent += lot.count;
+            }
+            const bool forced = request.force && request.hasPayment;
             result.issues
                 << (answer == rules::Match::No
-                        ? QStringLiteral("%1 pays only for %2; paid anyway").arg(what, lot.restriction.describe())
+                        ? (forced ? QStringLiteral("%1 pays only for %2; paid anyway (the caster chose to ignore the "
+                                                   "restriction)")
+                                    : QStringLiteral("%1 pays only for %2; paid anyway"))
+                              .arg(what, lot.restriction.describe())
                         : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
                                          "this, paid anyway")
                               .arg(what, lot.restriction.describe()));
@@ -3546,7 +3609,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             payNow = false;
         }
     }
-    if (convokeCount > 0 && payNow && result.spend.spend.total() < sure.total()) {
+    if (convokeCount > 0 && payNow && result.spend.spend.total() - forcedNoSpent < sure.total()) {
         // A tapped creature's mana must be spent here: it can't be left floating in the pool.
         return refusedPayment(
             result, QStringLiteral("the payment leaves mana unspent: don't tap more creatures than the cost needs"));
@@ -3560,6 +3623,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     if (!payNow || request.preview || !ges) {
         result.outcome = CostPayResult::NotPaid;
+        fillRestricted();
         return result;
     }
 
