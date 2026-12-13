@@ -249,6 +249,7 @@ set(MOVECARD_STANDARD_TESTS
   mutators_test
   ninjutsu_test
   one_of_branches_resolve_test
+  opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test

@@ -33,6 +33,9 @@ struct PlayerSpec
         TriggeredDefendingPlayer,    ///< the player (or planeswalker controller) an attacker is attacking
         TriggeredAttackerController, ///< the controller of the attacking creature
         TriggeredTarget,             ///< the player a DamageDone trigger's damage went to
+        /// `OppNonTriggeredTarget`: the trigger controller's opponents except the player the damage went to ("each
+        /// other opponent"). Several players, so it is not a usesTriggered() form (ChangeZone wants one player).
+        OppNonTriggeredTarget,
         /// ENCHANTED-PLAYER: `EnchantedPlayer` (or `Player.EnchantedBy`), a Curse's directly-attached player
         /// (enchantedPlayerId, PR #665). Forge's card scripts use this only on `K:Enchant:Player` Auras; one never also
         /// has a host permanent (server_card.h's enchantedPlayerId and parentCard are mutually exclusive), so there is

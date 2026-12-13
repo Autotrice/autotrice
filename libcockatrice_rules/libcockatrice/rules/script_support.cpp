@@ -212,6 +212,7 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
         case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::OppNonTriggeredTarget:
             return scope.hasTriggeredTarget;
         // ENCHANTED-PLAYER: like DefinedSpec's Enchanted/Equipped (card form), these don't depend on the trigger
         // scope; the resolver names nobody when the source isn't actually attached (definedresolver::resolvePlayers).
@@ -1592,7 +1593,8 @@ void checkChain(const CardFace &face,
             const QString who = ability.param(key).trimmed();
             const PlayerSpec spec = PlayerSpec::parse(who);
             if ((who == QLatin1String("ParentTarget") && targeted == 0) ||
-                (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope))) {
+                (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope)) ||
+                spec.kind == PlayerSpec::Kind::OppNonTriggeredTarget) { // several players: the move wants one
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
         }
