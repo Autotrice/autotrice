@@ -7,16 +7,19 @@
 // controlled by the caster; `Controller$` is not supported with it), making a
 // `Defined$ Remembered` (one token copy of each card an earlier link of the chain remembered, from the battlefield, a
 // graveyard or exile; `Controller$` only `You`; the chain must have a remembering link), making a
-// `DefinedName$ <card name>` (a token copy of that card, with no exceptions), a plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
-// the caster controls); `Clone` that makes the ability's own permanent a copy of
-// one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
-// `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`,
-// `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
-// Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who
-// creates the tokens. `NumCopies$` may be an SVar the server computes at resolve (countIsComputable).
-// `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without it, other
-// durations), `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
-// sources that are face down, tokens, copies or not on the battlefield.
+// `DefinedName$ <card name>` (a token copy of that card, with no exceptions), a plain integer number of token copies
+// (optionally tapped), or populating (`Populate$ True`: a copy of a creature token the caster controls); `Clone` that
+// makes the ability's own permanent a copy of one permanent, targeted or picked from `Choices$`. A Clone with
+// exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
+// `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`,
+// `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$ Exile|Sacrifice|Destroy` acts
+// on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who creates the tokens.
+// `NumCopies$` may be an SVar the server computes at resolve (countIsComputable). `NewName$` on a Clone (and on an
+// enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b); `GainThisAbility$`, `AddSVars$` and a Clone
+// `Duration$` stay manual. `RememberTokens$ True` is read only when no later link of the chain names the remembered
+// tokens (they do not exist while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is
+// applied as keywords on the tokens; without it, other durations), `CloneTarget$` and CopySpellAbility stay manual. The
+// handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"

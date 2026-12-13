@@ -324,7 +324,8 @@ TEST(EtbReplacementCopyKeyword, LinesAreRecognisedAndJudgedByEtbCopySpec)
     EXPECT_EQ(mods.clone.setToughness, 7);
 
     // A Clone the server cannot read (a computed P/T, a rename, a duration) stays recognised but unparsed.
-    for (const char *line : {"DB$ Clone | Choices$ Creature.Other | SetPower$ X", "DB$ Clone | Choices$ Creature.Other | NewName$ Foo",
+    for (const char *line : {"DB$ Clone | Choices$ Creature.Other | SetPower$ X",
+                             "DB$ Clone | Choices$ Creature.Other | GainThisAbility$ True",
                              "DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn",
                              "DB$ Clone | Choices$ Creature.Other | AddKeywords$ Crew:3"}) {
         face.svars.insert("DBCopy", line);
