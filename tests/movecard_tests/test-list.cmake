@@ -192,6 +192,7 @@ set(MOVECARD_STANDARD_TESTS
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test
+  empower_test
   effect_remembered_trigger_test
   effect_static_combat_test
   effect_static_flash_test
