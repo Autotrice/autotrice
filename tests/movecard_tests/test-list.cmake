@@ -298,6 +298,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  proliferate_replacement_test
   proliferate_test
   protection_choices_test
   protection_test
