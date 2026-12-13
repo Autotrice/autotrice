@@ -543,17 +543,17 @@ TEST_F(LifeGainReplaceTest, UndoOfPaidAndLostLifeIsExactWithADoublerOut)
 {
     startGame();
     table(players[0], "Test Twice");
+    GameEventStorage lost;
+    ASSERT_EQ(run(players[0], "Test Lose Three", lost), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 37);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
     Server_Card *spell = put(players[0], "Test Pay Alt", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(pay(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(life(players[0]), 37);
     ASSERT_EQ(undoMana(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40); // the refund is not a gain: nothing doubled
-    GameEventStorage lost;
-    ASSERT_EQ(run(players[0], "Test Lose Three", lost), Response::RespOk);
-    EXPECT_EQ(life(players[0]), 37);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(life(players[0]), 40);
 }
 
 TEST_F(LifeGainReplaceTest, AnotherPlayersDoublerDoesNotTouchYourGain)
