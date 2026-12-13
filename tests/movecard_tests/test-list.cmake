@@ -28,6 +28,7 @@ set(MOVECARD_STANDARD_TESTS
   api_small_3_test
   api_small_4_test
   ascend_blessing_test
+  at_random_owner_test
   at_random_test
   attach_effect_test
   attach_move_aura_test

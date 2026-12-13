@@ -415,7 +415,8 @@ QStringList maxTotalCmcReasons(const ScriptAbility &ability, const QMap<QString,
 }
 
 /// `AtRandom$ True` on an untargeted hand or graveyard pick: the server picks the cards at random, so nothing a player
-/// chooses (`Chooser$`, `Reorder$`, `Optional$`, `DefinedPlayer$`, `Imprint$`, a player target) may be combined with it.
+/// chooses (`Chooser$`, `Reorder$`, `Optional$`, `Imprint$`, a player target) may be combined with it. `DefinedPlayer$`
+/// only names whose zone it is (definedPlayerReasons checks the player), so it may be combined with it.
 QStringList atRandomReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AtRandom"))) {
@@ -425,9 +426,8 @@ QStringList atRandomReasons(const ScriptAbility &ability)
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
         (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
-        ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("DefinedPlayer")) ||
-        ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("GainControl")) ||
-        ability.has(QStringLiteral("ValidTgts"))) {
+        ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
+        ability.has(QStringLiteral("GainControl")) || ability.has(QStringLiteral("ValidTgts"))) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
