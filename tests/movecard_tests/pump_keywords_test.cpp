@@ -476,14 +476,29 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
     EXPECT_EQ(blocker->getDamage(), 0);
 }
 
-TEST_F(PumpKeywordsTest, LandwalkGrantIsAnAdvisoryIssueLikeThePrintedKeyword)
+TEST_F(PumpKeywordsTest, LandwalkGrantIsJudgedLikeThePrintedKeyword)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/2");
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Forest", ZoneNames::TABLE);
     castOk("Test Walk", bear);
     EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Landwalk:Forest")));
     attack(bear);
+    // ILLEGAL-BLOCKS: the walk is judged, so the block is refused; forced, it is listed.
+    GameEventStorage ges;
+    Command_ConfirmCombat reopen; // attack() confirmed no blocks
+    reopen.set_step(Command_ConfirmCombat::BLOCKERS);
+    reopen.set_unconfirm(true);
+    ASSERT_EQ(players[1]->cmdConfirmCombat(reopen, rc, ges), Response::RespOk);
+    Command_DeclareBlocker cmd;
+    cmd.set_card_id(blocker->getId());
+    cmd.set_attacker_player_id(0);
+    cmd.set_attacker_card_id(bear->getId());
+    EXPECT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, ges), Response::RespContextError);
+    cmd.set_force(true);
+    ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, rc, ges), Response::RespOk);
     bool flagged = false;
     for (const CombatIssue &issue : game->getCombat().getIssues()) {
         flagged |= issue.reason.contains(QStringLiteral("Landwalk:Forest"));

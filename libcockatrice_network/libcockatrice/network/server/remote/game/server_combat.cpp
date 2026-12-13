@@ -722,12 +722,40 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
         if (!card) {
             continue;
         }
-        for (const QString &keyword : combatKeywordsOf(library, card)) {
+        bool keywordsUnknown = false;
+        const QStringList keywords = combatKeywordsOf(library, card, &keywordsUnknown);
+        for (const QString &keyword : keywords) {
             for (const QString &word : evasion) {
                 if (keyword == word || keyword.startsWith(word + QLatin1Char(':')) ||
                     keyword.startsWith(word + QLatin1Char(' '))) {
                     if (word == QLatin1String("Landwalk") && landwalkIgnored(game, library, keyword)) {
                         break; // IgnoreLandWalk: blockable as though it didn't have the landwalk
+                    }
+                    if ((word == QLatin1String("Shadow") || word == QLatin1String("Landwalk")) && !keywordsUnknown) {
+                        // ILLEGAL-BLOCKS: judged by declareBlocker; only a block that is (or may be) illegal is listed.
+                        QString illegal;
+                        bool uncertain = false;
+                        for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
+                            Server_Player *blockerOwner = findLivePlayer(game, blockerPlayerId);
+                            Server_CardZone *blockerTable =
+                                blockerOwner ? blockerOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+                            const Server_Card *blocker = blockerTable ? blockerTable->getCard(blockerCardId) : nullptr;
+                            const BlockVerdict verdict =
+                                blocker ? blockVerdict(game, library, attack, card, blocker) : BlockVerdict();
+                            uncertain = uncertain || (blocker && verdict.kind == BlockVerdict::Unknown);
+                            if (verdict.kind == BlockVerdict::Illegal && illegal.isEmpty()) {
+                                illegal = verdict.reason;
+                            }
+                        }
+                        if (!illegal.isEmpty()) {
+                            issues.append({attack.attackerPlayerId, attack.attackerCardId,
+                                           QStringLiteral("%1 has %2 and a block that can't be made was forced: %3")
+                                               .arg(nameOf(card), keyword, illegal)});
+                            break;
+                        }
+                        if (!uncertain) {
+                            break;
+                        }
                     }
                     issues.append({attack.attackerPlayerId, attack.attackerCardId,
                                    QStringLiteral("%1 has %2; whether it can be blocked is not checked")
@@ -888,6 +916,14 @@ QString declareBlocker(Server_Game *game,
             !hasKeyword(library, card, QStringLiteral("Flying")) &&
             !hasKeyword(library, card, QStringLiteral("Reach"))) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
+        }
+        // ILLEGAL-BLOCKS: a static can't block / can't be blocked by, shadow, landwalk: refused only when certain.
+        // Menace and blocker counts are judged when the blocks are confirmed.
+        if (attacker) {
+            const BlockVerdict verdict = blockVerdict(game, library, *attack, attacker, card);
+            if (verdict.kind == BlockVerdict::Illegal) {
+                return verdict.reason;
+            }
         }
     }
 

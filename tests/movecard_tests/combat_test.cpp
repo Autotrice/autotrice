@@ -1067,7 +1067,10 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     put(players[2], "Test Fog Bank");
     attackAndAdvance({shade});
     GameEventStorage ges;
-    ASSERT_EQ(block(players[1], wall, 0, shade->getId(), ges), Response::RespOk);
+    // ILLEGAL-BLOCKS: both are certain now, so the block is refused unless forced (and then it is listed).
+    GameEventStorage refused;
+    ASSERT_EQ(block(players[1], wall, 0, shade->getId(), refused), Response::RespContextError);
+    ASSERT_EQ(block(players[1], wall, 0, shade->getId(), ges, true), Response::RespOk);
     const auto changed = combatEventsOf(ges);
     ASSERT_EQ(changed.size(), 1);
     const ServerInfo_Combat &info = changed.first().combat();
@@ -1106,7 +1109,10 @@ TEST_F(CombatTest, IgnoreLandWalkSuppressesForestwalkEvasionIssueInCombat)
 
     // Without IgnoreLandWalk, Forestwalk evasion issue is reported when Forest defends.
     GameEventStorage blockedWithWalk;
-    ASSERT_EQ(block(players[1], wall, 0, walker->getId(), blockedWithWalk), Response::RespOk);
+    // ILLEGAL-BLOCKS: refused, so the walk's issue is read from a forced block.
+    GameEventStorage refusedWalk;
+    ASSERT_EQ(block(players[1], wall, 0, walker->getId(), refusedWalk), Response::RespContextError);
+    ASSERT_EQ(block(players[1], wall, 0, walker->getId(), blockedWithWalk, true), Response::RespOk);
     const auto withWalkEvents = combatEventsOf(blockedWithWalk);
     ASSERT_EQ(withWalkEvents.size(), 1);
     EXPECT_GT(withWalkEvents.first().combat().issue_size(), 0);
