@@ -433,3 +433,5 @@ TEST_F(PumpCantAttackOrBlockTest, BlockIsRefusedAndUndoAllowsItAgain)
     GameEventStorage allowed;
     EXPECT_EQ(players[1]->cmdDeclareBlocker(block, rc, allowed), Response::RespOk);
 }
+
+} // namespace
