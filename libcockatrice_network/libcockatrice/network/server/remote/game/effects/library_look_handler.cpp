@@ -198,8 +198,14 @@ struct LookResult
 class LibraryLookEffect : public PlannedEffect
 {
 public:
-    LibraryLookEffect(Server_Player *_caster, LookResult _result, QString _spellName, Server_Game *_game = nullptr)
-        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName))
+    LibraryLookEffect(Server_Player *_caster,
+                      LookResult _result,
+                      QString _spellName,
+                      Server_Game *_game = nullptr,
+                      const rules::CardScriptLibrary *_library = nullptr,
+                      QList<Server_Player *> _players = {})
+        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)),
+          library(_library), players(std::move(_players))
     {
     }
 
@@ -256,8 +262,16 @@ public:
         if (result.withCountersAmount > 0 && !result.withCountersType.isEmpty() && tableZone) {
             for (int id : movedTable) {
                 if (Server_Card *card = tableZone->getCard(id)) {
-                    (void)mutators::setCardCounterByType(ges, player->getPlayerId(), tableZone, card,
-                                                         result.withCountersType, result.withCountersAmount);
+                    // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
+                    const int counters =
+                        library ? effectsupport::replacedCounterCount(*library, players, card, player,
+                                                                      result.withCountersType,
+                                                                      result.withCountersAmount, player)
+                                : result.withCountersAmount;
+                    if (counters > 0) {
+                        (void)mutators::setCardCounterByType(ges, player->getPlayerId(), tableZone, card,
+                                                             result.withCountersType, counters);
+                    }
                 }
             }
         }
@@ -324,6 +338,8 @@ private:
     Server_Player *caster;
     LookResult result;
     QString spellName;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
 };
 
 class LibraryLookHandler : public EffectHandler
@@ -351,8 +367,11 @@ public:
         const QString fallback = api == QLatin1String("Scry") ? QStringLiteral("1") : QString();
         bool ok = effectsupport::amountOf(link, countKey, ctx, &count, fallback);
         // A computed Dig count may come to nothing ("the rest of them" after taking the only one).
-        if (!ok || count < (isDig ? 0 : 1)) {
+        if (!ok || count < 0) {
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
+        }
+        if (count == 0 && !isDig) {
+            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b, 701.25c)
         }
         if (count > kMaxLook) {
             return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
@@ -442,6 +461,11 @@ public:
             if (pickedZone != QLatin1String(ZoneNames::TABLE) || withCountersType.isEmpty() || !counterOk ||
                 withCountersAmount < 1) {
                 return QStringLiteral("Dig with counters is not supported for this move; resolve it by hand");
+            }
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; resolve it by hand")
+                    .arg(nameOf(replacer));
             }
         }
 
@@ -691,7 +715,8 @@ public:
             result.withCountersAmount = withCountersAmount;
             result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
                                                       : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
-            out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game));
+            out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library,
+                                                                 ctx.players));
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }

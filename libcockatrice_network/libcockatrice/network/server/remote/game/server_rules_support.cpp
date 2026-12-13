@@ -1028,6 +1028,13 @@ rules::Match phaseGateHolds(Server_Game *game,
             board.sourceCounters = own.counters;
         }
     }
+    // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
+    // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server
+    // cannot tell the two apart, so the mana stays unknown (and the trigger is still offered).
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        !source->getManaSpent().isEmpty()) {
+        board.manaSpent = source->getManaSpent();
+    }
     // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
     for (const Server_Player *turnPlayer : players) {
         if (turnPlayer->getPlayerId() != game->getActivePlayer()) {

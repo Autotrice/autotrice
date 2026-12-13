@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -52,9 +53,11 @@ public:
                 QString _script,
                 rules::TokenAppearance _look,
                 int _amount,
-                QString _addType)
-        : game(_game), caster(_caster), cardId(_cardId), script(std::move(_script)), look(std::move(_look)), amount(_amount),
-          addType(std::move(_addType))
+                QString _addType,
+                const rules::CardScriptLibrary *_library,
+                QList<Server_Player *> _players)
+        : game(_game), caster(_caster), cardId(_cardId), script(std::move(_script)), look(std::move(_look)),
+          amount(_amount), addType(std::move(_addType)), library(_library), players(std::move(_players))
     {
     }
 
@@ -83,12 +86,16 @@ public:
         const QString type = QStringLiteral("+1/+1");
         const int counterId = army->counterIdForType(type);
         const int before = army->getCounter(counterId);
-        if (amount > 0) { // "amass 0" still makes or types the Army, with no counters
+        // COUNTER-WRITERS: the counter lines of the battlefield change how many counters really land.
+        const int counters = library ? effectsupport::replacedCounterCount(*library, players, army, caster, type,
+                                                                           amount, caster)
+                                     : amount;
+        if (counters > 0) { // "amass 0" still makes or types the Army, with no counters
             Command_SetCardCounter cmd;
             cmd.set_zone(ZoneNames::TABLE);
             cmd.set_card_id(army->getId());
             cmd.set_counter_type(type.toStdString());
-            cmd.set_counter_value(before + amount);
+            cmd.set_counter_value(before + counters);
             ResponseContainer rc(0);
             caster->cmdSetCardCounter(cmd, rc, ges);
         }
@@ -128,6 +135,8 @@ private:
     rules::TokenAppearance look;
     int amount;
     QString addType;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
 };
 
 /// Blight N: each listed player puts N -1/-1 counters on the creature chosen for them.
@@ -140,7 +149,12 @@ public:
         int cardId;
     };
 
-    BlightEffect(QList<Pick> _picks, int _amount) : picks(std::move(_picks)), amount(_amount)
+    BlightEffect(QList<Pick> _picks,
+                 int _amount,
+                 Server_Player *_caster,
+                 const rules::CardScriptLibrary *_library,
+                 QList<Server_Player *> _players)
+        : picks(std::move(_picks)), amount(_amount), caster(_caster), library(_library), players(std::move(_players))
     {
     }
 
@@ -157,11 +171,18 @@ public:
             if (id < 0) {
                 continue;
             }
+            // COUNTER-WRITERS: each creature's controller's counter lines change what lands on it.
+            const int counters = library ? effectsupport::replacedCounterCount(*library, players, card, pick.player,
+                                                                               type, amount, caster)
+                                         : amount;
+            if (counters <= 0) {
+                continue;
+            }
             ResolveUndoStep step;
             step.kind = ResolveUndoStep::CardCounter;
             step.playerId = pick.player->getPlayerId();
             if (mutators::setCardCounterByType(ges, pick.player->getPlayerId(), table, card, type,
-                                               card->getCounter(id) + amount, &step) &&
+                                               card->getCounter(id) + counters, &step) &&
                 step.delta != 0) {
                 undoSteps.append(step);
             }
@@ -171,6 +192,9 @@ public:
 private:
     QList<Pick> picks;
     int amount;
+    Server_Player *caster;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Player *> players;
 };
 
 class AmassHandler : public EffectHandler
@@ -200,6 +224,14 @@ public:
         if ((ctx.tokensPlanned && *ctx.tokensPlanned > 0) ||
             (ctx.plannedTokenFacts && !ctx.plannedTokenFacts->isEmpty())) {
             return QStringLiteral("a creature made earlier in this resolve could be blighted; blight by hand");
+        }
+        if (amount > 0) {
+            // A line the server can't read could apply to any creature: refuse before anyone is asked.
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; blight by hand")
+                    .arg(nameOf(replacer));
+            }
         }
         const QList<Server_Player *> players = ctx.definedPlayers(who);
         QList<BlightEffect::Pick> picks;
@@ -256,7 +288,7 @@ public:
             picks.append({player, chosen->getId()});
         }
         if (!picks.isEmpty()) {
-            out.effects.append(std::make_shared<BlightEffect>(picks, amount));
+            out.effects.append(std::make_shared<BlightEffect>(picks, amount, ctx.caster, ctx.library, ctx.players));
         }
         return {};
     }
@@ -276,6 +308,14 @@ public:
         int amount = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Amass with a computed amount is not resolved by the server yet");
+        }
+        if (amount > 0) {
+            // The Army may be a token that isn't on the board yet: a line the server can't read could apply to it.
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how counters are put on permanents; amass by hand")
+                    .arg(nameOf(replacer));
+            }
         }
         if (ctx.plannedTokenFacts) {
             for (const rules::CardFacts &facts : *ctx.plannedTokenFacts) {
@@ -333,7 +373,8 @@ public:
                 *ctx.tokensPlanned = tokenPlan.total;
             }
             const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
-            out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType));
+            out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, -1, script, look, amount, addType,
+                                                             ctx.library, ctx.players));
             return {};
         }
         Server_Card *army = armies.first();
@@ -364,8 +405,9 @@ public:
         }
         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, army, true);
         const QString addType = hasType(facts.types, type) || facts.changeling ? QString() : type;
-        out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, army->getId(), QString(), rules::TokenAppearance(),
-                                                         amount, addType));
+        out.effects.append(std::make_shared<AmassEffect>(ctx.game, ctx.caster, army->getId(), QString(),
+                                                         rules::TokenAppearance(), amount, addType, ctx.library,
+                                                         ctx.players));
         return {};
     }
 

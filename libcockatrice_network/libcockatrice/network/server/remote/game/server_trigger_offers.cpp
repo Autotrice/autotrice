@@ -329,6 +329,16 @@ void offerTriggers(Server_Game *game,
         return prepared.insert(key, entry).value();
     };
 
+    // AU1: a permanent that became a copy is watched as the card it copies, the face serverrules::faceOf reads, and
+    // its offers carry that name (the resolver finds the trigger line by the offer's name). Copy modifications change
+    // types, colours, keywords and P/T only, never trigger lines. A script token is still looked up by its own
+    // name: the resolver finds an offer's line by name, so a token offer would not resolve (still manual).
+    auto watcherOf = [](Server_Card *card, Server_Player *player) -> Watcher {
+        if (card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {
+            return {card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
+        }
+        return {card, -1, card->getCopyOf(), QString(), QString(), player};
+    };
     // Every candidate watcher: face-up, scripted permanents of players still in the game, then the cards that left
     // in this command. Offers are ordered by seat afterwards, so only the order within one player matters.
     QList<Watcher> watchers;
@@ -340,7 +350,7 @@ void offerTriggers(Server_Game *game,
         }
         for (Server_Card *card : table->getCards()) {
             if (!card->getFaceDown() && !card->isOfferedTrigger() && serverrules::exists(card)) {
-                watchers.append({card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player});
+                watchers.append(watcherOf(card, player));
             }
         }
     }
@@ -518,7 +528,17 @@ void offerTriggers(Server_Game *game,
         }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
-            watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, player});
+            Watcher leaver{nullptr, e, event.name, event.providerId, event.activeFace, player};
+            // AU1-LKI: a copy that left is judged as the copy it was, as the battlefield copy is.
+            if (const auto *left = qobject_cast<const Server_Card *>(event.subject.data())) {
+                const QString copied = left->departedCopyOf(event.subjectZoneChanges);
+                if (!copied.isEmpty()) {
+                    leaver.name = copied;
+                    leaver.providerId.clear();
+                    leaver.activeFace.clear();
+                }
+            }
+            watchers.append(leaver);
             // A trigger an Animate granted to the card that left ("when this dies"): the buff ended as the card moved,
             // so the game kept it for this command (Server_Game::departedTriggerBuffs). Only Self-judged leaver events.
             if (event.kind != rules::TriggerSpec::Event::Dies && event.kind != rules::TriggerSpec::Event::ZoneChanged) {

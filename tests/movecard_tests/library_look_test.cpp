@@ -803,13 +803,13 @@ TEST_F(LibraryLookTest, SurveilWithAComputedAmountLooksAtThatManyCards)
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // the spell and the one sent there
 }
 
-TEST_F(LibraryLookTest, SurveilWithAComputedAmountOfZeroIsRefused)
+TEST_F(LibraryLookTest, SurveilWithAComputedAmountOfZeroDoesNothing)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Surveil Zero");
     const QList<int> before = library(players[0]);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk); // the handler refuses an amount under 1
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk); // a computed 0 looks at nothing
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_EQ(library(players[0]), before);
