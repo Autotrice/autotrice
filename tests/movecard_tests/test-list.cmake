@@ -136,6 +136,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_removed_test
   counter_targeting_test
   crew_test
+  crime_trigger_test
   cumulative_upkeep_test
   cycle_offer_test
   cycling_test
@@ -153,6 +154,7 @@ set(MOVECARD_STANDARD_TESTS
   damaged_by_trigger_test
   deal_damage_defined_test
   defined_resolver_test
+  delayed_spell_cast_test
   delayed_targeted_exile_test
   delayed_trigger_test
   destroy_remember_test
@@ -176,6 +178,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_params_test
   draw_then_land_test
   duration_host_leaves_test
+  duration_order_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test
@@ -215,6 +218,7 @@ set(MOVECARD_STANDARD_TESTS
   foretell_test
   forget_played_test
   freeform_position_test
+  fully_unlock_test
   deck_foil_test
   gain_control_test
   gap_guard_test
@@ -249,12 +253,14 @@ set(MOVECARD_STANDARD_TESTS
   lki_paid_test
   lock_token_script_test
   loselife_targeted_test
+  madness_more_test
   madness_test
   mana_activation_limit_test
   mana_eachcolor_test
   mana_defined_player_test
   mana_effect_test
   mana_qw_test
+  mana_replacement_gate_test
   mana_sub_test
   mana_subability_test
   mana_subcounter_test
@@ -429,6 +435,7 @@ set(MOVECARD_STANDARD_TESTS
   descend_spent_gate_resolve_test
   turn_hooks_test
   undo_fidelity_test
+  unless_nonmana_test
   unless_pays_test
   unprompted_after_test
   venture_test
