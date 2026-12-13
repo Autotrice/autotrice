@@ -49,6 +49,10 @@ message SessionCommand {
         PRERELEASE_POOL_CLEAR = 1044;
         QUERY_CARD_SUPPORT_BATCH = 1045; // Command_QueryCardSupportBatch
         RESEND_ACTIVATION = 1046;
+        UPLOAD_PROXY_ART = 1047;
+        GET_PROXY_ART = 1048;
+        LIST_MY_PROXY_ART = 1049;
+        DELETE_PROXY_ART = 1051;
         FETCH_EXTERNAL_DECK = 1050;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
@@ -265,4 +269,38 @@ message Command_SubmitPasswordVerifier {
     }
     // Full verifier string to store, e.g. "$scrypt$32768$8$1$<salt>$<verifier>"
     required string password_verifier = 1;
+}
+
+// Proxy art (DanFLewis/webatrice#277): player-uploaded card images. Registered accounts only.
+// Answered with Response_UploadProxyArt; the image is checked and re-encoded by the server.
+message Command_UploadProxyArt {
+    extend SessionCommand {
+        optional Command_UploadProxyArt ext = 1047;
+    }
+    optional string card_name = 1;
+    // A PNG or JPEG of exactly 745x1040 pixels, at most 2 MB.
+    optional bytes image = 2;
+}
+
+// Any logged-in user may fetch an image by id, so other players see the art. Response_GetProxyArt.
+message Command_GetProxyArt {
+    extend SessionCommand {
+        optional Command_GetProxyArt ext = 1048;
+    }
+    optional string id = 1;
+}
+
+// The caller's own uploads. Response_ListMyProxyArt.
+message Command_ListMyProxyArt {
+    extend SessionCommand {
+        optional Command_ListMyProxyArt ext = 1049;
+    }
+}
+
+// Removes one of the caller's uploads. RespOk, or RespNameNotFound when the caller has no upload with that id.
+message Command_DeleteProxyArt {
+    extend SessionCommand {
+        optional Command_DeleteProxyArt ext = 1051;
+    }
+    optional string id = 1;
 }

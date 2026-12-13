@@ -27,6 +27,7 @@
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
 #include "libcockatrice/protocol/pb/moderator_commands.pb.h"
+#include "libcockatrice/protocol/pb/response_proxy_art.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_deck_share_item.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_deck_share_summary.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
@@ -37,6 +38,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "main.h"
 #include "metrics_registry.h"
+#include "proxy_art.h"
 #include "resend_activation.h"
 #include "servatrice.h"
 #include "server.h"
@@ -213,7 +215,8 @@ inline Q_LOGGING_CATEGORY(WebsocketServerSocketInterfaceLog, "websocket_server_s
 static const int protocolVersion = 14;
 
 // Maximum size of a single TCP protocol message. Matches the websocket limit.
-static const int MAX_TCP_MESSAGE_SIZE = 1500000;
+// 3 MB: a 2 MB proxy art upload plus its framing (DanFLewis/webatrice#277).
+static const int MAX_TCP_MESSAGE_SIZE = 3000000;
 
 AbstractServerSocketInterface::AbstractServerSocketInterface(Servatrice *_server,
                                                              Server_DatabaseInterface *_databaseInterface,
@@ -246,6 +249,7 @@ bool AbstractServerSocketInterface::initSession()
     }
     identEvent.set_supports_card_effect_automation(servatrice->getCardScriptLibrary() != nullptr);
     identEvent.set_supports_resend_activation(resendActivationEnabled());
+    identEvent.set_supports_proxy_art(!servatrice->getProxyArtPath().isEmpty());
     SessionEvent *identSe = prepareSessionEvent(identEvent);
     sendProtocolItem(*identSe);
     delete identSe;
@@ -401,6 +405,14 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdDeckSyncCheck(cmd.GetExtension(Command_DeckSyncCheck::ext), rc);
         case SessionCommand::DECK_HISTORY_LIST:
             return cmdDeckHistoryList(cmd.GetExtension(Command_DeckHistoryList::ext), rc);
+        case SessionCommand::UPLOAD_PROXY_ART:
+            return cmdUploadProxyArt(cmd.GetExtension(Command_UploadProxyArt::ext), rc);
+        case SessionCommand::GET_PROXY_ART:
+            return cmdGetProxyArt(cmd.GetExtension(Command_GetProxyArt::ext), rc);
+        case SessionCommand::LIST_MY_PROXY_ART:
+            return cmdListMyProxyArt(cmd.GetExtension(Command_ListMyProxyArt::ext), rc);
+        case SessionCommand::DELETE_PROXY_ART:
+            return cmdDeleteProxyArt(cmd.GetExtension(Command_DeleteProxyArt::ext), rc);
         case SessionCommand::FETCH_EXTERNAL_DECK:
             return cmdFetchExternalDeck(cmd.GetExtension(Command_FetchExternalDeck::ext), rc);
         case SessionCommand::REPORT_ISSUE:
@@ -1398,6 +1410,128 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeckDelDir(const Comman
         return Response::RespNameNotFound;
     }
     databaseInterface->deleteDeckFolder(basePathId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdUploadProxyArt(const Command_UploadProxyArt &cmd,
+                                                                        ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    auto *re = new Response_UploadProxyArt;
+    rc.setResponseExtension(re);
+    const proxyart::Store store(servatrice->getProxyArtPath());
+    const int limit = servatrice->getMaxProxyArtPerAccount();
+    re->set_limit(static_cast<quint32>(limit));
+    if (!store.isUsable()) {
+        re->set_status(Response_UploadProxyArt::FAILED);
+        return Response::RespOk;
+    }
+    const QString cardName = QString::fromStdString(cmd.card_name()).trimmed();
+    if (!proxyart::isValidCardName(cardName)) {
+        re->set_status(Response_UploadProxyArt::BAD_CARD_NAME);
+        return Response::RespOk;
+    }
+    const proxyart::Prepared prepared = proxyart::prepare(QByteArray::fromStdString(cmd.image()));
+    switch (prepared.rejection) {
+        case proxyart::Rejection::None:
+            break;
+        case proxyart::Rejection::NotAnImage:
+            re->set_status(Response_UploadProxyArt::NOT_AN_IMAGE);
+            return Response::RespOk;
+        case proxyart::Rejection::WrongSize:
+            re->set_status(Response_UploadProxyArt::WRONG_SIZE);
+            return Response::RespOk;
+        case proxyart::Rejection::TooLarge:
+            re->set_status(Response_UploadProxyArt::TOO_LARGE);
+            return Response::RespOk;
+    }
+
+    const int ownerId = userInfo->id();
+    databaseInterface->checkSql();
+    const int count = databaseInterface->countProxyArt(ownerId);
+    if (count < 0) {
+        re->set_status(Response_UploadProxyArt::FAILED);
+        return Response::RespOk;
+    }
+    re->set_count(static_cast<quint32>(count));
+    re->set_id(prepared.id.toStdString());
+    // The same picture again is not a new upload, so it never counts against the cap.
+    if (databaseInterface->hasProxyArt(ownerId, prepared.id)) {
+        re->set_status(Response_UploadProxyArt::OK);
+        return Response::RespOk;
+    }
+    if (count >= limit) {
+        re->clear_id();
+        re->set_status(Response_UploadProxyArt::LIMIT_REACHED);
+        return Response::RespOk;
+    }
+    if (!store.write(prepared.id, prepared.jpeg) || !databaseInterface->addProxyArt(ownerId, prepared.id, cardName)) {
+        re->clear_id();
+        re->set_status(Response_UploadProxyArt::FAILED);
+        return Response::RespOk;
+    }
+    re->set_count(static_cast<quint32>(count + 1));
+    re->set_status(Response_UploadProxyArt::OK);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdGetProxyArt(const Command_GetProxyArt &cmd,
+                                                                     ResponseContainer &rc)
+{
+    const QString id = QString::fromStdString(cmd.id());
+    if (!proxyart::isValidId(id)) {
+        return Response::RespNameNotFound;
+    }
+    const QByteArray image = proxyart::Store(servatrice->getProxyArtPath()).read(id);
+    if (image.isEmpty()) {
+        return Response::RespNameNotFound;
+    }
+    auto *re = new Response_GetProxyArt;
+    re->set_id(cmd.id());
+    re->set_image(image.constData(), static_cast<size_t>(image.size()));
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdListMyProxyArt(const Command_ListMyProxyArt & /*cmd*/,
+                                                                        ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    databaseInterface->checkSql();
+    auto *re = new Response_ListMyProxyArt;
+    re->set_limit(static_cast<quint32>(servatrice->getMaxProxyArtPerAccount()));
+    for (const auto &entry : databaseInterface->listProxyArt(userInfo->id())) {
+        auto *item = re->add_items();
+        item->set_id(entry.id.toStdString());
+        item->set_card_name(entry.cardName.toStdString());
+        item->set_created(static_cast<quint64>(qMax<qint64>(0, entry.createdSecs)));
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdDeleteProxyArt(const Command_DeleteProxyArt &cmd,
+                                                                        ResponseContainer & /*rc*/)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString id = QString::fromStdString(cmd.id());
+    if (!proxyart::isValidId(id)) {
+        return Response::RespNameNotFound;
+    }
+    databaseInterface->checkSql();
+    if (!databaseInterface->deleteProxyArt(userInfo->id(), id)) {
+        return Response::RespNameNotFound;
+    }
+    // Another player may have uploaded the same picture; the file goes with its last owner.
+    if (!databaseInterface->isProxyArtInUse(id)) {
+        proxyart::Store(servatrice->getProxyArtPath()).remove(id);
+    }
     return Response::RespOk;
 }
 
@@ -4732,7 +4866,7 @@ void WebsocketServerSocketInterface::initConnection(void *_socket)
     socket = (QWebSocket *)_socket;
     socket->setParent(this);
     // https://bugreports.qt.io/browse/QTBUG-70693
-    socket->setMaxAllowedIncomingMessageSize(1500000); // 1.5MB
+    socket->setMaxAllowedIncomingMessageSize(MAX_TCP_MESSAGE_SIZE); // a 2 MB proxy art upload must fit
 
     address = socket->peerAddress();
 

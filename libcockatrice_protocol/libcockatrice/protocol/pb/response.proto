@@ -96,6 +96,9 @@ message Response {
         PRERELEASE_POOL = 1116;          // Response with a prerelease event pool
         DECK_VALIDATION = 1117;          // Why a deck was refused (prerelease pool check)
         FETCH_EXTERNAL_DECK = 1120;      // Response with a deck fetched from Archidekt/Moxfield
+        UPLOAD_PROXY_ART = 1121;         // Response to a proxy art upload
+        GET_PROXY_ART = 1122;            // Response with a proxy art image
+        LIST_MY_PROXY_ART = 1123;        // Response listing the caller's proxy art
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules

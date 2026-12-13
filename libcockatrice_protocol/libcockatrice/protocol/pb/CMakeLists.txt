@@ -192,6 +192,7 @@ set(PROTO_FILES
     response_list_submissions.proto
     response_ack_submissions.proto
     response_fetch_external_deck.proto
+    response_proxy_art.proto
     response_deck_list.proto
     response_deck_share_create.proto
     response_deck_share_download.proto
