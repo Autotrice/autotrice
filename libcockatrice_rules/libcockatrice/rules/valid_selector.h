@@ -135,6 +135,16 @@ struct CardFacts
     /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on something).
     bool attachedKnown = false;
     bool attached = false;
+    /// `AttachedTo <card type>`: the CURRENT types of the permanent this card is attached to (animated, type-changed or
+    /// face-down hosts included). attachedToTypesKnown is false when the facts were not read from a card (anything
+    /// built without factsOf) or the host's types can't be read, which makes the property unanswerable. A card attached
+    /// to nothing, or to a player, is not covered: it answers No through `attached`.
+    bool attachedToTypesKnown = false;
+    QStringList attachedToTypes;
+    bool attachedToChangeling = false; ///< the host is every creature type
+    /// `IsMonstrous`: the creature has become monstrous. monstrousKnown is false for facts not read from a card.
+    bool monstrousKnown = false;
+    bool monstrous = false;
     /// THIS-TURN-ENTERED: `ThisTurnEntered` / `ThisTurnEnteredFrom_<Zone>`: the card entered the zone it is in during
     /// the current turn, and the zone it came from (`table`, `grave`, `hand`, `deck`, `rfg`, `stack`, `command`; empty
     /// when it did not move this turn). enteredKnown is false where the server's per-card record is not read.

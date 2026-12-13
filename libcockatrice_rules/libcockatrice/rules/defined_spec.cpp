@@ -49,6 +49,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = TriggeredNew;
     } else if (v == QLatin1String("TriggeredAttacker") || v == QLatin1String("TriggeredAttackerLKICopy")) {
         spec.kind = TriggeredAttacker;
+    } else if (v == QLatin1String("TriggeredBlocker") || v == QLatin1String("TriggeredBlockerLKICopy")) {
+        spec.kind = TriggeredBlocker;
     } else if (v == QLatin1String("TriggeredTarget") || v == QLatin1String("TriggeredTargetLKICopy")) {
         spec.kind = TriggeredTarget;
     } else if (v == QLatin1String("TriggeredSource") || v == QLatin1String("TriggeredSourceLKICopy")) {
@@ -94,6 +96,11 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
                                             [](const DefinedSpec &part) { return part.kind == ExiledWith; });
     if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
+    }
+    // The blocker is read only by Destroy, Pump and PutCounter (the server's resolvers for those name it).
+    if (usesTriggeredBlocker() && api != QLatin1String("Destroy") && api != QLatin1String("Pump") &&
+        api != QLatin1String("PutCounter")) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.
     if (kind == Unsupported || kind == ValidCards || kind == PlayerPart || kind == TriggeredSource) {

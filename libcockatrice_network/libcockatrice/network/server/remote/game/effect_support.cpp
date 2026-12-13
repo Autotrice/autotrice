@@ -1,5 +1,6 @@
 #include "effect_support.h"
 
+#include "effects/link_condition_gate.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -25,6 +26,7 @@
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/cant_prevent_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -899,6 +901,76 @@ QString forgeZone(const QString &zone)
 
 namespace
 {
+/// CANT-PREVENT: whether a CantPreventDamage static on the battlefield or in a resolved Effect passes @p covers, which
+/// gets the static, the permanent carrying it (null for an Effect's) and its controller.
+template <typename Covers>
+bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, const Covers &covers)
+{
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        const Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face =
+                (holder->getFaceDown() || !serverrules::exists(holder)) ? nullptr : faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(line);
+                if (spec.supported() && covers(spec, holder, player)) {
+                    return true;
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        const rules::CantPreventStatic spec = rules::CantPreventStatic::parse(effect.ability);
+        if (spec.supported() && covers(spec, nullptr, effect.controller)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// CANT-PREVENT: the Effect of the spell @p card on the stack that stops prevention before the spell deals its own
+/// damage, whatever its condition; null when there is none.
+const rules::ScriptAbility *ownPreventionStopper(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK) || card->isOfferedTrigger()) {
+        return nullptr;
+    }
+    const rules::CardFace *face = faceOf(library, card);
+    return face ? rules::preventionStopper(*face) : nullptr;
+}
+
+/// Whether ownPreventionStopper() applies as the spell resolves now: its condition is measured as the resolver does.
+bool stopsPreventionItself(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::ScriptAbility *link = ownPreventionStopper(library, card);
+    if (!link) {
+        return false;
+    }
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.library = &library;
+    ctx.spell = const_cast<Server_Card *>(card);
+    ctx.caster = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+    for (auto *participant : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        if (player && !player->getConceded()) {
+            ctx.players.append(player);
+        }
+    }
+    return linkgate::check({*link}, 0, ctx).isEmpty();
+}
+
+/// A "prevent that damage and put that many counters on it" line, as opposed to "put that many counters instead".
+bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::ScriptAbility &line)
+{
+    return spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+           line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+}
+
 /// The first face-up permanent whose replacement line blocks an automated move: one the server can't apply
 /// and, when @p redirectsBlock, also a supported graveyard redirect (callers that can't apply a redirect refuse).
 const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
@@ -911,12 +983,35 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                 bool appliesPrevention = false,
                                 bool appliesDamageAmount = false)
 {
+    // CANT-PREVENT: a "prevent that damage and put counters" line is left to the players while some noncombat damage
+    // can't be prevented (see unreadPreventionExtra). Which damage is meant isn't known here, so any such static
+    // counts.
+    std::optional<bool> preventionOff;
+    const auto someDamageUnpreventable = [&]() {
+        if (!preventionOff) {
+            Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
+            preventionOff = game && anyCantPrevent(game, library,
+                                                   [](const rules::CantPreventStatic &spec, const Server_Card *,
+                                                      const Server_Player *) { return !spec.combatOnly; });
+            for (Server_Player *p : players) {
+                const Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
+                for (const Server_Card *spell : stack ? stack->getCards() : QList<Server_Card *>()) {
+                    preventionOff = *preventionOff || ownPreventionStopper(library, spell);
+                }
+            }
+        }
+        return *preventionOff;
+    };
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (appliesDamageAmount && (spec.events & events) && preventsIntoCounters(spec, r) &&
+                    someDamageUnpreventable()) {
+                    return permanent;
+                }
                 const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
                                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
                                     (!appliesDamageAmount && spec.kind == rules::ReplacementSpec::DamageAmountLine) ||
@@ -1481,6 +1576,36 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+bool damageCantBePrevented(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *source,
+                           int sourceControllerId,
+                           bool combat)
+{
+    if (!game->getAutomateCardEffects()) {
+        return false;
+    }
+    if (!combat && stopsPreventionItself(game, library, source)) {
+        return true;
+    }
+    return anyCantPrevent(
+        game, library,
+        [&](const rules::CantPreventStatic &spec, const Server_Card *holder, const Server_Player *controller) {
+            if (spec.combatOnly && !combat) {
+                return false;
+            }
+            switch (spec.source) {
+                case rules::CantPreventStatic::Any:
+                    return true;
+                case rules::CantPreventStatic::Self:
+                    return holder && holder == source;
+                case rules::CantPreventStatic::YourCreatures: // combat damage only, so the source is a creature
+                    return source && controller->getPlayerId() == sourceControllerId;
+            }
+            return false;
+        });
+}
+
 bool effectPreventsDamage(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Card *source,
@@ -1492,6 +1617,9 @@ bool effectPreventsDamage(Server_Game *game,
                           QString *effectName)
 {
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    if (damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
         return false;
     }
     // KW-PROTECTION: damage from a source the victim permanent has protection from is prevented.
@@ -1556,13 +1684,18 @@ bool effectPreventsDamage(Server_Game *game,
     return false;
 }
 
-DamageTokenPrevention effectTokenPrevention(Server_Game *game,
-                                            const rules::CardScriptLibrary &library,
-                                            const Server_Card *source,
-                                            int sourceControllerId,
-                                            const Server_Player *victim,
-                                            const Server_Card *victimCard,
-                                            int amount)
+namespace
+{
+/// The "prevent that damage and create tokens" line for this combat damage, whether or not it can be prevented. @p line
+/// gets the card it comes from.
+DamageTokenPrevention tokenPreventionLine(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *source,
+                                          int sourceControllerId,
+                                          const Server_Player *victim,
+                                          const Server_Card *victimCard,
+                                          int amount,
+                                          const Server_Card **line = nullptr)
 {
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return {};
@@ -1579,10 +1712,58 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
                                 game->getCombat())) {
                 continue;
             }
+            if (line) {
+                *line = entry.card;
+            }
             return {entry.controller, spec.prevention.tokenScript, entry.card->getName()};
         }
     }
     return {};
+}
+} // namespace
+
+DamageTokenPrevention effectTokenPrevention(Server_Game *game,
+                                            const rules::CardScriptLibrary &library,
+                                            const Server_Card *source,
+                                            int sourceControllerId,
+                                            const Server_Player *victim,
+                                            const Server_Card *victimCard,
+                                            int amount)
+{
+    const DamageTokenPrevention tokens =
+        tokenPreventionLine(game, library, source, sourceControllerId, victim, victimCard, amount);
+    return tokens.controller && damageCantBePrevented(game, library, source, sourceControllerId, true)
+               ? DamageTokenPrevention()
+               : tokens;
+}
+
+const Server_Card *unreadPreventionExtra(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const Server_Card *source,
+                                         int sourceControllerId,
+                                         const Server_Player *victim,
+                                         const Server_Card *victimCard,
+                                         int amount)
+{
+    if (amount <= 0 || !victim || !damageCantBePrevented(game, library, source, sourceControllerId, true)) {
+        return nullptr;
+    }
+    const Server_Card *tokenLine = nullptr;
+    tokenPreventionLine(game, library, source, sourceControllerId, victim, victimCard, amount, &tokenLine);
+    if (tokenLine) {
+        return tokenLine;
+    }
+    const rules::CardFace *face = (victimCard && !victimCard->getFaceDown()) ? faceOf(library, victimCard) : nullptr;
+    for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+        if (preventsIntoCounters(spec, line) &&
+            damageLineHits(library, spec.damageAmount.filter, victimCard, victim->getPlayerId(), source,
+                           sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                           game->getCombat())) {
+            return victimCard;
+        }
+    }
+    return nullptr;
 }
 
 int replacedDamageAmount(Server_Game *game,
@@ -1619,6 +1800,12 @@ int replacedDamageAmount(Server_Game *game,
         }
         return amount - used;
     }
+    // CANT-PREVENT (CR 615.12): the "prevent N" lines and the shield do nothing to this damage, and the shield keeps
+    // all it has. Doubling, additions and "put that many counters on it instead" are not prevention and still apply.
+    const bool unpreventable = damageCantBePrevented(game, library, source, sourceControllerId, combat);
+    if (unpreventable) {
+        shield = 0;
+    }
     int preventN = 0;
     int doublings = 0;
     int plus = 0;
@@ -1639,6 +1826,11 @@ int replacedDamageAmount(Server_Game *game,
                     spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
                     (!counters || holder != victimCard)) {
                     continue; // only the victim's own line, and only for a caller that puts the counters
+                }
+                if (unpreventable && (preventsIntoCounters(spec, line) ||
+                                      (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+                                       spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN))) {
+                    continue;
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                     !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,

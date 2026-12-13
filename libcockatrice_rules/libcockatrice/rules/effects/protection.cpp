@@ -2,6 +2,7 @@
 // game/effects/protection_handler.cpp in the network library.
 
 #include "../effect_registry.h"
+#include "../protection_choices.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -11,9 +12,13 @@ namespace
 {
 
 const QStringList kColors = {"white", "blue", "black", "red", "green"};
+// Forge's CardType choice: every card type a card can have.
+const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                "Kindred",  "Land",   "Planeswalker", "Sorcery"};
 
 /// `Gains$ Choice` with `Choices$ AnyColor`, or fixed colours (`Gains$ red`, `Gains$ black,red`), on the ability's own
-/// permanent or one targeted permanent, until end of turn. Other choices, Duration$ and Defined$ stay manual.
+/// permanent or one targeted permanent, until end of turn. Choices$ may also name colorless or card types (see
+/// parseProtectionChoices); Duration$ and Defined$ stay manual.
 QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains", "Choices", "Defined"};
@@ -32,7 +37,8 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
     }
     const QString gains = ability.param(QStringLiteral("Gains")).trimmed();
     if (gains == QLatin1String("Choice")) {
-        if (ability.param(QStringLiteral("Choices")).trimmed() != QLatin1String("AnyColor")) {
+        QList<ProtectionChoice> options;
+        if (!parseProtectionChoices(ability.param(QStringLiteral("Choices")), options)) {
             reasons.append(QStringLiteral("param:Protection.Choices"));
         }
     } else {
@@ -48,6 +54,49 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
 }
 
 } // namespace
+
+bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out)
+{
+    out.clear();
+    auto add = [&out](const QString &key, const QString &label, const QString &keyword) {
+        for (const ProtectionChoice &have : out) {
+            if (have.key == key) {
+                return;
+            }
+        }
+        out.append({key, label, keyword});
+    };
+    auto addType = [&add](const QString &type) { add(type, type, QStringLiteral("Protection:%1").arg(type)); };
+    for (const QString &raw : list.split(QLatin1Char(','))) {
+        const QString word = raw.trimmed();
+        if (word.compare(QLatin1String("AnyColor"), Qt::CaseInsensitive) == 0) {
+            for (const QString &color : kColors) {
+                const QString name = color.at(0).toUpper() + color.mid(1);
+                add(color, name, QStringLiteral("Protection:Card.%1").arg(name));
+            }
+        } else if (word.compare(QLatin1String("colorless"), Qt::CaseInsensitive) == 0) {
+            add(QStringLiteral("colorless"), QStringLiteral("Colorless"), QStringLiteral("Protection:Card.Colorless"));
+        } else if (word.compare(QLatin1String("CardType"), Qt::CaseInsensitive) == 0) {
+            for (const QString &type : kCardTypes) {
+                addType(type);
+            }
+        } else {
+            bool found = false;
+            for (const QString &type : kCardTypes) {
+                if (word.compare(type, Qt::CaseInsensitive) == 0) {
+                    addType(type);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                out.clear();
+                return false;
+            }
+        }
+    }
+    return !out.isEmpty();
+}
 
 void registerProtectionChecks(EffectRegistry &registry)
 {

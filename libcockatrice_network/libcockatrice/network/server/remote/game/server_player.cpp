@@ -2286,6 +2286,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         const ServerInfo_ManaPool &p = cmd.payment();
         request.payment = rules::ManaPool{p.w(), p.u(), p.b(), p.r(), p.g(), p.c()};
     }
+    // F4-S4: `force` means something only together with a chosen payment.
+    request.understandsRefusal = cmd.understands_restriction_refusal();
+    request.force = cmd.force() && request.hasPayment;
     request.hasLife = cmd.has_life();
     request.life = cmd.life();
     request.hasX = cmd.has_x();
@@ -2393,6 +2396,12 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.outcome == CostPayResult::Refused) {
         re->add_issues(result.reason.toStdString());
+    }
+    for (const QString &line : result.restrictionRefusals) {
+        re->add_restriction_refusals(line.toStdString());
+    }
+    if (result.restrictedPool.total() > 0) {
+        fillManaPool(re->mutable_restricted_pool(), result.restrictedPool);
     }
     for (const ManaSource &source : result.sources) {
         auto *out = re->add_sources();
