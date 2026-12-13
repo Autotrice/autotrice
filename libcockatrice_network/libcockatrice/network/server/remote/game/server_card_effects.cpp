@@ -1096,7 +1096,16 @@ public:
             }
         }
         for (const Step &step : discards) {
+            QVariantList fromIds; // the ids the cards had in hand: an earlier step's undo is checked against them
+            for (const Server_Card *c : step.discarded) {
+                fromIds.append(c->getId());
+            }
+            const int before = int(undoSteps.size());
             resolvearms::executeDiscardStep(game, step, ges, undoSteps);
+            if (undoSteps.size() == before + 1 && undoSteps.last().kind == ResolveUndoStep::Discard &&
+                undoSteps.last().discardedCardIds.size() == fromIds.size()) {
+                undoSteps.last().data.insert(QStringLiteral("fromIds"), fromIds);
+            }
         }
     }
 
@@ -6090,6 +6099,12 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         if (movesRememberedCard(record.steps.at(i))) {
             restoredByLater.insert(restoredKeyOf(record.steps.at(i)));
         }
+        const ResolveUndoStep &later = record.steps.at(i);
+        if (later.kind == ResolveUndoStep::Discard) { // F1-4: a discard of cards an earlier step put in hand
+            for (const QVariant &id : later.data.value(QStringLiteral("fromIds")).toList()) {
+                restoredByLater.insert(cardKey(later.playerId, QString::fromLatin1(ZoneNames::HAND), id.toInt()));
+            }
+        }
     }
     for (int stepIndex = 0; stepIndex < record.steps.size(); ++stepIndex) {
         ResolveUndoStep step = record.steps.at(stepIndex);
@@ -6385,7 +6400,31 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             }
             case ResolveUndoStep::Discard: {
+                const QVariantList fromIds = step.data.value(QStringLiteral("fromIds")).toList();
+                Server_Player *dp = findLivePlayer(game, step.playerId);
+                Server_CardZone *hand = dp ? dp->getZones().value(ZoneNames::HAND) : nullptr;
+                QSet<int> handBefore;
+                for (const Server_Card *c : hand ? hand->getCards() : QList<Server_Card *>()) {
+                    handBefore.insert(c->getId());
+                }
                 resolvearms::undoDiscardStep(game, step, ges);
+                // F1-4: the cards are back in hand under new ids; an earlier step that put them there is undone next.
+                // Cards come back last-discarded first, so they are matched by the order they were discarded in.
+                if (hand && fromIds.size() == step.discardedCardIds.size()) {
+                    QList<int> fresh;
+                    for (const Server_Card *c : hand->getCards()) {
+                        if (!handBefore.contains(c->getId())) {
+                            fresh.append(c->getId());
+                        }
+                    }
+                    if (fresh.size() == fromIds.size()) {
+                        for (int k = 0; k < fresh.size(); ++k) {
+                            restoredIds.insert(cardKey(step.playerId, QString::fromLatin1(ZoneNames::HAND),
+                                                       fromIds.at(fromIds.size() - 1 - k).toInt()),
+                                               fresh.at(k));
+                        }
+                    }
+                }
                 break;
             }
             case ResolveUndoStep::EotBuff:

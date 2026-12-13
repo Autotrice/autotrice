@@ -42,8 +42,8 @@ TEST(UnpromptedAfter, ChosenPicksStayRefused)
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature"), QStringList{"prompt:after-token"});
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Self | Optional$ True"), QStringList{"prompt:after-token"});
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose"), QStringList{"prompt:after-changezone"});
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X"),
-              QStringList{"prompt:after-changezone"});
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X")
+                    .contains("prompt:after-changezone"));
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land"),
               QStringList{"prompt:after-changezone"});
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True"),

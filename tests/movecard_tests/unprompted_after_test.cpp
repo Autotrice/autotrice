@@ -7,6 +7,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -33,13 +34,14 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-/// Always picks the last candidate, so a random discard lands on the card the earlier step added to the hand.
+/// Picks the first or the last candidate, as the test says.
 class HighestRng : public RNG_Abstract
 {
 public:
-    unsigned int rand(int, int max) override
+    bool last = true;
+    unsigned int rand(int min, int max) override
     {
-        return static_cast<unsigned int>(max);
+        return static_cast<unsigned int>(last ? max : min);
     }
 };
 
@@ -95,17 +97,28 @@ const char *kScripts[][2] = {
                "SVar:TrigGo:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "
                "SubAbility$ DBSac\n"
                "SVar:DBSac:DB$ Sacrifice | SacValid$ Self\n"},
+    {"bomber2", "Name:Test Bomber Gain\nManaCost:2 R\nTypes:Creature Human\nPT:2/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigMake | TriggerDescription$ When this enters, make a snake, sacrifice this, gain 2.\n"
+                "SVar:TrigMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
+                "SubAbility$ DBSac\n"
+                "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | SubAbility$ DBGain\n"
+                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    {"mixer", "Name:Test Mixer\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+              "Mandatory$ True | SubAbility$ DBOpp\n"
+              "SVar:DBOpp:DB$ Discard | Defined$ Player.Opponent | Mode$ Random | NumCards$ 1\n"},
     {"gamble", "Name:Test Gamble\nManaCost:R\nTypes:Sorcery\n"
-               "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
                "Mandatory$ True | SubAbility$ DBDiscard\n"
                "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ Random | NumCards$ 1\n"},
     {"wheel", "Name:Test Wheel\nManaCost:2 R\nTypes:Sorcery\n"
-              "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
               "Mandatory$ True | SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBHand\n"
               "SVar:DBHand:DB$ Discard | Defined$ You | Mode$ Hand\n"},
     {"chosen", "Name:Test Chosen\nManaCost:R\nTypes:Sorcery\n"
-               "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
                "Mandatory$ True | SubAbility$ DBDiscard\n"
                "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -115,7 +128,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bomber", "Test Leaver", "Test Gamble", "Test Wheel", "Test Chosen"}) {
+    for (const char *name : {"Test Bomber", "Test Bomber Gain", "Test Mixer", "Test Leaver", "Test Gamble", "Test Wheel", "Test Chosen"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -333,6 +346,26 @@ void clearHand(Server_Player *player)
     }
 }
 
+/// The open question's responder picks the options at @p picks.
+Response::ResponseCode answer(Server_Game *game, const QList<int> &picks)
+{
+    const PendingResolve *pending = game->getPendingResolve();
+    if (!pending) {
+        return Response::RespContextError;
+    }
+    Command_PromptResponse response;
+    response.set_prompt_id(pending->promptId);
+    for (int pick : picks) {
+        response.add_option(pick);
+    }
+    auto *responder = qobject_cast<Server_Player *>(game->getPlayers().value(pending->responderId));
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    const Response::ResponseCode code = responder->cmdPromptResponse(response, rc, ges);
+    ges.sendToGame(game);
+    return code;
+}
+
 /// Casts a spell by hand: on the stack and resolved.
 #define CAST(player, name, out)                                                                                        \
     Server_Card *out = put(player, name, ZoneNames::STACK);                                                            \
@@ -361,15 +394,20 @@ TEST_F(UnpromptedAfterTest, RandomDiscardMayHitTheFetchedCard)
     startGame();
     clearHand(players[0]);
     put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
+    testRng.last = false; // the first card of the hand: the fetch puts the golem there
     CAST(players[0], "Test Gamble", spell)
-    // The generator picks the last card of the hand, the golem the fetch just added.
+    if (game->getPendingResolve()) {
+        ASSERT_EQ(answer(game, {0}), Response::RespOk); // fetch the golem
+    }
+    // The generator picks the first card of the hand, the golem the fetch just added.
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1); // the golem went back to the library
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
 }
 
 TEST_F(UnpromptedAfterTest, DiscardHandCountsDrawnCards)
@@ -377,35 +415,80 @@ TEST_F(UnpromptedAfterTest, DiscardHandCountsDrawnCards)
     startGame();
     clearHand(players[0]);
     put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
     CAST(players[0], "Test Wheel", spell)
+    if (game->getPendingResolve()) {
+        ASSERT_EQ(answer(game, {0}), Response::RespOk); // fetch the golem
+    }
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 5); // bear, golem, two drawn, spell
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
-/// The source goes back to hand by an earlier step: there is nothing left to sacrifice, and the step says so.
-TEST_F(UnpromptedAfterTest, SelfAlreadyGoneIsSkipped)
+/// An earlier step that moves the source itself is already refused at planning (the source would leave twice), so no
+/// supported script reaches the run-time "source is gone" skip with a real resolve; the whole resolve stays manual and
+/// changes nothing. (Blinking the source in an earlier step has no supported form either.)
+TEST_F(UnpromptedAfterTest, SourceMovedByAnEarlierStepStaysManual)
 {
     startGame();
     Server_Card *leaver = enter(players[0], "Test Leaver");
     ASSERT_NE(leaver, nullptr);
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
-    ResponseContainer rc(0);
-    Command_ResolveCard cmd;
-    cmd.set_card_id(offer->getId());
-    GameEventStorage ges;
-    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Leaver"), 0);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Leaver"), 1);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Leaver"), 0);
-    EXPECT_EQ(partialNotices(ges), 1);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_NE(resolve(players[0], offer), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Leaver"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Leaver"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Leaver"), 0);
+}
+
+/// A step after the late sacrifice: the sacrifice and the later gain share one undo list, in the order they ran.
+TEST_F(UnpromptedAfterTest, UndoCoversAStepAfterTheSacrifice)
+{
+    startGame();
+    const int life = players[0]->getLifeTotal();
+    Server_Card *bomber = enter(players[0], "Test Bomber Gain");
+    ASSERT_NE(bomber, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bomber Gain"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bomber Gain"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bomber Gain"), 0);
+}
+
+/// Each opponent discards one card at random behind a fetch, and one undo gives both cards back.
+TEST_F(UnpromptedAfterTest, EachOpponentDiscardsAtRandom)
+{
+    startGame();
+    for (Server_Player *p : players) {
+        clearHand(p);
+    }
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
+    for (int i : {1, 2}) {
+        put(players[i], "Test Bear", ZoneNames::HAND);
+        put(players[i], "Test Bomber", ZoneNames::HAND);
+    }
+    CAST(players[0], "Test Mixer", spell)
+    if (game->getPendingResolve()) {
+        ASSERT_EQ(answer(game, {0}), Response::RespOk);
+    }
+    for (int i : {1, 2}) {
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
+    }
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i : {1, 2}) {
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::HAND)->getCards().size(), 2);
+        EXPECT_EQ(players[i]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 0);
+    }
 }
 
 TEST_F(UnpromptedAfterTest, ChosenDiscardStaysRefused)
@@ -413,13 +496,14 @@ TEST_F(UnpromptedAfterTest, ChosenDiscardStaysRefused)
     startGame();
     clearHand(players[0]);
     put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Test Golem", ZoneNames::GRAVE);
     Server_Card *spell = put(players[0], "Test Chosen", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     (void)resolve(players[0], spell);
     // Refused: nothing was fetched or discarded, and the spell is still there to finish by hand.
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // only the golem put there
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Chosen"), 1);
 }
 
