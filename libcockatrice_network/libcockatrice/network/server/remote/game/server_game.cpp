@@ -2339,7 +2339,7 @@ EndStepDuty::When EndStepDuty::when() const
 
 void Server_Game::addEndStepDuty(EndStepDuty duty)
 {
-    duty.madeInEndStep = activePhase >= END_PHASE;
+    duty.madeInEndStep = duty.madeInEndStep || activePhase >= END_PHASE;
     if (duty.creatorId < 0) {
         duty.creatorId = duty.playerId;
     }
