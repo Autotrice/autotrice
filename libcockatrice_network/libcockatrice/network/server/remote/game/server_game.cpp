@@ -1510,6 +1510,49 @@ static bool entersTappedByLine(const rules::CardScriptLibrary &library,
     return false;
 }
 
+/// F2-6: does a permanent on the battlefield carry an `X enter untapped` line that covers @p card? Read like
+/// entersTappedByLine, so the same MTG 614.12 exclusions hold. An untapped line wins over every tapped one: the
+/// entering permanent's controller orders the lines (MTG 616.1) and applies "tapped" first. `unreadable` is set when a
+/// holder carries an untapped line whose condition or selector can't be judged against @p card.
+static bool entersUntappedByLine(const rules::CardScriptLibrary &library,
+                                 const QList<Server_Player *> &live,
+                                 const Server_Card *card,
+                                 const Server_Player *controller,
+                                 const QSet<const Server_Card *> &entering,
+                                 bool &unreadable)
+{
+    bool found = false;
+    for (Server_Player *holderPlayer : live) {
+        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+            if (holder == card || entering.contains(holder)) {
+                continue;
+            }
+            const rules::CardFace *holderFace =
+                holder->getFaceDown() || holder->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &r :
+                 holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                if (spec.kind != rules::ReplacementSpec::EntersUntappedLine) {
+                    if (spec.kind == rules::ReplacementSpec::Unsupported &&
+                        rules::ReplacementSpec::isEntersUntappedShape(*holderFace, r)) {
+                        unreadable = true; // an untapped line the parser can't read (IsPresent$, ValidCause$, ...)
+                    }
+                    continue;
+                }
+                const rules::Match m = spec.entersTappedValid.matches(
+                    serverrules::factsOf(library, card, controller == holderPlayer, card == holder));
+                if (m == rules::Match::Yes) {
+                    found = true;
+                } else if (m == rules::Match::Unknown) {
+                    unreadable = true;
+                }
+            }
+        }
+    }
+    return found;
+}
+
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -1533,7 +1576,23 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
     }
     const QList<Server_Player *> live = serverrules::livePlayers(this);
 
+    bool untappedByLine = false; // F2-6: set per entering card below; tapCard then does nothing
+    bool untappedManual = false; // F2-6: an untapped line can't be read, so the tap is left to the players
+    bool untappedGapDone = false;
+    auto recordUntappedGap = [&](const Server_Card *card) {
+        if (!untappedGapDone) {
+            untappedGapDone = true;
+            gaplog::recordGap(this, QStringLiteral("refused:enters-untapped"), card->getName(), {},
+                              QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
+        }
+    };
     auto tapCard = [&](Server_Player *controller, Server_CardZone *table, Server_Card *card) {
+        if (untappedByLine) {
+            if (untappedManual) {
+                recordUntappedGap(card);
+            }
+            return;
+        }
         const int playerId = controller->getPlayerId();
         mutators::setCardTapped(controller, ges, card, true, false);
         Event_GameLogNotice notice;
@@ -1559,6 +1618,14 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         card->resetOnEnterBattlefield(); // a new permanent: no loyalty ability used, no activations counted
         // Another permanent's "X enter tapped" line (Kismet, Orb of Dreams, Thalia), read against that permanent's
         // controller.
+        // F2-6: an "enters untapped" line beats every "enters tapped" one (the controller orders them, MTG 616.1).
+        // One that can't be read leaves the tapping to the players, so nothing is tapped or asked.
+        bool untappedUnreadable = false;
+        untappedByLine = !card->getTapped() &&
+                         entersUntappedByLine(*library, live, card, controller, enteringSet, untappedUnreadable);
+        untappedManual = untappedUnreadable && !untappedByLine;
+        untappedGapDone = false;
+        untappedByLine = untappedByLine || untappedManual; // unreadable: no automatic tap either
         if (!card->getTapped() && entersTappedByLine(*library, live, card, controller, enteringSet)) {
             tapCard(controller, table, card);
         }
@@ -1706,6 +1773,15 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             }
         }
         const int playerId = controller->getPlayerId();
+        if (untappedByLine) {
+            if (untappedManual && (tap || tapUnlessLife > 0 || tapUnlessReveal)) {
+                recordUntappedGap(card);
+            }
+            // Entering untapped: nothing to tap and no question about paying life or revealing.
+            tap = false;
+            tapUnlessLife = 0;
+            tapUnlessReveal = nullptr;
+        }
         if (tap && !card->getTapped()) {
             tapCard(controller, table, card);
         } else if (tapUnlessLife > 0 && !card->getTapped()) {

@@ -5,6 +5,7 @@
 // the caster first. The cards can be remembered for the links after it. Planning reads the library and changes nothing.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -73,10 +74,23 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        bool ok = true;
-        const int amount =
-            link.has(QStringLiteral("PeekAmount")) ? link.param(QStringLiteral("PeekAmount")).trimmed().toInt(&ok) : 1;
-        if (!ok || amount < 1 || amount > kMaxPeek) {
+        // PeekAmount$ is a number, or an amount worked out now (`X`, `Count$...`). One that can't be read is refused:
+        // unknown is never 0. A count that comes to 0 or less looks at nothing.
+        int amount = 1;
+        if (link.has(QStringLiteral("PeekAmount"))) {
+            bool plain = false;
+            amount = link.param(QStringLiteral("PeekAmount")).trimmed().toInt(&plain);
+            if (!plain) {
+                if (!effectsupport::amountOf(link, QStringLiteral("PeekAmount"), ctx, &amount)) {
+                    return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
+                                          "hand");
+                }
+                if (amount <= 0) {
+                    return {}; // looking at no cards changes and shows nothing
+                }
+            }
+        }
+        if (amount < 1 || amount > kMaxPeek) {
             return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand")
                 .arg(kMaxPeek);
         }
