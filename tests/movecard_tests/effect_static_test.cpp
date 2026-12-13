@@ -688,7 +688,7 @@ TEST_F(EffectStaticTest, EmblemKeepsOfferingAndUndoTakesItBack)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Seal", ZoneNames::STACK), ges), Response::RespOk)
         << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_TRUE(game->getEffectStatics()[0].permanent);
+    EXPECT_TRUE(game->getEffectStatics()[0].isPermanent());
     game->setActivePlayer(1);
     game->setActivePlayer(0);
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "an emblem outlasts the turn";

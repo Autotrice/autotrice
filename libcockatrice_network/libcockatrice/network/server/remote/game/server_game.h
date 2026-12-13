@@ -22,6 +22,7 @@
 
 #include "../server_response_containers.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
+#include "effect_duration.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
@@ -192,6 +193,18 @@ private:
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
     void clearEffectStaticsAtTurnEnd();
+    /// D2 DURATION-EFFECTS: what the turn-ended hooks need to know about the change in progress. They run after
+    /// activePlayer already holds the incoming player, so setActivePlayer captures the outgoing player and the number
+    /// of the turn that is ending before it changes either.
+    struct TurnChange
+    {
+        int outgoingPlayer = -1;
+        int outgoingTurn = 0;
+        QList<int> skippedSeats; ///< CR 800.4m: seats passed over on the way, in turn order
+    };
+    TurnChange turnChange;
+    QList<int> pendingSkippedSeats; ///< set by nextTurn() for the setActivePlayer() it makes
+    QList<int> seatHistory;         ///< seatOrder including the seats of players who left or conceded
     SbaState sbaState; ///< what the advisory state-based actions remember between commands (server_sba.h)
     Server_TurnHooks turnHooks;
     void registerTurnHooks();
@@ -975,6 +988,27 @@ public:
     int getTurnNumber() const
     {
         return turnNumber;
+    }
+    /// The moments at which the turn that just ended ended, in order: the outgoing player's turn, then the turn of
+    /// every departed seat passed over (CR 800.4m: it would have begun and is over at once). Valid inside turn hooks.
+    QList<serverrules::DurationMoment> turnEndMoments() const
+    {
+        QList<serverrules::DurationMoment> moments{{serverrules::DurationMoment::TurnEnd, turnChange.outgoingPlayer,
+                                                     turnChange.outgoingTurn}};
+        for (int seat : turnChange.skippedSeats) {
+            moments.append({serverrules::DurationMoment::TurnEnd, seat, turnNumber});
+        }
+        return moments;
+    }
+    /// The turns that began in the change, in order: each departed seat passed over, then the new active player's.
+    QList<serverrules::DurationMoment> turnStartMoments() const
+    {
+        QList<serverrules::DurationMoment> moments;
+        for (int seat : turnChange.skippedSeats) {
+            moments.append({serverrules::DurationMoment::TurnStart, seat});
+        }
+        moments.append({serverrules::DurationMoment::TurnStart, activePlayer});
+        return moments;
     }
     /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
     int getTurnEpoch() const

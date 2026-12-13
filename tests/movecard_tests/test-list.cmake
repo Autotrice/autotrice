@@ -117,6 +117,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_controller_test
   copy_count_test
   copy_definedname_test
+  copy_exceptions_test
   copy_lki_test
   copy_permanent_test
   copy_pump_haste_test
@@ -162,6 +163,7 @@ set(MOVECARD_STANDARD_TESTS
   destroy_remember_test
   devour_test
   dice_coins_test
+  dig_multiple_test
   dig_until_gain_control_test
   dig_until_test
   discard_any_number_test
@@ -179,6 +181,7 @@ set(MOVECARD_STANDARD_TESTS
   defender_hand_draw_test
   draw_params_test
   draw_then_land_test
+  duration_effects_test
   duration_host_leaves_test
   duration_order_test
   durations_pump_test
@@ -315,6 +318,7 @@ set(MOVECARD_STANDARD_TESTS
   play_until_next_end_step_test
   play_valid_exiled_test
   player_forms_server_test
+  player_hexproof_effect_test
   player_hexproof_test
   player_order_test
   player_protection_test
@@ -378,6 +382,7 @@ set(MOVECARD_STANDARD_TESTS
   search_each_test
   seek_make_card_test
   seek_to_zone_test
+  selector_named_test
   set_pt_test
   set_state_gate_test
   set_state_test
@@ -391,6 +396,7 @@ set(MOVECARD_STANDARD_TESTS
   staples1_test
   state_trigger_test
   station_test
+  static_gate_server_test
   static_trigger_noop_test
   storage_mana_test
   storm_test

@@ -12,6 +12,8 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QVariant>
+#include <QVariantMap>
 #include <QtGlobal>
 
 namespace serverrules
@@ -22,12 +24,16 @@ struct DurationMoment
 {
     enum Kind
     {
-        TurnEnd,     ///< the turn is ending
+        TurnEnd,     ///< @ref activePlayer's turn, number @ref turn, is ending
         TurnStart,   ///< @ref activePlayer's turn is beginning
         EndOfCombat, ///< the combat phase is over
     };
     Kind kind = TurnEnd;
-    int activePlayer = -1; ///< TurnStart only
+    /// TurnStart: the player whose turn begins. TurnEnd: the player whose turn ends (the OUTGOING one; the turn hooks
+    /// run after the active player has already changed, so a caller passes the player it captured before that), or -1
+    /// when no turn-bound duration is asked about.
+    int activePlayer = -1;
+    int turn = -1; ///< TurnEnd: the number of the turn that is ending
 };
 
 struct Duration
@@ -39,9 +45,13 @@ struct Duration
         Perpetual,       ///< like Permanent, and follows @ref card through every zone
         UntilPlayerTurn, ///< ends when @ref playerId's next turn begins
         EndOfCombat,     ///< ends with the combat phase (and at the turn's end if combat never ended it)
+        /// ends as the turn of @ref playerId that is later than @ref sinceTurn ends ("until the end of your next turn"):
+        /// not when it begins (UntilPlayerTurn), and not at the end of the turn it was made in.
+        UntilEndOfPlayerTurn,
     };
     Kind kind = Kind::EndOfTurn;
-    int playerId = -1; ///< UntilPlayerTurn
+    int playerId = -1; ///< UntilPlayerTurn, UntilEndOfPlayerTurn
+    int sinceTurn = 0; ///< UntilEndOfPlayerTurn: the number of the turn the effect was made in
 
     /// Perpetual: the card object (a Server_Card) the effect stays with.
     QPointer<QObject> card;
@@ -70,6 +80,15 @@ struct Duration
         }
         return d;
     }
+    /// Until the end of @p player's next turn, made during turn number @p madeInTurn.
+    static Duration untilEndOfTurnOf(int player, int madeInTurn)
+    {
+        Duration d;
+        d.kind = Kind::UntilEndOfPlayerTurn;
+        d.playerId = player;
+        d.sinceTurn = madeInTurn;
+        return d;
+    }
     static Duration endOfCombat()
     {
         Duration d;
@@ -91,7 +110,7 @@ struct Duration
 
     bool operator==(const Duration &o) const
     {
-        return kind == o.kind && playerId == o.playerId && card == o.card && sourceKey == o.sourceKey &&
+        return kind == o.kind && playerId == o.playerId && sinceTurn == o.sinceTurn && card == o.card && sourceKey == o.sourceKey &&
                sourceZoneChanges == o.sourceZoneChanges && sourceController == o.sourceController &&
                sourceTapped == o.sourceTapped;
     }
@@ -106,13 +125,50 @@ inline bool expiredAt(const Duration &duration, const DurationMoment &moment)
 {
     switch (moment.kind) {
         case DurationMoment::TurnEnd:
-            return duration.kind == Duration::Kind::EndOfTurn || duration.kind == Duration::Kind::EndOfCombat;
+            return duration.kind == Duration::Kind::EndOfTurn || duration.kind == Duration::Kind::EndOfCombat ||
+                   (duration.kind == Duration::Kind::UntilEndOfPlayerTurn && duration.playerId == moment.activePlayer &&
+                    moment.turn > duration.sinceTurn);
         case DurationMoment::TurnStart:
             return duration.kind == Duration::Kind::UntilPlayerTurn && duration.playerId == moment.activePlayer;
         case DurationMoment::EndOfCombat:
             return duration.kind == Duration::Kind::EndOfCombat;
     }
     return false;
+}
+
+/// The duration as undo-step data. A Perpetual card is not stored (a QPointer cannot be written down): the caller that
+/// records a Perpetual duration puts @ref Duration::card back itself.
+inline QVariantMap toVariant(const Duration &d)
+{
+    return QVariantMap{{QStringLiteral("kind"), int(d.kind)},
+                       {QStringLiteral("player"), d.playerId},
+                       {QStringLiteral("since"), d.sinceTurn},
+                       {QStringLiteral("src"), static_cast<qulonglong>(d.sourceKey)},
+                       {QStringLiteral("srcZc"), d.sourceZoneChanges},
+                       {QStringLiteral("srcCtl"), d.sourceController},
+                       {QStringLiteral("srcTapped"), d.sourceTapped}};
+}
+
+/// Reads toVariant()'s output; anything else (a step written before durations were recorded, or none) is EndOfTurn.
+inline Duration durationFrom(const QVariant &value)
+{
+    Duration d;
+    const QVariantMap m = value.toMap();
+    if (m.isEmpty()) {
+        return d;
+    }
+    const int kind = m.value(QStringLiteral("kind")).toInt();
+    if (kind < int(Duration::Kind::EndOfTurn) || kind > int(Duration::Kind::UntilEndOfPlayerTurn)) {
+        return d;
+    }
+    d.kind = static_cast<Duration::Kind>(kind);
+    d.playerId = m.value(QStringLiteral("player"), -1).toInt();
+    d.sinceTurn = m.value(QStringLiteral("since")).toInt();
+    d.sourceKey = static_cast<quintptr>(m.value(QStringLiteral("src")).toULongLong());
+    d.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
+    d.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
+    d.sourceTapped = m.value(QStringLiteral("srcTapped")).toBool();
+    return d;
 }
 
 } // namespace serverrules
