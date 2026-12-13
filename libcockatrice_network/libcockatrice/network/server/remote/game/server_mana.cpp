@@ -687,6 +687,7 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
 
 void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) const
 {
+    player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
     if (!checked.record.notTapped) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -724,6 +725,9 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
     }
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
+    }
+    for (const rules::ManaLot &lot : checked.record.lotsAdded) {
+        player->restrictedMana().add(lot);
     }
     if (checked.record.lifePaid > 0) {
         mutators::changeLife(player, ges, -checked.record.lifePaid);
@@ -1247,6 +1251,24 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
         record.counterDeltas[id] += 1;
     }
+    if (ability.restricted) {
+        // F4-S3: the ability's own mana floats as a lot (a bonus another permanent adds is plain mana). The source's
+        // choices are copied now: the permanent may leave or change before the mana is spent.
+        const QString own = produced.left(static_cast<int>(produced.size() - bonus.size()));
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            rules::ManaLot lot;
+            lot.type = i;
+            lot.count = static_cast<int>(own.count(rules::ManaPool::letter(i)));
+            lot.restriction = ability.restriction;
+            lot.sourceName = card->getName();
+            lot.chosenType = card->getChosenType();
+            lot.chosenColor = card->getChosenColor();
+            record.lotsAdded.append(lot); // add() ignores an empty one: filtered below
+        }
+        record.lotsAdded.erase(std::remove_if(record.lotsAdded.begin(), record.lotsAdded.end(),
+                                              [](const rules::ManaLot &lot) { return lot.count <= 0; }),
+                               record.lotsAdded.end());
+    }
 
     ManaTapResult r;
     r.status = ManaTapResult::Done;
@@ -1678,6 +1700,17 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             return QStringLiteral("the mana is no longer in the pool");
         }
     }
+    if (!record.lotsAdded.isEmpty()) {
+        // F4-S3: the restricted mana this action made must still be in the ledger (as it is after putting back what the
+        // action spent). Otherwise undo would take someone's free mana instead.
+        rules::RestrictedMana after = player->restrictedMana();
+        for (const rules::ManaLot &lot : record.lotsSpent) {
+            after.add(lot);
+        }
+        if (!after.remove(record.lotsAdded)) {
+            return QStringLiteral("the mana is no longer in the pool");
+        }
+    }
     if (record.riderRecord) {
         // MANA-SUB: the rider goes first (it came last); its undo checks everything before it changes anything.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -1781,6 +1814,11 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), -it.value(), ges);
     }
+    for (const rules::ManaLot &lot : record.lotsSpent) {
+        player->restrictedMana().add(lot);
+    }
+    player->restrictedMana().remove(record.lotsAdded); // checked above
+    player->syncRestrictedMana();
     if (record.lifePaid != 0) {
         player->changeLife(record.lifePaid, ges);
     }
@@ -2581,7 +2619,7 @@ CostPayer::CostPayer(Server_Game *_game, Server_Player *_player, const rules::Ca
 {
 }
 
-rules::ManaPool CostPayer::poolOf(Server_Player *player)
+rules::ManaPool CostPayer::countersOf(Server_Player *player)
 {
     rules::ManaPool pool;
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
@@ -2589,6 +2627,16 @@ rules::ManaPool CostPayer::poolOf(Server_Player *player)
         if (const Server_Counter *counter = player->getCounters().value(id, nullptr)) {
             pool.at(i) = counter->getCount();
         }
+    }
+    return pool;
+}
+
+rules::ManaPool CostPayer::poolOf(Server_Player *player)
+{
+    player->syncRestrictedMana();
+    rules::ManaPool pool = countersOf(player);
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        pool.at(i) = qMax(0, pool.at(i) - player->restrictedMana().total(i));
     }
     return pool;
 }
@@ -2957,12 +3005,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 cost.parts = rest;
                 altPickSpec = pick;
                 if (pick.self) {
+                    // Sacrificed from the battlefield, or discarded from the hand it was activated from.
+                    const bool discard = pick.kind == rules::AltCostPick::Discard;
                     Server_Card *source = spell->getOfferedTriggerSource();
-                    Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
-                    if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
-                        return refusedPayment(result,
-                                              QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand")
-                                                  .arg(result.cardName));
+                    Server_CardZone *home =
+                        player->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
+                    if (!source || !home || home->getCard(source->getId()) != source) {
+                        const QString where =
+                            discard ? QStringLiteral("%1 isn't in your hand to discard: pay by hand")
+                                    : QStringLiteral("%1 isn't on your battlefield to sacrifice: pay by hand");
+                        return refusedPayment(result, where.arg(result.cardName));
                     }
                     altChosen << source->getId();
                 } else {
@@ -3099,7 +3151,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
 
     // The requested taps, checked together before anything changes.
-    rules::ManaPool pool = poolOf(player);
+    // F4-S3: `pool` is every counter (what an explicit payment may spend). Auto-pay plans from `sure` (free mana plus
+    // restricted mana that answers Yes); `possible` adds mana whose restriction the server can't judge, and is what
+    // the player is shown. Mana the caster taps on purpose joins all three: that tap is their choice.
+    player->syncRestrictedMana(); // lots no counter holds any more (a change that bypassed the hook) are dropped
+    rules::ManaPool pool = countersOf(player);
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -3137,6 +3193,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    rules::RestrictedMana ledger = player->restrictedMana(); // a copy: a preview changes nothing
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        ledger.clamp(i, pool.at(i)); // the guard for helpers that move counters without the hook
+    }
+    rules::ManaPool sure = ledger.usable(pool, purpose, false);
+    rules::ManaPool possible = ledger.usable(pool, purpose, true);
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
     for (const int id : request.convokePicks) {
         CostPayRequest::Tap pick;
@@ -3147,7 +3209,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     int convokeCount = 0;
     QString convokeNeeds; // coloured pips the cost still needs after the pool (one letter each), for the server's pick
     if (hasConvoke && costProblems.isEmpty()) {
-        const rules::ManaPool have = poolOf(player);
+        const rules::ManaPool &have = sure;
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
             const QChar letter = rules::ManaPool::letter(i);
             if (letter != QLatin1Char('C')) {
@@ -3223,10 +3285,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         for (const QChar letter : checked.produced) {
             pool.at(rules::ManaPool::indexOf(letter)) += 1;
+            sure.at(rules::ManaPool::indexOf(letter)) += 1;
+            possible.at(rules::ManaPool::indexOf(letter)) += 1;
+        }
+        for (const rules::ManaLot &lot : checked.record.lotsAdded) {
+            ledger.add(lot);
         }
         taps.append(checked);
     }
-    result.pool = pool;
+    result.pool = possible;
     if (library) {
         for (const ManaSource &source : ManaTapper(game, player, *library).sources(&purpose)) {
             if (!tapIds.contains(source.cardId)) {
@@ -3279,14 +3346,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 
     // The plan, from the pool after those taps.
     if (costProblems.isEmpty()) {
-        result.plan = rules::planPayment(cost, pool, result.commanderTax, changes.modifiers);
+        result.plan = rules::planPayment(cost, sure, result.commanderTax, changes.modifiers);
         if (!changes.modifiers.isEmpty()) {
             result.adjustments = changes.adjustments;
-            result.baseCost = rules::planPayment(cost, pool, result.commanderTax).effectiveCost;
+            result.baseCost = rules::planPayment(cost, sure, result.commanderTax).effectiveCost;
         }
     } else {
         result.plan.status = rules::PaymentPlan::Unsupported;
         result.plan.reasons = costProblems;
+    }
+    if (!request.hasPayment && costProblems.isEmpty() && result.plan.status == rules::PaymentPlan::Insufficient &&
+        possible.total() > sure.total()) {
+        // F4-S3: only mana the server can't judge makes up the difference: the player confirms it, never auto-paid.
+        rules::PaymentPlan withUnknown = rules::planPayment(cost, possible, result.commanderTax, changes.modifiers);
+        if (withUnknown.status != rules::PaymentPlan::Insufficient &&
+            withUnknown.status != rules::PaymentPlan::Unsupported) {
+            result.plan = withUnknown;
+            result.plan.status = rules::PaymentPlan::NeedsChoice;
+            result.issues << QStringLiteral("some of the mana has a restriction the server can't judge: confirm it");
+        }
     }
     const rules::PaymentPlan &plan = result.plan;
     const bool planned = plan.status != rules::PaymentPlan::Unsupported;
@@ -3371,6 +3449,35 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 break;
         }
     }
+    // F4-S3: the restricted mana this payment would spend that may not pay for it. It is still paid (a warning only).
+    // Mana from a tap the caster asked for in this payment was already warned about at the tap.
+    if (result.spend.spend.total() > 0) {
+        rules::RestrictedMana simulated = ledger;
+        QList<rules::ManaLot> warnedAtTap;
+        for (const ManaTapResult &tap : taps) {
+            warnedAtTap += tap.record.lotsAdded;
+        }
+        for (const rules::ManaLot &lot : simulated.take(result.spend.spend, pool, purpose)) {
+            const rules::Match answer = rules::RestrictedMana::lotAllows(lot, purpose);
+            const bool fromTap = std::any_of(warnedAtTap.cbegin(), warnedAtTap.cend(),
+                                             [&lot](const rules::ManaLot &t) { return t.sameKind(lot); });
+            if (answer == rules::Match::Yes || fromTap) {
+                continue;
+            }
+            const QString what =
+                QStringLiteral("%1 %2 from %3").arg(lot.count).arg(rules::ManaPool::letter(lot.type), lot.sourceName);
+            result.issues
+                << (answer == rules::Match::No
+                        ? QStringLiteral("%1 pays only for %2; paid anyway").arg(what, lot.restriction.describe())
+                        : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
+                                         "this, paid anyway")
+                              .arg(what, lot.restriction.describe()));
+        }
+    }
+    if (plan.status == rules::PaymentPlan::Insufficient && !request.hasPayment && pool.total() > sure.total()) {
+        result.issues << QStringLiteral("%1 mana in the pool is restricted and can't pay for this on its own")
+                             .arg(pool.total() - sure.total());
+    }
     if (!loyaltyProblem.isEmpty()) {
         result.issues << loyaltyProblem + QStringLiteral("; adjust the counters by hand");
         payNow = false;
@@ -3439,7 +3546,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             payNow = false;
         }
     }
-    if (convokeCount > 0 && payNow && result.spend.spend.total() < pool.total()) {
+    if (convokeCount > 0 && payNow && result.spend.spend.total() < sure.total()) {
         // A tapped creature's mana must be spent here: it can't be left floating in the pool.
         return refusedPayment(
             result, QStringLiteral("the payment leaves mana unspent: don't tap more creatures than the cost needs"));
@@ -3474,6 +3581,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         for (auto it = tap.record.counterDeltas.cbegin(); it != tap.record.counterDeltas.cend(); ++it) {
             record.counterDeltas[it.key()] += it.value();
         }
+    }
+    player->syncRestrictedMana();
+    record.lotsSpent = player->restrictedMana().take(result.spend.spend, countersOf(player), purpose);
+    for (const ManaTapResult &tap : taps) {
+        record.lotsAdded += tap.record.lotsAdded;
     }
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int amount = result.spend.spend.at(i);

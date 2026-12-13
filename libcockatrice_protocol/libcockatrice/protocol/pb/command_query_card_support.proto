@@ -2,9 +2,9 @@ syntax = "proto2";
 import "game_commands.proto";
 
 // Ask how far the server automates a card, from its Forge script (the checkSupport verdict). Stateless and
-// read-only: answered with Response_CardSupport to the requester only, no game events are queued, and only the
-// public card script is looked at, never the board. Works for any participant of a game on a server that has a
-// card script library.
+// read-only: answered with Response_CardSupport to the requester only and no game events are queued. By name only the
+// public card script is looked at; the board is read only for a card_id in the asker's own hand (CYCLE-OFFER). Works
+// for any participant of a game on a server that has a card script library.
 message Command_QueryCardSupport {
     extend GameCommand {
         optional Command_QueryCardSupport ext = 1342;
@@ -13,4 +13,9 @@ message Command_QueryCardSupport {
     optional string card_name = 1;
     // One face of a multi-face card. Empty: a face name given as card_name, else every face.
     optional string face_name = 2;
+    // CYCLE-OFFER: a card in the ASKER'S OWN hand with the name card_name. The answer then also lists the Cycling a
+    // battlefield static gives it right now (one is_cycling entry, ability_index 0, unless a printed plain Cycling is
+    // already listed). An id that is not in the asker's own hand, names another card, or comes from a spectator is
+    // ignored: the answer is the by-name one and says nothing about the board. Absent: the by-name answer.
+    optional uint32 card_id = 3;
 }

@@ -34,6 +34,10 @@ struct ManaRecord
     int cardId = -1;              ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     QString cardName;             ///< empty for a face-down spell, so notices don't name it
     QMap<int, int> counterDeltas; ///< pool counter id -> net mana added (negative: spent)
+    /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
+    /// spent. Undo puts `lotsSpent` back, then removes `lotsAdded`, with the counters, as one unit.
+    QList<rules::ManaLot> lotsAdded;
+    QList<rules::ManaLot> lotsSpent;
     /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
     QString exhaustKey;
     int exhaustZoneChanges = 0;
@@ -362,8 +366,10 @@ public:
                       const QList<ManaRecord> &history,
                       GameEventStorage *ges) const;
 
-    /// The six pool counters as a ManaPool.
+    /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
     static rules::ManaPool poolOf(Server_Player *player);
+    /// All six pool counters as a ManaPool, restricted mana included.
+    static rules::ManaPool countersOf(Server_Player *player);
 
 private:
     Server_Game *game;
