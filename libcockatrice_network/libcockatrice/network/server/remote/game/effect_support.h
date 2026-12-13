@@ -283,8 +283,9 @@ bool effectPreventsDamage(Server_Game *game,
 
 /// DAMAGE-AMOUNT: the damage that really lands when @p amount from @p source (controlled by @p sourceControllerId) is
 /// dealt to @p victim, or to @p victimCard on its battlefield, after every face-up permanent's DamageAmountLine
-/// (doubling, "prevent N of that damage"). Prevent-N comes off first (the affected player orders the lines, so the
-/// server takes the order that deals least), then every doubling line doubles what is left. @p prevented gets how much
+/// (doubling, tripling, "prevent N", "prevent half", "prevent all but N", "minus N", "plus N", raise to power). The
+/// affected player orders the lines, so the server tries every order and takes the one that deals least (then uses
+/// the least shield). @p prevented gets how much
 /// was stopped and @p preventedBy the name of a preventing card. Nothing is changed on the board, so there is no undo
 /// step; manual damage never calls this. Callers that don't apply it must pass `appliesDamageAmount = false` to
 /// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.

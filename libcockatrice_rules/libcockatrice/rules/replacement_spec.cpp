@@ -805,6 +805,17 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
             out.mode = ReplacementSpec::DamageAmount::Double;
             return true;
         }
+        if (value == QLatin1String("ReplaceCount$DamageAmount/Thrice")) {
+            out.mode = ReplacementSpec::DamageAmount::Triple;
+            return true;
+        }
+        static const QRegularExpression minus(QStringLiteral("^ReplaceCount\\$DamageAmount/Minus\\.([1-9]\\d*)$"));
+        const QRegularExpressionMatch taken = minus.match(value);
+        if (taken.hasMatch()) {
+            out.mode = ReplacementSpec::DamageAmount::Minus;
+            out.amount = taken.captured(1).toInt();
+            return true;
+        }
         static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$DamageAmount/Plus\\.([1-9]\\d*)$"));
         const QRegularExpressionMatch added = plus.match(value);
         if (!added.hasMatch()) {
@@ -836,9 +847,28 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
         static const QSet<QString> keys = {"Amount"};
+        if (!prevention || !onlyKeys(replace, keys)) {
+            return false;
+        }
+        QString amountText = replace.param(QStringLiteral("Amount")).trimmed();
+        if (!amountText.startsWith(QLatin1String("ReplaceCount$"))) {
+            const QString viaSvar = face.svars.value(amountText).trimmed();
+            amountText = viaSvar.startsWith(QLatin1String("ReplaceCount$")) ? viaSvar : amountText;
+        }
+        if (amountText == QLatin1String("ReplaceCount$DamageAmount/HalfUp")) {
+            out.mode = ReplacementSpec::DamageAmount::HalfUp;
+            return true;
+        }
+        static const QRegularExpression allBut(QStringLiteral("^ReplaceCount\\$DamageAmount/Minus\\.([1-9]\\d*)$"));
+        const QRegularExpressionMatch rest = allBut.match(amountText);
+        if (rest.hasMatch()) {
+            out.mode = ReplacementSpec::DamageAmount::PreventAllButN;
+            out.amount = rest.captured(1).toInt();
+            return true;
+        }
         bool ok = false;
-        const int n = replace.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
-        if (!prevention || !onlyKeys(replace, keys) || !ok || n <= 0) {
+        const int n = amountText.toInt(&ok);
+        if (!ok || n <= 0) {
             return false;
         }
         out.mode = ReplacementSpec::DamageAmount::PreventN;

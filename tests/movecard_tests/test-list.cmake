@@ -140,6 +140,7 @@ set(MOVECARD_STANDARD_TESTS
   cycling_test
   damage_amount_test
   damage_amount_trigger_test
+  damage_amount_forms_test
   damage_counter_history_counts_test
   damage_plus_replacement_test
   damage_dealt_once_test
