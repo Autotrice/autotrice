@@ -20,9 +20,10 @@ struct CardFacts
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
     bool youControl = false; ///< controlled by the player resolving the effect
-    bool ownerKnown = false; ///< youOwn is meaningful (graveyard and hand cards; on the battlefield the owner is not tracked)
-    bool youOwn = false;     ///< owned by the player resolving the effect
-    bool isSource = false;   ///< the card whose effect is resolving
+    bool ownerKnown =
+        false; ///< youOwn is meaningful (graveyard and hand cards; on the battlefield the owner is not tracked)
+    bool youOwn = false;   ///< owned by the player resolving the effect
+    bool isSource = false; ///< the card whose effect is resolving
     /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card
     /// with a permanent type, not any card (an instant in a graveyard is not a permanent card).
     bool offBattlefield = false;
@@ -53,9 +54,9 @@ struct CardFacts
     /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
     /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
     QList<quintptr> attachedBy;
-    bool changeling = false;       ///< K:Changeling: is every creature type
-    bool typesMutable = false;     ///< a static on the battlefield may change types, so type tests can't be answered
-    bool powerKnown = false;       ///< power and toughness are meaningful (not `*`, and the card has a P/T)
+    bool changeling = false;   ///< K:Changeling: is every creature type
+    bool typesMutable = false; ///< a static on the battlefield may change types, so type tests can't be answered
+    bool powerKnown = false;   ///< power and toughness are meaningful (not `*`, and the card has a P/T)
     int power = 0;
     int toughness = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
@@ -64,7 +65,7 @@ struct CardFacts
     /// KEYWORD-FACTS: the list may be missing keywords (a grant could not be read). A keyword in the list still counts,
     /// but one not in it answers Unknown, for `withX` and `withoutX` alike.
     bool keywordsIncomplete = false;
-    QStringList keywords;       ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
+    QStringList keywords; ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
     bool attacking = false;
     /// COMBAT-REQS-2: `DefenderCtrl`: controlled by the player the attack is aimed at. defenderKnown is false except
     /// when a combat restriction is judged for one attack, which makes the property unanswerable.
@@ -74,7 +75,8 @@ struct CardFacts
     bool blocking = false;
     bool unblockedKnown = false; ///< KW-NINJUTSU: unblocked is meaningful (set from the server's combat state)
     bool unblocked = false;      ///< an attacking creature no blockers were declared for
-    /// COMBAT-SELECTOR-PROPS: `blocked`: an attacking creature blockers were declared for (stays true after they leave).
+    /// COMBAT-SELECTOR-PROPS: `blocked`: an attacking creature blockers were declared for (stays true after they
+    /// leave).
     bool blockedKnown = false;
     bool blocked = false;
     /// `blockingSource`: the card blocks the ability's source; `blockedBySource`: the source blocks the card;
@@ -86,18 +88,19 @@ struct CardFacts
     bool blockedBySource = false;
     bool blockingTriggeredAttackerKnown = false;
     bool blockingTriggeredAttacker = false;
-    bool tokenKnown = false;    ///< isToken is meaningful
+    bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
-    /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server did
-    /// not see paid (manual play), which makes the property unanswerable.
+    /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server
+    /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
     /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
     bool evoked = false;
-    /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the zone the spell was cast from (`hand`, `command`, ...). castFromKnown
-    /// is false for a card the server did not see cast (manual play, or a permanent: the info is dropped when it leaves the stack).
+    /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
+    /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
+    /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
     bool castFromKnown = false;
     QString castFromZone;
     bool commanderKnown = false; ///< isCommander is meaningful (the server knows the card's commander flag)
@@ -125,17 +128,19 @@ struct CardFacts
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
     std::optional<int> xValue;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
-    /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was dealt
-    /// damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
+    /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was
+    /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
-    /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are unknown.
+    /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
+    /// unknown.
     bool equippedKnown = false;
     bool equipped = false;
     /// `enchanted`: an Aura is attached to the card. enchantedKnown is false when an attached card's types are unknown.
     bool enchantedKnown = false;
     bool enchanted = false;
-    /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on something).
+    /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on
+    /// something).
     bool attachedKnown = false;
     bool attached = false;
     /// `AttachedTo <card type>`: the CURRENT types of the permanent this card is attached to (animated, type-changed or
@@ -163,6 +168,9 @@ struct CardFacts
     /// (a face-down card's name, a card without a script), which makes the count unanswerable.
     bool nameKnown = false;
     QString name;
+    /// The card has no name at all (a face-down card, CR 708.2): it is `named` nothing and shares no name (CR 201.2).
+    /// Set where nameKnown is false for that reason, so `namedX` answers No there rather than Unknown.
+    bool nameless = false;
     bool manaCostKnown = false;
     QString manaCost;
 };
@@ -186,8 +194,9 @@ enum class Match
 /**
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
  * alternatives of `Base[.prop+prop...]`, e.g. `Creature`, `Artifact,Enchantment`,
- * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests, attacking, blocking, nonToken and IsCommander / IsNotCommander are understood. Anything else (colors, X) makes the selector
- * unsupported, and the ability stays manual.
+ * `Permanent.nonLand+OppCtrl`. Numeric tests (powerGE3, toughnessLE2, cmcGE4), withFlying style keyword tests,
+ * attacking, blocking, nonToken and IsCommander / IsNotCommander are understood. Anything else (colors, X) makes the
+ * selector unsupported, and the ability stays manual.
  */
 class ValidSelector
 {
@@ -196,7 +205,8 @@ public:
     /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker`: only a caller
     /// whose facts come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown
     /// answer may pass it; everywhere else they stay unsupported, so the ability is reported manual.
-    static ValidSelector parse(const QString &text, bool allowX = false, bool allowY = false, bool allowCombatRefs = false);
+    static ValidSelector
+    parse(const QString &text, bool allowX = false, bool allowY = false, bool allowCombatRefs = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.

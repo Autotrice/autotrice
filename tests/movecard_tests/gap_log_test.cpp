@@ -121,8 +121,9 @@ public:
     }
 };
 
-const char *kRealCards[] = {"c/chaos_warp.txt", "t/teferis_protection.txt", "c/chandras_ignition.txt"};
-const char *kRealNames[] = {"Chaos Warp", "Teferi's Protection", "Chandra's Ignition"}; // each still has an unsupported shape
+// Chaos Warp and Teferi's Protection are automated now; Shahrazad (a subgame) and Warp World keep unsupported shapes.
+const char *kRealCards[] = {"s/shahrazad.txt", "w/warp_world.txt", "c/chandras_ignition.txt"};
+const char *kRealNames[] = {"Shahrazad", "Warp World", "Chandra's Ignition"}; // each still has an unsupported shape
 
 std::string makeDeck()
 {
@@ -298,7 +299,7 @@ TEST_F(GapLogTest, RealCardsRecordTheirUnsupportedShapes)
                 << name << " " << g.code.toStdString();
         }
         withRecords += found > 0 ? 1 : 0;
-        if (QLatin1String(name) == QLatin1String("Chaos Warp")) {
+        if (QLatin1String(name) == QLatin1String("Shahrazad")) {
             EXPECT_GE(found, 1) << name;
         }
     }
@@ -314,7 +315,7 @@ TEST_F(GapLogTest, AutomationOffRecordsNothing)
         GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
     }
     startGame(false);
-    castAndResolve(QStringLiteral("Chaos Warp"));
+    castAndResolve(QStringLiteral("Shahrazad"));
     EXPECT_TRUE(game->gapRecorder().empty());
     gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("X"));
     EXPECT_TRUE(game->gapRecorder().empty());
@@ -375,7 +376,7 @@ TEST_F(GapLogTest, GapsCarryDeckKeyPlayerKeyAndPlayerCount)
         GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
     }
     startGame(true);
-    gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("Chaos Warp"), QStringLiteral("SP"));
+    gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("Shahrazad"), QStringLiteral("SP"));
     gaplog::recordGap(game, QStringLiteral("expr:Draw.NumCards"), QStringLiteral("No Such Card"), QStringLiteral("SP"));
     const gaplog::GapReport report = game->gapRecorder().snapshot();
     EXPECT_EQ(report.players, 2);

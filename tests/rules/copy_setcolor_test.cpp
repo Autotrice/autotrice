@@ -59,7 +59,7 @@ TEST(CopySetColor, CloneAndEtbCloneReadLiteralColour)
 TEST(CopySetColor, UnsupportedCopyParamsStayRefused)
 {
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ ChosenType").isSupported());
-    EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True").isSupported());
+    EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ Maybe").isSupported());
 }
 
 TEST(CopySetColor, SupportCheckAcceptsLiteralColour)
