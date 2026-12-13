@@ -115,8 +115,8 @@ set(MOVECARD_STANDARD_TESTS
   copy_setcolor_test
   copy_spell_controller_test
   copy_spell_test
-  copy_triggeredcards_test
   copy_token_test
+  copy_triggeredcards_test
   copy_types_test
   cost_change_test
   cost_leave_exile_test
