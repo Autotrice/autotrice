@@ -44,6 +44,7 @@ set(MOVECARD_STANDARD_TESTS
   becomes_target_valiant_test
   behold_exile_test
   blessing_gates_server_test
+  blight_test
   blocking_selector_test
   branch_test
   cant_block_by_shapes_test
@@ -153,6 +154,7 @@ set(MOVECARD_STANDARD_TESTS
   destroy_remember_test
   devour_test
   dice_coins_test
+  dig_until_gain_control_test
   dig_until_test
   discard_any_number_test
   discard_defined_targeted_test
@@ -303,6 +305,7 @@ set(MOVECARD_STANDARD_TESTS
   protection_test
   prowess_test
   pump_count_terms_test
+  pump_cant_attack_or_block_test
   pump_defined_test
   pump_durations_test
   pump_keywords_test

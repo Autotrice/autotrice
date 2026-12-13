@@ -934,6 +934,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         }
                         for (const Server_Card *candidate : candidateTable->getCards()) {
                             if (candidate->getTapped() || candidate->getFaceDown() ||
+                                combatKeywordsOf(library, candidate)
+                                    .contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
                                 declared.contains({activePlayer, candidate->getId()}) ||
                                 !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId,
                                          holder.effect)) {
@@ -968,7 +970,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 }
             }
             if (!attack) {
-                if (!goaded->getTapped()) {
+                if (!goaded->getTapped() &&
+                    !combatKeywordsOf(library, goaded).contains(QString::fromLatin1(rules::kPumpCantAttack))) {
                     ctx.add(activePlayer, goaded->getId(),
                             QStringLiteral("%1 is goaded and must attack if able").arg(nameOf(goaded)));
                 }
@@ -1009,6 +1012,16 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 ctx.add(buff.targetPlayerId, buff.targetCardId,
                         QStringLiteral("%1 can't block because it is detained").arg(nameOf(detained)));
             }
+        }
+    }
+
+    // PUMP-CANT-ATTACK: `HIDDEN CARDNAME can't attack or block.` gives the creature the `can't attack` keyword; an
+    // attack by it is advisory, like Detain.
+    for (const CombatAttack &attack : attacks) {
+        const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
+        if (attacker && combatKeywordsOf(library, attacker).contains(QString::fromLatin1(rules::kPumpCantAttack))) {
+            ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                    QStringLiteral("%1 can't attack").arg(nameOf(attacker)));
         }
     }
 
