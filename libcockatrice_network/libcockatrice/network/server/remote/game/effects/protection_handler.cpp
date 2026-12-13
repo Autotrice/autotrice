@@ -17,6 +17,18 @@
 
 using effecthandlers::nameOf;
 
+// Defined in libcockatrice/rules/effects/protection.cpp, the one reading of `Choices$` the support check also uses.
+namespace rules
+{
+struct ProtectionChoice
+{
+    QString key;
+    QString label;
+    QString keyword;
+};
+bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out);
+} // namespace rules
+
 namespace
 {
 
@@ -85,40 +97,51 @@ public:
             return QStringLiteral("%1 is leaving the battlefield; give it protection by hand").arg(nameOf(card));
         }
         const QString gains = link.param(QStringLiteral("Gains")).trimmed();
-        QStringList colors;
+        QStringList keywords;
         if (gains == QLatin1String("Choice")) {
+            QList<rules::ProtectionChoice> options;
+            if (!rules::parseProtectionChoices(link.param(QStringLiteral("Choices")), options)) {
+                return QStringLiteral("the protection choices are not understood; give protection by hand");
+            }
+            bool onlyColors = true;
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Choose a color for protection (%1)").arg(nameOf(card));
-            for (const QString &color : {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
-                                         QStringLiteral("red"), QStringLiteral("green")}) {
+            for (const rules::ProtectionChoice &choice : options) {
                 PromptOption o;
-                o.key = color;
-                o.label = color.at(0).toUpper() + color.mid(1);
+                o.key = choice.key;
+                o.label = choice.label;
                 prompt.options.append(o);
+                onlyColors = onlyColors && choice.keyword.startsWith(QLatin1String("Protection:Card.")) &&
+                             choice.key != QLatin1String("colorless");
             }
+            prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(nameOf(card))
+                                     : QStringLiteral("Choose a quality for protection (%1)").arg(nameOf(card));
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {};
             }
-            colors = keys.mid(0, 1);
+            for (const rules::ProtectionChoice &choice : options) {
+                if (!keys.isEmpty() && choice.key == keys.first()) {
+                    keywords.append(choice.keyword);
+                }
+            }
         } else {
             for (const QString &part : gains.split(QLatin1Char(','))) {
-                colors.append(part.trimmed());
+                if (!part.trimmed().isEmpty()) {
+                    keywords.append(keywordFor(part.trimmed()));
+                }
             }
         }
-        if (colors.isEmpty() || colors.first().isEmpty()) {
+        if (keywords.isEmpty()) {
             return QStringLiteral("no color was chosen; give protection by hand");
         }
         EndOfTurnBuff buff;
         buff.targetPlayerId = controller->getPlayerId();
         buff.targetCardId = card->getId();
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        for (const QString &color : colors) {
-            buff.addKeywords.append(keywordFor(color));
-        }
+        buff.addKeywords = keywords;
         out.effects.append(std::make_shared<GrantProtectionEffect>(ctx.game, buff));
         return {};
     }

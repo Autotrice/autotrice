@@ -293,6 +293,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test
+  protection_choices_test
   protection_test
   prowess_test
   pump_count_terms_test
