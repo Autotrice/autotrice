@@ -41,7 +41,9 @@ TEST(LinkFacts, DamageDoesNotChangeSubtypeCount)
     // Counters of the kinds damage can add (wither, infect, loyalty) and marked damage are written.
     EXPECT_TRUE(afterReason(reasonsOf(spell, {{"B", kDraw.arg("Creature.YouCtrl+counters_GE1_M1M1")}})));
     EXPECT_TRUE(afterReason(reasonsOf(spell, {{"B", kDraw.arg("Creature.YouCtrl+damaged")}})));
-    EXPECT_FALSE(afterReason(reasonsOf(spell, {{"B", kDraw.arg("Creature.YouCtrl+counters_GE1_P1P1")}})));
+    // Wither and infect put -1/-1 counters, which annihilate +1/+1 counters (CR 704.5q): +1/+1 reads are written too.
+    EXPECT_TRUE(afterReason(reasonsOf(spell, {{"B", kDraw.arg("Creature.YouCtrl+counters_GE1_P1P1")}})));
+    EXPECT_FALSE(afterReason(reasonsOf(spell, {{"B", kDraw.arg("Creature.YouCtrl+counters_GE1_CHARGE")}})));
 }
 
 TEST(LinkFacts, PumpChangesPowerReads)
