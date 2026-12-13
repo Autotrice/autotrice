@@ -1661,7 +1661,9 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                                           ? (exiled.discarded ? graveZone : exileZone)->getCard(exiled.cardId)
                                           : nullptr;
             if (!card || card->getName() != exiled.name) {
-                return QStringLiteral("%1 is no longer exiled").arg(exiled.name);
+                return (exiled.discarded ? QStringLiteral("%1 is no longer in the graveyard")
+                                         : QStringLiteral("%1 is no longer exiled"))
+                    .arg(exiled.name);
             }
         }
         for (const ResolveUndoStep &step : record.altLeft) {
@@ -2312,7 +2314,8 @@ CostChanges costChanges(Server_Game *game,
 }
 
 /// ALT-COST-PICK: the cards an alternative cost's card part may take: matching cards in the payer's hand, or matching
-/// permanents the payer controls that can leave the battlefield the way the cost says.
+/// permanents the payer controls that can leave the battlefield the way the cost says. A Tap pick takes untapped
+/// permanents; one that came under the payer's control this turn may pay (CR 302.6 is only about {T} costs).
 QList<Server_Card *> altPickCards(Server_Game *game,
                                   Server_Player *player,
                                   const rules::CardScriptLibrary &library,
@@ -2332,6 +2335,9 @@ QList<Server_Card *> altPickCards(Server_Game *game,
         if (fromTable && !serverrules::exists(card)) {
             continue; // PHASING: a phased-out permanent can't be sacrificed
         }
+        if (pick.kind == rules::AltCostPick::Tap && card->getTapped()) {
+            continue;
+        }
         rules::CardFacts facts = serverrules::factsOf(library, card, true);
         facts.ownerKnown = !fromTable;
         facts.youOwn = true;
@@ -2348,7 +2354,7 @@ QList<Server_Card *> altPickCards(Server_Game *game,
                 continue;
             }
         }
-        if (fromTable) {
+        if (fromTable && pick.kind != rules::AltCostPick::Tap) {
             Server_Player *owner = nullptr;
             if (!effectsupport::findOwner(game, card, player, owner).isEmpty()) {
                 continue;
@@ -2431,6 +2437,20 @@ void applyAltPicks(Server_Game *game,
         }
         return;
     }
+    if (pick.kind == rules::AltCostPick::Tap) {
+        // ALT-COST-TAP: listed with the sources tapped for mana, so undo untaps exactly these too.
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const int id : chosen) {
+            Server_Card *card = table ? table->getCard(id) : nullptr;
+            if (card && mutators::setCardTapped(player, ges, card, true, true)) {
+                record.tappedIds << id;
+                record.tappedNames << card->getName();
+                issues << QStringLiteral("tapped %1")
+                              .arg(card->getFaceDown() ? QStringLiteral("a face-down permanent") : card->getName());
+            }
+        }
+        return;
+    }
     if (pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::Discard ||
         pick.kind == rules::AltCostPick::ExileFromGrave) {
         const bool discard = pick.kind == rules::AltCostPick::Discard;
@@ -2458,6 +2478,11 @@ void applyAltPicks(Server_Game *game,
                     facts.types.clear();
                 }
                 paidFacts->append(facts);
+            }
+            if (discard && !record.turnHistoryBefore) {
+                // Undo takes the discard out of the turn's counts as well.
+                record.turnHistoryBefore = game->getTurnHistory();
+                record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
             effectsupport::moveCards(ges, player, hand, {card}, exile, 0);
             if (discard) {
@@ -2593,11 +2618,19 @@ QString resolveCardPick(Server_Player *player,
     needed.count = pick.count;
     const bool exile =
         pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::ExileFromGrave;
+    const bool discard = pick.kind == rules::AltCostPick::Discard;
+    const bool tap = pick.kind == rules::AltCostPick::Tap;
     const QString verb = exile                                        ? QStringLiteral("exile")
+                         : discard                                    ? QStringLiteral("discard")
+                         : tap                                        ? QStringLiteral("tap")
                          : pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("sacrifice")
                                                                       : QStringLiteral("return to your hand");
-    needed.text = QStringLiteral("Choose %1 card(s) to %2 for %3").arg(pick.count).arg(verb, cardName);
+    needed.text = (tap ? QStringLiteral("Choose %1 untapped permanent(s) to %2 for %3")
+                       : QStringLiteral("Choose %1 card(s) to %2 for %3"))
+                      .arg(pick.count)
+                      .arg(verb, cardName);
     const QString zoneName = pick.kind == rules::AltCostPick::ExileFromHand    ? QString(ZoneNames::HAND)
+                             : discard                                         ? QString(ZoneNames::HAND)
                              : pick.kind == rules::AltCostPick::ExileFromGrave ? QString(ZoneNames::GRAVE)
                                                                                : QString(ZoneNames::TABLE);
     for (const Server_Card *candidate : candidates) {
@@ -2850,6 +2883,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::AltCostPick> altPickSpec;
     QList<int> altChosen;
     CostPayResult::AltPickNeeded altNeeded;
+    QSet<int> tappedForCost; ///< ALT-COST-TAP: permanents the cost itself taps; not offered as mana sources
     if (request.altCost && costProblems.isEmpty() && !request.hasCost) {
         // ALT-COST: the payer chose the spell's alternative cost; it is charged instead of the mana cost. The condition
         // is checked here and the payment refused when it doesn't hold; commander tax, cost modifiers, kicker and
@@ -2955,7 +2989,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
             } else {
-                const QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                QList<Server_Card *> candidates = altPickCards(game, player, *library, pick);
+                candidates.removeAll(spell); // a spell can't pay for itself
+                if (pick.kind == rules::AltCostPick::Tap) {
+                    // A permanent this payment taps for mana (or convoke) can't be tapped for the cost as well.
+                    QSet<int> tappedForMana(request.convokePicks.cbegin(), request.convokePicks.cend());
+                    for (const CostPayRequest::Tap &tap : request.taps) {
+                        tappedForMana.insert(tap.cardId);
+                    }
+                    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                                    [&tappedForMana](const Server_Card *card) {
+                                                        return tappedForMana.contains(card->getId());
+                                                    }),
+                                     candidates.end());
+                }
                 if (candidates.size() < pick.count) {
                     return refusedPayment(
                         result, QStringLiteral("alt-cost: %1 isn't there to pay with: pay by hand").arg(pick.raw));
@@ -2964,6 +3011,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     resolveCardPick(player, pick, candidates, request, result.cardName, altChosen, altNeeded);
                 if (!pickProblem.isEmpty()) {
                     return refusedPayment(result, pickProblem);
+                }
+                if (pick.kind == rules::AltCostPick::Tap) {
+                    tappedForCost = QSet<int>(altChosen.cbegin(), altChosen.cend());
+                    if (candidates.size() == pick.count) {
+                        for (const Server_Card *card : candidates) {
+                            tappedForCost.insert(card->getId()); // all of them are needed
+                        }
+                    }
                 }
             }
         }
@@ -3336,7 +3391,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     result.pool = possible;
     if (library) {
         for (const ManaSource &source : ManaTapper(game, player, *library).sources(&purpose)) {
-            if (!tapIds.contains(source.cardId)) {
+            if (!tapIds.contains(source.cardId) && !tappedForCost.contains(source.cardId)) {
                 result.sources.append(source);
             }
         }

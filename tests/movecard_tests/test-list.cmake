@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   add_phase_condition_phases_test
   add_phase_test
   affected_x_test
+  alt_cost_discard_tap_test
   alt_cost_test
   alter_attribute_test
   alter_repeat_test
