@@ -69,6 +69,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_remember_pick_test
   changezone_reorder_test
   changezone_self_default_test
+  changezone_source_too_test
   changezone_static_test
   changezone_transformed_return_test
   changezone_trigger_controller_test
