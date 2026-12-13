@@ -108,7 +108,7 @@ const char *kScripts[][2] = {
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
-    {"tapalt", "Name:Test Tap Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ tapXType<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"revealalt", "Name:Test Reveal Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
@@ -133,7 +133,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Tap Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
+    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -472,12 +472,12 @@ TEST_F(AltCostTest, CostsTheServerCannotPayStayManualWithAReason)
 {
     startGame();
     Server_Player *p = players[0];
-    CAST(spell, "Test Tap Alt", p);
+    CAST(spell, "Test Reveal Alt", p);
     GameEventStorage ges;
     Paid paid = pay(p, spell, ges, Pay{.alt = true});
     EXPECT_FALSE(paid.response.paid());
     EXPECT_TRUE(paid.hasIssueContaining("alt-cost:unreadable"));
-    EXPECT_TRUE(paid.hasIssueContaining("cost:tapXType"));
+    EXPECT_TRUE(paid.hasIssueContaining("cost:Reveal"));
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
@@ -807,7 +807,7 @@ TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
     EXPECT_FALSE(odd.alt_costs(0).automated());
     EXPECT_NE(odd.alt_costs(0).reason().find("ManaRestriction"), std::string::npos) << odd.alt_costs(0).reason();
 
-    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Tap Alt"), QString(), tap));
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Reveal Alt"), QString(), tap));
     ASSERT_EQ(tap.alt_costs_size(), 1);
     EXPECT_EQ(tap.alt_costs(0).text(), "x") << "the Description$ is the label";
     EXPECT_FALSE(tap.alt_costs(0).automated());

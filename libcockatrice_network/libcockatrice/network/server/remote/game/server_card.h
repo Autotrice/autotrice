@@ -150,6 +150,11 @@ struct CardRulesState
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
     /// R: copy_of; U: yes.
     QString copyOf;
+    /// AU1-LKI: what copyOf was when the last reset ran, and the zoneChanges it ran at (the count before the move), so a
+    /// card that left the battlefield is still known as the copy it was (CR 603.10a). Z: set by every reset;
+    /// R: no; U: yes (restore() copies the struct).
+    QString departedCopyOf;
+    int departedZoneChanges = -1;
     /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
     /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
     /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
@@ -1027,6 +1032,12 @@ public:
     void setCopyOf(const QString &value)
     {
         rules.copyOf = value;
+    }
+    /// The copy this card was when it left the battlefield at zone-change count @p zoneChangesThen (the count its
+    /// leaving event recorded); empty when it was no copy or has moved again since.
+    QString departedCopyOf(int zoneChangesThen) const
+    {
+        return zoneChangesThen >= 0 && rules.departedZoneChanges == zoneChangesThen ? rules.departedCopyOf : QString();
     }
     const CardRulesState::CopyMods &getCopyMods() const
     {

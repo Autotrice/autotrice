@@ -2,6 +2,8 @@
 
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "replacement_order.h"
@@ -15,6 +17,80 @@
 namespace effectsupport
 {
 
+namespace
+{
+
+/// TOKEN-UNREAD: whether a `Event$ CreateToken` line the server can't read may apply to tokens made under another
+/// player. False only when it certainly doesn't: `ValidPlayer$ You` held for someone else, or a `ValidToken$` that
+/// parses and answers No for every token of @p tokens. Anything unreadable counts as applying.
+bool unreadTokenLineMayApply(const rules::ScriptAbility &r, bool holderIsOwner, const QList<rules::CardFacts> &tokens)
+{
+    if (r.has(QStringLiteral("ValidPlayer"))) {
+        if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+            return true;
+        }
+        if (!holderIsOwner) {
+            return false;
+        }
+    }
+    const QString subject =
+        r.has(QStringLiteral("ValidToken")) ? r.param(QStringLiteral("ValidToken")).trimmed() : QStringLiteral("Card");
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        subject.contains(QLatin1String("Chosen"))) {
+        return true;
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(subject);
+    if (!selector.isSupported()) {
+        return true;
+    }
+    for (rules::CardFacts seen : tokens) {
+        seen.youControl = holderIsOwner;
+        if (selector.matches(seen) != rules::Match::No) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The holder of a token line the server can't read that may apply to @p tokens made under @p owner, or null. Reads
+/// face-up permanents and effects' replacement lines (replacedTokenCount applies neither).
+const Server_Card *unreadTokenHolder(const rules::CardScriptLibrary &library,
+                                     const QList<Server_Player *> &players,
+                                     const Server_Player *owner,
+                                     const QList<rules::CardFacts> &tokens)
+{
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::Unsupported &&
+                    (spec.events & rules::ReplacementSpec::CreateTokenEvent) &&
+                    unreadTokenLineMayApply(r, owner == p, tokens)) {
+                    return holder;
+                }
+            }
+        }
+    }
+    if (!players.isEmpty() && players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(players.first()->getGame(), library)) {
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+                // An effect's token line is never applied, even a kind the server reads on a permanent.
+                if ((spec.events & rules::ReplacementSpec::CreateTokenEvent) &&
+                    unreadTokenLineMayApply(r, owner == source.controller, tokens)) {
+                    return source.card;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
 bool replacedTokenCount(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Player *owner,
@@ -27,6 +103,13 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
     *out = count;
     if (count <= 0) {
         return true;
+    }
+    if (const Server_Card *unread = unreadTokenHolder(library, players, owner, {facts})) {
+        if (reason) {
+            *reason =
+                QStringLiteral("%1 may change how many tokens are created; create them by hand").arg(unread->getName());
+        }
+        return false;
     }
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -108,6 +191,18 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     int before = plan.total;
     for (const auto &batch : plan.tokens) {
         before -= batch.second;
+    }
+    {
+        QList<rules::CardFacts> planned;
+        for (const auto &batch : plan.tokens) {
+            if (batch.second > 0) {
+                planned.append(plannedTokenFacts(library, batch.first, true, plan.tapped));
+            }
+        }
+        if (const Server_Card *unread = unreadTokenHolder(library, players, owner, planned)) {
+            return QStringLiteral("%1 may change how many tokens are created; create them by hand")
+                .arg(unread->getName());
+        }
     }
     TokenEvent start;
     QStringList scriptOrder;
