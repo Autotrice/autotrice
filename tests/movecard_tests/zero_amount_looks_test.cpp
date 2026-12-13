@@ -507,8 +507,8 @@ TEST_F(ZeroAmountLooksTest, IncubateZeroMakesTheTokenWithoutCountersAndUndoRemov
     ASSERT_EQ(made.size(), 1);
     EXPECT_TRUE(made[0]->getCounters().isEmpty()) << "no counter was set, not even at 0";
     EXPECT_EQ(handSize(players[0]), hand + 1);
-    ASSERT_EQ(undoCmd(players[0]), Response::RespOk); // the draw link
-    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk); // one undo takes back the token and the draw
+    EXPECT_EQ(handSize(players[0]), hand);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
 }
 
@@ -516,13 +516,8 @@ TEST_F(ZeroAmountLooksTest, ComputedTwoIsUnchanged)
 {
     startGame();
     Response::ResponseCode code = Response::RespOk;
-    Event_PromptRequest request =
-        resolveForPrompt(players[0], place(players[0], "Test Scry Two", ZoneNames::STACK), &code);
-    EXPECT_EQ(code, Response::RespOk);
-    EXPECT_EQ(request.prompt().options_size(), 2);
-    request = resolveForPrompt(players[1], place(players[1], "Test Surveil Two", ZoneNames::STACK), &code);
-    EXPECT_EQ(code, Response::RespOk);
-    EXPECT_EQ(request.prompt().options_size(), 2);
+    resolveAndAnswerLook(players[0], place(players[0], "Test Scry Two", ZoneNames::STACK)); // asks which to move
+    resolveAndAnswerLook(players[0], place(players[0], "Test Surveil Two", ZoneNames::STACK));
     resolveForPrompt(players[0], place(players[0], "Test Manifest Two", ZoneNames::STACK), &code);
     EXPECT_EQ(code, Response::RespOk);
     int faceDown = 0;
