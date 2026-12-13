@@ -971,6 +971,14 @@ bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::Scrip
            line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
 }
 
+/// UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line (`AlwaysReplace$ True`) puts them
+/// even when the damage can't be prevented (CR 615.12: the additional effects still happen); the "for each 1 damage
+/// prevented this way" form lacks it, and 0 damage was prevented then.
+bool countersEvenIfUnpreventable(const rules::ScriptAbility &line)
+{
+    return line.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
+}
+
 /// The first face-up permanent whose replacement line blocks an automated move: one the server can't apply
 /// and, when @p redirectsBlock, also a supported graveyard redirect (callers that can't apply a redirect refuse).
 const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
@@ -983,9 +991,11 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                 bool appliesPrevention = false,
                                 bool appliesDamageAmount = false)
 {
-    // CANT-PREVENT: a "prevent that damage and put counters" line is left to the players while some noncombat damage
-    // can't be prevented (see unreadPreventionExtra). Which damage is meant isn't known here, so any such static
-    // counts.
+    // UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line puts them on damage that can't be
+    // prevented, but the spell path's lethal-damage pass reads the displayed toughness without those counters, so a
+    // creature that should live would die: that form stays manual here while some noncombat damage can't be
+    // prevented. Which damage is meant isn't known here, so any such static counts. (The "for each 1 damage prevented"
+    // form deals the damage and puts none, so it is applied.)
     std::optional<bool> preventionOff;
     const auto someDamageUnpreventable = [&]() {
         if (!preventionOff) {
@@ -1009,7 +1019,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (appliesDamageAmount && (spec.events & events) && preventsIntoCounters(spec, r) &&
-                    someDamageUnpreventable()) {
+                    countersEvenIfUnpreventable(r) && someDamageUnpreventable()) {
                     return permanent;
                 }
                 const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
@@ -1753,13 +1763,23 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
     if (tokenLine) {
         return tokenLine;
     }
+    // UNPREVENTABLE-EFFECTS: "that many +1/+1 counters" come on top of the damage, but the lethal-damage check reads
+    // the displayed toughness without them, so a creature the counters would save is left to the players. Damage
+    // that stays short of the toughness is dealt and the counters put as usual.
     const rules::CardFace *face = (victimCard && !victimCard->getFaceDown()) ? faceOf(library, victimCard) : nullptr;
     for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-        if (preventsIntoCounters(spec, line) &&
-            damageLineHits(library, spec.damageAmount.filter, victimCard, victim->getPlayerId(), source,
-                           sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
-                           game->getCombat())) {
+        if (!preventsIntoCounters(spec, line) || !countersEvenIfUnpreventable(line) ||
+            spec.damageAmount.counterType != QLatin1String("+1/+1") ||
+            !damageLineHits(library, spec.damageAmount.filter, victimCard, victim->getPlayerId(), source,
+                            sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                            game->getCombat())) {
+            continue;
+        }
+        const QString pt = victimCard->getPT();
+        bool known = false;
+        const int toughness = pt.contains(QLatin1Char('/')) ? pt.section(QLatin1Char('/'), 1).trimmed().toInt(&known) : 0;
+        if (!known || victimCard->getDamage() + amount >= toughness) {
             return victimCard;
         }
     }
@@ -1825,6 +1845,7 @@ int replacedDamageAmount(Server_Game *game,
     QString by;
     QString toCounters;
     QString countersBy;
+    bool countersKeepDamage = false; // the line prevents nothing here, but its counters still come (CR 615.12)
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
@@ -1840,7 +1861,7 @@ int replacedDamageAmount(Server_Game *game,
                     continue; // only the victim's own line, and only for a caller that puts the counters
                 }
                 if (unpreventable &&
-                    (preventsIntoCounters(spec, line) ||
+                    ((preventsIntoCounters(spec, line) && !countersEvenIfUnpreventable(line)) ||
                      (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
                       (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
                        spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
@@ -1882,6 +1903,7 @@ int replacedDamageAmount(Server_Game *game,
                         if (toCounters.isEmpty()) {
                             toCounters = spec.damageAmount.counterType;
                             countersBy = holder->getName();
+                            countersKeepDamage = unpreventable && preventsIntoCounters(spec, line);
                         }
                         break;
                     case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
@@ -1970,7 +1992,14 @@ int replacedDamageAmount(Server_Game *game,
     if (shieldUsed) {
         *shieldUsed = shielded;
     }
-    if (!toCounters.isEmpty() && result > 0) {
+    if (!toCounters.isEmpty() && result > 0 && countersKeepDamage) {
+        // UNPREVENTABLE-EFFECTS: nothing is prevented, the damage is dealt in full and the same number of counters
+        // are put on as well; one event, so once however many lines apply.
+        *counters = result;
+        if (counterType) {
+            *counterType = toCounters;
+        }
+    } else if (!toCounters.isEmpty() && result > 0) {
         // The victim takes none of it: what would have been dealt (after the other lines) becomes counters.
         *counters = result;
         if (counterType) {

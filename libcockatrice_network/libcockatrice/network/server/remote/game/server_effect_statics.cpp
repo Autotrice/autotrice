@@ -130,6 +130,9 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
     if (ids.isEmpty() && buffs.isEmpty()) {
         return;
     }
+    if (CombatAdvance *advance = game->activeCombatAdvance()) {
+        combatadvance::noteExpired(game, *advance, ids, buffs); // COMBAT-UNDO: the hop can be taken back
+    }
     for (int id : ids) {
         game->removeEffectStaticById(id);
     }

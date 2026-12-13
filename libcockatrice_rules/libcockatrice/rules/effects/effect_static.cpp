@@ -234,12 +234,38 @@ ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
     return line;
 }
 
-DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
+QString delayedAbilityLineText(const ScriptAbility &link)
+{
+    if ((link.kind != QLatin1String("AB") && link.kind != QLatin1String("SP")) ||
+        link.api != QLatin1String("DelayedTrigger")) {
+        return {};
+    }
+    // What the ability itself uses; the rest is the trigger's own. Anything not listed stays and is judged as the
+    // trigger's, so an unknown key keeps the line manual.
+    static const QSet<QString> abilityOnly = {
+        "Cost",           "ValidTgts",       "TgtPrompt",           "TargetMin",        "TargetMax",
+        "SubAbility",     "ActivationLimit", "SorcerySpeed",        "Exhaust",          "PowerUp",
+        "Activation",     "Boast",           "GameActivationLimit", "ActivationPhases", "ActivationFirstCombat",
+        "ActivationZone", "PlayerTurn",      "OpponentTurn",        "Planeswalker",     "Ultimate",
+        "PrecostDesc",    "CostDesc",        "SpellDescription",    "StackDescription"};
+    QStringList parts{QStringLiteral("DB$ DelayedTrigger")};
+    for (const auto &pair : link.params) {
+        if (!abilityOnly.contains(pair.first)) {
+            parts << pair.first + QStringLiteral("$ ") + pair.second.trimmed();
+        }
+    }
+    return parts.join(QStringLiteral(" | "));
+}
+
+DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     DelayedTriggerSpec spec;
     QStringList &r = spec.reasons;
+    // DELAYED-ABILITY-LINE: an A: line registers the trigger its SVar copy (made by CardScript::parse) holds.
+    const QString abilityText = delayedAbilityLineText(line);
+    const ScriptAbility link = abilityText.isEmpty() ? line : ScriptAbility::parse(abilityText);
     if (link.kind != QLatin1String("DB")) {
-        r << QStringLiteral("delayed:ability-line"); // the trigger line is read from an SVar; an A: line has none
+        r << QStringLiteral("delayed:ability-line"); // the trigger line is read from an SVar; this line has none
     } else {
         for (auto it = svars.constBegin(); it != svars.constEnd(); ++it) {
             const ScriptAbility other = ScriptAbility::parse(it.value());
@@ -252,21 +278,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
             r << QStringLiteral("delayed:ability-line");
         }
     }
-    static const QSet<QString> known = {"Mode",
-                                        "Phase",
-                                        "ValidPlayer",
-                                        "ValidActivatingPlayer",
-                                        "Execute",
-                                        "ThisTurn",
-                                        "NextTurn",
-                                        "RememberObjects",
-                                        "ConditionDefined",
-                                        "ConditionPresent",
-                                        "SubAbility",
-                                        "TriggerDescription",
-                                        "Origin",
-                                        "Destination",
-                                        "ValidCard"};
+    static const QSet<QString> known = {
+        "Mode",     "Phase",           "ValidPlayer",      "ValidActivatingPlayer", "Execute",    "ThisTurn",
+        "NextTurn", "RememberObjects", "ConditionDefined", "ConditionPresent",      "SubAbility", "TriggerDescription",
+        "Origin",   "Destination",     "ValidCard"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
@@ -292,7 +307,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
         r << QStringLiteral("delayed:mode.") + mode;
     }
     // DELAYED-SPELL-CAST: "when you next cast an instant or sorcery spell this turn": the spell filter and the Execute
-    // chain are judged by checkTriggerLine like any SpellCast trigger. `ValidActivatingPlayer$` means nothing elsewhere.
+    // chain are judged by checkTriggerLine like any SpellCast trigger. `ValidActivatingPlayer$` means nothing
+    // elsewhere.
     if (link.has(QStringLiteral("ValidActivatingPlayer")) && mode != QLatin1String("SpellCast")) {
         r << QStringLiteral("param:DelayedTrigger.ValidActivatingPlayer");
     }
@@ -348,7 +364,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     static const QSet<QString> allowed = {
         "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax", "EffectOwner",   "Stackable"};
+        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) &&
         link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
@@ -376,8 +392,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }
-    static const QSet<QString> rememberForms = {"Targeted",      "Self",           "Remembered",
-                                                "RememberedCard", "TriggeredPlayer", "TriggeredCard"};
+    static const QSet<QString> rememberForms = {"Targeted",        "Self",         "Remembered", "RememberedCard",
+                                                "TriggeredPlayer", "TriggeredCard"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
@@ -673,8 +689,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // CAST-FLASH-EFFECT: `Mode$ CastWithFlash` for spells, read by serverrules::castTimingRefusal.
         if (ability.api == QLatin1String("CastWithFlash")) {
             const CastRestrictionStatic flash = CastRestrictionStatic::parse(ability);
-            if (flash.isSupported() && !flash.everyZone && (flash.sa == CastRestrictionStatic::SaKind::Spell ||
-                                                           flash.sa == CastRestrictionStatic::SaKind::Any)) {
+            if (flash.isSupported() && !flash.everyZone &&
+                (flash.sa == CastRestrictionStatic::SaKind::Spell || flash.sa == CastRestrictionStatic::SaKind::Any)) {
                 continue;
             }
             spec.reasons.append(QStringLiteral("static:flash"));

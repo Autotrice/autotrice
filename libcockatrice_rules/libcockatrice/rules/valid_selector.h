@@ -60,7 +60,10 @@ struct CardFacts
     int toughness = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
-    bool keywordsKnown = false; ///< keywords lists the card's printed K: lines (granted keywords are not included)
+    bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)
+    /// KEYWORD-FACTS: the list may be missing keywords (a grant could not be read). A keyword in the list still counts,
+    /// but one not in it answers Unknown, for `withX` and `withoutX` alike.
+    bool keywordsIncomplete = false;
     QStringList keywords;       ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
     bool attacking = false;
     /// COMBAT-REQS-2: `DefenderCtrl`: controlled by the player the attack is aimed at. defenderKnown is false except
@@ -228,6 +231,9 @@ public:
     }
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
+
+    /// KEYWORD-FACTS: the keyword names the selector tests with `withX` / `withoutX` (each once).
+    [[nodiscard]] QStringList keywordsRead() const;
 
     /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
     /// when the card's own facts carry no xValue; without either, an X test answers Unknown.

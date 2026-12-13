@@ -65,13 +65,26 @@ rules::Match ContinuousWalk::gate(const ContinuousStatic &line, const rules::Sta
     return condition.evaluate(condition.measure(board, line.face->svars));
 }
 
-rules::Match ContinuousWalk::affects(const ContinuousStatic &line, const rules::ValidSelector &affected) const
+rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
+                                     const rules::ValidSelector &affected,
+                                     const QStringList *keywords) const
 {
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
     rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
                                                   line.source->getParentCard() == card, line.source);
     if (line.effect) {
         serverrules::markRemembered(facts, *line.effect, card);
+    }
+    if (keywords) {
+        facts.keywordsKnown = true;
+        facts.keywordsIncomplete = false;
+        QStringList list = *keywords;
+        for (const QString &k : facts.keywords) {
+            if (k.startsWith(QLatin1Char('#'))) {
+                list.append(k); // the saddled / cast markers (rules::TriggerSelfState) are not keywords
+            }
+        }
+        facts.keywords = list;
     }
     const rules::Match match = affected.matches(facts);
     // GRANT-STATIC: the grantor's own gate or selector was undecidable, so a Yes here is only a maybe.

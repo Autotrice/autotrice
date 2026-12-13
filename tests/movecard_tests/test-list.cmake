@@ -97,6 +97,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_assign_unblocked_test
   combat_damage_test
   combat_damage_toughness_test
+  combat_damage_undo_test
   combat_no_damage_test
   combat_restrictions_test
   combat_selector_props_test
@@ -155,6 +156,7 @@ set(MOVECARD_STANDARD_TESTS
   deal_damage_defined_test
   defined_resolver_test
   delayed_spell_cast_test
+  delayed_ability_line_test
   delayed_targeted_exile_test
   delayed_trigger_test
   destroy_remember_test
@@ -239,6 +241,7 @@ set(MOVECARD_STANDARD_TESTS
   immediate_trigger_remember_test
   initiative_undercity_test
   issue_sweep_test
+  keyword_selector_test
   keyword_statics_test
   kicker_test
   leave_mana_flip_trigger_test
@@ -440,6 +443,7 @@ set(MOVECARD_STANDARD_TESTS
   undo_fidelity_test
   unless_nonmana_test
   unless_pays_test
+  unpreventable_effects_test
   unprompted_after_test
   venture_test
   vote_test
@@ -452,6 +456,7 @@ set(MOVECARD_STANDARD_TESTS
   zone_all_shuffle_test
   zone_all_tapped_test
   zone_all_test
+  zone_chooser_named_test
   zone_effect_test
   zone_keyword_grant_resolve_test
 )
