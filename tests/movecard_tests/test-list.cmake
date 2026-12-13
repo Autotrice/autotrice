@@ -255,6 +255,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_defined_player_test
   mana_effect_test
   mana_qw_test
+  mana_replacement_gate_test
   mana_sub_test
   mana_subability_test
   mana_subcounter_test

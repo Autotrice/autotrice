@@ -10,8 +10,8 @@ namespace rules
 
 const QSet<QString> &ReplacementSpec::inertEvents()
 {
-    static const QSet<QString> events = {"Counter",  "ProduceMana", "LoseMana",  "GameLoss",
-                                         "GameWin",  "BeginPhase",  "BeginTurn"};
+    static const QSet<QString> events = {"Counter",  "LoseMana",   "GameLoss",
+                                         "GameWin",  "BeginPhase", "BeginTurn"};
     return events;
 }
 
@@ -931,6 +931,58 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
     return out.validCard.isSupported();
 }
 
+namespace
+{
+/// MANA-PRODUCE-GATE: reads the filters of a `ProduceMana` line (see ReplacementSpec::ManaProduce).
+ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
+{
+    ReplacementSpec::ManaProduce out;
+    out.present = true;
+    static const QSet<QString> known = {"ActiveZones", "ValidCard", "ValidActivator", "ManaAmount", "ValidSA",
+                                        "ReplaceWith"};
+    for (const auto &[key, value] : line.params) {
+        if (!known.contains(key) && !isIgnoredParam(key)) {
+            out.unreadable = true;
+        }
+    }
+    for (const QString &zone : line.param(QStringLiteral("ActiveZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        out.activeZones.append(zone.trimmed());
+    }
+    if (line.has(QStringLiteral("ValidCard"))) {
+        out.hasValidCard = true;
+        out.validCard = ValidSelector::parse(line.param(QStringLiteral("ValidCard")).trimmed());
+        if (!out.validCard.isSupported()) {
+            out.unreadable = true;
+        }
+    }
+    if (line.has(QStringLiteral("ValidActivator"))) {
+        const QString who = line.param(QStringLiteral("ValidActivator")).trimmed();
+        out.activator = who == QLatin1String("You")        ? ReplacementSpec::ManaProduce::You
+                        : who == QLatin1String("Opponent") ? ReplacementSpec::ManaProduce::Opponent
+                        : who == QLatin1String("Player")   ? ReplacementSpec::ManaProduce::AnyActivator
+                                                           : ReplacementSpec::ManaProduce::Other;
+    }
+    if (line.has(QStringLiteral("ManaAmount"))) {
+        out.hasAmount = true;
+        if (!parseLiteralCompare(line.param(QStringLiteral("ManaAmount")).trimmed(), out.amount)) {
+            out.unreadable = true;
+        }
+    }
+    if (line.has(QStringLiteral("ValidSA"))) {
+        const QStringList alternatives = line.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        out.spellOnly = !alternatives.isEmpty();
+        for (const QString &alternative : alternatives) {
+            const QString text = alternative.trimmed();
+            if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
+                out.spellOnly = false;
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -951,7 +1003,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Moved", MoveEvent},        {"Destroy", MoveEvent},         {"Discard", MoveEvent},
         {"DamageDone", DamageEvent}, {"GainLife", LifeGainEvent},    {"LifeReduced", LifeLossEvent},
         {"LoseLife", LifeLossEvent}, {"Draw", DrawEvent},            {"DrawCards", DrawEvent},
-        {"AddCounter", AddCounterEvent}, {"CreateToken", CreateTokenEvent},
+        {"AddCounter", AddCounterEvent}, {"CreateToken", CreateTokenEvent}, {"ProduceMana", ManaEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 
@@ -971,6 +1023,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         };
         spec.origins = zones(QStringLiteral("Origin"));
         spec.destinations = zones(QStringLiteral("Destination"));
+    }
+
+    if (line.api == QLatin1String("ProduceMana")) {
+        spec.manaProduce = parseManaProduce(line);
     }
 
     spec.kind = classifyApplied(face, line, spec.enterTapped);
