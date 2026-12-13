@@ -48,11 +48,12 @@ const QString kGate = QStringLiteral(" | ConditionPresent$ Creature.YouCtrl | Co
 
 TEST(GuardedBranchSpec, BuiltInStepsBehindAnEarlierEffectAreAccepted)
 {
-    for (const char *step : {"DB$ Draw | NumCards$ 1", "DB$ GainLife | LifeAmount$ 2", "DB$ LoseLife | LifeAmount$ 2",
-                             "DB$ Mill | NumCards$ 2", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1",
-                             "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1",
-                             "DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit | TokenOwner$ You",
-                             "DB$ Pump | Defined$ Self | NumAtt$ 1", "DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 1"}) {
+    for (const char *step :
+         {"DB$ Draw | NumCards$ 1", "DB$ GainLife | LifeAmount$ 2", "DB$ LoseLife | LifeAmount$ 2",
+          "DB$ Mill | NumCards$ 2", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1",
+          "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1",
+          "DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit | TokenOwner$ You",
+          "DB$ Pump | Defined$ Self | NumAtt$ 1", "DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 1"}) {
         const QString text = QString::fromLatin1(step) + kGate;
         EXPECT_FALSE(afterReason(reasonsOf(kWipe, {{"B", text}}))) << step;
     }
@@ -61,10 +62,10 @@ TEST(GuardedBranchSpec, BuiltInStepsBehindAnEarlierEffectAreAccepted)
 TEST(GuardedBranchSpec, AStepWithAFollowerThatReadsItsResultStaysManual)
 {
     // a later link that is neither neutral nor under the same condition could be built on a result that never happened
-    EXPECT_TRUE(afterReason(
-        reasonsOf(kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"}, {"C", "DB$ Draw | NumCards$ 1"}})));
-    EXPECT_FALSE(afterReason(reasonsOf(
-        kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"}, {"C", "DB$ Draw | NumCards$ 1" + kGate}})));
+    EXPECT_TRUE(afterReason(reasonsOf(
+        kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"}, {"C", "DB$ Draw | NumCards$ 1"}})));
+    EXPECT_FALSE(afterReason(reasonsOf(kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"},
+                                               {"C", "DB$ Draw | NumCards$ 1" + kGate}})));
 }
 
 TEST(GuardedBranchSpec, PromptedOrRememberedStepsStayManual)
@@ -96,9 +97,9 @@ TEST(GuardedBranchSpec, BranchWithPromptedRememberedOrOptionalArmStillReportsBra
                                          {"N", "Count$Valid Creature.YouCtrl"},
                                          {"T", "DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3"},
                                          {"F", "DB$ GainLife | LifeAmount$ 2"}};
-    for (const char *arm : {"DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose",
-                            "DB$ GainLife | LifeAmount$ 2 | Optional$ True", "DB$ GainLife | LifeAmount$ R",
-                            "DB$ Sacrifice | SacValid$ Creature"}) {
+    for (const char *arm :
+         {"DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose", "DB$ GainLife | LifeAmount$ 2 | Optional$ True",
+          "DB$ GainLife | LifeAmount$ R", "DB$ Sacrifice | SacValid$ Creature"}) {
         QMap<QString, QString> svars = base;
         svars["T"] = QString::fromLatin1(arm);
         svars["R"] = "Remembered$Amount";

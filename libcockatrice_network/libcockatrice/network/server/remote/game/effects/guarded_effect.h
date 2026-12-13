@@ -12,8 +12,8 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
-#include <QStringList>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -69,16 +69,17 @@ inline bool hasHandler(const rules::ScriptAbility &link)
 /// parser's builtInGuardable (script_support.cpp) must say the same.
 inline bool canGuardBuiltIn(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
 {
-    static const QSet<QString> apis = {"Draw",        "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token",       "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
-    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",   "Choices",
+    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",     "Choices",
                                          "Remember", "RememberDrawn",   "RememberTokens", "RememberChanged"};
     if (!apis.contains(link.api)) {
         return false;
     }
     for (const auto &pair : link.params) {
         // the text of an SVar the value names counts too: an amount may read what an earlier answer remembered
-        const QString value = pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
+        const QString value =
+            pair.second.trimmed() + QLatin1Char(' ') + (svars ? svars->value(pair.second.trimmed()) : QString());
         if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
             return false;
@@ -135,9 +136,8 @@ inline QString conditionOf(const rules::ScriptAbility &link)
 /// True when every link after @p index is either one that changes nothing a condition can read, or a guarded link with
 /// the very same condition, so that skipping this step cannot leave a later step working from a result that never
 /// happened (rule 4 of the design).
-inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
-                            int index,
-                            const QMap<QString, QString> *svars = nullptr)
+inline bool
+laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<QString, QString> *svars = nullptr)
 {
     const QString condition = conditionOf(links.at(index));
     for (int later = index + 1; later < links.size(); ++later) {
@@ -317,8 +317,7 @@ inline AmountReader amountReader(const rules::ScriptAbility &link,
                                  int sign,
                                  const EffectPlanContext &planning)
 {
-    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars
-                                                                         : QMap<QString, QString>());
+    auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(key), *svars);
     return [link, key, fallback, sign, svars, statics, planning](GameEventStorage &ges, int &out) {
         if (statics && planning.game) {

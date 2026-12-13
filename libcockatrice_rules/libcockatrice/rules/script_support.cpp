@@ -431,9 +431,9 @@ static QString conditionTextOf(const ScriptAbility &ability)
 /// guardedeffect::canGuardBuiltIn on the server; keep them in step.
 static bool builtInGuardable(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
-    static const QSet<QString> apis = {"Draw",        "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
-                                       "Token",       "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
-    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",   "Choices",
+    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",     "Choices",
                                          "Remember", "RememberDrawn",   "RememberTokens", "RememberChanged"};
     if (!apis.contains(ability.api)) {
         return false;
@@ -463,7 +463,8 @@ static bool builtInGuardable(const ScriptAbility &ability, const QMap<QString, Q
 static bool branchGuardable(const CardFace &face, const ScriptAbility &branch)
 {
     const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
-    static const QRegularExpression chainState(QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    static const QRegularExpression chainState(
+        QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
     if (chainState.match(face.svars.value(name, name)).hasMatch()) {
         return false;
     }

@@ -2165,8 +2165,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             std::shared_ptr<guardedeffect::BranchGate> gate;
-            const QString trueCompare = link.param(QStringLiteral("BranchConditionSVarCompare"), QStringLiteral("GE1"))
-                                            .trimmed();
+            const QString trueCompare =
+                link.param(QStringLiteral("BranchConditionSVarCompare"), QStringLiteral("GE1")).trimmed();
             if (guardedBranch) {
                 gate = std::make_shared<guardedeffect::BranchGate>();
                 gate->check = link.param(QStringLiteral("BranchConditionSVar")).trimmed();
@@ -2180,7 +2180,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
                 if (gate) {
-                    const bool trueArm = sideLink.param(QStringLiteral("ConditionSVarCompare")).trimmed() == trueCompare;
+                    const bool trueArm =
+                        sideLink.param(QStringLiteral("ConditionSVarCompare")).trimmed() == trueCompare;
                     for (int i = before; i < int(chain.size()); ++i) {
                         branchTags.insert(i, {int(branchGates.size()) - 1, trueArm});
                     }
@@ -3624,8 +3625,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (group != -1) {
                 if (armGroup != group) {
                     armGroup = group;
-                    armSnapshot = ArmSnapshot{leaving,      plannedDamage, milledSoFar, plannedDrawn,
-                                              tokensPlanned, plannedTokenFacts};
+                    armSnapshot = ArmSnapshot{leaving,      plannedDamage, milledSoFar,
+                                              plannedDrawn, tokensPlanned, plannedTokenFacts};
                     armIsTrue = tagIt->trueArm;
                     armTrueStart = int(steps.size());
                 } else if (armIsTrue && !tagIt->trueArm) {
@@ -3715,8 +3716,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (const auto tagIt = branchTags.constFind(linkIndex); tagIt != branchTags.constEnd()) {
             const std::shared_ptr<guardedeffect::BranchGate> &gate = branchGates.at(tagIt->group);
             if (!guardedeffect::canGuardBuiltIn(link, &face.svars)) {
-                return QStringLiteral("this condition depends on what the spell did first (branch:after-%1); resolve it "
-                                      "by hand")
+                return QStringLiteral(
+                           "this condition depends on what the spell did first (branch:after-%1); resolve it "
+                           "by hand")
                     .arg(api.toLower());
             }
             for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
@@ -3749,7 +3751,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (!cmp.operandSVar.isEmpty() && !effectsupport::evalAmount(cmp.operandSVar, handlerContext, &right)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
             }
-            if (armGuard || (guardedeffect::canGuard(link, &face.svars) && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
+            if (armGuard || (guardedeffect::canGuard(link, &face.svars) &&
+                             guardedeffect::earlierLinkWrites(supportedLinks, linkIndex) &&
                              guardedeffect::laterLinksAgree(supportedLinks, linkIndex, &face.svars))) {
                 guardCheckSvar = true; // readable now; measured again when the step runs
                 expectedToFail = !cmp.test(left, right);
@@ -3884,9 +3887,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // F1-5: a built-in step is planned as if it will run and carries the guard (checked when it is reached).
             pendingGuard.from = int(steps.size());
             pendingGuard.label = QStringLiteral("the %1 step").arg(api);
-            const guardedeffect::Reader checkReader =
-                armGuard ? armGuard : guardCheckSvar ? guardedeffect::checkSvarReader(link, handlerContext)
-                                                     : guardedeffect::Reader();
+            const guardedeffect::Reader checkReader = armGuard ? armGuard
+                                                      : guardCheckSvar
+                                                          ? guardedeffect::checkSvarReader(link, handlerContext)
+                                                          : guardedeffect::Reader();
             const guardedeffect::Reader gateReaderNow =
                 guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
             pendingGuard.reader = [checkReader, gateReaderNow](GameEventStorage &ges) {
@@ -3946,8 +3950,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 plan = EffectPlan();
                 plan.counts = true;
                 plan.effects = {std::make_shared<GuardedEffect>(
-                    [reader = armGuard ? armGuard : guardedeffect::checkSvarReader(link, handlerContext)](
-                        GameEventStorage &ges) {
+                    [reader = armGuard ? armGuard
+                                       : guardedeffect::checkSvarReader(link, handlerContext)](GameEventStorage &ges) {
                         return reader(ges) == guardedeffect::Verdict::Skip ? guardedeffect::Verdict::Skip
                                                                            : guardedeffect::Verdict::Unreadable;
                     },
@@ -3978,9 +3982,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         caster->getPlayerId(), nameOf(card), what, game)};
                 }
                 if (guardGate) {
-                    plan.effects = {std::make_shared<GuardedEffect>(
-                        guardedeffect::gateReader(linkGates, linkIndex, handlerContext), plan.effects,
-                        caster->getPlayerId(), nameOf(card), what, game)};
+                    plan.effects = {
+                        std::make_shared<GuardedEffect>(guardedeffect::gateReader(linkGates, linkIndex, handlerContext),
+                                                        plan.effects, caster->getPlayerId(), nameOf(card), what, game)};
                 }
             }
             for (const std::shared_ptr<PlannedEffect> &effect : plan.effects) {
