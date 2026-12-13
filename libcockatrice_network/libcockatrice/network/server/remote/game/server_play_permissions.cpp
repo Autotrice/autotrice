@@ -37,6 +37,56 @@ const rules::CardScriptLibrary *libraryOf(Server_Game *game)
     return game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
 }
 
+/// The end step's phase number: Server_Game::END_PHASE, which is private there.
+constexpr int kEndStepPhase = 10;
+constexpr int kMaxTurnLookahead = 256;
+
+/// How many turns from now (1 = the next one) until @p playerId takes a turn, following nextTurn(): queued extra turns
+/// first (the last queued first), else the seat order after the active player, a turn its player skips not counting.
+/// 0 when the player will not get one. Extra turns queued later are unknown, so the answer is a prediction.
+int turnsUntilTurnOf(Server_Game *game, int playerId)
+{
+    const QMap<int, Server_AbstractPlayer *> players = game->getPlayers();
+    QList<int> seats;
+    for (int id : game->getSeatOrder()) {
+        const Server_AbstractPlayer *p = players.value(id, nullptr);
+        if (p && !p->getConceded()) {
+            seats.append(id);
+        }
+    }
+    QList<int> extras = game->getExtraTurnQueue();
+    QHash<int, int> skips;
+    int pos = seats.indexOf(game->getActivePlayer());
+    int taken = 0;
+    for (int step = 0; step < kMaxTurnLookahead; ++step) {
+        int next = -1;
+        if (!extras.isEmpty()) {
+            next = extras.takeLast();
+        } else if (!seats.isEmpty()) {
+            pos = (pos + 1) % seats.size();
+            next = seats.at(pos);
+        } else {
+            return 0;
+        }
+        const Server_AbstractPlayer *p = players.value(next, nullptr);
+        if (!p || p->getConceded()) {
+            continue;
+        }
+        if (!skips.contains(next)) {
+            skips.insert(next, game->getTurnsToSkip(next));
+        }
+        if (skips[next] > 0) {
+            --skips[next];
+            continue;
+        }
+        ++taken;
+        if (next == playerId) {
+            return taken;
+        }
+    }
+    return 0;
+}
+
 QString zoneNameFor(const QString &affectedZone)
 {
     if (affectedZone == QLatin1String("Graveyard")) {
@@ -297,6 +347,27 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             }
             g.started = game->getActivePlayer() == g.playerId;
         }
+        if (g.duration == PlayDuration::UntilYourNextEndStep) {
+            // Judged from the turn counter and the phase alone, so a turn nobody read permissions in still counts. A
+            // turn that ended without an end step (skipped) ends it too.
+            if (epoch > g.lapseEpoch) {
+                continue;
+            }
+            if (epoch == g.lapseEpoch) {
+                if (game->getActivePlayer() == g.playerId) {
+                    if (game->getActivePhase() >= kEndStepPhase) {
+                        continue;
+                    }
+                } else {
+                    // Not their turn though one was expected (an extra or skipped turn came in): look again from here.
+                    const int ahead = turnsUntilTurnOf(game, g.playerId);
+                    if (ahead == 0) {
+                        continue;
+                    }
+                    g.lapseEpoch = epoch + ahead;
+                }
+            }
+        }
         if (g.duration == PlayDuration::ThisTurn && g.epoch != epoch) {
             continue;
         }
@@ -374,6 +445,15 @@ int maxLandPlays(Server_Game *game, int playerId)
         extra += spec.extra;
     }
     return 1 + extra;
+}
+
+int endStepEpochFor(Server_Game *game, int playerId)
+{
+    const int epoch = game->getTurnHistoryEpoch();
+    if (game->getActivePlayer() == playerId && game->getActivePhase() < kEndStepPhase) {
+        return epoch;
+    }
+    return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn
 }
 
 QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)

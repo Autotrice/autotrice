@@ -571,6 +571,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                duration == QLatin1String("UntilEndOfYourNextTurn")) {
         spec.untilEndOfNextTurn =
             true; // IMPULSE: only a play permission can end this late; checked with the statics below
+    } else if (duration == QLatin1String("UntilYourNextEndStep")) {
+        // Only a play permission can end this late: the guards below keep the reason for anything else.
     } else if (duration == QLatin1String("UntilEndOfCombat")) {
         spec.untilEndOfCombat = true; // dropped as the game leaves the combat phase, or at end of turn without one
     } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
@@ -589,6 +591,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (spec.untilEndOfNextTurn) {
             spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // only a play permission can
+        }
+        if (duration == QLatin1String("UntilYourNextEndStep")) {
+            spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // no trigger or replacement lasts so
         }
         spec.reasons.removeDuplicates();
         return spec;
@@ -719,11 +724,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     // CAST-AFFINITY: `MayPlaySource` means this link's own permission, and the note beside it lasts for this turn only.
     if (!spec.castKeywords.isEmpty() &&
-        (spec.mayPlay.isEmpty() || spec.permanent || spec.untilNextTurn || spec.untilEndOfNextTurn)) {
+        (spec.mayPlay.isEmpty() || spec.permanent || spec.untilNextTurn || spec.untilEndOfNextTurn ||
+         duration == QLatin1String("UntilYourNextEndStep"))) {
         spec.reasons.append(QStringLiteral("static:CastKeyword"));
     }
     if (spec.untilEndOfNextTurn && spec.mayPlay.size() != spec.statics.size()) {
         spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // no other static runs that long
+    }
+    if (duration == QLatin1String("UntilYourNextEndStep") &&
+        (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
+        spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // only permissions last to the end step
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early
