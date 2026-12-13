@@ -15,9 +15,10 @@
 
 /**
  * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
- * with optional `PayLife<N>`, `Sac<1/CARDNAME>` and a plain mana part (MANA-S9: `1 T`, `T Sac<1/CARDNAME>`,
- * `Sac<1/CARDNAME>` alone), plus the intrinsic ability of each basic land subtype in `Types:`. Parsing only; the
- * server decides whether the board allows it (Blood Moon and friends) and does the tapping and paying.
+ * with optional `PayLife<N>`, `Sac<1/CARDNAME>`, `tapXType<1/Valid>` and a plain mana part (MANA-S9: `1 T`, `T
+ * Sac<1/CARDNAME>`, `Sac<1/CARDNAME>` alone), plus the intrinsic ability of each basic land subtype in `Types:`.
+ * Parsing only; the server decides whether the board allows it (Blood Moon and friends) and does the tapping and
+ * paying.
  */
 namespace rules
 {
@@ -58,6 +59,12 @@ struct ManaAbility
     QString sacValid;
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
+    /// MANA-TAPX: `tapXType<1/Valid>` in the cost: the player taps an untapped permanent they control that matches
+    /// tapSelector. Picked like the sacrifice above and sent in the same field; a cost never has both. Empty when the
+    /// cost has none.
+    QString tapValid;
+    ValidSelector tapSelector;
+    QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
     bool exhaust = false;   ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
@@ -118,7 +125,7 @@ QList<ManaAbility>
 manaAbilities(const CardFace &face, const QStringList &extraTypes, const QList<GrantedManaLine> &granted);
 
 /// Why ability @p abilityIndex of the face (an `AB$ Mana` or `ManaReflected` line) is not run by the mana path: a
-/// `mana-cost:<part>` naming the cost part it does not pay (`mana-cost:tapXType<1/Creature>`, `mana-cost:X`), else the
+/// `mana-cost:<part>` naming the cost part it does not pay (`mana-cost:tapXType<2/Creature>`, `mana-cost:X`), else the
 /// parse reasons. Empty when the server taps it for mana, and
 /// for abilities that are not mana abilities.
 QStringList manaAbilityReasons(const CardFace &face, int abilityIndex);

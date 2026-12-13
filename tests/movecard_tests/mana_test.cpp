@@ -127,7 +127,7 @@ const char *kScripts[][2] = {
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
     {"fount", "Name:Test Fount\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C | Amount$ 2\n"},
     {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C\n"},
-    {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ C\n"},
+    {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n"},
     {"altar",
      "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
     {"ashnod", "Name:Test Ashnod\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
@@ -401,7 +401,8 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     // MANA-S9: a sacrifice of itself or a mana cost is part of the ability; another cost still is not.
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").size(), 1);
     EXPECT_EQ(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C\n").size(), 1);
-    EXPECT_TRUE(abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ C\n").isEmpty());
+    EXPECT_TRUE(
+        abilities("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<2/Creature> | Produced$ C\n").isEmpty());
     // MANA-S8: paying a fixed amount of life is part of a mana ability the server runs.
     const auto life = abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n");
     ASSERT_EQ(life.size(), 1);
@@ -1002,7 +1003,7 @@ TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
-    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<1/Creature> | Produced$ C\n").size(), 1);
+    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<2/Creature> | Produced$ C\n").size(), 1);
     // MANA-SAC: sacrificing one other permanent the player picks is runnable; X of them is not.
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T Sac<1/Creature> | Produced$ B | Amount$ 2\n").isEmpty());
