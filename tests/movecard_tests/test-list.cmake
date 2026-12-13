@@ -225,6 +225,7 @@ set(MOVECARD_STANDARD_TESTS
   guard_ask_test
   guarded_effect_test
   ignore_landwalk_test
+  illegal_blocks_test
   immediate_trigger_play_test
   immediate_trigger_remember_test
   initiative_undercity_test
