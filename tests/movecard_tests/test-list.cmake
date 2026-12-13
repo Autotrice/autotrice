@@ -450,6 +450,7 @@ set(MOVECARD_STANDARD_TESTS
   zone_all_shuffle_test
   zone_all_tapped_test
   zone_all_test
+  zone_chooser_named_test
   zone_effect_test
   zone_keyword_grant_resolve_test
 )

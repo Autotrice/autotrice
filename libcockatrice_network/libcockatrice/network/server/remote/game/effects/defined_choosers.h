@@ -65,7 +65,27 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
         const QList<Server_Player *> named = targetedPlayers(ctx);
         out = named.size() == 1 ? named.first() : nullptr;
     } else {
+        // W21-9 ZONE-CHOOSER: one player the link already names (a trigger's player, the player the source is attached
+        // to). `DefendingPlayer` is Forge's spelling of TriggeredDefendingPlayer. Several players (every opponent) or
+        // none can't choose as one.
+        const rules::PlayerSpec spec =
+            rules::PlayerSpec::parse(who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
         out = nullptr;
+        if (spec.kind != rules::PlayerSpec::Kind::Unsupported && spec.kind != rules::PlayerSpec::Kind::Each &&
+            spec.kind != rules::PlayerSpec::Kind::Opponents &&
+            spec.kind != rules::PlayerSpec::Kind::OppNonTriggeredTarget) {
+            QList<Server_Player *> named;
+            if (const QString reason = definedresolver::resolvePlayers(spec, ctx, named); !reason.isEmpty()) {
+                return reason;
+            }
+            named.removeAll(nullptr);
+            for (int i = named.size() - 1; i >= 0; --i) {
+                if (named[i]->getConceded()) {
+                    named.removeAt(i);
+                }
+            }
+            out = named.size() == 1 ? named.first() : nullptr;
+        }
     }
     return out ? QString() : QStringLiteral("can't tell who chooses (%1); resolve it by hand").arg(who);
 }
