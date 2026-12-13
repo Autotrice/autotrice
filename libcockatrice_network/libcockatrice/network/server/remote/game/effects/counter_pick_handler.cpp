@@ -83,8 +83,10 @@ public:
                       Server_Card *_from,
                       Server_AbstractPlayer *_toController,
                       Server_Card *_to,
-                      QMap<QString, int> _kinds)
-        : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds))
+                      QMap<QString, int> _kinds,
+                      QMap<QString, int> _landing = {})
+        : fromController(_fromController), from(_from), toController(_toController), to(_to), kinds(std::move(_kinds)),
+          landing(std::move(_landing))
     {
     }
 
@@ -95,7 +97,8 @@ public:
                 return;
             }
             if (to) {
-                changeCounter(toController, to, it.key(), it.value(), ges, undoSteps);
+                // What lands is what the replacement layer left of the amount taken off (a move can double it).
+                changeCounter(toController, to, it.key(), landing.value(it.key(), it.value()), ges, undoSteps);
             }
         }
     }
@@ -106,6 +109,7 @@ private:
     Server_AbstractPlayer *toController;
     Server_Card *to;
     QMap<QString, int> kinds;
+    QMap<QString, int> landing; ///< kind to the number put on the receiver (default: the number taken off)
 };
 
 struct Permanent
@@ -157,7 +161,7 @@ public:
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
         const bool upTo = isUpTo(link);
         const bool anyNum = num == QLatin1String("Any");
-        const bool allNum = !move && num == QLatin1String("All");
+        const bool allNum = num == QLatin1String("All");
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
         // RememberPut$ on a move, RememberRemoved$ on a removal: the count taken off is remembered (Remembered$Amount).
         const bool rememberPut =
@@ -204,20 +208,35 @@ public:
         Permanent from;
         Permanent to;
         if (move) {
-            const bool sourceSelf = link.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
+            const QString sourceForm = link.param(QStringLiteral("Source")).trimmed();
+            const bool sourceSelf = sourceForm == QLatin1String("Self");
             if (secondTarget.card) {
                 from = target;
                 to = secondTarget;
+                if (link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True") &&
+                    from.controller != to.controller) {
+                    return {}; // the targets no longer share a controller: the second is illegal, nothing moves
+                }
+            } else if (sourceForm == QLatin1String("ParentTarget")) {
+                // The earlier link's target gives, this link's target gets.
+                if (!target.card || !ctx.parentTargetCard || !ctx.parentTargetController) {
+                    return QStringLiteral(
+                        "this move needs the permanent an earlier link targeted and a target of its own; do it by hand");
+                }
+                if (ctx.parentTargetCard->getZone() != ctx.parentTargetController->getZones().value(ZoneNames::TABLE)) {
+                    return {}; // it left the battlefield: nothing moves
+                }
+                from = {ctx.parentTargetCard, ctx.parentTargetController};
+                to = target;
             } else if (!target.card || !self.card) {
                 return QStringLiteral(
                     "this move needs its own permanent on the battlefield and one target; do it by hand");
-            }
-            if (!secondTarget.card) {
+            } else {
                 from = sourceSelf ? self : target;
                 to = sourceSelf ? target : self;
             }
             if (from.card == to.card) {
-                return QStringLiteral("%1 can't move counters onto itself").arg(nameOf(from.card));
+                return {}; // the same object at both ends: nothing is removed or added
             }
         } else {
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
@@ -478,6 +497,35 @@ public:
             }
             kinds[type] = count;
         }
+        QMap<QString, int> landing; // the number that lands on the receiver, per kind
+        if (to.card && !kinds.isEmpty()) {
+            for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+                if (to.card->counterIdForType(it.key()) < 0) {
+                    return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
+                        .arg(nameOf(to.card), it.key());
+                }
+            }
+            // Putting a counter on the receiver is putting counters on (CR 122.5): a replacement the server can't
+            // read refuses; one it can read changes the number, and a kind that can't land isn't taken off either.
+            if (ctx.library) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, to.card)) {
+                    return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
+                        .arg(nameOf(replacer), nameOf(to.card));
+                }
+                QMap<QString, int> taken;
+                for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
+                    const int lands = effectsupport::replacedCounterCount(
+                        *ctx.library, ctx.players, to.card, qobject_cast<const Server_Player *>(to.controller),
+                        it.key(), it.value(), ctx.caster);
+                    if (lands > 0) {
+                        taken.insert(it.key(), it.value());
+                        landing.insert(it.key(), lands);
+                    }
+                }
+                kinds = taken;
+            }
+        }
         int totalMoved = 0;
         for (int n : kinds) {
             totalMoved += n;
@@ -487,16 +535,8 @@ public:
             ctx.remembered->produced = true;
         }
         if (!kinds.isEmpty()) {
-            if (to.card) {
-                for (auto it = kinds.cbegin(); it != kinds.cend(); ++it) {
-                    if (to.card->counterIdForType(it.key()) < 0) {
-                        return QStringLiteral("%1 can't hold another kind of counter (%2); do it by hand")
-                            .arg(nameOf(to.card), it.key());
-                    }
-                }
-            }
-            out.effects.append(
-                std::make_shared<CounterPickEffect>(from.controller, from.card, to.controller, to.card, kinds));
+            out.effects.append(std::make_shared<CounterPickEffect>(from.controller, from.card, to.controller, to.card,
+                                                                   kinds, landing));
         }
         return {};
     }

@@ -67,7 +67,8 @@ rules::Match ContinuousWalk::gate(const ContinuousStatic &line, const rules::Sta
 
 rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
                                      const rules::ValidSelector &affected,
-                                     const QStringList *keywords) const
+                                     const QStringList *keywords,
+                                     bool keywordsIncomplete) const
 {
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
     rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
@@ -77,7 +78,7 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
     }
     if (keywords) {
         facts.keywordsKnown = true;
-        facts.keywordsIncomplete = false;
+        facts.keywordsIncomplete = keywordsIncomplete;
         QStringList list = *keywords;
         for (const QString &k : facts.keywords) {
             if (k.startsWith(QLatin1Char('#'))) {

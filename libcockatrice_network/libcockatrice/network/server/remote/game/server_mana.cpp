@@ -3377,9 +3377,36 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             hasConvoke = hasConvoke || line.trimmed() == QLatin1String("Convoke");
         }
     }
-    // F4-S2: what the payment is for, so restricted sources are judged against it. A keyword cost (`hasCost`) does not
-    // say what it is, so it stays Other and every restriction answers Unknown.
+    // F4-S2: what the payment is for, so restricted sources are judged against it. A keyword cost (`hasCost`) says
+    // what it is through `purposeKind` (F4-S7); one that does not stays Other and every restriction answers Unknown.
     rules::SpendPurpose purpose;
+    if (request.hasCost && library && request.purposeKind != rules::SpendPurpose::Other) {
+        purpose.kind = request.purposeKind;
+        purpose.facts.youControl = true;
+        switch (request.purposeKind) {
+            case rules::SpendPurpose::Ability:
+                // Cycling and unearth are activated abilities of the card (CR 702.29a, 702.84a), from hand or graveyard.
+                // A face-down card says nothing of itself.
+                if (!spell->getFaceDown()) {
+                    purpose.facts = serverrules::factsOf(*library, spell, true);
+                }
+                purpose.onBattlefield = false;
+                break;
+            case rules::SpendPurpose::TurnFaceUp:
+                // A face-down permanent is a creature whatever it is (CR 708.2); nothing else of it is said.
+                purpose.facts.typesKnown = true;
+                purpose.facts.types = {QStringLiteral("Creature")};
+                purpose.turnUpKeyword = request.turnUpKeyword;
+                break;
+            case rules::SpendPurpose::Foretell:
+            default:
+                break; // the card in hand is hidden from the others: no facts of it are given
+        }
+        purpose.costKnown = true;
+        purpose.costHasX = printedCostHasX;
+        purpose.costColorlessKnown = printedCostColorlessSure;
+        purpose.costHasColorless = printedCostHasColorless;
+    }
     if (!request.hasCost && library) {
         if (spell->isOfferedAbility()) {
             const Server_Card *abilitySource = spell->getOfferedTriggerSource();

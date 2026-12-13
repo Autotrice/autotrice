@@ -173,11 +173,17 @@ Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
     return prop.selector.matches(facts);
 }
 
+/// A purpose the server says what it is: a spell, an ability or a special action. Other is not said.
+bool purposeKnown(const SpendPurpose &purpose)
+{
+    return purpose.kind != SpendPurpose::Other;
+}
+
 Match bareMatch(ManaRestriction::Bare bare, const SpendPurpose &purpose)
 {
     const bool isSpell = purpose.kind == SpendPurpose::Spell;
-    if (!isSpell && purpose.kind != SpendPurpose::Ability) {
-        return Match::Unknown; // keyword costs, turning face up and the like are not judged
+    if (!purposeKnown(purpose)) {
+        return Match::Unknown; // a payment that does not say what it is is not judged
     }
     const CardFacts &facts = purpose.facts;
     switch (bare) {
@@ -206,11 +212,39 @@ Match termMatch(const ManaRestriction::Term &term, const SpendPurpose &purpose)
     if (term.bare != ManaRestriction::NoBare) {
         return bareMatch(term.bare, purpose);
     }
+    if (term.staticKind != ManaRestriction::NoStatic) {
+        if (!purposeKnown(purpose)) {
+            return Match::Unknown;
+        }
+        Match result = Match::No;
+        switch (term.staticKind) {
+            case ManaRestriction::IsTurnFaceUp:
+                result = purpose.kind == SpendPurpose::TurnFaceUp ? Match::Yes : Match::No;
+                break;
+            case ManaRestriction::MorphUp:
+                // Morph only: a disguise (or a keyword the server does not say) is not claimed either way.
+                result = purpose.kind != SpendPurpose::TurnFaceUp ? Match::No
+                         : purpose.turnUpKeyword == QLatin1String("Morph") ? Match::Yes
+                                                                           : Match::Unknown;
+                break;
+            case ManaRestriction::Foretelling:
+                result = purpose.kind == SpendPurpose::Foretell ? Match::Yes : Match::No;
+                break;
+            case ManaRestriction::NoStatic:
+                break;
+        }
+        if (result == Match::No) {
+            return result;
+        }
+        for (const ManaRestriction::Prop &prop : term.props) {
+            result = both(result, propMatch(prop, purpose));
+        }
+        return result;
+    }
     const bool fits = term.isSpell ? purpose.kind == SpendPurpose::Spell : purpose.kind == SpendPurpose::Ability;
     if (!fits) {
-        // Only a spell and an ability are told apart; anything else (or no purpose) is not for this slice to judge.
-        const bool known = purpose.kind == SpendPurpose::Spell || purpose.kind == SpendPurpose::Ability;
-        return known ? Match::No : Match::Unknown;
+        // A spell and an ability are told apart, and a special action (turn face up, foretell) is neither (CR 116).
+        return purposeKnown(purpose) ? Match::No : Match::Unknown;
     }
     Match result = Match::Yes;
     for (const ManaRestriction::Prop &prop : term.props) {
@@ -271,6 +305,27 @@ QString describeTerm(const ManaRestriction::Term &term)
             return QStringLiteral("anything but a spell");
         case ManaRestriction::NoBare:
             break;
+    }
+    if (term.staticKind != ManaRestriction::NoStatic) {
+        bool creature = false;
+        for (const ManaRestriction::Prop &prop : term.props) {
+            if (prop.kind != ManaRestriction::Prop::Selector || prop.negated || prop.name != QLatin1String("Creature")) {
+                return {};
+            }
+            creature = true;
+        }
+        switch (term.staticKind) {
+            case ManaRestriction::IsTurnFaceUp:
+                return creature ? QStringLiteral("turning a creature face up")
+                                : QStringLiteral("turning a permanent face up");
+            case ManaRestriction::MorphUp:
+                return creature ? QString() : QStringLiteral("turning a morph face up");
+            case ManaRestriction::Foretelling:
+                return creature ? QString() : QStringLiteral("foretelling a card");
+            case ManaRestriction::NoStatic:
+                break;
+        }
+        return {};
     }
     if (!term.isSpell) {
         return {};
@@ -383,7 +438,19 @@ ManaRestriction ManaRestriction::parse(const QString &text)
         const QString head = dot < 0 ? term.raw : term.raw.left(dot);
         term.isSpell = head == QLatin1String("Spell");
         bool ok = term.isSpell || head == QLatin1String("Activated");
-        const QStringList names = dot < 0 ? QStringList() : term.raw.mid(dot + 1).split(QLatin1Char('+'));
+        QStringList names = dot < 0 ? QStringList() : term.raw.mid(dot + 1).split(QLatin1Char('+'));
+        if (head == QLatin1String("Static")) {
+            // F4-S7: a special action. The first word says which; the rest are properties of the card as usual.
+            // Other `Static.` words (ManifestUp, Equip, ...) stay unreadable: the server does not say which ability.
+            static const QHash<QString, ManaRestriction::StaticKind> kinds = {
+                {"isTurnFaceUp", ManaRestriction::IsTurnFaceUp},
+                {"MorphUp", ManaRestriction::MorphUp},
+                {"Foretelling", ManaRestriction::Foretelling},
+            };
+            const QString first = names.isEmpty() ? QString() : names.takeFirst();
+            term.staticKind = kinds.value(first, ManaRestriction::NoStatic);
+            ok = term.staticKind != ManaRestriction::NoStatic;
+        }
         static const QRegularExpression cmcShape(QStringLiteral("^cmc(GE|LE|EQ|LT|GT)[0-9]+$"));
         for (const QString &name : names) {
             Prop prop;
