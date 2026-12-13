@@ -1434,6 +1434,16 @@ int Servatrice::getMaxMessageCountPerInterval() const
     return settingsCache->value("security/max_message_count_per_interval", 15).toInt();
 }
 
+QString Servatrice::getProxyArtPath() const
+{
+    return settingsCache->value("proxyart/path", QString()).toString().trimmed();
+}
+
+int Servatrice::getMaxProxyArtPerAccount() const
+{
+    return qMax(0, settingsCache->value("proxyart/max_per_account", 500).toInt());
+}
+
 int Servatrice::getMaxMessageSizePerInterval() const
 {
     return settingsCache->value("security/max_message_size_per_interval", 1000).toInt();

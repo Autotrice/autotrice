@@ -1550,8 +1550,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         int toDefender = qMax(0, power);
         // AssignCombatDamageAsUnblocked: a supported mandatory static sends all of the attacker's combat damage to the
         // defender (while blockers still deal their combat damage to the attacker). `Optional$ True` stays manual.
-        const bool asUnblocked =
-            attack.blocked && power > 0 && combatAssignsAsUnblocked(game, library, card, pid);
+        const bool asUnblocked = attack.blocked && power > 0 && combatAssignsAsUnblocked(game, library, card, pid);
         if (attack.blocked && !asUnblocked) {
             toDefender = 0;
             if (blockers.isEmpty()) {
@@ -1908,14 +1907,22 @@ QString CombatResolver::deal(Server_Player *dealer,
                 preventedTotal += a.amount();
                 continue;
             }
-            // DAMAGE-AMOUNT: face-up permanents' doubling and "prevent N" lines change the amount before shields.
+            // DAMAGE-AMOUNT: face-up permanents' doubling and "prevent N" lines and the victim's prevention shield
+            // are ordered together (F2-2): the shield counts as one more prevention, so it comes off before any
+            // doubling.
             int stoppedByLines = 0;
+            int shieldUsed = 0;
             QString linesBy;
             int countersOwed = 0;
             QString counterKind;
-            amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim,
-                                                         victimCard, a.amount(), true, &stoppedByLines, &linesBy,
-                                                         &countersOwed, &counterKind);
+            amount = effectsupport::replacedDamageAmount(
+                game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true, &stoppedByLines,
+                &linesBy, &countersOwed, &counterKind,
+                game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1), &shieldUsed);
+            if (shieldUsed > 0) {
+                preventedTotal += effectsupport::usePreventShields(game, victim, victimCard, shieldUsed, record, ges,
+                                                                   game->getActivePlayer());
+            }
             if (countersOwed > 0 && victimCard) {
                 // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.
                 Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
@@ -1951,34 +1958,18 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (!target) {
                 continue;
             }
-            // REPL-S4: prevention shields on the creature stop what they can; nothing is dealt for what is stopped.
-            const int prevented =
-                effectsupport::usePreventShields(game, victim, target, amount, record, ges, game->getActivePlayer());
-            if (prevented > 0) {
-                preventedTotal += prevented;
-            }
-            if (prevented >= amount) {
-                continue;
-            }
-            dealtAmount = amount - prevented;
+            // REPL-S4: the creature's prevention shields were used above, ordered with the other lines.
+            dealtAmount = amount;
             const int before = target->getDamage();
-            mutators::setCardDamage(victim, ges, target->getId(), before + amount - prevented);
+            mutators::setCardDamage(victim, ges, target->getId(), before + amount);
             damaged.append({target, victim, target->getDamage() - before, a.deathtouch()});
             damagedNames.insert({victim->getPlayerId(), target->getId()}, nameOf(target));
             if (target->getDamage() > before) {
                 noteDamage(source, controller, victim, target, target->getDamage() - before);
             }
         } else {
-            // A prevention shield on the player stops what it can; nothing is dealt for what is stopped.
-            const int shielded =
-                effectsupport::usePreventShields(game, victim, nullptr, amount, record, ges, game->getActivePlayer());
-            if (shielded > 0) {
-                preventedTotal += shielded;
-            }
-            if (shielded >= amount) {
-                continue;
-            }
-            dealtAmount = amount - shielded;
+            // A prevention shield on the player was used above, ordered with the other lines.
+            dealtAmount = amount;
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
             if (a.poison() || a.commander()) {

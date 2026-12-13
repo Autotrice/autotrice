@@ -25,4 +25,6 @@ message Event_ServerIdentification {
     // True when the server requires e-mail activation and accepts Command_ResendActivation before login,
     // so clients can offer "send the activation e-mail again".
     optional bool supports_resend_activation = 7;
+    // True when the server stores player-uploaded proxy art ([proxyart] path is set): clients may offer uploading.
+    optional bool supports_proxy_art = 8;
 }
