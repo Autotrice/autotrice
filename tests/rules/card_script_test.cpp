@@ -411,7 +411,7 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
 {
     CardFace face;
     face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
-    face.replacements.append(ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Card.Self | ReplaceWith$ Other"));
+    face.replacements.append(ScriptAbility::parse("Event$ LoseMana | ValidCard$ Card.Self | ReplaceWith$ Other"));
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);

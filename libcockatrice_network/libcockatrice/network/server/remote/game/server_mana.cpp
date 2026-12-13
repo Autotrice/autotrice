@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
+#include "server_effect_statics.h"
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_game.h"
@@ -30,6 +31,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -550,6 +552,85 @@ void addToCounter(Server_Player *player, int counterId, int delta, GameEventStor
 }
 } // namespace
 
+namespace manareplace
+{
+namespace
+{
+/// Whether @p spec (a ProduceMana line held by @p holder; @p holderCard is its card on the battlefield, null for an
+/// Effect) could apply to @p source making @p amount mana for @p activator.
+bool lineMayApply(const rules::ReplacementSpec &spec,
+                  const rules::CardScriptLibrary &library,
+                  Server_Player *holder,
+                  const Server_Card *holderCard,
+                  const Server_Card *effectCard,
+                  const Server_Card *source,
+                  Server_Player *activator,
+                  std::optional<int> amount)
+{
+    const rules::ReplacementSpec::ManaProduce &line = spec.manaProduce;
+    if (line.spellOnly) {
+        return false; // a spell's mana is not made by a mana ability
+    }
+    if (line.hasValidCard) {
+        const bool attachedTo = holderCard && holderCard->getParentCard() == source;
+        const rules::Match match = line.validCard.matches(
+            serverrules::factsOf(library, source, holder == activator, holderCard == source, attachedTo,
+                                 holderCard ? holderCard : effectCard));
+        if (match == rules::Match::No) {
+            return false;
+        }
+    }
+    using Who = rules::ReplacementSpec::ManaProduce;
+    if ((line.activator == Who::You && holder != activator) || (line.activator == Who::Opponent && holder == activator)) {
+        return false;
+    }
+    if (line.hasAmount && !line.unreadable && amount && !line.amount.test(*amount, line.amount.value)) {
+        return false;
+    }
+    return true;
+}
+
+bool activeIn(const rules::ReplacementSpec &spec, const QString &zone)
+{
+    const QStringList &zones = spec.manaProduce.activeZones;
+    return zones.isEmpty() || zones.contains(zone);
+}
+} // namespace
+
+QString producingReplacer(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *source,
+                          Server_Player *activator,
+                          std::optional<int> amount)
+{
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = card->getFaceDown() || !serverrules::exists(card) || card->isOfferedTrigger()
+                                              ? nullptr
+                                              : serverrules::faceOf(library, card);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.manaProduce.present && activeIn(spec, QStringLiteral("Battlefield")) &&
+                    lineMayApply(spec, library, holder, card, nullptr, source, activator, amount)) {
+                    return card->getName();
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : effect.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*effect.face, r);
+            if (spec.manaProduce.present && activeIn(spec, QStringLiteral("Command")) &&
+                lineMayApply(spec, library, effect.controller, nullptr, effect.card, source, activator, amount)) {
+                return effect.card ? effect.card->getName() : QStringLiteral("an effect");
+            }
+        }
+    }
+    return {};
+}
+} // namespace manareplace
+
 ManaTapper::ManaTapper(Server_Game *_game, Server_Player *_player, const rules::CardScriptLibrary &_library)
     : game(_game), player(_player), library(_library)
 {
@@ -988,6 +1069,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     QString bonus = ability.taps ? bonusLetters(game, player, card, library, unreadable, reflectedKinds) : QString();
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
+    }
+    if (ability.taps) {
+        // MANA-PRODUCE-GATE: an `Event$ ProduceMana` line that could apply replaces the mana; nothing is tapped.
+        const QString replacer = manareplace::producingReplacer(game, library, card, player, amount);
+        if (!replacer.isEmpty()) {
+            return refused(QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(replacer), true);
+        }
     }
 
     QString produced =
@@ -1563,6 +1651,9 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             const std::optional<int> counted = amountOf(ability, card, player, game, library);
             if (!counted || *counted < 1) {
                 continue; // can't be counted, or adds nothing now
+            }
+            if (!manareplace::producingReplacer(game, library, card, player, *counted).isEmpty()) {
+                continue; // MANA-PRODUCE-GATE: a replacement line could change this mana; the auto-payer leaves it
             }
             source.amount = *counted;
             QString options;
