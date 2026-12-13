@@ -1044,6 +1044,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
                                      !spec.prevention.supported()) ||
                                     spec.kind == rules::ReplacementSpec::DamageAmountLine ||
+                                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine || // never applied from an Effect
                                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
                     return source.card;
