@@ -14,6 +14,7 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
@@ -95,7 +96,11 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
-        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes);
+        // The face's SVars: a colour choice stored for an Animate to read (OrColors, Random) is judged on them.
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars);
         if (!spec.reasons.isEmpty()) {
             return QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                 .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
@@ -111,13 +116,16 @@ public:
         }
         const bool isColor = spec.kind == rules::ChooseSpec::Color;
         QString value;
-        if (spec.options.size() == 1) {
+        if (spec.random) {
+            // The game picks, nobody is asked: one of the options, with the game's own RNG.
+            value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
+        } else if (spec.options.size() == 1) {
             value = spec.options.first();
         } else {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
-            prompt.max = 1;
+            prompt.max = spec.anyNumber ? int(spec.options.size()) : 1;
             prompt.text = isColor ? QStringLiteral("Choose a color for %1").arg(nameOf(source))
                                   : QStringLiteral("Choose a type for %1").arg(nameOf(source));
             for (const QString &option : spec.options) {
@@ -130,7 +138,21 @@ public:
             if (!ctx.ask(prompt, keys)) {
                 return {};
             }
-            value = keys.value(0);
+            if (spec.anyNumber) {
+                // Every colour once, in the order of the options (White, Blue, Black, Red, Green).
+                QStringList ordered;
+                for (const QString &option : spec.options) {
+                    if (keys.contains(option)) {
+                        ordered.append(option);
+                    }
+                }
+                if (ordered.isEmpty() || ordered.size() != keys.size()) {
+                    return QStringLiteral("the colors chosen are not on offer; choose by hand");
+                }
+                value = ordered.join(QLatin1Char(','));
+            } else {
+                value = keys.value(0);
+            }
         }
         out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value));
         return {};

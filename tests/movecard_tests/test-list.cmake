@@ -81,6 +81,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_num_test
   charm_repeat_test
   charm_restriction_test
+  choose_any_color_test
   choose_controlledby_test
   choose_direction_test
   choose_test

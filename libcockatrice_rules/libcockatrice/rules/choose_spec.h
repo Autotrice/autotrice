@@ -26,12 +26,28 @@ struct ChooseSpec
     Kind kind = Type;
     QStringList options; ///< the values on offer, in display order
     QStringList reasons; ///< why the choice can't be automated (`choose:<why>`); empty when it can
+    bool anyNumber = false; ///< `OrColors$ True`: one to five colours, stored together (comma separated)
+    bool random = false;    ///< `Random$ True`: the game picks one colour, nobody is asked
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a
     /// `Type$ Creature` choice with an empty list can't be offered and reports `choose:creature-types-unavailable`.
     /// Null (the support check, which can't see the library) assumes the list exists.
-    static ChooseSpec parse(const ScriptAbility &link, const QStringList *creatureTypes = nullptr);
+    /// @p svars is the face's SVars. Only with them can a colour choice of `OrColors$ True` or `Random$ True` be read:
+    /// the stored value holds several colours then, so every later link that reads it must be an Animate
+    /// (readOnlyByAnimate()). Without them (the enters-the-battlefield choice, a check without SVars) those two stay
+    /// `choose:color-shape`.
+    static ChooseSpec parse(const ScriptAbility &link,
+                            const QStringList *creatureTypes = nullptr,
+                            const QMap<QString, QString> *svars = nullptr);
 };
+
+/**
+ * True when the colour @p link stores is read only by `Animate | Colors$ ChosenColor` links: its SubAbility$ chain is
+ * made of Animate and Cleanup links with at least one such Animate, no other link names `ChosenColor`, and no other
+ * SVar of the face does. Other readers of the stored colour (mana, protection, SetColor statics, selectors) expect
+ * exactly one colour; abilities, statics and triggers that are not SVars can't be seen from here.
+ */
+bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &svars);
 
 /**
  * CHOSEN-STATE: `ChooseCard` of permanents, the caster choosing: "choose a creature you control" (`Defined$ You` or
