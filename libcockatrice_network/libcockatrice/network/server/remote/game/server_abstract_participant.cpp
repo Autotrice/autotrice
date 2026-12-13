@@ -10,6 +10,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "resolve_pause.h"
 #include "server_abilities.h"
 #include "server_enter_copy.h"
 #include "server_game.h"
@@ -774,7 +775,16 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (response == Response::RespOk) {
         g->openCastChoices(ges); // MODES-AT-CAST: the modes of a Charm spell cast by this command
     }
-    if (commandOffersTriggers(type) && response == Response::RespOk) {
+    if (response == Response::RespOk && resolvepause::isPaused(g) && commandOffersZoneBatches(type)) {
+        // F1-6: the resolve stopped for its last pick. What entered gets its enters replacements now; what triggered
+        // waits until the resolve has finished.
+        g->takeResolveEntered();
+        g->applyEnterReplacements(ges);
+        offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers); // F1-6 stage 2: hold chapter offers as well
+        if (!resolvepause::holdTriggers(g)) {
+            g->offerZoneBatches(ges, &sagaOffers); // another command while the question was already open
+        }
+    } else if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         g->offerTriggers(ges);
@@ -811,7 +821,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
-    g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
+    if (!resolvepause::isPaused(g)) { // no state-based action in the middle of a resolve (CR 704.4)
+        g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
+    }
     serverrules::flushPlayState(g, ges);
     g->flushRulesState(ges);
     if (response == Response::RespOk) {

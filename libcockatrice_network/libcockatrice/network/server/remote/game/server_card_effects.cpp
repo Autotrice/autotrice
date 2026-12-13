@@ -12,6 +12,7 @@
 #include "effects/resolve_arms.h"
 #include "effects/token_replace.h"
 #include "effects/vote_expand.h"
+#include "resolve_pause.h"
 #include "server_arrow.h"
 #include "server_cant_target.h"
 #include "server_card.h"
@@ -65,6 +66,7 @@
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -1164,6 +1166,24 @@ private:
     int noticePlayerId;
     std::shared_ptr<std::function<void(const Step &)>> leaveStep;
 };
+
+/// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
+/// through (nothing spliced in by a choice, a vote or a Branch).
+bool pausableChain(const rules::CardFace &face,
+                   const rules::ScriptAbility &first,
+                   const QList<rules::ScriptAbility> &links)
+{
+    rules::ScriptAbility step = first;
+    for (int i = 0; i < links.size(); ++i) {
+        if (!step.isValid() || step.api != links.at(i).api ||
+            (i + 1 < links.size() && !rules::plainBeforePause(step.api))) {
+            return false;
+        }
+        const QString sub = step.param(QStringLiteral("SubAbility")).trimmed();
+        step = sub.isEmpty() ? rules::ScriptAbility() : rules::ScriptAbility::parse(face.svars.value(sub));
+    }
+    return !step.isValid();
+}
 
 /// F1-4: the parameters of a Discard or Sacrifice link that ask nobody; the parser's unpromptedPick reads the same list
 /// (script_support.cpp), and a link with anything else stays manual.
@@ -3612,6 +3632,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
     };
+    std::shared_ptr<resolvepause::PausedResolve> pausing; // F1-6: set when the resolve stops before its last link
+    QString pauseRefusal;                                 // the refusal when it turns out it can't
     for (int linkIndex = 0; linkIndex < supportedLinks.size(); ++linkIndex) {
         flushGuard();
         {
@@ -3795,6 +3817,30 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const QString dependsOn =
                 QStringLiteral("%1 depends on what %2 did first (prompt:after-%2); resolve it by hand")
                     .arg(api, api == QLatin1String("Discard") ? handChangedBy : boardChangedBy);
+            // F1-6: the last link, a plain pick by one player, is asked once everything before it has happened.
+            if (prompts.canPause && linkIndex == supportedLinks.size() - 1 && skippedWarnings.isEmpty() &&
+                branchTags.isEmpty() && rules::pausedPick(linkGates.at(linkIndex)) &&
+                !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
+                pausableChain(face, firstLink, supportedLinks)) {
+                const QList<Server_Player *> pickers = definedPlayers(defined);
+                if (pickers.size() != 1) {
+                    return dependsOn;
+                }
+                const bool discards = api == QLatin1String("Discard");
+                pausing = std::make_shared<resolvepause::PausedResolve>();
+                pausing->discard = discards;
+                pausing->pickerId = pickers.first()->getPlayerId();
+                pausing->amount =
+                    link.param(discards ? QStringLiteral("NumCards") : QStringLiteral("Amount"), QStringLiteral("1"))
+                        .trimmed()
+                        .toInt();
+                pausing->valid =
+                    link.param(discards ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid")).trimmed();
+                pausing->source = sourcePermanent;
+                pauseRefusal = dependsOn;
+                ++supportedEffects;
+                continue;
+            }
             // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
             const bool discardLink = api == QLatin1String("Discard");
             const bool randomLink =
@@ -5079,6 +5125,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         spellVerdict.zone = ZoneNames::EXILE;
     }
 
+    if (pausing &&
+        (spellPlaced || spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile)) {
+        return pauseRefusal; // F1-6: a paused spell only ever goes to the graveyard
+    }
+
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
@@ -5675,7 +5726,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
 
     if (prompts.truncated) {
         record.noSpell = true; // the spell stays on the stack for the players to finish by hand
-    } else if (!spellPlaced) {
+    } else if (!spellPlaced && !pausing) { // F1-6: a paused spell waits on the stack (finishPausedResolve)
         const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
         if (flashbackExile) {
             const QString name = nameOf(card);
@@ -5787,7 +5838,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         damageEvents.append(chapterEvent);
     }
     // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
-    record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
+    if (pausing) { // F1-6: offered by finishPausedResolve
+        pausing->damageEvents = damageEvents;
+        for (auto it = dealt.cbegin(); it != dealt.cend(); ++it) {
+            pausing->dealt.append({const_cast<Server_Card *>(it.key()), it.value()});
+        }
+        prompts.paused = pausing;
+    } else {
+        record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
+    }
     serverrules::checkPermanentAscend(game, library, ges);
     for (int pid : game->getCitysBlessingHolders()) {
         if (!blessingBefore.contains(pid)) {

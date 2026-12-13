@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
@@ -63,9 +64,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &item) override
     {
+        for (const GameEvent &event : item.event_list()) {
+            sent.append(event);
+        }
     }
+    QList<GameEvent> sent; ///< every game event this client received
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -90,6 +95,10 @@ const char *kScripts[][2] = {
      "Name:Test Levy\nManaCost:B\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | "
      "TokenOwner$ You | SubAbility$ DBPick\nSVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ "
      "1\n"},
+    {"study",
+     "Name:Test Study\nManaCost:U\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Artifact | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBPick\nSVar:DBPick:DB$ Discard | Defined$ "
+     "TargetedController | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"witness",
      "Name:Test Witness\nManaCost:1 W\nTypes:Enchantment\nT:Mode$ ChangesZone | Origin$ Any | Destination$ "
      "Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain | "
@@ -103,7 +112,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Recoil", "Test Levy", "Test Witness", "Test Rock", "Test Leaf", "Test Bear"}) {
+    for (const char *name :
+         {"Test Recoil", "Test Levy", "Test Study", "Test Witness", "Test Rock", "Test Leaf", "Test Bear"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -134,18 +144,16 @@ int partialNotices(const GameEventStorage &ges)
     return n;
 }
 
-/// The prompt request in @p ges as the responder gets it, or (@p toOthers) as the rest of the table does.
-bool findPrompt(const GameEventStorage &ges, bool toOthers, ServerInfo_Prompt &out)
+/// The prompt requests @p ui was sent.
+QList<ServerInfo_Prompt> promptsSentTo(const QuietUserInterface *ui)
 {
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_PromptRequest::ext) &&
-            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) == toOthers) {
-            out = event.GetExtension(Event_PromptRequest::ext).prompt();
-            return true;
+    QList<ServerInfo_Prompt> prompts;
+    for (const GameEvent &event : ui->sent) {
+        if (event.HasExtension(Event_PromptRequest::ext)) {
+            prompts.append(event.GetExtension(Event_PromptRequest::ext).prompt());
         }
     }
-    return false;
+    return prompts;
 }
 
 class ResolvePauseTest : public ::testing::Test
@@ -483,20 +491,45 @@ TEST_F(ResolvePauseTest, OthersSeeNoOptions)
     startGame();
     GameEventStorage ges;
     recoilTheLeaf(ges);
-    ServerInfo_Prompt mine;
-    ServerInfo_Prompt theirs;
-    ASSERT_TRUE(findPrompt(ges, false, mine));
-    ASSERT_TRUE(findPrompt(ges, true, theirs));
-    EXPECT_EQ(mine.option_size(), 2);
-    EXPECT_EQ(theirs.option_size(), 0);
-    for (const char *hidden : {"Test Rock", "Test Leaf"}) {
-        EXPECT_EQ(theirs.ShortDebugString().find(hidden), std::string::npos) << hidden;
-    }
-    for (const auto *item : ges.getGameEventList()) {
-        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext) &&
-            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
-            EXPECT_EQ(item->getPrivatePlayerId(), players[1]->getPlayerId()) << "only the discarding player gets them";
+    ges.sendToGame(game);
+    for (int i = 0; i < 3; ++i) {
+        const QList<ServerInfo_Prompt> prompts = promptsSentTo(uis[i]);
+        ASSERT_EQ(prompts.size(), 1) << i;
+        EXPECT_EQ(prompts.first().options_size(), i == 1 ? 2 : 0) << i;
+        for (const char *hidden : {"Test Rock", "Test Leaf"}) {
+            const bool shown = prompts.first().ShortDebugString().find(hidden) != std::string::npos;
+            EXPECT_EQ(shown, i == 1) << i << hidden;
         }
+    }
+}
+
+/// One batch of events has one private recipient: the caster's draw and the other player's question need two.
+TEST_F(ResolvePauseTest, CastersDrawIsNotShownToTheDiscarder)
+{
+    startGame();
+    put(players[1], "Test Rock", ZoneNames::HAND);
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    Server_Card *leaf = put(players[1], "Test Leaf", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Study", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, leaf), Response::RespOk);
+    for (auto *ui : uis) {
+        ui->sent.clear();
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ges.sendToGame(game);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    for (int i = 0; i < 3; ++i) {
+        int cardsShown = 0;
+        for (const GameEvent &event : uis[i]->sent) {
+            if (event.HasExtension(Event_DrawCards::ext)) {
+                cardsShown += event.GetExtension(Event_DrawCards::ext).cards_size();
+            }
+        }
+        EXPECT_EQ(cardsShown, i == 0 ? 1 : 0) << i;
+        const QList<ServerInfo_Prompt> prompts = promptsSentTo(uis[i]);
+        ASSERT_EQ(prompts.size(), 1) << i;
+        EXPECT_EQ(prompts.first().options_size(), i == 1 ? 2 : 0) << i;
     }
 }
 

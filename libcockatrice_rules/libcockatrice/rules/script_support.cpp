@@ -22,6 +22,7 @@
 #include "mana_ability.h"
 #include "optional_attack_cost.h"
 #include "panharmonicon_static.h"
+#include "paused_pick.h"
 #include "player_spec.h"
 #include "protection_spec.h"
 #include "pt_static.h"
@@ -1321,6 +1322,7 @@ struct ChainFlow
         earlier; ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken;  ///< as `earlier`, passing over Token links (board counts see the planned tokens)
     QString earlierNotMove;   ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
+    bool plain = true;        ///< every earlier link runs straight through (plainBeforePause), so a pick may pause
     linkfacts::Writes writes; ///< what the earlier links write; a condition that reads none of it stands
 };
 
@@ -1584,12 +1586,15 @@ void checkChain(const CardFace &face,
             !flow.insideSpellCast) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
-        if (api == QLatin1String("Discard") && !flow.hand.isEmpty() && !unpromptedPick(ability)) {
+        // F1-6: a plain last pick by one player is asked once the rest has happened.
+        const bool asksLate = flow.plain && pausedPick(ability);
+        if (api == QLatin1String("Discard") && !flow.hand.isEmpty() && !unpromptedPick(ability) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
-        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() && !unpromptedPick(ability)) {
+        if (api == QLatin1String("Sacrifice") && !flow.board.isEmpty() && !unpromptedPick(ability) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.board);
         }
+        flow.plain = flow.plain && plainBeforePause(api);
         // A Draw doesn't count: the resolve knows the library's top cards, so it asks a later hand pick
         // against the hand as the draw will leave it.
         if ((api == QLatin1String("ChangeZone") || api == QLatin1String("Discard") ||
@@ -1766,6 +1771,7 @@ void checkChain(const CardFace &face,
             int refTargeted = 0;
             bool refChosen = false;
             ChainFlow refFlow;
+            refFlow.plain = false; // F1-6: the resolver never pauses an immediate trigger
             refFlow.hasRememberedCmc = carriesSpellCmc && flow.insideSpellCast;
             checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, refTargeted, refChosen, refFlow,
                        depth + 1);

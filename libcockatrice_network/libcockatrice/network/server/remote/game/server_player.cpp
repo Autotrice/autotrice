@@ -17,6 +17,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
+#include "resolve_pause.h"
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cast_restrictions.h"
@@ -1485,6 +1486,17 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
 
     if (const PendingResolve *pending = game->getPendingResolve()) {
+        if (pending->paused) {
+            // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
+            gaplog::recordGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {},
+                              QStringLiteral("resolve"));
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("the spell that is resolving is waiting for an answer");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         if (pending->crewNeeded >= 0) {
             // KW-CREW-COST: a Crew ability whose cost is not paid yet is not on the stack to resolve; answer or cancel it.
             Event_GameLogNotice event;
@@ -1579,6 +1591,10 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
 
 void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
 {
+    if (pending.paused) { // F1-6: the first part has run already; there is nothing to plan again
+        resolvepause::finishPausedResolve(game, pending, Event_PromptClosed::CANCELLED, why, ges);
+        return;
+    }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
@@ -1619,6 +1635,9 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
     PromptCursor cursor(answers);
+    cursor.canPause = true;
+    const auto historyBefore = game->getTurnHistory(); // F1-6: a paused record is pushed by a later command
+    const int historyEpoch = game->getTurnHistoryEpoch();
     QString partialWarning;
     const int gapsBefore = game->gapRecorder().total();
     const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
@@ -1645,6 +1664,22 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const PendingResolve *opened = game->getPendingResolve();
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    }
+    if (cursor.paused) {
+        cursor.paused->record = record;
+        cursor.paused->record.turnHistoryBefore = historyBefore;
+        cursor.paused->record.turnHistoryEpoch = historyEpoch;
+        PendingResolve pending;
+        pending.promptId = game->newPromptId();
+        pending.casterId = playerId;
+        pending.cardId = card->getId();
+        pending.cardName = cardName;
+        pending.faceName = faceName;
+        pending.answers = answers;
+        pending.paused = cursor.paused;
+        pending.deadline = game->promptDeadline();
+        resolvepause::askPausedPick(game, pending, ges);
+        return Response::RespOk;
     }
     if (cursor.needed.valid) {
         PendingResolve pending;
@@ -1781,6 +1816,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
 
+    if (pending.paused) {
+        return resolvepause::answerPausedPick(game, pending, keys, ges);
+    }
     if (pending.altCostRequest) {
         return answerAltCostPay(pending, keys, ges);
     }
@@ -1821,6 +1859,15 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         return Response::RespGameNotStarted;
     }
     if (conceded) {
+        return Response::RespContextError;
+    }
+    if (resolvepause::isPaused(game)) {
+        // F1-6 stage 2: undo what ran and close the question instead. Until then refuse: the last record is an
+        // earlier spell's.
+        Event_GameLogNotice event;
+        event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+        event.set_reason("a spell is waiting for an answer; answer or cancel it first");
+        ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
     if (!game->hasResolveHistory()) {
