@@ -18,6 +18,7 @@
 #include <QFile>
 #include <QList>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -437,6 +438,16 @@ TEST_F(TriggeredBlockerCardsTest, ABlockerThatLeftAndReturnedIsANewObjectAndIsLe
     EXPECT_TRUE(bear->getCounters().isEmpty());
 }
 
+TEST_F(TriggeredBlockerCardsTest, ABlockerThatChangedControllerIsTheSameObjectAndIsStillHit)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    blockedAttack("Test Grower", {bear});
+    move(players[1], ZoneNames::TABLE, bear, players[2], ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_FALSE(bear->getCounters().isEmpty());
+}
+
 namespace
 {
 bool supported(const char *text)
@@ -501,7 +512,8 @@ TEST(TriggeredBlockerCardsSupport, RealSampleScripts)
     if (root.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    for (const char *path : {"s/sylvan_basilisk", "d/dwindle", "n/no_quarter", "b/battle_cry", "g/gift_of_the_woods"}) {
+    for (const char *path : {"s/sylvan_basilisk", "d/dwindle", "n/no_quarter", "b/battle_cry", "g/gift_of_the_woods",
+                             "q/quagmire_lamprey"}) {
         QFile file(QString::fromLatin1(root) + "/" + path + ".txt");
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
         const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(file.readAll()));
@@ -512,11 +524,11 @@ TEST(TriggeredBlockerCardsSupport, RealSampleScripts)
             line += ability.supported ? " [ok]" : " [manual: " + ability.reasons.join(", ").toStdString() + "]";
         }
         std::cout << line << "\n";
-        if (QString(path) == "s/sylvan_basilisk") {
-            EXPECT_FALSE(support.vetoed);
-            ASSERT_FALSE(support.abilities.isEmpty());
-            EXPECT_TRUE(support.abilities[0].supported);
-        }
+        const QString name = QString::fromLatin1(path);
+        const bool all = std::all_of(support.abilities.cbegin(), support.abilities.cend(),
+                                     [](const rules::AbilitySupport &a) { return a.supported; });
+        const bool expectSupported = name != "b/battle_cry" && name != "g/gift_of_the_woods";
+        EXPECT_EQ(!support.vetoed && !support.abilities.isEmpty() && all, expectSupported) << path;
     }
 }
 
