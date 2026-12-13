@@ -112,7 +112,8 @@ const char *kScripts[][2] = {
     {"fumble",
      "Name:Fumble\nManaCost:3 U\nTypes:Sorcery\n"
      "A:SP$ Charm | Choices$ GainControl\n"
-     "SVar:GainControl:DB$ GainControl | Defined$ AttachedTo Targeted.Aura,Equipment | NewController$ You | SubAbility$ "
+     "SVar:GainControl:DB$ GainControl | Defined$ AttachedTo Targeted.Aura,Equipment | NewController$ You | "
+     "SubAbility$ "
      "DBAttach | StackDescription$ None\n"
      "SVar:DBAttach:DB$ Attach | Object$ AttachedTo Targeted.Aura,Equipment | Choices$ Creature | StackDescription$ "
      "None\n"},
@@ -371,7 +372,7 @@ TEST_F(AttachMoveAuraTest, TheTargetedAuraGoesToTheChosenCreatureNotOfferedItsHo
     EXPECT_EQ(ask.options_size(), 2);
     EXPECT_EQ(optionFor(ask, hostA), -1); // the host it is on is not offered
     ASSERT_GE(optionFor(ask, hostB), 0);
-    ASSERT_GE(optionFor(ask, enemy), 0); // any creature, an opponent's too
+    ASSERT_GE(optionFor(ask, enemy), 0);     // any creature, an opponent's too
     EXPECT_EQ(aura->getParentCard(), hostA); // nothing moves before the answer
 
     GameEventStorage picked;
