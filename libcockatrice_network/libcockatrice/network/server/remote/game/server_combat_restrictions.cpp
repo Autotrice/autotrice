@@ -198,7 +198,8 @@ bool menaceHasPartner(Server_Game *game,
 }
 
 /// PUMP-MUST-BE-BLOCKED: whether @p blocker is able to block @p attacker: untapped, face up, a creature that isn't
-/// barred by a Pump's can't-block or suspected, isn't certainly barred (blockVerdict), and has a menace partner when one is needed.
+/// barred by a Pump's can't-block or suspected, isn't certainly barred (blockVerdict), and has a menace partner when
+/// one is needed.
 bool ableToBlock(Server_Game *game,
                  const rules::CardScriptLibrary &library,
                  const CombatAttack &attack,

@@ -54,8 +54,8 @@ BlockVerdict blockVerdict(Server_Game *game,
                           const Server_Card *attacker,
                           const Server_Card *blocker);
 
-/// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`, `Mountainwalk`)
-/// blockable as though they didn't have it.
+/// Whether a face-up `Mode$ IgnoreLandWalk` static makes creatures with @p keyword (`Landwalk:Mountain`,
+/// `Mountainwalk`) blockable as though they didn't have it.
 bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword);
 
 /// Whether a `Mode$ CanAttackDefender` static (condition holding, attacker matching) lets @p attacker, controlled by
