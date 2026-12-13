@@ -2,6 +2,11 @@
 // judged against the permanent as it is face up. The trigger fires on any flip that turns the permanent face up. A
 // flip sent with pay_cost pays the card's turn-face-up cost first (server_morph.cpp); a plain flip pays nothing, so
 // whether turning it up was legal stays the players' business.
+//
+// ValidCause$ SpellAbility.YouCtrl / .OppCtrl: who turned it up (the morph or disguise payment is its controller's own
+// special action). Only a paid flip knows its cause; a plain flip does not, so a ValidCause$ trigger is not offered for
+// it and stays the players' business. TriggerZones$ Graveyard / Command watch like a battlefield watcher.
+// Turning a permanent up is not it entering the battlefield (CR 708.8): no enter trigger sees it.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -16,7 +21,21 @@ void parseTurnFaceUp(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::TurnFaceUp;
     eventparams::checkParams(trigger, spec, QStringLiteral("TurnFaceUp"),
-                             {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
+    using Filter = TriggerSpec::PlayerFilter;
+    if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
+        spec.unsupported.removeAll(QStringLiteral("trigger-param:TurnFaceUp.TriggerZones"));
+    }
+    const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
+    if (cause.isEmpty()) {
+        spec.activator = Filter::Any;
+    } else if (cause == QLatin1String("SpellAbility.YouCtrl")) {
+        spec.activator = Filter::You;
+    } else if (cause == QLatin1String("SpellAbility.OppCtrl")) {
+        spec.activator = Filter::Opponent;
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidCause.") + cause);
+    }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
@@ -25,6 +44,11 @@ void parseTurnFaceUp(const ScriptAbility &trigger, TriggerSpec &spec)
 
 bool turnFaceUpMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    using Filter = TriggerSpec::PlayerFilter;
+    if (spec.activator != Filter::Any &&
+        (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
+        return false;
+    }
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
