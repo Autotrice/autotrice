@@ -472,14 +472,18 @@ TEST_F(KeywordSelectorTest, OtherZonesPrinted)
 {
     startGame();
     put(players[0], "Test Anthem", ZoneNames::TABLE);
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
-    Server_Card *eagle = put(players[0], "Test Eagle", ZoneNames::GRAVE);
-    EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::No);
-    EXPECT_EQ(match("Creature.withFlying", eagle), rules::Match::Yes);
-    Server_Card *onTable = move(players[0], bear, ZoneNames::TABLE);
-    EXPECT_EQ(match("Creature.withFlying", onTable), rules::Match::Yes);
-    Server_Card *back = move(players[0], onTable, ZoneNames::GRAVE);
-    EXPECT_EQ(match("Creature.withFlying", back), rules::Match::No);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *eagle = put(players[0], "Test Eagle", ZoneNames::TABLE);
+    EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::Yes);
+    Server_Card *inHand = move(players[0], bear, ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    EXPECT_EQ(match("Creature.withFlying", inHand), rules::Match::No); // the anthem gives nothing in a hand
+    Server_Card *inGrave = move(players[0], eagle, ZoneNames::GRAVE);
+    ASSERT_NE(inGrave, nullptr);
+    EXPECT_EQ(match("Creature.withFlying", inGrave), rules::Match::Yes); // printed
+    Server_Card *back = move(players[0], inHand, ZoneNames::TABLE);
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(match("Creature.withFlying", back), rules::Match::Yes);
 }
 
 TEST_F(KeywordSelectorTest, LeaverKeepsItsKeywordsForTriggers)
