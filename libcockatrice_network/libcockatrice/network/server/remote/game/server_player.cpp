@@ -2277,6 +2277,13 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     step.data.insert(QStringLiteral("paid"), paidNow);
     record.steps.append(step);
     game->pushResolveRecord(record);
+    // An activate command offers no "whenever you cast" triggers by itself, so offer them here; undo withdraws them
+    // with the rest of the cast.
+    QList<QPair<int, int>> offers;
+    game->offerTriggers(ges, &offers);
+    if (!offers.isEmpty()) {
+        game->addOffersToLastResolve(offers);
+    }
 
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_source_card_id(card->getId());
