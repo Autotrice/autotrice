@@ -2743,6 +2743,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     turnHistory->drawnLastTurn = lastTurnHistory->drawn;
     historyAtCommandStart = turnHistory;
     ++turnHistoryEpoch;
+    dropCombatAdvances(); // COMBAT-UNDO: a snapshot of an earlier turn is of no use
 
     // Damage wears off at the end of every turn; with card effects automated the server clears it here.
     if (automateCardEffects) {
@@ -2922,6 +2923,49 @@ void Server_Game::untapForOtherPlayerStatics()
     ges.sendToGame(this);
 }
 
+void Server_Game::beginCombatAdvance()
+{
+    if (!combatAdvance) {
+        combatAdvance = combatadvance::begin(this);
+    }
+}
+
+void Server_Game::finishCombatAdvance()
+{
+    if (const auto advance = std::exchange(combatAdvance, {})) {
+        combatadvance::finish(this, *advance);
+    }
+}
+
+void Server_Game::rewindStep(int phase, int offeredPhases, int stopsNotified, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+
+    activePhase = phase;
+    offeredPhasesThisTurn = offeredPhases;
+    stopsNotifiedThisTurn = stopsNotified;
+    heldHopPhase = -1; // nothing advances again by itself after an undo
+    Event_SetActivePhase event;
+    event.set_phase(activePhase);
+    ges.enqueueGameEvent(event, -1);
+}
+
+QString Server_Game::stepBookkeepingDigest() const
+{
+    QStringList parts;
+    parts << QString::number(extraPhaseQueue.size()) << QString::number(extraPhasesDirty)
+          << QString::number(pendingTriggerEvents.size()) << QString::number(pendingResolve.has_value())
+          << QString::number(resolvesRecorded) << QString::number(monarchId) << QString::number(initiativeId)
+          << QString::number(endStepHandled);
+    for (const PhaseSkipEntry &skip : phaseSkips) {
+        parts << QStringLiteral("s%1:%2:%3").arg(skip.id).arg(skip.live).arg(skip.used);
+    }
+    for (const StackRef &ref : stackOrder) {
+        parts << QStringLiteral("t%1.%2").arg(ref.playerId).arg(ref.cardId);
+    }
+    return parts.join(QLatin1Char('|'));
+}
+
 void Server_Game::setActivePhase(int newPhase)
 {
     QMutexLocker locker(&gameMutex);
@@ -2982,8 +3026,17 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     // The command's own events (the draw, the confirm, the damage) go out before the step changes.
     const auto advance = [this, &ges](int phase) {
         ges.flushToGame(this);
+        beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
         setActivePhase(phase);
     };
+    struct AdvanceEnd
+    {
+        Server_Game *game;
+        ~AdvanceEnd()
+        {
+            game->finishCombatAdvance();
+        }
+    } advanceEnd{this};
     // Remembers the step a hop waits in, so clearing what waits by any command (moving a trigger off the stack
     // included) finishes the hop later.
     const auto hold = [this]() {
