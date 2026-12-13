@@ -2124,7 +2124,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     if (cmd.zone() != ZoneNames::TABLE || !library || !table || !stack || !grave) {
         return Response::RespFunctionNotAllowed;
     }
-    // Only the permanent's controller casts it: a permanent that changed control is on the new controller's battlefield.
+    // Only the permanent's controller casts it: a permanent that changed control is on the new controller's
+    // battlefield.
     Server_Card *card = table->getCard(cmd.card_id());
     if (!card) {
         return Response::RespNameNotFound;
@@ -2177,8 +2178,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     // The copy is a token on the stack with only the prepare spell's characteristics. It is taken away again (it never
     // existed as far as the board is concerned) when casting is refused.
     const QString annotation = QStringLiteral("Copy of %1 (prepare spell)").arg(spellName);
-    Server_Card *copy = createTokenCard(stack, {spellName, card->getProviderId()}, stack->getCards().size(), 0,
-                                        annotation, true, ges);
+    Server_Card *copy =
+        createTokenCard(stack, {spellName, card->getProviderId()}, stack->getCards().size(), 0, annotation, true, ges);
     copy->setCopyOf(spellName);
     copy->setActiveFace(spellName);
     copy->setCastInfo(ZoneNames::EXILE, 0); // CR 723.3c: the copy is cast from exile
@@ -2262,7 +2263,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     }
     game->noteTriggerEvent(cast);
 
-    // One unit: undoing the resolve record puts `prepared` back, takes the copy off the stack and takes the payment back.
+    // One unit: undoing the resolve record puts `prepared` back, takes the copy off the stack and takes the payment
+    // back.
     ResolveRecord record;
     record.noSpell = true;
     record.casterPlayerId = playerId;

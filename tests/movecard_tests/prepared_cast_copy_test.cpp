@@ -1,6 +1,6 @@
 /** @file prepared_cast_copy_test.cpp
- *  @brief PREPARED-3 (CR 723.3c, 601.2i): Command_ActivateAbility with `cast_prepared` casts a copy of the prepare spell
- *         of a prepared permanent. The permanent stops being prepared as the spell is cast, the copy has only the prepare
+ *  @brief PREPARED-3 (CR 723.3c, 601.2i): Command_ActivateAbility with `cast_prepared` casts a copy of the prepare
+ * spell of a prepared permanent. The permanent stops being prepared as the spell is cast, the copy has only the prepare
  *         spell's characteristics (never a copy exception of the permanent), it counts as a cast (history, SpellCast
  *         triggers, "can't cast"), `pay_cost` pays it as a spell cast from exile, and one undo takes it all back.
  *         Three players. Made-up cards.
@@ -107,9 +107,10 @@ const char *kScripts[][2] = {
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
                 "Execute$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
-    {"lock", "Name:Test Lock\nManaCost:2\nTypes:Artifact\n"
-             "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ One spell each "
-             "turn.\n"},
+    {"lock",
+     "Name:Test Lock\nManaCost:2\nTypes:Artifact\n"
+     "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ One spell each "
+     "turn.\n"},
     {"cache", "Name:Test Cache\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
     {"exiler", "Name:Test Exiler\nManaCost:2\nTypes:Artifact\n"
@@ -539,8 +540,8 @@ TEST_F(PreparedCastCopyTest, OnlyTheCurrentControllerCanCastAndNobodyOnceItLeave
     CardToMove away;
     away.set_card_id(id);
     GameEventStorage left;
-    ASSERT_EQ(players[2]->moveCard(left, zone(players[2], ZoneNames::TABLE), {&away}, zone(players[2], ZoneNames::GRAVE),
-                                   0, 0),
+    ASSERT_EQ(players[2]->moveCard(left, zone(players[2], ZoneNames::TABLE), {&away},
+                                   zone(players[2], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     GameEventStorage late;
     GameCommand command;
