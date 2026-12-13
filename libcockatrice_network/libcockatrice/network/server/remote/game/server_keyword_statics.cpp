@@ -212,6 +212,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     QList<Deferred> deferred;
     QStringList named; ///< every keyword some keyword static grants, whoever it reaches
     bool sawReader = false;
+    bool pass1Unknown = false;
     const auto visitGrant = [&](const ContinuousStatic &line, bool secondPass) {
         if (!line.ability->has(QStringLiteral("AddKeyword"))) {
             return;
@@ -256,7 +257,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
         }
         const QStringList judged = secondPass ? keywordsSoFar(game, library, card, result.keywords) : QStringList();
-        const rules::Match match = walk.affects(line, grant.affected, secondPass ? &judged : nullptr);
+        const rules::Match match = walk.affects(line, grant.affected, secondPass ? &judged : nullptr,
+                                             secondPass && pass1Unknown);
         if (match == rules::Match::Unknown) {
             result.unknown = true;
         } else if (secondPass) {
@@ -272,6 +274,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     };
     walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, false); });
+    pass1Unknown = result.unknown; // the second pass's keyword list may be missing a grant
     if (sawReader) {
         walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, true); });
         // A second-pass grant that gives a keyword another one reads: the order would matter, so the answer is

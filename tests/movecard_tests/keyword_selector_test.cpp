@@ -99,6 +99,8 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withFlying | AddPower$ 1 | AddToughness$ 1\n"},
     {"gale", "Name:Test Gale\nManaCost:2 W\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withFlying | AddKeyword$ Haste\n"},
+    {"calm", "Name:Test Calm\nManaCost:2 W\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl+withoutFlying | AddKeyword$ Haste\n"},
     {"loopa", "Name:Test Loop A\nManaCost:2\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.withFlying | AddKeyword$ Reach\n"},
     {"loopb", "Name:Test Loop B\nManaCost:2\nTypes:Enchantment\n"
@@ -118,7 +120,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bear", "Test Bear", "Test Eagle", "Test Anthem", "Test Anthem", "Test Favor", "Test Gale",
-          "Test Loop A", "Test Loop B", "Test Warding", "Test Plummet", "Test Plummet", "Test Gust", "Test Watcher"}) {
+          "Test Calm", "Test Loop A", "Test Loop B", "Test Warding", "Test Plummet", "Test Plummet", "Test Gust",
+          "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -452,6 +455,33 @@ TEST_F(KeywordSelectorTest, UnreadableGrantIsUnknownNotNo)
     EXPECT_EQ(match("Creature.withoutFlying", bear), rules::Match::Unknown);
     EXPECT_EQ(match("Creature.withFlying", eagle), rules::Match::Yes); // in the list: still Yes
     EXPECT_EQ(match("Creature.withoutFlying", eagle), rules::Match::No);
+}
+
+TEST_F(KeywordSelectorTest, UnreadableFirstPassGrantMakesTheSecondPassUnknown)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *eagle = put(players[0], "Test Eagle", ZoneNames::TABLE);
+    put(players[0], "Test Warding", ZoneNames::TABLE); // may give flying for all we know
+    put(players[0], "Test Calm", ZoneNames::TABLE);    // haste to creatures without flying
+    bool unknown = false;
+    EXPECT_FALSE(has(bear, "Haste", &unknown)); // not granted as certain
+    EXPECT_TRUE(unknown);
+    EXPECT_EQ(match("Creature.withHaste", bear), rules::Match::Unknown);
+    EXPECT_FALSE(has(eagle, "Haste")); // flying for sure: the grant doesn't apply
+}
+
+TEST_F(KeywordSelectorTest, UnreadableFirstPassGrantStillSaysYesToAKnownKeyword)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *eagle = put(players[0], "Test Eagle", ZoneNames::TABLE);
+    put(players[0], "Test Warding", ZoneNames::TABLE);
+    put(players[0], "Test Gale", ZoneNames::TABLE); // haste to creatures with flying
+    EXPECT_TRUE(has(eagle, "Haste"));               // flying is in the list: Yes
+    EXPECT_EQ(match("Creature.withHaste", eagle), rules::Match::Yes);
+    EXPECT_FALSE(has(bear, "Haste"));
+    EXPECT_EQ(match("Creature.withHaste", bear), rules::Match::Unknown);
 }
 
 TEST_F(KeywordSelectorTest, KeywordLoopIsUnknown)
