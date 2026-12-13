@@ -417,6 +417,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_hooks_test
   undo_fidelity_test
   unless_pays_test
+  unprompted_after_test
   venture_test
   vote_test
   wheels_test
