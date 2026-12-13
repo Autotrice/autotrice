@@ -26,6 +26,7 @@ cockatrice_add_test(NAME cant_attack_checksvar_test SOURCES cant_attack_checksva
 cockatrice_add_test(NAME phase_count_spec_test SOURCES phase_count_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME phase_gate_measure_test SOURCES phase_gate_measure_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME static_condition_test SOURCES static_condition_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME static_gate_matrix_test SOURCES static_gate_matrix_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME assign_unblocked_rules_test SOURCES assign_unblocked_rules_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME blessing_rules_test SOURCES blessing_rules_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME blessing_gates_test SOURCES blessing_gates_test.cpp LIBS libcockatrice_rules)
