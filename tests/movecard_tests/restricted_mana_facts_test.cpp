@@ -113,7 +113,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:1/1\nK:Flash\n"},
     {"bolt", "Name:Test Bolt\nManaCost:G\nTypes:Instant\nA:SP$ DealDamage | Cost$ G | NumDmg$ 1\n"},
     {"gem", "Name:Test Gem\nManaCost:G\nTypes:Artifact\nK:Flash\n"},
-    {"xspell", "Name:Test Xspell\nManaCost:X G\nTypes:Sorcery\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$xPaid\n"},
+    {"xspell", "Name:Test Xspell\nManaCost:X G\nTypes:Instant\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$xPaid\n"},
     {"kspell", "Name:Test Kspell\nManaCost:G\nTypes:Instant\nK:Kicker:1\nA:SP$ DealDamage | NumDmg$ 1\n"},
     {"pump", "Name:Test Pump\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n"},
     {"kicklot", "Name:Test Kicklot\nManaCost:2\nTypes:Artifact\n"
@@ -371,6 +371,11 @@ protected:
         return false;
     }
 
+    static QString firstIssue(const Paid &paid)
+    {
+        return paid.response.issues_size() > 0 ? QString::fromStdString(paid.response.issues(0)) : QString();
+    }
+
     static QString refusalText(const Paid &paid)
     {
         QStringList lines;
@@ -474,7 +479,9 @@ TEST_F(FactsTest, XOnlyManaNeedsAnXCost)
     Server_Card *xspell = cast(QStringLiteral("Test Xspell"), ZoneNames::HAND);
     GameEventStorage xGes;
     const Paid paid = pay(players[0], xspell, xGes, {.green = 1, .x = 0});
-    EXPECT_TRUE(paid.response.paid()) << "X = 0 still has an X cost";
+    EXPECT_TRUE(paid.response.paid()) << "X = 0 still has an X cost; code " << int(paid.code) << ", refusals "
+                                      << paid.response.restriction_refusals_size() << ", issues "
+                                      << paid.response.issues_size() << ": " << firstIssue(paid).toStdString();
     EXPECT_EQ(lotted(players[0]), 0);
 }
 
