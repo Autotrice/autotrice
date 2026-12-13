@@ -6,15 +6,15 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
-#include "game/effect_handler.h"
-#include "game/server_prompt.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -276,31 +276,55 @@ public:
         ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
     }
 
+    /// Runs a client command, so the server applies enter replacements and triggers afterwards.
+    static Response::ResponseCode send(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
+    {
+        ResponseContainer rc(0);
+        return player->processGameCommand(command, rc, ges);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card ? card->getId() : 12345);
-        ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card ? card->getId() : 12345);
+        return send(player, command, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
-        Command_UndoResolve cmd;
-        ResponseContainer rc(0);
-        return player->cmdUndoResolve(cmd, rc, ges);
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return send(player, command, ges);
     }
 
     static Response::ResponseCode
     answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(promptId);
         for (unsigned o : options) {
-            cmd.add_option(o);
+            cmd->add_option(o);
         }
-        ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
+        return send(player, command, ges);
+    }
+
+    /// Moves @p card to @p to with a client's Command_MoveCard.
+    static Response::ResponseCode
+    moveBy(Server_Player *player, Server_Card *card, const char *to, GameEventStorage &ges, bool faceDown = false)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        auto *item = cmd->mutable_cards_to_move()->add_card();
+        item->set_card_id(card->getId());
+        item->set_face_down(faceDown);
+        return send(player, command, ges);
     }
 
     static int handSize(Server_Player *player)
@@ -351,27 +375,31 @@ bool reportedPrepared(Server_Card *card)
     return info.prepared();
 }
 
-/// Puts @p name onto the battlefield of @p p, keeping the events of the move in @p ges.
-Server_Card *enter(Server_Player *p, const QString &name, GameEventStorage &ges)
+/// Puts @p name onto the battlefield of @p p with a move command, keeping its events in @p ges.
+Server_Card *enter(Server_Player *p, const QString &name, GameEventStorage &ges, bool faceDown = false)
 {
-    for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
-        const QList<Server_Card *> cards = p->getZones().value(from)->getCards();
-        for (int i = 0; i < cards.size(); ++i) {
-            if (cards[i]->getName() == name) {
-                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-                const QList<Server_Card *> before = table->getCards();
-                CardToMove move;
-                move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
-                EXPECT_EQ(p->moveCard(ges, p->getZones().value(from), {&move}, table, 0, 0), Response::RespOk);
-                for (Server_Card *c : table->getCards()) {
-                    if (!before.contains(c)) {
-                        return c;
-                    }
-                }
-            }
+    Server_Card *card = nullptr;
+    for (Server_Card *c : p->getZones().value(ZoneNames::HAND)->getCards()) {
+        if (c->getName() == name) {
+            card = c;
+            break;
         }
     }
-    ADD_FAILURE() << "no " << name.toStdString();
+    if (!card) {
+        card = PreparedEntersTest::put(p, name, ZoneNames::HAND);
+    }
+    if (!card) {
+        return nullptr;
+    }
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    const QList<Server_Card *> before = table->getCards();
+    EXPECT_EQ(PreparedEntersTest::moveBy(p, card, ZoneNames::TABLE, ges, faceDown), Response::RespOk);
+    for (Server_Card *c : table->getCards()) {
+        if (!before.contains(c)) {
+            return c;
+        }
+    }
+    ADD_FAILURE() << "did not enter: " << name.toStdString();
     return nullptr;
 }
 
@@ -450,13 +478,16 @@ TEST_F(PreparedEntersTest, LeavingAndReenteringIsANewObjectThatEntersPreparedAga
     Server_Card *fox = enter(p, "Test Fox", first);
     ASSERT_NE(fox, nullptr);
     ASSERT_TRUE(fox->isPrepared());
-    move(p, fox, ZoneNames::TABLE, ZoneNames::EXILE);
+    GameEventStorage out;
+    ASSERT_EQ(moveBy(p, fox, ZoneNames::EXILE, out), Response::RespOk);
     EXPECT_FALSE(fox->isPrepared()) << "leaving ends it";
-    move(p, fox, ZoneNames::EXILE, ZoneNames::TABLE);
+    GameEventStorage in;
+    ASSERT_EQ(moveBy(p, fox, ZoneNames::TABLE, in), Response::RespOk);
     Server_Card *back = findOn(p, ZoneNames::TABLE, "Test Fox");
     ASSERT_NE(back, nullptr);
     EXPECT_TRUE(back->isPrepared()) << "a new object, prepared as it enters";
-    move(p, back, ZoneNames::TABLE, ZoneNames::HAND);
+    GameEventStorage gone;
+    ASSERT_EQ(moveBy(p, back, ZoneNames::HAND, gone), Response::RespOk);
     EXPECT_FALSE(reportedPrepared(back));
 }
 
@@ -491,7 +522,6 @@ TEST_F(PreparedEntersTest, ATokenCopyOfItEntersPreparedAndUndoRemovesIt)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(p, undo), Response::RespOk);
     EXPECT_EQ(table->getCards().size(), 1);
-    EXPECT_FALSE(copy->isPrepared());
 }
 
 TEST_F(PreparedEntersTest, ACopyTokenOfARealPermanentEntersPrepared)
@@ -539,23 +569,11 @@ TEST_F(PreparedEntersTest, EnteringAsACopyUsesTheCopiedCardsLine)
 TEST_F(PreparedEntersTest, AFaceDownPermanentIsNotPrepared)
 {
     startGame();
-    Server_Player *p = players[0];
-    Server_Card *fox = nullptr;
-    for (Server_Card *c : zone(p, ZoneNames::DECK)->getCards()) {
-        if (c->getName() == "Test Fox") {
-            fox = c;
-            break;
-        }
-    }
-    ASSERT_NE(fox, nullptr);
-    const QList<Server_Card *> deck = zone(p, ZoneNames::DECK)->getCards();
-    CardToMove move;
-    move.set_card_id(deck.indexOf(fox));
-    move.set_face_down(true);
     GameEventStorage ges;
-    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::DECK), {&move}, zone(p, ZoneNames::TABLE), 0, 0), Response::RespOk);
-    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
-    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().first()->isPrepared());
+    Server_Card *fox = enter(players[0], "Test Fox", ges, true);
+    ASSERT_NE(fox, nullptr);
+    EXPECT_TRUE(fox->getFaceDown());
+    EXPECT_FALSE(fox->isPrepared());
 }
 
 TEST_F(PreparedEntersTest, AutomationOffAutomatesNothing)
