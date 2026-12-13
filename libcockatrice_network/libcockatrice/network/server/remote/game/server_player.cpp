@@ -1928,14 +1928,34 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     const QString providerId = card->getProviderId();
     const QString activeFace = card->getActiveFace();
 
+    // MADNESS-MORE: a cycled card with madness is exiled instead (the discard is a cost, so the replacement is read
+    // through the same move verdict as any discard; a blocker or another replacement keeps the graveyard move).
+    Server_CardZone *exileZone = zones.value(ZoneNames::EXILE);
+    const int cycledId = card->getId();
+    bool toMadness = false;
+    if (exileZone && (!game->getPendingResolve() || game->getPendingResolve()->madness)) {
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, this, this,
+                                       QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+        toMadness = !verdict.blocker && verdict.redirector == card && verdict.zone == QLatin1String(ZoneNames::EXILE);
+    }
     CardToMove move;
-    move.set_card_id(card->getId());
-    if (mutators::moveCard(this, ges, hand, {&move}, grave, 0, 0) != Response::RespOk) {
+    move.set_card_id(cycledId);
+    if (mutators::moveCard(this, ges, hand, {&move}, toMadness ? exileZone : grave, 0, 0) != Response::RespOk) {
         return Response::RespContextError;
     }
     {
         // A cycled card is discarded as a cost; the card is a new object in the graveyard now.
-        Server_Card *gone = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
+        Server_Card *gone = nullptr;
+        if (toMadness) {
+            gone = exileZone->getCard(cycledId);
+            if (gone) {
+                gone->setMadness(Server_Card::MadnessPending);
+                queueMadness(cycledId);
+            }
+        } else {
+            gone = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
+        }
         if (gone && gone->getName() == cardName) {
             game->noteDiscard(gone, playerId);
         }
@@ -1950,7 +1970,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                                                       "run it, or move it away to decline.")
                                            .arg(check.cardType)
                                            .left(MAX_TEXT_LENGTH);
-            Server_Card *source = grave->getCards().isEmpty() ? nullptr : grave->getCards().last();
+            Server_Card *source = grave->getCards().isEmpty() || toMadness ? nullptr : grave->getCards().last();
             Server_Card *token = createTokenCard(
                 stack, {cardName, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(),
                 QString(),
@@ -1968,6 +1988,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     event.set_value(drawn);
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
     ges.enqueueGameEvent(event, playerId);
+    if (toMadness) {
+        askNextMadness(ges); // after the draw or search: the card waits in exile for its owner's answer
+    }
     return Response::RespOk;
 }
 
@@ -2523,6 +2546,7 @@ bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &resu
 
 void Server_Player::madnessToGraveyard(int cardId, GameEventStorage &ges)
 {
+    madnessQueue.removeAll(cardId);
     Server_CardZone *exile = zones.value(ZoneNames::EXILE);
     Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
     Server_Card *card = exile ? exile->getCard(cardId) : nullptr;
@@ -2530,6 +2554,46 @@ void Server_Player::madnessToGraveyard(int cardId, GameEventStorage &ges)
         CardToMove move;
         move.set_card_id(cardId);
         mutators::moveCard(this, ges, exile, {&move}, grave, 0, 0);
+    }
+    // MADNESS-MORE: the question is over (closePrompt has already reset it): the next waiting card is asked.
+    if (!madnessHold) {
+        askNextMadness(ges);
+    }
+}
+
+void Server_Player::withdrawMadness(int cardId, GameEventStorage &ges)
+{
+    madnessHold = true;
+    const PendingResolve *open = game->getPendingResolve();
+    if (open && open->madness && open->cardId == cardId && open->casterId == playerId) {
+        game->closePrompt(Event_PromptClosed::SUPERSEDED, QString(), ges);
+    }
+    madnessToGraveyard(cardId, ges);
+    madnessHold = false;
+}
+
+void Server_Player::askNextMadness(GameEventStorage &ges)
+{
+    if (game->getPendingResolve()) {
+        return;
+    }
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    Server_Player *active = nullptr;
+    for (Server_Player *candidate : live) {
+        if (candidate->getPlayerId() == game->getActivePlayer()) {
+            active = candidate;
+        }
+    }
+    const QList<Server_Player *> ordered = effectsupport::inTurnOrderFrom(game, live, active ? active : this, false);
+    for (Server_Player *asked : ordered) {
+        Server_CardZone *exile = asked->zones.value(ZoneNames::EXILE);
+        while (!asked->madnessQueue.isEmpty()) {
+            Server_Card *card = exile ? exile->getCard(asked->madnessQueue.takeFirst()) : nullptr;
+            if (card && card->getMadness() == Server_Card::MadnessPending) {
+                asked->openMadnessPrompt(card, ges);
+                return;
+            }
+        }
     }
 }
 
@@ -2581,15 +2645,18 @@ Server_Player::answerMadness(const PendingResolve &pending, const QStringList &k
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     if (keys.isEmpty() || keys.first() != QLatin1String("pay")) {
-        madnessToGraveyard(pending.cardId, ges);
+        madnessToGraveyard(pending.cardId, ges); // also asks the next waiting card
         return Response::RespOk;
     }
+    madnessQueue.removeAll(pending.cardId);
     // Cast it: the move onto the stack is the cast (castFromZone is exile); the caster then pays with Command_PayCost,
     // which prices the spell at its madness cost.
     CardToMove move;
     move.set_card_id(pending.cardId);
     const QString name = card->getName();
     if (mutators::moveCard(this, ges, exile, {&move}, stack, 0, 0) != Response::RespOk) {
+        madnessQueue.append(pending.cardId); // never leave the card stuck in exile: it goes to the graveyard
+        madnessToGraveyard(pending.cardId, ges);
         return Response::RespContextError;
     }
     Server_Card *spell = stack->getCard(pending.cardId);
@@ -2601,6 +2668,7 @@ Server_Player::answerMadness(const PendingResolve &pending, const QStringList &k
     if (spell) {
         spell->setMadness(Server_Card::MadnessCast);
     }
+    askNextMadness(ges); // MADNESS-MORE: the question is over; the next waiting card is asked
     return Response::RespOk;
 }
 
