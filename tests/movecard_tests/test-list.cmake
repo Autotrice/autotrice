@@ -66,6 +66,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_facedown_test
   changezone_gain_control_test
   changezone_leave_exile_test
+  changezone_max_total_cmc_test
   changezone_remember_pick_test
   changezone_reorder_test
   changezone_self_default_test

@@ -274,6 +274,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
         } else if (key == QLatin1String("TargetsWithDefinedController") && !spec.all) {
             spec.targetsController = value;
+        } else if (key == QLatin1String("MaxTotalTargetCMC") && !spec.all && !value.trimmed().isEmpty()) {
+            spec.maxTotalTargetCmc = value.trimmed();
         } else if (key == QLatin1String("WithCountersType") && !spec.all) {
             spec.withCountersType = value.toUpper();
         } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
