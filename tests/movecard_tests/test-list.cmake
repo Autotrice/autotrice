@@ -376,6 +376,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_zones_test
   triggered_blocker_record_test
   triggered_mana_spent_test
+  triggered_player_poison_test
   triggered_source_counter_test
   turn_history_test
   turn_hooks_test
