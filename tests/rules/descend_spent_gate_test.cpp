@@ -1,5 +1,6 @@
 /** @file descend_spent_gate_test.cpp
- *  @brief Parse-level checks for `ValidPlayer$ You.descended` on Mode$ Phase and `CheckSVar$ CastSA>Count$Adamant_N...`.
+ *  @brief Parse-level checks for `ValidPlayer$ You.descended` on Mode$ Phase and
+ *  `CheckSVar$ CastSA>Count$Adamant_N...`.
  *  @ingroup Tests
  */
 
@@ -30,7 +31,8 @@ TEST(DescendSpentGate, YouDescendedOnAPhaseTriggerIsAGatedYouTrigger)
     EXPECT_EQ(spec.player, TriggerSpec::PlayerFilter::You);
     EXPECT_TRUE(spec.gate.conditional);
     EXPECT_TRUE(spec.gate.isSupported());
-    EXPECT_TRUE(spec.gate.unmeasurable({}, false).isEmpty()) << spec.gate.unmeasurable({}, false).join(",").toStdString();
+    EXPECT_TRUE(spec.gate.unmeasurable({}, false).isEmpty())
+        << spec.gate.unmeasurable({}, false).join(",").toStdString();
     // Plain "You" has no gate.
     EXPECT_FALSE(specOf(kEndStep + " | ValidPlayer$ You").gate.conditional);
 }
@@ -75,10 +77,12 @@ TEST(DescendSpentGate, CastSaIsOnlyAcceptedForAdamantAndBadFormsAreRefused)
 TEST(DescendSpentGate, AdamantGateOnEnterAndCastTriggersIsSupported)
 {
     const TriggerSpec enters = specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
-                                      "CheckSVar$ CastSA>Count$Adamant_2.White.2.0 | ValidCard$ Card.Self | Execute$ X");
+                                      "CheckSVar$ CastSA>Count$Adamant_2.White.2.0 | "
+                                      "ValidCard$ Card.Self | Execute$ X");
     EXPECT_TRUE(enters.unsupported.isEmpty()) << enters.unsupported.join(",").toStdString();
     EXPECT_TRUE(enters.gate.isSupported());
-    EXPECT_TRUE(enters.gate.unmeasurable({}, false).isEmpty()) << enters.gate.unmeasurable({}, false).join(",").toStdString();
+    EXPECT_TRUE(enters.gate.unmeasurable({}, false).isEmpty())
+        << enters.gate.unmeasurable({}, false).join(",").toStdString();
     const TriggerSpec cast = specOf("Mode$ SpellCast | ValidCard$ Card.Self | "
                                     "CheckSVar$ CastSA>Count$Adamant_1.Colorless.0.1 | Execute$ X");
     EXPECT_TRUE(cast.gate.isSupported());

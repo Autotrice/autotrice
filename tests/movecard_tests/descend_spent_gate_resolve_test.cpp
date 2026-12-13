@@ -509,17 +509,17 @@ TEST_F(DescendSpentGateTest, AdamantNeedsTheMinimumOfTheColour)
     EXPECT_EQ(offerCount(players[2]), 0) << "four blue, no white";
 }
 
-TEST_F(DescendSpentGateTest, AdamantPutInUncastSpentNothingAndAManualCastIsUnknown)
+TEST_F(DescendSpentGateTest, AdamantWithNoRecordedManaIsUnknownSoStillOffered)
 {
     startGame();
+    // Dragged hand -> battlefield: an uncast put-in and a cast made by hand look alike, so nothing is judged.
     Server_Card *hand = place(players[0], "Test Kithkin", ZoneNames::HAND);
     ASSERT_NE(hand, nullptr);
-    Server_Card *uncast = commandMove(players[0], hand, ZoneNames::TABLE);
-    ASSERT_NE(uncast, nullptr);
-    EXPECT_EQ(offerCount(players[0]), 0) << "put onto the battlefield: nothing was spent";
+    ASSERT_NE(commandMove(players[0], hand, ZoneNames::TABLE), nullptr);
+    EXPECT_EQ(offerCount(players[0]), 1) << "dragged onto the battlefield: unknown, never zero spent";
     Server_Card *manual = castPaid(players[1], "Test Kithkin", {});
     ASSERT_NE(manual, nullptr);
-    EXPECT_EQ(offerCount(players[1]), 1) << "a manual cast: unknown, so left to the player";
+    EXPECT_EQ(offerCount(players[1]), 1) << "a cast the server did not charge: unknown, left to the player";
 }
 
 TEST_F(DescendSpentGateTest, AdamantSpellCastWithUnrecordedManaIsUnknownSoStillOffered)

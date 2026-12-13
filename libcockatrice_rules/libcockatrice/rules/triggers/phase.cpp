@@ -88,11 +88,12 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         // of the permanent cards put into your graveyard this turn. The shared gate holds one condition, so a
         // trigger with a gate of its own stays manual rather than judging only one of the two.
         static const QStringList otherGates = {
-            "CheckSVar",       "SVarCompare",     "IsPresent",   "PresentCompare",  "PresentZone",     "Condition",
-            "IsPresent2",      "PresentCompare2", "PresentZone2", "PresentPlayer",  "PresentDefined",  "CheckSecondSVar",
-            "SecondSVarCompare", "CheckThirdSVar", "ThirdSVarCompare", "IsPresent3", "PresentCompare3", "PresentZone3",
-            "PresentPlayer2",  "Delirium",        "LifeTotal",   "LifeAmount",      "Blessing",        "PlayerTurn",
-            "Threshold",       "Hellbent",        "Metalcraft"};
+            "CheckSVar",     "SVarCompare",     "IsPresent",      "PresentCompare",  "PresentZone",
+            "Condition",     "IsPresent2",      "PresentCompare2", "PresentZone2",   "PresentPlayer",
+            "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "CheckThirdSVar", "ThirdSVarCompare",
+            "IsPresent3",    "PresentCompare3", "PresentZone3",   "PresentPlayer2",  "Delirium",
+            "LifeTotal",     "LifeAmount",      "Blessing",       "PlayerTurn",      "Threshold",
+            "Hellbent",      "Metalcraft"};
         bool alone = true;
         for (const QString &key : otherGates) {
             alone = alone && !trigger.has(key);
