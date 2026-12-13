@@ -202,6 +202,16 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
                                int count,
                                const Server_Player *sourceController);
 
+/// F2-5: one result of a move that several replacement lines can change in different ways.
+struct MoveChoice
+{
+    const Server_Card *redirector = nullptr; ///< the permanent whose line gives this result (the card itself for madness)
+    QString zone;                            ///< the owner's zone (`ZoneNames`) the card goes to
+    int libraryPosition = 0;                 ///< for the library: 0 top, -1 bottom
+    bool madness = false;                    ///< exiled by madness: its owner may cast it for the madness cost
+    QString label;                           ///< what the player sees ("Exile it")
+};
+
 /// What the replacement layer says about one automated move of @p affected.
 struct MoveVerdict
 {
@@ -213,7 +223,22 @@ struct MoveVerdict
     const Server_Card *redirector = nullptr;
     QString zone;
     int libraryPosition = 0;
+    /// The redirect is the card's madness (CR 702.35a).
+    bool madness = false;
+    /// F2-5: two or more different results (CR 616.1: the affected player picks). Then `blocker` is also set, so a
+    /// caller that can't ask refuses as before; a planner that can ask calls askMoveChoice().
+    QList<MoveChoice> choices;
 };
+
+/// F2-5: asks the player who orders the replacements (@p chooser: the controller of a permanent, the owner of a card
+/// elsewhere) which result @p verdict takes and settles it (no blocker, no choices left). @p hidden: the card is in a
+/// hand or library, so only the chooser gets the question and nobody else sees the card's name. Returns false when the
+/// question is not answered yet (the planner then stops, as for any `ask`); @p verdict is then unchanged.
+bool askMoveChoice(MoveVerdict &verdict,
+                   const Server_Card *card,
+                   int chooserId,
+                   bool hidden,
+                   const std::function<bool(const PromptSpec &, QStringList &)> &ask);
 
 /// True when @p card on @p controller's battlefield was granted "if this would leave the battlefield, exile it
 /// instead" (EndOfTurnBuff::exileIfLeaves).

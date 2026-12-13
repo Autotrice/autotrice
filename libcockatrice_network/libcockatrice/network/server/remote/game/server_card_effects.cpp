@@ -3231,7 +3231,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QSet<const Server_Card *> regenerating;              // cards a shield saves in this resolve (once each)
     QList<Step> regenerateSteps;                         // run after the lethal pass
     QMap<std::pair<QString, int>, Step> redirectedSteps; // leaving cards a graveyard redirect sends elsewhere
-    auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+    // F2-5: with @p mayAsk, a move that two replacement lines change in different ways asks the permanent's controller
+    // which applies (before anything changes). Not when an earlier step of this resolve has already changed the board:
+    // the lines judged now may not be the ones in force then, so it stays manual.
+    auto leaveStep = [&](Server_Card *permanent, Server_Player *battlefield, Step &step, bool mayAsk) {
         if (leaving.contains(permanent)) {
             return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(permanent));
         }
@@ -3241,9 +3244,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         Server_Player *owner = nullptr;
         const QString reason = findOwner(game, permanent, battlefield, owner);
-        const effectsupport::MoveVerdict verdict =
+        effectsupport::MoveVerdict verdict =
             moveVerdict(library, players, permanent, battlefield, owner, QStringLiteral("Battlefield"),
                         forgeZone(step.destination));
+        if (verdict.blocker && mayAsk && reason.isEmpty() && steps.isEmpty() && !verdict.choices.isEmpty() &&
+            step.destination == QLatin1String(ZoneNames::GRAVE)) {
+            if (!effectsupport::askMoveChoice(verdict, permanent, battlefield->getPlayerId(), false, ask)) {
+                return QStringLiteral("asking");
+            }
+        }
         if (verdict.blocker) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker));
         }
@@ -3271,6 +3280,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
         return reason;
+    };
+    auto leave = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+        return leaveStep(permanent, battlefield, step, false);
+    };
+    // The same, for the planners that stop for a question: they check `halted` after it and return prompts.refusal
+    // (empty while the question waits for its answer).
+    auto leaveAsking = [&](Server_Card *permanent, Server_Player *battlefield, Step &step) {
+        return leaveStep(permanent, battlefield, step, true);
     };
     // Damage: creatures are marked (and, below, destroyed when it is lethal), planeswalkers and battles lose
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
@@ -4156,7 +4173,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const bool rememberDestroyed =
                 link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
             remembered.produced = remembered.produced || rememberDestroyed;
+            // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
+            Server_Player *activeSeat = nullptr;
             for (Server_Player *p : players) {
+                activeSeat = p->getPlayerId() == game->getActivePlayer() ? p : activeSeat;
+            }
+            for (Server_Player *p : activeSeat ? effectsupport::inTurnOrderFrom(game, players, activeSeat, false)
+                                               : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (!serverrules::exists(permanent)) {
@@ -4186,7 +4209,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         regen.controller = p;
                         steps.append(regen);
                     } else if (m == rules::Match::Yes && !isIndestructible(library, permanent)) {
-                        const QString reason = leave(permanent, p, step);
+                        const QString reason = leaveAsking(permanent, p, step);
+                        if (halted) {
+                            return prompts.refusal; // F2-5: a replacement choice is asked; empty while it waits
+                        }
                         if (!reason.isEmpty()) {
                             return reason;
                         }
@@ -4249,7 +4275,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     steps.append(regen);
                     continue; // tapped and healed instead of destroyed
                 }
-                const QString reason = leave(each.card, each.controller, step);
+                const QString reason = leaveAsking(each.card, each.controller, step);
+                if (halted) {
+                    return prompts.refusal; // F2-5: a replacement choice is asked; empty while it waits
+                }
                 if (!reason.isEmpty()) {
                     return reason;
                 }

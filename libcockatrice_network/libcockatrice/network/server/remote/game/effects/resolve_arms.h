@@ -22,6 +22,13 @@
 namespace resolvearms
 {
 
+/// F2-5: where a discarded card goes when its owner chose between replacement lines (hand cards only).
+struct DiscardRedirect
+{
+    QString zone;            ///< the owner's zone (`ZoneNames`): exile, or the hand (the card stays)
+    bool madness = false;    ///< exiled by madness: the owner is asked whether to cast it
+};
+
 struct Step
 {
     enum Kind
@@ -50,6 +57,8 @@ struct Step
     int counterId = 0;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
+    /// Discard: F2-5: the owner's answer for a card two replacement lines treat differently, by card id
+    QMap<int, DiscardRedirect> discardRedirects = {};
     /// NamedCounter: the counter's name (Forge's or ours) and, in amount, the signed change to make
     QString counterType = {};
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
