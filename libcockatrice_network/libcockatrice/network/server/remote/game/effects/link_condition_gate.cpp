@@ -246,7 +246,15 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (!gate.hasPresence && !gate.blessing) {
         return {}; // only a turn or mana-spent gate, and it holds
     }
-    if (rules::linkfacts::conflicts(gate.reads, writes) ||
+    // LINK-FACTS-FIX: a type or colour test is only as good as the board's types. When a static ability on the board
+    // adds, removes or sets card types (a Spacecraft that is a creature from N counters, a permanent that is one from
+    // a life total), an earlier link may change them without writing anything the table lists, so the test reads
+    // everything and any earlier effect disturbs it. On an ordinary board a creature count stays automatic.
+    rules::linkfacts::Reads reads = gate.reads;
+    if (reads.facts.types && writes.any && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
+        reads.facts = rules::linkfacts::Facts::everything();
+    }
+    if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
          !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
         return dependsOnEarlier();

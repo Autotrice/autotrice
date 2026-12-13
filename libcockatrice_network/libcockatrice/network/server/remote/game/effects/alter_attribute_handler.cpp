@@ -6,10 +6,10 @@
 // Generic over every card: it reads the link's `Defined$` / `ValidTgts$` and never a card name.
 //
 // PREPARED-1 (CR 723): `Attributes$ Prepared` gives a permanent that has a prepare spell (a script with
-// `AlternateMode:Prepare`) the prepared designation, `Activate$ False` removes it. Server_Card's `prepared` flag: cleared
-// when the permanent leaves the battlefield, kept through a change of control, captured by undo snapshots. A permanent
-// without a prepare spell, or one that already has the designation, is left alone and nothing is undone for it.
-// Casting the copy of the prepare spell stays manual: becoming prepared logs that and records a gap.
+// `AlternateMode:Prepare`) the prepared designation, `Activate$ False` removes it. Server_Card's `prepared` flag:
+// cleared when the permanent leaves the battlefield, kept through a change of control, captured by undo snapshots. A
+// permanent without a prepare spell, or one that already has the designation, is left alone and nothing is undone for
+// it. Casting the copy of the prepare spell stays manual: becoming prepared logs that and records a gap.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -18,6 +18,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_prepared.h"
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -36,23 +37,6 @@ const QString kFamily = QStringLiteral("AlterAttribute");
 const QString kAttrKey = QStringLiteral("attribute");
 const QString kBeforeKey = QStringLiteral("before");
 const QString kPrepared = QStringLiteral("Prepared");
-
-/// CR 723.2a: whether @p card is a permanent with a prepare spell. A copy has its copied card's (723.2b); a token made
-/// from a script, a face-down permanent and a card the library does not know have none.
-bool hasPrepareSpell(const rules::CardScriptLibrary *library, const Server_Card *card)
-{
-    if (!library || card->getFaceDown()) {
-        return false;
-    }
-    QString name = card->getName();
-    if (!card->getCopyOf().isEmpty()) {
-        name = card->getCopyOf();
-    } else if (!card->getTokenScript().isEmpty()) {
-        return false;
-    }
-    const auto lookup = library->find(name);
-    return lookup && lookup.script->alternateMode == QLatin1String("Prepare") && lookup.script->faces.size() >= 2;
-}
 
 /// Gives one permanent the prepared designation or takes it away (CR 723.3a, 723.3b). Nothing changes (and nothing is
 /// undone) for one that already is, is not, or has no prepare spell.
@@ -84,18 +68,7 @@ public:
         undoStep.data.insert(kBeforeKey, !prepare);
         undoSteps.append(undoStep);
         if (prepare) {
-            // 723.3c: the copy of the prepare spell may be cast while this lasts; the server does not cast it yet.
-            gaplog::recordGap(controller->getGame(), QStringLiteral("partial:prepared-cast-copy"), card->getName(),
-                              QStringLiteral("AlterAttribute"), QStringLiteral("AlterAttribute"),
-                              QStringLiteral("prepared: the copy of the prepare spell is cast by hand"),
-                              QStringLiteral("resolve"));
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(nameOf(card).toStdString());
-            notice.set_reason(
-                QStringLiteral("%1 is prepared: its copy may be cast by hand").arg(nameOf(card)).toStdString());
-            ges.enqueueGameEvent(notice, controller->getPlayerId());
+            announcePrepared(ges, controller, card);
         }
     }
 
@@ -203,10 +176,12 @@ public:
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
         if (step.data.value(kAttrKey).toString() == kPrepared) {
             if (!permanent) {
-                return QStringLiteral("a permanent that changed whether it is prepared is no longer on the battlefield");
+                return QStringLiteral(
+                    "a permanent that changed whether it is prepared is no longer on the battlefield");
             }
             if (permanent->isPrepared() == step.data.value(kBeforeKey).toBool()) {
-                return QStringLiteral("%1 is no longer as the resolve left it (prepared or not)").arg(nameOf(permanent));
+                return QStringLiteral("%1 is no longer as the resolve left it (prepared or not)")
+                    .arg(nameOf(permanent));
             }
             return {};
         }
@@ -234,6 +209,37 @@ public:
 };
 
 } // namespace
+
+bool hasPrepareSpell(const rules::CardScriptLibrary *library, const Server_Card *card)
+{
+    if (!library || card->getFaceDown()) {
+        return false;
+    }
+    QString name = card->getName();
+    if (!card->getCopyOf().isEmpty()) {
+        name = card->getCopyOf();
+    } else if (!card->getTokenScript().isEmpty()) {
+        return false;
+    }
+    const auto lookup = library->find(name);
+    return lookup && lookup.script->alternateMode == QLatin1String("Prepare") && lookup.script->faces.size() >= 2;
+}
+
+void announcePrepared(GameEventStorage &ges, Server_AbstractPlayer *controller, Server_Card *card)
+{
+    // 723.3c: the copy of the prepare spell may be cast while this lasts; the server does not cast it yet.
+    gaplog::recordGap(controller->getGame(), QStringLiteral("partial:prepared-cast-copy"), card->getName(),
+                      QStringLiteral("AlterAttribute"), QStringLiteral("AlterAttribute"),
+                      QStringLiteral("prepared: the copy of the prepare spell is cast by hand"),
+                      QStringLiteral("resolve"));
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    notice.set_card_id(card->getId());
+    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
+    notice.set_reason(
+        QStringLiteral("%1 is prepared: its copy may be cast by hand").arg(effecthandlers::nameOf(card)).toStdString());
+    ges.enqueueGameEvent(notice, controller->getPlayerId());
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAlterAttributeHandler()
 {

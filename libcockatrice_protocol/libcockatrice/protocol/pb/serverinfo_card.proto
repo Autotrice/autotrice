@@ -114,4 +114,8 @@ message ServerInfo_Card {
     // DECK-FOIL: the finish of a foil card ("traditional", "galaxy", "etched", ...), from its deck entry; omitted for a
     // non-foil card and whenever the card's name is hidden.
     optional string foil = 46;
+
+    // PREPARED-2 (CR 723): true for a permanent with the prepared designation (its prepare spell may be cast); omitted
+    // otherwise. Reported even when card effects are not automated.
+    optional bool prepared = 47;
 }

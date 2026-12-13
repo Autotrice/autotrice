@@ -9,6 +9,9 @@
 // PREPARED-1 (CR 723): `Attributes$ Prepared` gives a permanent that has a prepare spell the prepared designation,
 // `Activate$ False` takes it away. Casting the copy of the prepare spell stays manual (see CardFace::prepareSpell).
 
+#include "alter_attribute.h"
+
+#include "../card_script.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -27,7 +30,8 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
     const bool prepared = attributes == QLatin1String("Prepared");
     ScriptAbility rest = ability;
     if (prepared && ability.param(QStringLiteral("Activate")).trimmed() == QLatin1String("False")) {
-        rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Activate"); });
+        rest.params.removeIf(
+            [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Activate"); });
     }
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
@@ -53,6 +57,33 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
 }
 
 } // namespace
+
+EtbPrepared EtbPrepared::parse(const QString &keyword, const QMap<QString, QString> &svars)
+{
+    EtbPrepared out;
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    if (parts.size() < 3 || parts.value(0).trimmed() != QLatin1String("ETBReplacement") ||
+        parts.value(1).trimmed() != QLatin1String("Other")) {
+        return out;
+    }
+    const ScriptAbility link = ScriptAbility::parse(svars.value(parts.value(2).trimmed()));
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("AlterAttribute") ||
+        link.param(QStringLiteral("Attributes")).trimmed() != QLatin1String("Prepared")) {
+        return out; // some other "as it enters" line: not this spec
+    }
+    out.present = true;
+    if (parts.size() != 3) {
+        out.unsupported.append(QStringLiteral("keyword:ETBReplacement.prepared.variant"));
+    }
+    for (const auto &entry : link.params) {
+        const QString key = entry.first.trimmed();
+        if (key != QLatin1String("Attributes") && key != QLatin1String("SpellDescription") &&
+            key != QLatin1String("StackDescription")) {
+            out.unsupported.append(QStringLiteral("keyword:ETBReplacement.prepared.") + key);
+        }
+    }
+    return out;
+}
 
 void registerAlterAttributeChecks(EffectRegistry &registry)
 {
