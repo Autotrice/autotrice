@@ -67,9 +67,9 @@ public:
         const QString type = QStringLiteral("loyalty");
         const int counterId = walker->counterIdForType(type);
         const int before = walker->getCounter(counterId);
-        const int counters = library ? effectsupport::replacedCounterCount(*library, players, walker, caster, type,
-                                                                           amount, caster)
-                                     : amount;
+        const int counters =
+            library ? effectsupport::replacedCounterCount(*library, players, walker, caster, type, amount, caster)
+                    : amount;
         if (counters > 0) {
             Command_SetCardCounter cmd;
             cmd.set_zone(ZoneNames::TABLE);
@@ -124,7 +124,8 @@ public:
         if (type.isEmpty()) {
             return QStringLiteral("this Empower names no planeswalker type; empower by hand");
         }
-        const QString script = QStringLiteral("u_empower_%1").arg(type.toLower().replace(QLatin1Char(' '), QLatin1Char('_')));
+        const QString script =
+            QStringLiteral("u_empower_%1").arg(type.toLower().replace(QLatin1Char(' '), QLatin1Char('_')));
         if (!ctx.library->findToken(script)) {
             return QStringLiteral("no %1 token script is loaded; empower by hand").arg(type);
         }
@@ -158,8 +159,8 @@ public:
         if (ctx.plannedTokenFacts && !ctx.plannedTokenFacts->isEmpty()) {
             return QStringLiteral("a token made earlier in this resolve could be the %1; empower by hand").arg(type);
         }
-        const rules::ScriptAbility token = rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(script));
+        const rules::ScriptAbility token =
+            rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(script));
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
@@ -179,8 +180,8 @@ public:
             *ctx.tokensPlanned = tokenPlan.total;
         }
         const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(script)->faces[0]);
-        out.effects.append(std::make_shared<EmpowerEffect>(ctx.caster, -1, script, look, amount, ctx.library,
-                                                           ctx.players));
+        out.effects.append(
+            std::make_shared<EmpowerEffect>(ctx.caster, -1, script, look, amount, ctx.library, ctx.players));
         return {};
     }
 
