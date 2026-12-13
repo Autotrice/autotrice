@@ -128,6 +128,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_targeting_test
   crew_test
   cumulative_upkeep_test
+  cycle_offer_test
   cycling_test
   damage_amount_test
   damage_amount_trigger_test

@@ -10,8 +10,10 @@
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_abilities.h"
 #include "server_enter_copy.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_saga.h"
 #include "server_top_card_statics.h"
 #include "server_rules_capabilities.h"
@@ -22,6 +24,7 @@
 #include <QString>
 #include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
@@ -194,6 +197,66 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryValidTargets(const Co
     return Response::RespFunctionNotAllowed;
 }
 
+namespace
+{
+/// CYCLE-OFFER: the Cycling a battlefield static gives a card in the asker's own hand. Anything else (no library, not a
+/// player, an id outside the asker's hand, a different name) leaves @p out as the by-name answer. The entry is the one
+/// checkCycling would run for ability_index 0, so the listed entry and the accepted command agree.
+void appendGrantedCycling(Server_Game *game,
+                          const Server_AbstractParticipant *participant,
+                          const Command_QueryCardSupport &cmd,
+                          const rules::CardScriptLibrary *library,
+                          Response_CardSupport &out)
+{
+    auto *asker = dynamic_cast<const Server_AbstractPlayer *>(participant);
+    if (!library || !asker) {
+        return;
+    }
+    Server_CardZone *hand = asker->getZones().value(ZoneNames::HAND, nullptr);
+    Server_Card *card = hand ? hand->getCard(static_cast<int>(cmd.card_id())) : nullptr;
+    if (!card || card->getFaceDown() || card->getName() != QString::fromStdString(cmd.card_name())) {
+        return;
+    }
+    for (const auto &ability : out.abilities()) {
+        if (ability.is_cycling() && ability.ability_index() == 0) {
+            return; // a printed plain Cycling is already listed
+        }
+    }
+    const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card);
+    bool grantsPlain = false;
+    for (const QString &line : granted.keywords) {
+        grantsPlain = grantsPlain || rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Cycling;
+    }
+    if (!grantsPlain) {
+        return;
+    }
+    // checkCycling reads the printed keywords first, then the grants, and takes the first readable plain Cycling.
+    const CyclingCheck check = checkCycling(*library, card, 0);
+    if (!check.reason.isEmpty() || check.search) {
+        return;
+    }
+    QString cost;
+    for (const QString &line : granted.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind == rules::AltCastSpec::Cycling && spec.isSupported()) {
+            cost = line.split(QLatin1Char(':')).value(1).trimmed();
+            break;
+        }
+    }
+    QStringList label;
+    for (const QString &token : cost.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        label << (token.contains(QLatin1Char('<')) ? token : QStringLiteral("{%1}").arg(token));
+    }
+    Response_CardSupport::Ability *entry = out.add_abilities();
+    entry->set_ability_index(0);
+    entry->set_text(QStringLiteral("Cycling %1").arg(label.join(QString())).left(MAX_TEXT_LENGTH).toStdString());
+    entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+    entry->set_is_mana_ability(false);
+    entry->set_is_cycling(true);
+    entry->set_automated(true);
+}
+} // namespace
+
 Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Command_QueryCardSupport &cmd,
                                                                        ResponseContainer &rc)
 {
@@ -208,6 +271,9 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     if (!known) {
         delete re;
         return Response::RespNameNotFound;
+    }
+    if (cmd.has_card_id()) {
+        appendGrantedCycling(game, this, cmd, library, *re);
     }
     rc.setResponseExtension(re);
     return Response::RespOk;
