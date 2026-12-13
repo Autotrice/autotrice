@@ -60,6 +60,7 @@ struct ManaRecord
         int slot = 0;
         QString name;
         bool discarded = false; ///< COST-PAID-LKI: discarded to the graveyard (undone from there), not exiled
+        bool redirected = false; ///< a discard that an exile-instead effect sent to exile (undone from there)
         bool fromGrave = false; ///< Escape: exiled from the graveyard (undone back to it), not from the hand
     };
     QList<AltExiled> altExiled;
