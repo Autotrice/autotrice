@@ -208,83 +208,25 @@ bool forgetOwnToken(QList<ResolveUndoStep> &steps, int controllerId, int cardId)
     return made;
 }
 
-/// The resolver's LeaveBattlefield step (server_card_effects.cpp, leaveRunner) for permanents their controller
-/// sacrifices; keep the two in step.
 void runSacrifice(Server_Game *game, const Step &step, PausedResolve &paused, GameEventStorage &ges)
 {
-    const rules::CardScriptLibrary &library = *libraryOf(game);
-    QSet<QPair<int, int>> leaving;
-    for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
-        for (Server_Card *card : it.value()) {
-            leaving.insert({it.key().first->getPlayerId(), card->getId()});
-            game->noteSacrificed(card, it.key().first->getPlayerId());
+    const auto dealtTo = [&paused](Server_Card *card) {
+        int dealt = 0;
+        for (const auto &marked : paused.dealt) {
+            dealt += marked.first.data() == card ? marked.second : 0;
         }
-    }
-    ResolveUndoStep undoStep;
-    undoStep.kind = ResolveUndoStep::LeaveBattlefield;
-    for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
-        Server_Player *controller = it.key().first;
-        Server_Player *owner = it.key().second;
-        QList<QPair<int, Server_Card *>> snapped; // where each card's snapshot is
-        for (Server_Card *card : it.value()) {
-            rules::CardFacts facts = factsOf(library, card, true, false);
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.types.clear();
-            }
-            game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts);
-            if (forgetOwnToken(paused.record.steps, controller->getPlayerId(), card->getId())) {
-                continue;
-            }
-            snapped.append({int(undoStep.leftBattlefield.size()), card});
-            undoStep.leftBattlefield.append(effectsupport::snapshotCard(
-                card, controller->getPlayerId(), owner->getPlayerId(), step.destination, step.x));
-            int dealt = 0;
-            for (const auto &marked : paused.dealt) {
-                dealt += marked.first.data() == card ? marked.second : 0;
-            }
-            undoStep.leftBattlefield.last().damage = qMax(0, card->getDamage() - dealt);
-            for (Server_Card *attached : card->getAttachedCards()) {
-                if (attached->getZone() && attached->getZone()->getPlayer()) {
-                    const int attachmentSide = attached->getZone()->getPlayer()->getPlayerId();
-                    if (!leaving.contains({attachmentSide, attached->getId()})) {
-                        undoStep.detachedAttachments.append(
-                            {attachmentSide, attached->getId(), controller->getPlayerId(), card->getId()});
-                    }
-                }
-            }
-        }
-        if (controller != owner) {
-            moveCards(ges, controller, controller->getZones().value(ZoneNames::TABLE), it.value(),
-                      owner->getZones().value(ZoneNames::TABLE), 0);
-        }
-        moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
-                  owner->getZones().value(step.destination), step.x);
-        for (const auto &entry : snapped) {
-            ResolveSnapshotCard &snap = undoStep.leftBattlefield[entry.first];
-            if (!snap.wasToken && step.destination != QLatin1String(ZoneNames::DECK)) {
-                snap.movedCardId = entry.second->getId();
-            }
-        }
-    }
-    if (undoStep.leftBattlefield.isEmpty()) {
-        return;
-    }
-    if (step.redirector) {
-        QStringList names;
-        for (const ResolveSnapshotCard &snap : undoStep.leftBattlefield) {
-            names.append(snap.name);
-        }
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::GRAVEYARD_REDIRECTED);
-        notice.set_card_id(step.redirector->getId());
-        notice.set_card_name(nameOf(step.redirector).toStdString());
-        notice.set_zone_name(step.destination.toStdString());
-        notice.set_value(int(undoStep.leftBattlefield.size()));
-        notice.set_reason(names.join(QStringLiteral(", ")).toStdString());
+        return dealt;
+    };
+    QList<Event_GameLogNotice> notices;
+    QList<ResolveUndoStep> &undoSteps = paused.record.steps;
+    QList<ResolveUndoStep> left;
+    resolvearms::runLeaveStep(
+        game, *libraryOf(game), step, dealtTo, ges, left, notices,
+        [&undoSteps](int controllerId, int cardId) { return forgetOwnToken(undoSteps, controllerId, cardId); });
+    undoSteps.append(left);
+    for (const Event_GameLogNotice &notice : notices) {
         ges.enqueueGameEvent(notice, paused.record.casterPlayerId);
     }
-    paused.record.steps.append(undoStep);
 }
 
 void runPick(Server_Game *game, const QList<Step> &steps, PausedResolve &paused, GameEventStorage &ges)
