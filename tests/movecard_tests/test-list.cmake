@@ -117,6 +117,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_controller_test
   copy_count_test
   copy_definedname_test
+  copy_exceptions_test
   copy_lki_test
   copy_permanent_test
   copy_pump_haste_test

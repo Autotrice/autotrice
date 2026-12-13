@@ -73,6 +73,11 @@ struct CopySpec
     QStringList pumpKeywords;  ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;      ///< `AddTypes$ Artifact & Legendary`, in order
     QStringList addKeywords;   ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    /// Clone `NewName$ <name>`: "except its name is X" (CR 707.9b). The copy keeps that name, and a copy of the copy has it too.
+    QString newName;
+    /// CopyPermanent `RememberTokens$ True`. Accepted only when no later link of the chain reads the tokens (they do not
+    /// exist while the chain is planned); a chain that reads them stays manual (`param:CopyPermanent.RememberTokens`).
+    bool rememberTokens = false;
     bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;

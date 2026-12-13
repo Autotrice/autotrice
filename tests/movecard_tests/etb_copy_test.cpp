@@ -105,7 +105,7 @@ const char *kScripts[][2] = {
                   "K:ETBReplacement:Copy:DBCopy\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
     {"fancy", "Name:Test Fancy\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
               "K:ETBReplacement:Copy:DBCopy:Optional\n"
-              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | NewName$ Test Fancier\n"},
+              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | GainThisAbility$ True\n"},
     {"mods", "Name:Test Mods\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
              "K:ETBReplacement:Copy:DBCopy:Optional\n"
              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion & Artifact | AddKeywords$ Haste | "

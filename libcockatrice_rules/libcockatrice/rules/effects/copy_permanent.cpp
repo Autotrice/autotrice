@@ -14,6 +14,9 @@
 // `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
 // Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who
 // creates the tokens. `NumCopies$` may be an SVar the server computes at resolve (countIsComputable).
+// `NewName$` on a Clone (and on an enters-as-a-copy line) is a copy exception the copy keeps (CR 707.9b);
+// `GainThisAbility$`, `AddSVars$` and a Clone `Duration$` stay manual. `RememberTokens$ True` is read only when no later link of
+// the chain names the remembered tokens (they do not exist while the chain is planned); see CopySpec::rememberTokens.
 // `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without it, other
 // durations), `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
 // sources that are face down, tokens, copies or not on the battlefield.
