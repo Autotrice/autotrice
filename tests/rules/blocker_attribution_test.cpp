@@ -50,6 +50,7 @@ TEST(BlockerAttributionTest, LinkGateNamesSelectorAndDefined)
 
 TEST(BlockerAttributionTest, ReadableCountKeepsThePerApiTag)
 {
-    // Nothing is missing from the reader here: the API simply can't take it.
-    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player"), QStringList{"expr:Mill.NumCards"});
+    // Nothing is missing from the reader here: the API simply can't take it. (A bare Mill now parses with NumCards$ 1.)
+    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player"), QStringList{});
+    EXPECT_EQ(check("SP$ Draw | NumCards$ Missing"), QStringList{"expr:Draw.NumCards"});
 }
