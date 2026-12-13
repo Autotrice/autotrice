@@ -96,7 +96,14 @@ public:
     /// Whether the line's condition holds now; Unknown when the board can't decide it.
     rules::Match gate(const ContinuousStatic &line, const rules::StaticCondition &condition);
     /// Whether the walked card is one of the line's affected cards.
-    rules::Match affects(const ContinuousStatic &line, const rules::ValidSelector &affected) const;
+    /// KEYWORD-FACTS: with @p keywords the walked card is judged as having exactly that keyword list (a selector
+    /// reading `withFlying` sees it), instead of the printed one a keyword walk otherwise gives.
+    /// @p keywordsIncomplete says the list may be missing keywords (an earlier grant was undecidable), so an
+    /// absent keyword is Unknown rather than No.
+    rules::Match affects(const ContinuousStatic &line,
+                         const rules::ValidSelector &affected,
+                         const QStringList *keywords = nullptr,
+                         bool keywordsIncomplete = false) const;
 
     void forEach(const std::function<void(const ContinuousStatic &)> &visit);
 
