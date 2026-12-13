@@ -302,6 +302,7 @@ set(MOVECARD_STANDARD_TESTS
   prevent_damage_amount_test
   prevent_damage_test
   prevent_damage_token_test
+  counter_writers_replacement_test
   proliferate_replacement_test
   proliferate_test
   protection_choices_test
@@ -419,6 +420,7 @@ set(MOVECARD_STANDARD_TESTS
   vote_test
   wheels_test
   x_paid_test
+  zero_amount_looks_test
   zone_all_defined_test
   zone_all_exile_test
   zone_all_hand_test

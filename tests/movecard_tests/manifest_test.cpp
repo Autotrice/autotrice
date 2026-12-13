@@ -555,7 +555,7 @@ TEST_F(ManifestTest, TargetedControllerEdgeCasesRefuseOrNoOpCleanly)
 
 } // namespace
 
-TEST_F(ManifestTest, ManifestWithAComputedAmountManifestsThatManyAndZeroIsRefused)
+TEST_F(ManifestTest, ManifestWithAComputedAmountManifestsThatManyAndZeroDoesNothing)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Manifest X", ZoneNames::STACK);
@@ -568,13 +568,13 @@ TEST_F(ManifestTest, ManifestWithAComputedAmountManifestsThatManyAndZeroIsRefuse
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     GameEventStorage zero;
-    // The handler refuses an amount under 1: nothing changes and the spell is left for the player.
-    EXPECT_NE(resolve(players[0], none, zero), Response::RespOk);
+    // A computed 0 manifests nothing and the spell still resolves.
+    EXPECT_EQ(resolve(players[0], none, zero), Response::RespOk);
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(sizeOf(players[0], ZoneNames::DECK), library);
 }
 
-TEST_F(ManifestTest, IncubateWithAComputedAmountGetsThatManyCountersAndZeroIsRefused)
+TEST_F(ManifestTest, IncubateWithAComputedAmountGetsThatManyCountersAndZeroMakesItWithoutCounters)
 {
     startGame();
     GameEventStorage ges;
@@ -589,6 +589,6 @@ TEST_F(ManifestTest, IncubateWithAComputedAmountGetsThatManyCountersAndZeroIsRef
     EXPECT_EQ(plus(made[0]), 4);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     GameEventStorage zero;
-    EXPECT_NE(resolve(players[0], put(players[0], "Test Incubate Zero", ZoneNames::STACK), zero), Response::RespOk);
-    EXPECT_EQ(sizeOf(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Incubate Zero", ZoneNames::STACK), zero), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::TABLE), 1);
 }
