@@ -294,7 +294,7 @@ TEST(LibraryCountExpr, OtherPlayersLibrariesAndUnknownWordsAreRefused)
     libraryAmount("Count$ValidLibrary Card.OppOwn", board, false);
     libraryAmount("Count$ValidLibrary Creature.OppCtrl", board, false);
     libraryAmount("Count$ValidLibrary Creature.NoSuchWordXyz", board, false);
-    libraryAmount("Count$ValidLibrary Card.YouOwn+namedAlpha", board, false); // a name test is not judged yet
+    libraryAmount("Count$ValidLibrary Card.YouOwn+namedAlpha", board, true); // a name test is read (SELECTOR-COMPARE)
     const CountExpr refused = CountExpr::parseAmount("Count$ValidLibrary Card.OppOwn", {});
     EXPECT_FALSE(refused.unsupported.isEmpty()); // carries its reason
     EXPECT_FALSE(refused.usesLibraryCards());
