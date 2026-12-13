@@ -2,6 +2,7 @@
 #define SERVER_CARD_EFFECTS_H
 
 #include "server_arrow.h"
+#include "effect_duration.h"
 #include "server_card.h"
 #include "server_prompt.h"
 
@@ -89,14 +90,14 @@ struct EndOfTurnBuff
     int addToughness = 0;
     QStringList addKeywords;
     /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
-    /// the buff (end of turn, or `untilControllerId`).
+    /// the buff (end of turn, or the `duration`).
     QStringList removeKeywords;
     /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
-    /// (`untilControllerId` is the same player).
+    /// (`duration` ends with that player's turn).
     int goadedBy = -1;
     /// API-SMALL-4: Detain. The player who detained the permanent (-1: not a detain). It can't attack or block and its
-    /// activated abilities can't be activated until that player's next turn (`untilControllerId` is the same player).
+    /// activated abilities can't be activated until that player's next turn (`duration` ends with that player's turn).
     int detainedBy = -1;
     /// COMBAT-REQS: MustBlock. The permanent blocks this attacker (player id, card id) this turn if able; -1: not a
     /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
@@ -141,21 +142,14 @@ struct EndOfTurnBuff
     bool changesColors = false;
     bool overwriteColors = false;
     QStringList colors;
-    /// ANIM-S2: an Animate with `Duration$ Permanent`: survives the end of the turn and lasts until the permanent
-    /// leaves the battlefield.
-    bool permanent = false;
-    /// DURATIONS: an Animate with `Duration$ UntilYourNextTurn`: lapses when this player's next turn begins (-1: never).
-    int untilControllerId = -1;
-    /// PUMP-DURATIONS: `Duration$ UntilEndOfCombat`: also ends with the combat phase (expireEndOfCombatEffects).
-    bool untilEndOfCombat = false;
-    /// PUMP-DURATIONS: `UntilUntaps`, `AsLongAsControl`, `AsLongAsInPlay`: the source permanent's address (0: not tied
-    /// to one; never dereferenced, only compared with the live battlefields) and zone-change count. The buff ends in
-    /// Server_Game::recomputeStatics once the source leaves, changes hands (`whileSourceController` >= 0) or untaps
-    /// (`whileSourceTapped`). `permanent` is set too, so the turn's end keeps it.
-    quintptr whileSource = 0;
-    int whileSourceZoneChanges = 0;
-    int whileSourceController = -1;
-    bool whileSourceTapped = false;
+    /// DURATION-RECORD: how long the buff lasts: until the turn ends (default), Permanent (`Duration$ Permanent`: kept
+    /// past the turn's end until the permanent leaves the battlefield), until a player's next turn begins
+    /// (`UntilYourNextTurn`, goad, detain), until the combat phase ends (`UntilEndOfCombat`), Perpetual (follows a
+    /// card through every zone; Server_Game::recomputeStatics points targetPlayerId/targetCardId at it while it is on a
+    /// battlefield and at kOffBattlefield otherwise), and/or while a source permanent stays (`UntilUntaps`,
+    /// `AsLongAsControl`, `AsLongAsInPlay`: the buff ends in Server_Game::recomputeStatics once the source leaves,
+    /// changes hands or untaps, as the source fields ask).
+    serverrules::Duration duration;
     /// ANIM-TRIG: an Animate with `Triggers$`: the SVars of the trigger lines (held by the face named `sourceName`, the
     /// card that granted them) the permanent has until the buff ends. Offered like its printed triggers.
     QStringList addTriggers;
@@ -163,16 +157,12 @@ struct EndOfTurnBuff
     /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
     QStringList addAbilities;
     QString grantProviderId;
-    /// PUMP-PERPETUAL: `Duration$ Perpetual`: the card object (a Server_Card) the buff stays with in every zone.
-    /// Server_Game::recomputeStatics points targetPlayerId/targetCardId at it while it is on a battlefield, and at
-    /// kOffBattlefield otherwise. Null for every other buff; `permanent` is set too, so the turn's end keeps it.
-    QPointer<QObject> perpetualCard;
     static constexpr int kOffBattlefield = -2;
     bool operator==(const EndOfTurnBuff &o) const
     {
         // A perpetual buff is re-pointed as its card moves, so it is matched by the card, not by where it was.
-        const bool sameSubject = (perpetualCard || o.perpetualCard)
-                                     ? perpetualCard == o.perpetualCard
+        const bool sameSubject = (duration.card || o.duration.card)
+                                     ? duration.card == o.duration.card
                                      : targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId;
         return sameSubject && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords && goadedBy == o.goadedBy &&
@@ -181,14 +171,12 @@ struct EndOfTurnBuff
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
                exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
                setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
-               permanent == o.permanent && untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
+               duration == o.duration && addTriggers == o.addTriggers &&
                addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
                allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors && untilEndOfCombat == o.untilEndOfCombat &&
-               whileSource == o.whileSource && whileSourceZoneChanges == o.whileSourceZoneChanges &&
-               whileSourceController == o.whileSourceController && whileSourceTapped == o.whileSourceTapped;
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 

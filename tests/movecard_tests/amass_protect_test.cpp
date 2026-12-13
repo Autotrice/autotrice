@@ -322,7 +322,7 @@ TEST_F(AmassProtectTest, GenericArmyGetsTheTypeAndExistingArmyGetsCounters)
     EXPECT_EQ(plus(made[0]), 1);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     EXPECT_EQ(game->getEotBuffs()[0].addTypes, QStringList{"Goblin"});
-    EXPECT_TRUE(game->getEotBuffs()[0].permanent);
+    EXPECT_EQ(game->getEotBuffs()[0].duration.kind, serverrules::Duration::Kind::Permanent);
 
     // Now an Army exists: no new token, the counter goes on it, and an Orc amass adds the type.
     GameEventStorage ges2;

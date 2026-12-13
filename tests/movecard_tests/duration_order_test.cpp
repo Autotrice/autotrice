@@ -213,21 +213,21 @@ protected:
     {
         EndOfTurnBuff buff = buffOn(card, player);
         buff.addPower = 2;
-        buff.permanent = true;
+        buff.duration = serverrules::Duration::permanent();
         return buff;
     }
     static EndOfTurnBuff buffUntilTurnOf(const Server_Card *card, int player, int untilPlayer)
     {
         EndOfTurnBuff buff = buffOn(card, player);
         buff.addPower = 3;
-        buff.untilControllerId = untilPlayer;
+        buff.duration = serverrules::Duration::untilTurnOf(untilPlayer);
         return buff;
     }
     static EndOfTurnBuff buffEndOfCombat(const Server_Card *card, int player)
     {
         EndOfTurnBuff buff = buffOn(card, player);
         buff.addPower = 4;
-        buff.untilEndOfCombat = true;
+        buff.duration = serverrules::Duration::endOfCombat();
         return buff;
     }
     /// A buff that lasts while @p source stays (permanent: it survives the turn's end otherwise).
@@ -236,11 +236,13 @@ protected:
     {
         EndOfTurnBuff buff = buffOn(card, player);
         buff.addPower = 5;
-        buff.permanent = permanent;
-        buff.whileSource = reinterpret_cast<quintptr>(source);
-        buff.whileSourceZoneChanges = source->getZoneChanges();
-        buff.whileSourceController = controller;
-        buff.whileSourceTapped = untapped;
+        if (permanent) {
+            buff.duration = serverrules::Duration::permanent();
+        }
+        buff.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        buff.duration.sourceZoneChanges = source->getZoneChanges();
+        buff.duration.sourceController = controller;
+        buff.duration.sourceTapped = untapped;
         return buff;
     }
     /// An effect static made by @p card (a permanent on player 0's battlefield, so the prune keeps it).

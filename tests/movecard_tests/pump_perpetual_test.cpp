@@ -337,8 +337,8 @@ TEST_F(PumpPerpetualTest, PumpZoneHandBuffsTheCardUntilItIsCast)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().perpetualCard.data(), bear);
-    EXPECT_NE(game->getEotBuffs().first().perpetualCard.data(), theirs);
+    EXPECT_EQ(game->getEotBuffs().first().duration.card.data(), bear);
+    EXPECT_NE(game->getEotBuffs().first().duration.card.data(), theirs);
     move(bear, ZoneNames::TABLE);
     EXPECT_EQ(powerOf(bear), 2);
 }
