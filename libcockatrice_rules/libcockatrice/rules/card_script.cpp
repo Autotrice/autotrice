@@ -476,6 +476,9 @@ CardScript CardScript::parse(const QString &text)
             face.unknownKeys.append(key);
         }
     }
+    if (script.alternateMode == QLatin1String("Prepare") && script.faces.size() >= 2) {
+        script.faces[1].prepareSpell = true; // PREPARED-1: the inset frame defines the prepare spell
+    }
     for (CardFace &face : script.faces) {
         declareRollResults(face);
         const QStringList names = face.svars.keys();
