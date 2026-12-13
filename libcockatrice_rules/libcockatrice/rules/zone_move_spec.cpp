@@ -161,6 +161,16 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
     };
 
+    // An activated ability's activation gate: the support check accepts only the readable ones, and the server enforces
+    // them when the ability is activated, so the move itself ignores them.
+    auto activationGate = [&](const QString &key) {
+        static const QSet<QString> gates = {QStringLiteral("PlayerTurn"),     QStringLiteral("OpponentTurn"),
+                                            QStringLiteral("IsPresent"),      QStringLiteral("PresentZone"),
+                                            QStringLiteral("PresentCompare"), QStringLiteral("CheckSVar"),
+                                            QStringLiteral("SVarCompare")};
+        return ability.kind == QLatin1String("AB") && gates.contains(key);
+    };
+
     auto isTrue = [&](const QString &key, const QString &value, bool &out) {
         if (value == QLatin1String("True")) {
             out = true;
@@ -171,7 +181,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
 
     for (const auto &[key, rawValue] : ability.params) {
         const QString value = rawValue.trimmed();
-        if (isIgnoredParam(key) || harmless.contains(key)) {
+        if (isIgnoredParam(key) || harmless.contains(key) || activationGate(key)) {
             continue;
         }
         if (key == QLatin1String("Origin")) {
@@ -288,6 +298,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!ok || spec.libraryPositionAlternative < -1) {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
             }
+        } else if (key == QLatin1String("ThisDefinedAndTgts") && value == QLatin1String("Self") && !spec.all) {
+            spec.sourceMovesToo = true; // the shape is checked below, once everything is read
         } else if (key == QLatin1String("AtRandom") && !spec.all) {
             isTrue(key, value, spec.atRandom);
         } else if (key == QLatin1String("Hidden")) {
@@ -332,6 +344,31 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
+    }
+    if (spec.sourceMovesToo) {
+        // Read only for a plain targeted move of an ability's source. With no target the resolver stops before the
+        // move, so at least one target must be required (`TargetMin$ 0` stays manual). Two cards put into a library
+        // without a shuffle would need an order.
+        static const QSet<QString> plain = {
+            QStringLiteral("Origin"),  QStringLiteral("Destination"),        QStringLiteral("LibraryPosition"),
+            QStringLiteral("Shuffle"), QStringLiteral("ThisDefinedAndTgts"), QStringLiteral("Tapped")};
+        auto atLeastOne = [&](const QString &key) {
+            bool ok = false;
+            const int n = ability.param(key).trimmed().toInt(&ok);
+            return !ability.has(key) || (ok && n >= 1);
+        };
+        bool supported = ability.kind != QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts")) &&
+                         atLeastOne(QStringLiteral("TargetMin")) && atLeastOne(QStringLiteral("TargetMax")) &&
+                         spec.origins.size() == 1 &&
+                         (spec.origins.first() == Zone::Battlefield || spec.origins.first() == Zone::Graveyard) &&
+                         (spec.destination != Zone::Library || spec.shuffle);
+        for (const auto &[key, rawValue] : ability.params) {
+            supported = supported &&
+                        (isIgnoredParam(key) || harmless.contains(key) || activationGate(key) || plain.contains(key));
+        }
+        if (!supported) {
+            refuse(QStringLiteral("zone-param:ThisDefinedAndTgts"));
+        }
     }
     if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount")) &&
         spec.withCountersAmountExpr.isEmpty()) {

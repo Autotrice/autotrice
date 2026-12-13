@@ -81,6 +81,14 @@ void addImplicitSelf(ScriptAbility &ability)
         return;
     }
     const QString &api = ability.api;
+    if (api == QLatin1String("Mill")) {
+        // Forge mills one card when NumCards$ is missing. Written out so the support check and the resolver read it.
+        // A Mill paid as a cost lives in Cost$, never in an ability line, so it is not touched here.
+        if (!ability.has(QStringLiteral("NumCards"))) {
+            ability.params.append({QStringLiteral("NumCards"), QStringLiteral("1")});
+        }
+        return;
+    }
     const bool selfDefault =
         api == QLatin1String("Pump") || api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter");
     if (api == QLatin1String("ChangeZone")) {

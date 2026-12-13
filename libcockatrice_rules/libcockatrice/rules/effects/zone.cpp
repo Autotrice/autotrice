@@ -973,8 +973,13 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "FaceDown",
                                           "FaceDownPower",
                                           "FaceDownToughness",
-                                          "FaceDownSetType"};
+                                          "FaceDownSetType",
+                                          "ThisDefinedAndTgts"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // `ThisDefinedAndTgts$ Self`: the source moves with the targets; the server reads the same verdict from the spec.
+    if (ZoneMoveSpec::parse(ability).unsupported.contains(QStringLiteral("zone-param:ThisDefinedAndTgts"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ThisDefinedAndTgts"));
+    }
     // W15-GAINCONTROL: on a targeted card move `DefinedPlayer$` only restates who gets the card (GainControl$'s
     // player); the targets already say whose zone it is. Any other use stays manual.
     const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
