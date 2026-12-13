@@ -2,8 +2,12 @@
 
 #include "gap_report.h"
 
+#include "cost.h"
+
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
+#include <optional>
 
 namespace rules
 {
@@ -67,6 +71,77 @@ Match extraTypeMatch(const CardFacts &facts, const QString &word)
     return facts.typesKnown ? Match::No : Match::Unknown;
 }
 
+bool hasKeyword(const QStringList &keywords, const QString &word)
+{
+    for (const QString &line : keywords) {
+        if (line.trimmed() == word || line.trimmed().startsWith(word + QLatin1Char(':'))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Where the spell was cast from is a fact about the cast, so Unknown unless the server saw it.
+Match castFrom(const CardFacts &facts, const char *zone)
+{
+    if (!facts.castFromKnown) {
+        return Match::Unknown;
+    }
+    return facts.castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
+}
+
+Match flipped(Match m)
+{
+    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
+}
+
+/// MANA-FACTS: a spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
+/// server never saw are all Unknown.
+Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
+{
+    const CardFacts &facts = purpose.facts;
+    Match m = Match::Unknown;
+    switch (prop.fact) {
+        case ManaRestriction::Prop::Kicked:
+            m = !facts.kickedKnown ? Match::Unknown : facts.kicked ? Match::Yes : Match::No;
+            break;
+        case ManaRestriction::Prop::HasXCost: {
+            const ManaCost cost = ManaCost::parse(facts.manaCost);
+            m = !facts.manaCostKnown || !cost.valid ? Match::Unknown : cost.xCount() > 0 ? Match::Yes : Match::No;
+            break;
+        }
+        case ManaRestriction::Prop::Colorless:
+            m = !facts.colorsKnown ? Match::Unknown : facts.colors.isEmpty() ? Match::Yes : Match::No;
+            break;
+        case ManaRestriction::Prop::CastFromGraveyard:
+            m = castFrom(facts, "grave");
+            break;
+        case ManaRestriction::Prop::CastFromExile:
+            m = castFrom(facts, "rfg");
+            break;
+        case ManaRestriction::Prop::CastFromHand:
+            m = castFrom(facts, "hand");
+            break;
+        case ManaRestriction::Prop::Flashback:
+            // Flashback is cast from a graveyard; with the keyword printed it is that cast, else it may be granted.
+            m = castFrom(facts, "grave");
+            if (m == Match::Yes) {
+                m = facts.keywordsKnown && hasKeyword(facts.keywords, QStringLiteral("Flashback")) ? Match::Yes
+                                                                                                    : Match::Unknown;
+            }
+            break;
+        case ManaRestriction::Prop::ThreeColors:
+            m = !facts.colorsKnown ? Match::Unknown : facts.colors.size() == 3 ? Match::Yes : Match::No;
+            break;
+        case ManaRestriction::Prop::Devoid:
+            m = !facts.keywordsKnown ? Match::Unknown
+                : hasKeyword(facts.keywords, QStringLiteral("Devoid")) ? Match::Yes
+                                                                         : Match::No;
+            break;
+    }
+    return prop.negated ? flipped(m) : m;
+}
+
 Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
 {
     const CardFacts &facts = purpose.facts;
@@ -90,16 +165,46 @@ Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
                 return Match::Unknown;
             }
             break;
+        case ManaRestriction::Prop::Fact:
+            return factMatch(prop, purpose);
         case ManaRestriction::Prop::Selector:
             break;
     }
     return prop.selector.matches(facts);
 }
 
+Match bareMatch(ManaRestriction::Bare bare, const SpendPurpose &purpose)
+{
+    const bool isSpell = purpose.kind == SpendPurpose::Spell;
+    if (!isSpell && purpose.kind != SpendPurpose::Ability) {
+        return Match::Unknown; // keyword costs, turning face up and the like are not judged
+    }
+    const CardFacts &facts = purpose.facts;
+    switch (bare) {
+        case ManaRestriction::NonSpell:
+            return isSpell ? Match::No : Match::Yes;
+        case ManaRestriction::CostContainsX:
+            return !purpose.costKnown ? Match::Unknown : purpose.costHasX ? Match::Yes : Match::No;
+        case ManaRestriction::CostContainsC:
+            return !purpose.costColorlessKnown ? Match::Unknown : purpose.costHasColorless ? Match::Yes : Match::No;
+        case ManaRestriction::CantCastSpellFromHand:
+            return isSpell ? flipped(castFrom(facts, "hand")) : Match::Yes;
+        case ManaRestriction::CantCastNonArtifactSpells:
+            // Everything but a nonartifact spell: an artifact spell and any ability are fine.
+            return isSpell ? ValidSelector::parse(QStringLiteral("Card.Artifact")).matches(facts) : Match::Yes;
+        case ManaRestriction::NoBare:
+            break;
+    }
+    return Match::Unknown;
+}
+
 Match termMatch(const ManaRestriction::Term &term, const SpendPurpose &purpose)
 {
     if (!term.readable) {
         return Match::Unknown;
+    }
+    if (term.bare != ManaRestriction::NoBare) {
+        return bareMatch(term.bare, purpose);
     }
     const bool fits = term.isSpell ? purpose.kind == SpendPurpose::Spell : purpose.kind == SpendPurpose::Ability;
     if (!fits) {
@@ -114,24 +219,115 @@ Match termMatch(const ManaRestriction::Term &term, const SpendPurpose &purpose)
     return result;
 }
 
-/// The words for one term, or an empty string when it is not a plain type / not-type / cmcGE term.
+/// A spell fact named by a `Spell.` property: `Kicked`, `hasXCost`, `!hasXCost`, `nonColorless`, ... Sets @p negated.
+std::optional<ManaRestriction::Prop::FactId> factOf(const QString &name, bool &negated)
+{
+    using P = ManaRestriction::Prop;
+    static const QHash<QString, P::FactId> facts = {
+        {"Kicked", P::Kicked},
+        {"hasXCost", P::HasXCost},
+        {"Colorless", P::Colorless},
+        {"wasCastFromYourGraveyard", P::CastFromGraveyard},
+        {"wasCastFromGraveyard", P::CastFromGraveyard},
+        {"wasCastFromExile", P::CastFromExile},
+        {"wasCastFromYourHand", P::CastFromHand},
+        {"withFlashback", P::Flashback},
+        {"numColorsEQ3", P::ThreeColors},
+        {"withDevoid", P::Devoid},
+    };
+    negated = false;
+    QString key = name;
+    if (key.startsWith(QLatin1Char('!'))) {
+        negated = true;
+        key = key.mid(1);
+    } else if (key == QLatin1String("nonColorless")) {
+        negated = true;
+        key = QStringLiteral("Colorless");
+    }
+    const auto it = facts.constFind(key);
+    if (it == facts.constEnd()) {
+        negated = false;
+        return std::nullopt;
+    }
+    return it.value();
+}
+
+/// The words for one term, or an empty string when it is not a plain type / not-type / cmcGE / spell-fact term.
 QString describeTerm(const ManaRestriction::Term &term)
 {
-    if (!term.readable || !term.isSpell) {
+    if (!term.readable) {
         return {};
     }
-    QStringList nots, types;
-    QString cmc;
+    switch (term.bare) {
+        case ManaRestriction::CostContainsX:
+            return QStringLiteral("a cost that contains {X}");
+        case ManaRestriction::CostContainsC:
+            return QStringLiteral("a cost that contains {C}");
+        case ManaRestriction::CantCastSpellFromHand:
+            return QStringLiteral("anything except a spell cast from hand");
+        case ManaRestriction::CantCastNonArtifactSpells:
+            return QStringLiteral("anything except a nonartifact spell");
+        case ManaRestriction::NonSpell:
+            return QStringLiteral("anything but a spell");
+        case ManaRestriction::NoBare:
+            break;
+    }
+    if (!term.isSpell) {
+        return {};
+    }
+    QStringList adjectives, nots, types, endings;
     static const QRegularExpression cmcGE(QStringLiteral("^cmcGE([0-9]+)$"));
     for (const ManaRestriction::Prop &prop : term.props) {
-        if (prop.kind == ManaRestriction::Prop::Selector || prop.kind == ManaRestriction::Prop::ExtraType) {
-            const QRegularExpressionMatch m = cmcGE.match(prop.name);
-            if (m.hasMatch() && cmc.isEmpty()) {
-                cmc = m.captured(1);
-                continue;
+        if (prop.kind == ManaRestriction::Prop::Fact) {
+            using P = ManaRestriction::Prop;
+            switch (prop.fact) {
+                case P::Kicked:
+                    if (prop.negated) {
+                        return {};
+                    }
+                    adjectives << QStringLiteral("kicked");
+                    break;
+                case P::HasXCost:
+                    endings << (prop.negated ? QStringLiteral("without X in their cost")
+                                             : QStringLiteral("with X in their cost"));
+                    break;
+                case P::Colorless:
+                    adjectives << (prop.negated ? QStringLiteral("colored") : QStringLiteral("colorless"));
+                    break;
+                case P::CastFromGraveyard:
+                    endings << (prop.negated ? QStringLiteral("not cast from your graveyard")
+                                             : QStringLiteral("cast from your graveyard"));
+                    break;
+                case P::CastFromExile:
+                    endings << (prop.negated ? QStringLiteral("not cast from exile")
+                                             : QStringLiteral("cast from exile"));
+                    break;
+                case P::CastFromHand:
+                    endings << (prop.negated ? QStringLiteral("not cast from your hand")
+                                             : QStringLiteral("cast from your hand"));
+                    break;
+                case P::Flashback:
+                    if (prop.negated) {
+                        return {};
+                    }
+                    endings << QStringLiteral("cast with flashback");
+                    break;
+                case P::ThreeColors:
+                    endings << (prop.negated ? QStringLiteral("that are not exactly three colors")
+                                             : QStringLiteral("that are exactly three colors"));
+                    break;
+                case P::Devoid:
+                    adjectives << (prop.negated ? QStringLiteral("non-devoid") : QStringLiteral("devoid"));
+                    break;
             }
+        } else if (prop.kind == ManaRestriction::Prop::Selector || prop.kind == ManaRestriction::Prop::ExtraType) {
+            const QRegularExpressionMatch m = cmcGE.match(prop.name);
             if (m.hasMatch()) {
-                return {};
+                if (!endings.filter(QStringLiteral("mana value")).isEmpty()) {
+                    return {};
+                }
+                endings << QStringLiteral("with mana value %1 or more").arg(m.captured(1));
+                continue;
             }
             const QString word = prop.negated ? prop.name.mid(3) : prop.name;
             if (word.isEmpty() || !word.at(0).isUpper() || prop.name.contains(QLatin1Char(' '))) {
@@ -143,22 +339,31 @@ QString describeTerm(const ManaRestriction::Term &term)
             return {};
         }
     }
-    QStringList words;
+    QStringList words = adjectives;
     for (const QString &n : nots) {
         words << QStringLiteral("non") + n;
     }
     words << types;
     QString out = words.isEmpty() ? QStringLiteral("spells") : words.join(QLatin1Char(' ')) + QStringLiteral(" spells");
-    if (!cmc.isEmpty()) {
-        out += QStringLiteral(" with mana value %1 or more").arg(cmc);
-        if (words.isEmpty()) {
-            out = QStringLiteral("spells with mana value %1 or more").arg(cmc);
-        }
+    if (!endings.isEmpty()) {
+        out += QLatin1Char(' ') + endings.join(QStringLiteral(" and "));
     }
     return out;
 }
 
 } // namespace
+
+static ManaRestriction::Bare bareOf(const QString &word)
+{
+    static const QHash<QString, ManaRestriction::Bare> words = {
+        {"CostContainsX", ManaRestriction::CostContainsX},
+        {"CostContainsC", ManaRestriction::CostContainsC},
+        {"CantCastSpellFromHand", ManaRestriction::CantCastSpellFromHand},
+        {"CantCastNonArtifactSpells", ManaRestriction::CantCastNonArtifactSpells},
+        {"nonSpell", ManaRestriction::NonSpell},
+    };
+    return words.value(word, ManaRestriction::NoBare);
+}
 
 ManaRestriction ManaRestriction::parse(const QString &text)
 {
@@ -168,6 +373,12 @@ ManaRestriction ManaRestriction::parse(const QString &text)
     for (const QString &piece : out.raw.split(QLatin1Char(','))) {
         Term term;
         term.raw = piece.trimmed();
+        if (const Bare bare = bareOf(term.raw); bare != NoBare) {
+            term.bare = bare;
+            term.readable = true;
+            out.terms.append(term);
+            continue;
+        }
         const int dot = term.raw.indexOf(QLatin1Char('.'));
         const QString head = dot < 0 ? term.raw : term.raw.left(dot);
         term.isSpell = head == QLatin1String("Spell");
@@ -177,7 +388,13 @@ ManaRestriction ManaRestriction::parse(const QString &text)
         for (const QString &name : names) {
             Prop prop;
             prop.name = name;
-            if (name == QLatin1String("inZoneBattlefield")) {
+            bool negatedFact = false;
+            const std::optional<Prop::FactId> fact = factOf(name, negatedFact);
+            if (fact && term.isSpell) {
+                prop.kind = Prop::Fact;
+                prop.fact = *fact;
+                prop.negated = negatedFact;
+            } else if (name == QLatin1String("inZoneBattlefield")) {
                 prop.kind = Prop::Battlefield;
                 ok = ok && !term.isSpell; // a spell is never on the battlefield: not understood
             } else if (name == QLatin1String("ChosenType")) {
@@ -191,11 +408,11 @@ ManaRestriction ManaRestriction::parse(const QString &text)
                     prop.kind = Prop::ExtraType;
                 } else if (cmcShape.match(name).hasMatch()) {
                     prop.negated = false;
-                } else if (!isTypeOnly(name, prop.negated, word)) {
+                } else if (word != QLatin1String("Outlaw") && !isTypeOnly(name, prop.negated, word)) {
                     ok = false;
                 }
             }
-            if (prop.kind != Prop::Battlefield && prop.kind != Prop::ExtraType) {
+            if (prop.kind != Prop::Battlefield && prop.kind != Prop::ExtraType && prop.kind != Prop::Fact) {
                 prop.selector = ValidSelector::parse(QStringLiteral("Card.") + name);
                 ok = ok && prop.selector.isSupported();
             }

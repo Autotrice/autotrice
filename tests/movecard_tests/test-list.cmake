@@ -242,6 +242,7 @@ set(MOVECARD_STANDARD_TESTS
   library_look_test
   library_position_n_test
   monarch_draw_test
+  loss_notices_test
   library_search_test
   life_end_test
   link_facts_resolve_test
@@ -344,6 +345,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_other_redirect_test
   resolved_limit_test
   restricted_mana_effect_test
+  restricted_mana_facts_test
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test
