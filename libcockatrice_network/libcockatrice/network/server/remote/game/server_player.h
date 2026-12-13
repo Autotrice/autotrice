@@ -134,7 +134,9 @@ public:
     void popCompletedDungeon(const QString &name);
     QString getPlayerName() const;
 
-    Response::ResponseCode drawCards(GameEventStorage &ges, int number);
+    /// Draws @p number cards, fewer when the library is short; that shortfall is announced (EMPTY_LIBRARY_DRAW) unless
+    /// @p announceEmptyLibrary is false (the mulligan) or a replacement may change the draw.
+    Response::ResponseCode drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary = true);
     /// Notes the trigger events of @p drawn cards this player just drew (one Drawn per card, numbered by the turn's
     /// draw count, and the library-to-hand batch). A hand-made draw and a resolved Draw effect both call it.
     void noteDrawEvents(int drawn);
