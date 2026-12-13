@@ -45,6 +45,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -105,6 +106,29 @@ bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &c
     }
     amount = std::max(amount, 0);
     return true;
+}
+
+/// MaxTotalTargetCMC: the mana value of @p card for the limit (X in a cost is 0 off the stack; a double-faced card
+/// off the stack counts its front face). False when it can't be told (no script).
+bool manaValueForLimit(const EffectPlanContext &ctx, const Server_Card *card, int &value)
+{
+    if (!ctx.library) {
+        return false;
+    }
+    if (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty() && !card->getFaceDown()) {
+        const auto lookup = ctx.library->find(card->getName());
+        const Server_CardZone *zone = card->getZone();
+        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
+        if (lookup && lookup.script->faces.size() == 2 &&
+            (lookup.script->alternateMode == QLatin1String("DoubleFaced") ||
+             (lookup.script->alternateMode == QLatin1String("Modal") && !onTable))) {
+            value = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
+            return true;
+        }
+    }
+    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
+    value = facts.cmc;
+    return facts.cmcKnown;
 }
 
 bool hasTypeWord(const rules::CardFace *face, const QString &type)
@@ -1477,6 +1501,36 @@ public:
                     return QStringLiteral(
                         "every target must be in the zone of the player the spell names; change an arrow");
                 }
+            }
+        }
+        if (!spec.maxTotalTargetCmc.isEmpty()) {
+            // MaxTotalTargetCMC: the targets' total mana value may not pass the limit. Nothing has moved yet, so a
+            // refusal changes nothing. A target that went illegal is already out of `targets` (CR 608.2b: only the
+            // legal ones are acted on), so it does not count; a limit or a mana value the server can't work out
+            // refuses.
+            if (!ctx.targeted || useDefined) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            int limit = 0;
+            if (!effectsupport::evalAmount(spec.maxTotalTargetCmc, ctx, &limit)) {
+                return QStringLiteral("can't work out the mana value limit of the targets; resolve it by hand");
+            }
+            int total = 0;
+            for (const EffectTarget &each : targets) {
+                int value = 0;
+                if (!each.card) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
+                if (!manaValueForLimit(ctx, each.card, value)) {
+                    return QStringLiteral("can't tell the mana value of %1; resolve it by hand")
+                        .arg(each.card->getName());
+                }
+                total += value;
+            }
+            if (total > std::max(limit, 0)) {
+                return QStringLiteral("the targets' total mana value is %1, over the limit of %2; change an arrow")
+                    .arg(total)
+                    .arg(std::max(limit, 0));
             }
         }
         if (spec.sourceMovesToo) {
