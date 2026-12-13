@@ -568,6 +568,25 @@ TEST_F(ResolvePauseTest, TriggersWaitForTheLastPart)
     EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
 }
 
+/// Only the paused spell's own triggers wait: a hand move made meanwhile offers its trigger at once.
+TEST_F(ResolvePauseTest, HandMoveWhileWaitingOffersItsTriggerAtOnce)
+{
+    startGame();
+    put(players[0], "Test Witness", ZoneNames::TABLE);
+    const int bearId = put(players[0], "Test Bear", ZoneNames::TABLE)->getId();
+    const int secondId = put(players[0], "Test Bear", ZoneNames::HAND)->getId();
+    Server_Card *spell = put(players[0], "Test Levy", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(names(players[0], ZoneNames::STACK).size(), 1);
+    ASSERT_EQ(moveByHand(players[0], ZoneNames::HAND, ZoneNames::TABLE, secondId), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::STACK).size(), 2) << "the spell and the second Bear's trigger";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], bearId, ges), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::STACK).size(), 2) << "the spell left and the token's trigger joined";
+}
+
 /// The caster may not start another resolve in the middle of this one, and undo must not reach back past it.
 TEST_F(ResolvePauseTest, NothingResolvesOrIsUndoneWhilePaused)
 {

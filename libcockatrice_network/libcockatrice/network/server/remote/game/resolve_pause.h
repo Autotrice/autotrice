@@ -58,9 +58,12 @@ void finishPausedResolve(Server_Game *game,
 /// True while a paused resolve waits for its answer.
 bool isPaused(const Server_Game *game);
 
-/// After the command that paused: keeps the first part's trigger events until the resolve has finished. Returns true
-/// when it did, so the command offers none of them.
-bool holdTriggers(Server_Game *game);
+/// True in the command that paused, until holdTriggers(): only what that command caused waits. Hand moves made while
+/// the question is open offer their triggers and run their state-based checks at once.
+bool justPaused(const Server_Game *game);
+
+/// Keeps the first part's trigger events until the resolve has finished.
+void holdTriggers(Server_Game *game);
 
 } // namespace resolvepause
 

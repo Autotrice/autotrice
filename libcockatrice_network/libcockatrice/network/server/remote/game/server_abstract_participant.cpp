@@ -775,15 +775,14 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (response == Response::RespOk) {
         g->openCastChoices(ges); // MODES-AT-CAST: the modes of a Charm spell cast by this command
     }
-    if (response == Response::RespOk && resolvepause::isPaused(g) && commandOffersZoneBatches(type)) {
+    const bool justPaused = response == Response::RespOk && resolvepause::justPaused(g);
+    if (justPaused) {
         // F1-6: the resolve stopped for its last pick. What entered gets its enters replacements now; what triggered
         // waits until the resolve has finished.
         g->takeResolveEntered();
         g->applyEnterReplacements(ges);
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers); // F1-6 stage 2: hold chapter offers as well
-        if (!resolvepause::holdTriggers(g)) {
-            g->offerZoneBatches(ges, &sagaOffers); // another command while the question was already open
-        }
+        resolvepause::holdTriggers(g);
     } else if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
@@ -821,7 +820,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
-    if (!resolvepause::isPaused(g)) { // no state-based action in the middle of a resolve (CR 704.4)
+    if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     }
     serverrules::flushPlayState(g, ges);

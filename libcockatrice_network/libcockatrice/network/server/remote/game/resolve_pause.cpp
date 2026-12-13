@@ -361,19 +361,23 @@ bool isPaused(const Server_Game *game)
     return pending && pending->paused;
 }
 
-bool holdTriggers(Server_Game *game)
+bool justPaused(const Server_Game *game)
 {
-    const PendingResolve *pending = game->getPendingResolve();
-    if (!pending || !pending->paused || pending->paused->held) {
-        return false;
+    return isPaused(game) && !game->getPendingResolve()->paused->held;
+}
+
+void holdTriggers(Server_Game *game)
+{
+    if (!justPaused(game)) {
+        return;
     }
+    const PendingResolve *pending = game->getPendingResolve();
     pending->paused->held = true;
     for (const TriggerEvent &event : game->takeTriggerEvents()) {
         if (offeredAfterResolve(event)) {
             pending->paused->heldTriggers.append(event);
         }
     }
-    return true;
 }
 
 void askPausedPick(Server_Game *game, PendingResolve pending, GameEventStorage &ges)
