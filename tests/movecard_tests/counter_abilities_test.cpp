@@ -59,6 +59,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/triggers/chapter.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -138,6 +139,8 @@ const char *kScripts[][2] = {
               "R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n"
               "A:SP$ GainLife | LifeAmount$ 1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"saga", "Name:Test Short Saga\nManaCost:W\nTypes:Enchantment Saga\n"
+             "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -145,7 +148,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Sink", "Test Snuff", "Test Stifle", "Test Ruin", "Test Scrap", "Test Seer",
-                             "Test Idol", "Test Limiter", "Test Decay", "Test Insight"}) {
+                             "Test Idol", "Test Limiter", "Test Decay", "Test Insight", "Test Short Saga"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
         }
@@ -321,6 +324,67 @@ protected:
                                                      QString(), QString(), AbilityTokenMark{source, -1, 0});
         ges.sendToGame(game);
         return token;
+    }
+
+    /// Like triggerToken, but the offer index is @p index (a chapter, the lore or the read-ahead offer, ...).
+    Server_Card *offerToken(Server_Player *player, Server_Card *source, int index)
+    {
+        GameEventStorage ges;
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
+                                                     stack->getCards().size(), 0, QString(), true, ges, false,
+                                                     QString(), QString(), AbilityTokenMark{source, -1, index});
+        ges.sendToGame(game);
+        return token;
+    }
+
+    /// Plays the first card called @p name from the library onto the battlefield with a real move command, which is
+    /// what offers a Saga's chapter; returns the card.
+    Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        int cardId = -1;
+        const QList<Server_Card *> deck = zone(player, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < deck.size() && cardId < 0; ++i) {
+            if (deck[i]->getName() == name) {
+                cardId = i;
+            }
+        }
+        if (cardId < 0) {
+            ADD_FAILURE() << name.toStdString();
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::DECK);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(cardId);
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        EXPECT_EQ(send(player, command), Response::RespOk);
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name && !card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static Server_Card *chapterToken(Server_Player *player, const Server_Card *saga)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kChapterOfferBase &&
+                card->getOfferedTriggerSource() == saga) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    int sacrificeNotices() const
+    {
+        return int(uis[0]->notices.count(int(Event_GameLogNotice::SBA_SAGA_SACRIFICE)));
     }
 
     static int lifeOf(Server_Player *player)
@@ -566,6 +630,77 @@ TEST_F(CounterAbilitiesTest, UndoPutsTheCounteredAbilityBack)
     EXPECT_EQ(abilityTokens, 1) << "the ability is back on the stack";
     EXPECT_EQ(graveTotal(everyone()), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the counterspell is back";
+}
+
+/// Counter | TargetType$ Triggered must only take real triggered abilities; the lore and read-ahead offers are not.
+TEST_F(CounterAbilitiesTest, TheLoreAndReadAheadOffersAreNotTriggeredAbilitiesAndStayManual)
+{
+    startGame();
+    Server_Card *saga = place(players[1], "Test Short Saga", ZoneNames::TABLE);
+    ASSERT_NE(saga, nullptr);
+    for (const int index : {rules::kLoreOffer, rules::kReadAheadOffer}) {
+        for (const char *counter : {"Test Snuff", "Test Stifle", "Test Ruin"}) {
+            Server_Card *offer = offerToken(players[1], saga, index);
+            ASSERT_NE(offer, nullptr);
+            Server_Card *spell = place(players[0], counter, ZoneNames::STACK);
+            const int graves = graveTotal(everyone());
+            const int stackSize = zone(players[1], ZoneNames::STACK)->getCards().size();
+            ASSERT_EQ(arrowCmd(players[0], spell, players[1], offer), Response::RespOk);
+            resolveCmd(players[0], spell);
+            EXPECT_TRUE(onStack(players[1], offer)) << counter << " index " << index;
+            EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), stackSize);
+            EXPECT_EQ(graveTotal(everyone()), graves);
+            EXPECT_EQ(saga->getZone(), zone(players[1], ZoneNames::TABLE));
+        }
+    }
+}
+
+TEST_F(CounterAbilitiesTest, AnOrdinaryTriggerIsStillCounterable)
+{
+    startGame();
+    Server_Card *seer = place(players[1], "Test Seer", ZoneNames::TABLE);
+    Server_Card *trigger = offerToken(players[1], seer, 3);
+    ASSERT_NE(trigger, nullptr);
+    Server_Card *snuff = place(players[0], "Test Snuff", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], snuff, players[1], trigger), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snuff), Response::RespOk);
+    EXPECT_FALSE(onStack(players[1], trigger));
+}
+
+TEST_F(CounterAbilitiesTest, ACounteredChapterCeasesToExistAndTheSagaIsStillSacrificed)
+{
+    startGame();
+    Server_Card *saga = enter(players[1], "Test Short Saga");
+    ASSERT_NE(saga, nullptr);
+    Server_Card *chapter = chapterToken(players[1], saga);
+    ASSERT_NE(chapter, nullptr) << "entering offers chapter I";
+    EXPECT_EQ(sacrificeNotices(), 0) << "the chapter is still on the stack";
+    Server_Card *snuff = place(players[0], "Test Snuff", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], snuff, players[1], chapter), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snuff), Response::RespOk);
+    EXPECT_EQ(chapterToken(players[1], saga), nullptr);
+    EXPECT_EQ(lifeOf(players[1]), 40) << "the chapter never resolved";
+    EXPECT_EQ(saga->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(saga->getCounter(Server_Card::canonicalCounterId(QStringLiteral("lore"))), 1);
+    EXPECT_EQ(sacrificeNotices(), 1) << "nothing of the final chapter is left on the stack, so the Saga is finished";
+}
+
+TEST_F(CounterAbilitiesTest, UndoPutsACounteredChapterBackAsOneUnit)
+{
+    startGame();
+    Server_Card *saga = enter(players[1], "Test Short Saga");
+    ASSERT_NE(saga, nullptr);
+    Server_Card *chapter = chapterToken(players[1], saga);
+    ASSERT_NE(chapter, nullptr);
+    Server_Card *snuff = place(players[0], "Test Snuff", ZoneNames::STACK);
+    ASSERT_EQ(arrowCmd(players[0], snuff, players[1], chapter), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snuff), Response::RespOk);
+    ASSERT_EQ(chapterToken(players[1], saga), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_NE(chapterToken(players[1], saga), nullptr) << "chapter I is back on the stack";
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the counterspell is back";
+    EXPECT_EQ(graveTotal(everyone()), 0);
+    EXPECT_EQ(saga->getZone(), zone(players[1], ZoneNames::TABLE));
 }
 
 } // namespace

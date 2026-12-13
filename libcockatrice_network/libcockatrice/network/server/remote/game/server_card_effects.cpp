@@ -542,12 +542,18 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     if (card->isOfferedTrigger()) {
-        // An ability token on the stack (CR 701.6a): countered when TargetType$ names its kind. Only plain printed
-        // abilities and triggers are told apart; the server's internal offers (immediate, attack cost, cycling,
-        // chapters, ...) are not stack objects the rules know, so they stay manual.
+        // An ability token on the stack (CR 701.6a): countered when TargetType$ names its kind. Only real triggered
+        // abilities are told apart: a printed trigger (index below kReadAheadOffer), a Saga chapter (CR 715.2b, a
+        // triggered ability; its token holds the Saga on the battlefield, so the final-chapter
+        // sacrifice follows from the SBA check) and Ward (CR 702.21a). Everything else the server offers is no stack
+        // object the rules know and stays manual: the read-ahead choice (kReadAheadOffer) and the lore counter
+        // (kLoreOffer) are replacement/turn-based steps, not triggers (CR 715.3a-c, 702.155b), and the immediate,
+        // granted, attack-cost, cycling and effect offers (90000 and up) are server conveniences.
         const bool activated = card->isOfferedAbility();
         const int trigger = card->getOfferedTrigger();
-        const bool plainTrigger = (trigger >= 0 && trigger < rules::kTypeCyclingOfferBase) || rules::isWardOffer(trigger);
+        const bool plainTrigger = (trigger >= 0 && trigger < rules::kReadAheadOffer) ||
+                                  (trigger >= rules::kChapterOfferBase && trigger < rules::kTypeCyclingOfferBase) ||
+                                  rules::isWardOffer(trigger);
         if (!activated && !plainTrigger) {
             reason = QStringLiteral("can't tell what kind of ability %1 is; resolve it by hand").arg(nameOf(card));
             return Legality::Unknown;
