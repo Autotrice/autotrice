@@ -1,6 +1,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -13,7 +14,9 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -99,6 +102,9 @@ const char *kScripts[][2] = {
     {"peekbears", "Name:Test Peek Bears\nManaCost:U\nTypes:Sorcery\n"
                   "A:SP$ PeekAndReveal | PeekAmount$ X | NoReveal$ True\n"
                   "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"phaseall", "Name:Test Phase All\nManaCost:U\nTypes:Instant\n"
+                 "A:SP$ Phases | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ X\n"
+                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -106,7 +112,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tap Count", "Test Untap Count", "Test Peek Hand", "Test Peek Bears", "Test Peek Bears"}) {
+    for (const char *name : {"Test Tap Count", "Test Untap Count", "Test Peek Hand", "Test Peek Bears", "Test Peek Bears", "Test Phase All",
+                       "Test Phase All", "Test Phase All"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -251,6 +258,32 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(spell->getZone()->getName().toStdString());
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static bool refused(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false)
@@ -404,6 +437,64 @@ TEST_F(TargetsPeekRestTest, ComputedPeekAmountOfZeroLooksAtNothing)
     GameEventStorage one;
     ASSERT_EQ(resolveWith(players[0], again, one), Response::RespOk);
     EXPECT_EQ(requestOf(one).prompt().options_size(), 1); // one creature: look at one card
+}
+
+TEST_F(TargetsPeekRestTest, ComputedTargetMaxAcceptsUpToTheCountAndRefusesOneMore)
+{
+    startGame();
+    Server_Card *mine1 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine2 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *third = put(players[2], "Test Bear", ZoneNames::TABLE);
+
+    // Three targets with a count of two: refused, and nothing phases out.
+    Server_Card *tooMany = put(players[0], "Test Phase All", ZoneNames::STACK);
+    for (const Server_Card *t : {mine1, mine2, theirs}) {
+        ASSERT_EQ(arrow(players[0], tooMany, t), Response::RespOk);
+    }
+    GameEventStorage refusedGes;
+    resolveWith(players[0], tooMany, refusedGes);
+    EXPECT_TRUE(refused(refusedGes));
+    for (const Server_Card *t : {mine1, mine2, theirs, third}) {
+        EXPECT_FALSE(t->getPhasedOut());
+    }
+
+}
+
+TEST_F(TargetsPeekRestTest, ComputedTargetMaxAcceptsTheCountAndUndoes)
+{
+    startGame();
+    Server_Card *mine1 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine2 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *third = put(players[2], "Test Bear", ZoneNames::TABLE);
+    // Two targets (the count), one of them an opponent's: accepted, and undone as one unit.
+    Server_Card *fits = put(players[0], "Test Phase All", ZoneNames::STACK);
+    for (const Server_Card *t : {mine1, theirs}) {
+        ASSERT_EQ(arrow(players[0], fits, t), Response::RespOk);
+    }
+    GameEventStorage okGes;
+    ASSERT_EQ(resolveWith(players[0], fits, okGes), Response::RespOk);
+    EXPECT_FALSE(refused(okGes));
+    EXPECT_TRUE(mine1->getPhasedOut());
+    EXPECT_TRUE(theirs->getPhasedOut());
+    EXPECT_FALSE(mine2->getPhasedOut());
+    EXPECT_FALSE(third->getPhasedOut());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(mine1->getPhasedOut());
+    EXPECT_FALSE(theirs->getPhasedOut());
+}
+
+TEST_F(TargetsPeekRestTest, ComputedTargetMaxOfZeroTakesNoTarget)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Phase All", ZoneNames::STACK); // no creature of yours: count 0
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    resolveWith(players[0], spell, ges);
+    EXPECT_TRUE(refused(ges));
+    EXPECT_FALSE(theirs->getPhasedOut());
 }
 
 } // namespace
