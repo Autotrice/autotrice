@@ -993,7 +993,9 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("KWChoice") && allowed.contains(key)) {
             // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the controller picks one keyword as the pump resolves.
             QStringList unsupported;
-            if (pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
+            // One choice can't stand for two keywords: the can't-attack-or-block text stays manual here.
+            if (value.contains(QLatin1String("can't attack or block")) ||
+                pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
                 reasons.append(QStringLiteral("param:%1.KWChoice").arg(ability.api));
             }
             for (const QString &keyword : unsupported) {
@@ -2390,6 +2392,15 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
+        if (keyword == QLatin1String("HIDDEN CARDNAME can't attack or block.")) {
+            // PUMP-CANT-ATTACK: one text, two keywords (hiddenPumpKeyword names one, so it stays out of there).
+            for (const char *name : {kPumpCantBlock, kPumpCantAttack}) {
+                if (!result.contains(QString::fromLatin1(name))) {
+                    result.append(QString::fromLatin1(name));
+                }
+            }
+            continue;
+        }
         if (const QString hidden = hiddenPumpKeyword(keyword); !hidden.isEmpty()) {
             if (!result.contains(hidden)) {
                 result.append(hidden);

@@ -1,10 +1,10 @@
 // DigUntil: the resolve side. The support side is libcockatrice/rules/effects/dig_until.cpp.
 // Each player `Defined$` names (the caster by default; each player, each opponent) reveals cards from the top of their
 // own library until one matches `Valid$`, in seat order from the active player. That card goes to the hand,
-// the battlefield (tapped with `Tapped$ True`) or exile; the other revealed cards go to the bottom of the library, the
-// graveyard or exile. The script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names
-// them). The bottom order is random when the script says so, otherwise the revealing player is asked for it through an
-// ORDER_CARDS prompt.
+// the battlefield (tapped with `Tapped$ True`, the caster's with `GainControl$ True`) or exile; the other revealed
+// cards go to the bottom of the library, the graveyard or exile. The script says "reveal", so the cards and where they
+// went are public (a DIG_UNTIL notice names them). The bottom order is random when the script says so, otherwise the
+// revealing player is asked for it through an ORDER_CARDS prompt.
 //
 // Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
 // planned and skips (with a notice) if it moved. RememberFound$ / RememberRevealed$ add the cards to the resolve's
@@ -88,7 +88,9 @@ int positionOf(const Server_CardZone *deck, int cardId)
     return -1;
 }
 
-/// Moves the library card with @p cardId to @p target at @p x (the library's own bottom is size - 1).
+/// Moves the card with @p cardId from @p player's library to @p target at @p x (the library's own bottom is size - 1).
+/// The target's player makes the move: only a card a player moves onto their own battlefield is noted as entered, which
+/// its enter triggers and replacements need.
 bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
 {
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -98,7 +100,9 @@ bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, S
     }
     CardToMove move;
     move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(player, ges, deck, {&move}, target, x, target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) == Response::RespOk;
+    return mutators::moveCard(target->getPlayer(), ges, deck, {&move}, target, x,
+                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
+           Response::RespOk;
 }
 
 bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
@@ -120,10 +124,17 @@ void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &
     }
 }
 
+/// Who holds the found cards of @p step: the caster after a `GainControl$ True`, else the library's player.
+Server_Player *foundHolder(Server_Game *game, const ResolveUndoStep &step)
+{
+    return findLivePlayer(game, step.data.value(QStringLiteral("foundPlayerId"), step.playerId).toInt());
+}
+
 /// What one DigUntil decided.
 struct DigResult
 {
     Server_Player *player = nullptr;
+    Server_Player *taker = nullptr; ///< whose zone the found cards go to: the caster with GainControl$, else player
     QList<int> revealed;       ///< the cards revealed, top first (the last found card is the last of them)
     QStringList revealedNames; ///< their names, for the public notice
     QList<int> foundIds;       ///< the matching cards (Amount$ of them at most), in the order found
@@ -148,7 +159,8 @@ public:
     {
         Server_Player *player = result.player;
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-        Server_CardZone *foundTo = player->getZones().value(result.foundZone);
+        Server_Player *taker = result.taker ? result.taker : player;
+        Server_CardZone *foundTo = taker->getZones().value(result.foundZone);
         Server_CardZone *restTo = player->getZones().value(result.restZone);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
@@ -166,17 +178,23 @@ public:
         }
         effectsupport::addRevealedCards(notice, deck, result.revealed); // before anything moves
         QList<int> rest = result.revealed;
-        QList<int> movedFound;
+        QList<int> movedFound;      // their ids where they went
+        QList<int> foundLibraryIds; // the ids they had in the library, in the same order
         for (int foundId : result.foundIds) {
             rest.removeAll(foundId);
+            const int pos = positionOf(deck, foundId);
+            const Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
             if (!moveFromLibrary(player, ges, foundId, foundTo, 0)) {
                 continue;
             }
-            movedFound.append(foundId);
+            // Card ids are per player: a card that changed hands has a new one on the taker's battlefield.
+            const int newId = card->getId();
+            movedFound.append(newId);
+            foundLibraryIds.append(foundId);
             if (result.foundZone == QLatin1String(ZoneNames::TABLE)) {
-                const Server_Card *entered = foundTo->getCard(foundId);
+                const Server_Card *entered = foundTo->getCard(newId);
                 if (result.tapped && entered && !entered->getTapped()) {
-                    mutators::setCardTapped(player, ges, foundId, true, false);
+                    mutators::setCardTapped(taker, ges, newId, true, false);
                 }
                 game->applyEnterReplacements(ges);
             }
@@ -212,6 +230,10 @@ public:
         step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
         step.data.insert(QStringLiteral("foundIds"), toVariants(movedFound));
         step.data.insert(QStringLiteral("foundZone"), result.foundZone);
+        if (taker != player) {
+            step.data.insert(QStringLiteral("foundPlayerId"), taker->getPlayerId());
+            step.data.insert(QStringLiteral("foundLibraryIds"), toVariants(foundLibraryIds));
+        }
         step.data.insert(QStringLiteral("rest"), toVariants(placed));
         step.data.insert(QStringLiteral("restZone"), result.restZone);
         undoSteps.append(step);
@@ -316,6 +338,14 @@ public:
         result.restZone = zoneOf(restForge);
         result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
         result.tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+        result.taker = player;
+        if (link.has(QStringLiteral("GainControl"))) {
+            if (link.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") || !ctx.caster ||
+                result.foundZone != QLatin1String(ZoneNames::TABLE)) {
+                return manual;
+            }
+            result.taker = ctx.caster;
+        }
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
 
@@ -457,10 +487,14 @@ public:
         if (!deck) {
             return QStringLiteral("the player who revealed the cards is no longer in the game");
         }
+        const Server_Player *holder = foundHolder(game, step);
+        if (!holder) {
+            return QStringLiteral("the player who got the found card is no longer in the game");
+        }
         for (int found : fromVariants(step.data.value(QStringLiteral("foundIds")))) {
-            Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
             if (!zone || !zone->getCard(found)) {
-                return QStringLiteral("the card that was found has left %1").arg(p->getPlayerName());
+                return QStringLiteral("the card that was found has left %1").arg(holder->getPlayerName());
             }
         }
         const QString restZone = step.data.value(QStringLiteral("restZone")).toString();
@@ -493,9 +527,31 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        for (int found : fromVariants(step.data.value(QStringLiteral("foundIds")))) {
-            Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
-            moveToLibrary(p, ges, zone, found, 0);
+        Server_Player *holder = foundHolder(game, step);
+        QList<int> revealed = fromVariants(step.data.value(QStringLiteral("revealed")));
+        const QList<int> foundIds = fromVariants(step.data.value(QStringLiteral("foundIds")));
+        const QList<int> libraryIdsBefore = fromVariants(step.data.value(QStringLiteral("foundLibraryIds")));
+        for (int i = 0; i < foundIds.size(); ++i) {
+            Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            if (holder == p) {
+                moveToLibrary(p, ges, zone, foundIds[i], 0);
+                continue;
+            }
+            // Only the battlefield can change controllers: back to the library player's battlefield first, where the
+            // card has a new id, then into the library. arrangeTop must look for it under that id.
+            const Server_Card *card = zone->getCard(foundIds[i]);
+            Server_CardZone *ownTable = p->getZones().value(ZoneNames::TABLE);
+            CardToMove hop;
+            hop.set_card_id(foundIds[i]);
+            if (!card || mutators::moveCard(holder, ges, zone, {&hop}, ownTable, 0, 0) != Response::RespOk) {
+                continue;
+            }
+            const int newId = card->getId();
+            moveToLibrary(p, ges, ownTable, newId, 0);
+            const qsizetype at = revealed.indexOf(libraryIdsBefore.value(i, -1));
+            if (at >= 0) {
+                revealed[at] = newId;
+            }
         }
         const QString restZone = step.data.value(QStringLiteral("restZone")).toString();
         if (restZone != QLatin1String(ZoneNames::DECK)) {
@@ -504,7 +560,7 @@ public:
                 moveToLibrary(p, ges, rest, id, 0);
             }
         }
-        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("revealed"))));
+        arrangeTop(p, ges, revealed);
     }
 };
 
