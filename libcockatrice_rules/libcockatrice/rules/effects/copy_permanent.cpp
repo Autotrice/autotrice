@@ -13,8 +13,9 @@
 // `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`,
 // `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
 // Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who
-// creates the tokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without it, other
-// durations), computed counts, `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
+// creates the tokens. `NumCopies$` may be an SVar the server computes at resolve (countIsComputable).
+// `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without it, other
+// durations), `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
 // sources that are face down, tokens, copies or not on the battlefield.
 
 #include "../copy_spec.h"
@@ -25,6 +26,31 @@ namespace rules
 
 namespace
 {
+
+/// COPY-COUNT: true when the server can work out a `NumCopies$` that isn't an integer. A value of the trigger's event
+/// or of an earlier link's target is refused: the support check doesn't see the trigger or the rest of the chain. A
+/// value of the target needs this link to target a permanent. Keep in step with copy_permanent_handler.cpp.
+bool countIsComputable(const CopySpec &spec)
+{
+    const CountExpr &n = spec.numCopiesExpr;
+    const bool targetsPermanent = !spec.validTgts.isEmpty() && !spec.targetsController();
+    return n.isSupported() && (!n.usesTarget() || targetsPermanent) && !n.usesParentTarget() &&
+           !n.usesTriggerRememberedCmc() && !n.usesTriggerLifeAmount() && !n.usesTriggerDamageAmount() &&
+           !n.usesTriggerAmount() && !n.usesTriggerStormCount() && !n.usesTriggerAttackerCount() &&
+           !n.usesTriggerOpponentsAttackedCount() && !n.usesTriggeredCard() && !n.usesTriggeredAttacker() &&
+           !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
+}
+
+/// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
+bool targetsOnlyTokens(const CopySpec &spec)
+{
+    for (const QString &part : spec.validTgts.split(QLatin1Char(','))) {
+        if (!part.section(QLatin1Char('.'), 1).split(QLatin1Char('+')).contains(QLatin1String("token"))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
@@ -57,8 +83,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
                    spec.defined != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
-        if (spec.numCopiesIsExpr || spec.numCopies > 20) {
+        if (spec.numCopiesIsExpr ? !countIsComputable(spec) : spec.numCopies > 20) {
             reasons.append(QStringLiteral("expr:CopyPermanent.NumCopies"));
+        }
+        // The handler never copies a targeted token, so a computed number of such copies is always made by hand.
+        if (spec.numCopiesIsExpr && targetsOnlyTokens(spec)) {
+            reasons.append(QStringLiteral("source:CopyPermanent.token"));
         }
         // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
         // player-targeted forms stay manual.

@@ -212,6 +212,7 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
         case PlayerSpec::Kind::TriggeredTarget:
+        case PlayerSpec::Kind::OppNonTriggeredTarget:
             return scope.hasTriggeredTarget;
         // ENCHANTED-PLAYER: like DefinedSpec's Enchanted/Equipped (card form), these don't depend on the trigger
         // scope; the resolver names nobody when the source isn't actually attached (definedresolver::resolvePlayers).
@@ -369,6 +370,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
     scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
                                  event == TriggerSpec::Event::AttackerBlockedByCreature ||
                                  event == TriggerSpec::Event::AttackerUnblocked || event == TriggerSpec::Event::Blocks;
+    // TRIGGERED-BLOCKER: only the once-per-blocker mode names one blocker (AttackerBlocked is offered once for all).
+    scope.hasTriggeredBlocker = event == TriggerSpec::Event::AttackerBlockedByCreature;
     return scope;
 }
 
@@ -1592,7 +1595,8 @@ void checkChain(const CardFace &face,
             const QString who = ability.param(key).trimmed();
             const PlayerSpec spec = PlayerSpec::parse(who);
             if ((who == QLatin1String("ParentTarget") && targeted == 0) ||
-                (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope))) {
+                (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope)) ||
+                spec.kind == PlayerSpec::Kind::OppNonTriggeredTarget) { // several players: the move wants one
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
         }
@@ -2011,6 +2015,10 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                                    triggerScope, hasTarget)) {
                 registeredReasons.removeAll(QStringLiteral("expr:Untap.Amount"));
             }
+        }
+        // MANA-TRIGGERED-PLAYER: `Mana | Defined$ TriggeredPlayer` credits the event's player where the trigger fills it.
+        if (ability.api == QLatin1String("Mana") && triggerScope.hasTriggeredPlayer) {
+            registeredReasons.removeAll(QStringLiteral("defined:Mana.TriggeredPlayer"));
         }
         // TOKEN-AMOUNT-EXPR: a fixed-token API's computed amount (`Investigate | Num$X`) stands when the board or
         // trigger fills every value the amount reads, the same gate `Token | TokenAmount$` uses.

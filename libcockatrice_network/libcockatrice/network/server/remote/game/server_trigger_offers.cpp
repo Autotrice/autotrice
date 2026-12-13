@@ -162,6 +162,14 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event, const QList<int> &m
         record.attacker = attacker;
         record.attackerZoneChanges = attacker ? attacker->getZoneChanges() : -1;
     }
+    // TRIGGERED-BLOCKER: this event's own blocker (one event per attacker and blocker), unmoved since the declaration
+    // like the attacker above.
+    if (scope.hasTriggeredBlocker) {
+        auto *blocker = qobject_cast<Server_Card *>(event.blockerCard.data());
+        record.blocker = blocker;
+        record.blockerZoneChanges = blocker ? blocker->getZoneChanges() : -1;
+        record.blockerController = event.blockerControllerId;
+    }
     if (event.kind == rules::TriggerSpec::Event::SpellCast) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
     }

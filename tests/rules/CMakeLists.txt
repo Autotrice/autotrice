@@ -1,5 +1,6 @@
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME blocker_attribution_test SOURCES blocker_attribution_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME mill_default_one_test SOURCES mill_default_one_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
@@ -108,6 +109,7 @@ cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS li
 cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME player_target_forms_test SOURCES player_target_forms_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME dig_targeted_owner_test SOURCES dig_targeted_owner_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME opp_non_triggered_target_test SOURCES opp_non_triggered_target_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME dig_choser_test SOURCES dig_choser_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME scalar_amount_check_test SOURCES scalar_amount_check_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_all_single_origin_test SOURCES zone_all_single_origin_test.cpp LIBS libcockatrice_rules)

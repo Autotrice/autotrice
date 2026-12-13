@@ -1454,7 +1454,7 @@ public:
                     "resolve it by hand");
             }
         }
-        const QList<EffectTarget> targets =
+        QList<EffectTarget> targets =
             useDefined ? named
                        : (!ctx.targets.isEmpty()
                               ? ctx.targets
@@ -1477,6 +1477,25 @@ public:
                     return QStringLiteral(
                         "every target must be in the zone of the player the spell names; change an arrow");
                 }
+            }
+        }
+        if (spec.sourceMovesToo) {
+            // `ThisDefinedAndTgts$ Self`: the source is no target, so no target check applies to it. When it has left
+            // the zone the link works on (or is phased out), only the targets move; when it is a target, it moves once.
+            if (!ctx.targeted || useDefined || playerPick || !ctx.spell || !ctx.spell->isOfferedTrigger()) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            Server_Card *source = ctx.sourcePermanent;
+            if (!source) {
+                // A token that is gone, or an ability put back by an undo of this move: the two can't be told apart.
+                return QStringLiteral("the server lost track of the card this ability came from; resolve it by hand");
+            }
+            Server_CardZone *zone = source->getZone();
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            const bool alreadyTargeted = std::any_of(targets.cbegin(), targets.cend(),
+                                                     [&](const EffectTarget &each) { return each.card == source; });
+            if (holder && zone->getName() == origin && !source->getPhasedOut() && !alreadyTargeted) {
+                targets.append({nullptr, source, holder});
             }
         }
         // CHANGEZONE-ATTACHED: the permanent `AttachedTo$` names, found while the card is still in the graveyard.
