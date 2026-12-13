@@ -44,6 +44,7 @@ set(MOVECARD_STANDARD_TESTS
   becomes_target_valiant_test
   behold_exile_test
   blessing_gates_server_test
+  blight_test
   blocking_selector_test
   branch_test
   cant_block_by_shapes_test

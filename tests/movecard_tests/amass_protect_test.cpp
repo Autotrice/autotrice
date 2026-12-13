@@ -372,14 +372,31 @@ TEST_F(AmassProtectTest, AComputedAmountGivesThatManyCounters)
     EXPECT_TRUE(tokensOf(players[0]).isEmpty());
 }
 
-TEST_F(AmassProtectTest, AComputedAmountOfZeroIsLeftToThePlayer)
+TEST_F(AmassProtectTest, AComputedAmountOfZeroStillMakesTheArmyWithoutCounters)
 {
     startGame();
-    // Amass 0 still makes an Army under the rules; the server leaves it to the player rather than guess.
     GameEventStorage zero;
-    Server_Card *spell = put(players[0], "Test Amass Zero", ZoneNames::STACK);
-    // The handler refuses an amount under 1: nothing changes and the spell stays for the player to resolve.
-    EXPECT_NE(resolve(players[0], spell, zero), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Amass Zero", ZoneNames::STACK), zero), Response::RespOk);
+    const QList<Server_Card *> made = tokensOf(players[0]);
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(made[0]->getTokenScript(), QStringLiteral("b_0_0_zombie_army"));
+    EXPECT_EQ(plus(made[0]), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(tokensOf(players[0]).isEmpty());
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(AmassProtectTest, AComputedAmountOfZeroTypesAnExistingArmyAndAddsNoCounters)
+{
+    startGame();
+    GameEventStorage g1;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Gobmass", ZoneNames::STACK), g1), Response::RespOk);
+    ASSERT_EQ(tokensOf(players[0]).size(), 1);
+    EXPECT_EQ(plus(tokensOf(players[0])[0]), 1);
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Amass Zero", ZoneNames::STACK), g2), Response::RespOk);
+    ASSERT_EQ(tokensOf(players[0]).size(), 1);
+    EXPECT_EQ(plus(tokensOf(players[0])[0]), 1);
+    EXPECT_EQ(game->getEotBuffs().size(), 2); // Goblin from the first, Zombie from the zero amass
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getEotBuffs().size(), 1);
 }
