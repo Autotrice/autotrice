@@ -188,6 +188,25 @@ void runDiscard(Server_Game *game, const Step &step, PausedResolve &paused, Game
     }
 }
 
+/// Takes a token this same resolve made out of its undo record, once it is sacrificed: undoing the whole resolve leaves
+/// no such token either way. False when @p card is not one.
+bool forgetOwnToken(QList<ResolveUndoStep> &steps, int controllerId, int cardId)
+{
+    bool made = false;
+    for (ResolveUndoStep &step : steps) {
+        if (step.kind == ResolveUndoStep::CreateTokens && step.playerId == controllerId) {
+            made = step.createdTokenIds.removeAll(cardId) > 0 || made;
+        }
+    }
+    if (made) {
+        steps.removeIf([&](const ResolveUndoStep &step) {
+            return step.kind == ResolveUndoStep::CardCounter && step.counterZone.isEmpty() &&
+                   step.playerId == controllerId && step.cardId == cardId;
+        });
+    }
+    return made;
+}
+
 /// The resolver's LeaveBattlefield step (server_card_effects.cpp, leaveRunner) for permanents their controller
 /// sacrifices; keep the two in step.
 void runSacrifice(Server_Game *game, const Step &step, PausedResolve &paused, GameEventStorage &ges)
@@ -205,7 +224,7 @@ void runSacrifice(Server_Game *game, const Step &step, PausedResolve &paused, Ga
     for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
         Server_Player *controller = it.key().first;
         Server_Player *owner = it.key().second;
-        const int batchStart = int(undoStep.leftBattlefield.size());
+        QList<QPair<int, Server_Card *>> snapped; // where each card's snapshot is
         for (Server_Card *card : it.value()) {
             rules::CardFacts facts = factsOf(library, card, true, false);
             if (card->getFaceDown()) {
@@ -213,6 +232,10 @@ void runSacrifice(Server_Game *game, const Step &step, PausedResolve &paused, Ga
                 facts.types.clear();
             }
             game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts);
+            if (forgetOwnToken(paused.record.steps, controller->getPlayerId(), card->getId())) {
+                continue;
+            }
+            snapped.append({int(undoStep.leftBattlefield.size()), card});
             undoStep.leftBattlefield.append(effectsupport::snapshotCard(
                 card, controller->getPlayerId(), owner->getPlayerId(), step.destination, step.x));
             int dealt = 0;
@@ -236,10 +259,10 @@ void runSacrifice(Server_Game *game, const Step &step, PausedResolve &paused, Ga
         }
         moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
                   owner->getZones().value(step.destination), step.x);
-        for (int k = 0; k < it.value().size(); ++k) {
-            ResolveSnapshotCard &snap = undoStep.leftBattlefield[batchStart + k];
+        for (const auto &entry : snapped) {
+            ResolveSnapshotCard &snap = undoStep.leftBattlefield[entry.first];
             if (!snap.wasToken && step.destination != QLatin1String(ZoneNames::DECK)) {
-                snap.movedCardId = it.value().at(k)->getId();
+                snap.movedCardId = entry.second->getId();
             }
         }
     }

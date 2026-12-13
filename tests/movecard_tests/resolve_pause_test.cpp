@@ -96,9 +96,10 @@ const char *kScripts[][2] = {
      "TokenOwner$ You | SubAbility$ DBPick\nSVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ "
      "1\n"},
     {"study",
-     "Name:Test Study\nManaCost:U\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Artifact | SubAbility$ DBDraw\n"
+     "Name:Test Study\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Artifact | Origin$ Battlefield | "
+     "Destination$ Hand | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBPick\nSVar:DBPick:DB$ Discard | Defined$ "
-     "TargetedController | NumCards$ 1 | Mode$ TgtChoose\n"},
+     "TargetedOwner | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"witness",
      "Name:Test Witness\nManaCost:1 W\nTypes:Enchantment\nT:Mode$ ChangesZone | Origin$ Any | Destination$ "
      "Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain | "
@@ -508,7 +509,6 @@ TEST_F(ResolvePauseTest, CastersDrawIsNotShownToTheDiscarder)
 {
     startGame();
     put(players[1], "Test Rock", ZoneNames::HAND);
-    put(players[1], "Test Bear", ZoneNames::HAND);
     Server_Card *leaf = put(players[1], "Test Leaf", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Study", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, leaf), Response::RespOk);
