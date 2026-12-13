@@ -21,11 +21,15 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
+#include "../server_effect_statics.h"
+#include "../server_rules_support.h"
 
 #include <QMutexLocker>
 #include <QTimer>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -36,6 +40,74 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("LifeEnd");
+
+/// Whether a replacement line's ValidPlayer$ could name @p player, for a line held by @p holder. Anything not plainly
+/// "You" or "Opponent" (or no ValidPlayer$ at all) could, so it counts.
+bool lineCouldNameLifePlayer(const rules::ScriptAbility &line, const Server_Player *holder, const Server_Player *player)
+{
+    QString valid = line.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (valid.startsWith(QLatin1String("Player."))) {
+        valid = valid.mid(7);
+    }
+    if (valid == QLatin1String("You")) {
+        return holder == player;
+    }
+    if (valid == QLatin1String("Opponent")) {
+        return holder != player;
+    }
+    return true;
+}
+
+/// A face-up permanent (or an effect) whose replacement line about life gained (@p gain) or lost could apply to
+/// @p player and that the server can't apply: setting or exchanging life is a gain or a loss (CR 119.5, 701.12), so
+/// the step is left to the players. Null when nothing like that is in play (or the script library is missing).
+const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Player *player, bool gain)
+{
+    if (!ctx.library) {
+        return nullptr;
+    }
+    const int events = gain ? rules::ReplacementSpec::LifeGainEvent : rules::ReplacementSpec::LifeLossEvent;
+    const auto unreadable = [&](const rules::CardFace &face, const rules::ScriptAbility &line) {
+        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+        return spec.kind == rules::ReplacementSpec::Unsupported && (spec.events & events);
+    };
+    for (Server_Player *holder : ctx.players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, permanent);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                if (unreadable(*face, line) && lineCouldNameLifePlayer(line, holder, player)) {
+                    return permanent;
+                }
+            }
+        }
+    }
+    if (!ctx.players.isEmpty() && ctx.players.first()->getGame()) {
+        for (const serverrules::EffectReplacementSource &source :
+             serverrules::effectReplacementSources(ctx.players.first()->getGame(), *ctx.library)) {
+            for (const rules::ScriptAbility &line : source.lines) {
+                if (unreadable(*source.face, line) && lineCouldNameLifePlayer(line, source.controller, player)) {
+                    return source.card;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+/// The refusal for taking @p player from their life total to @p newTotal, or empty. The same total is no change.
+QString lifeChangeRefusal(const EffectPlanContext &ctx, const Server_Player *player, int newTotal)
+{
+    const int delta = newTotal - player->getLifeTotal();
+    if (delta == 0) {
+        return {};
+    }
+    if (const Server_Card *replacer = lifeReplacer(ctx, player, delta > 0)) {
+        return QStringLiteral("%1 changes how %2 %3 life; resolve it by hand")
+            .arg(nameOf(replacer), player->getPlayerName(), delta > 0 ? QStringLiteral("gains") : QStringLiteral("loses"));
+    }
+    return {};
+}
 
 /// Posts the notice for every affected player and concedes those who accepted, after the current command finishes.
 class GameEndEffect : public PlannedEffect
@@ -162,13 +234,19 @@ private:
 class PoisonEffect : public PlannedEffect
 {
 public:
-    PoisonEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
+    PoisonEffect(QList<Server_Player *> _players, QList<int> _amounts)
+        : players(std::move(_players)), amounts(std::move(_amounts))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        for (Server_Player *p : players) {
+        for (int i = 0; i < players.size(); ++i) {
+            Server_Player *p = players.at(i);
+            const int amount = amounts.value(i);
+            if (amount == 0) {
+                continue;
+            }
             const int id = p->getPoisonCounterId();
             const Server_Counter *counter = p->getCounters().value(id, nullptr);
             if (!counter) {
@@ -193,7 +271,7 @@ public:
 
 private:
     QList<Server_Player *> players;
-    int amount;
+    QList<int> amounts; ///< parallel to players: after any player-counter replacement
 };
 
 /// Draw with RememberDrawn$: the same draw, undo step and Drawn events as the resolver's own.
@@ -317,9 +395,28 @@ public:
             }
         }
         if (setLife) {
-            out.effects.append(std::make_shared<SetLifeEffect>(affected, qMax(0, amount)));
+            const int target = qMax(0, amount);
+            for (const Server_Player *p : affected) {
+                if (const QString why = lifeChangeRefusal(ctx, p, target); !why.isEmpty()) {
+                    return why; // nothing has changed yet
+                }
+            }
+            out.effects.append(std::make_shared<SetLifeEffect>(affected, target));
         } else {
-            out.effects.append(std::make_shared<PoisonEffect>(affected, amount));
+            // Poison counters put on a player go through the player-counter replacements (CR 122.6); removal doesn't.
+            QList<int> amounts;
+            for (const Server_Player *p : affected) {
+                int landed = amount;
+                if (amount > 0 && ctx.library) {
+                    const Server_Counter *counter = p->getCounters().value(p->getPoisonCounterId(), nullptr);
+                    landed = effectsupport::replacedPlayerCounterCount(
+                        *ctx.library, ctx.players, p,
+                        rules::playerCounterName(counter ? counter->getName() : QStringLiteral("Poison")), amount,
+                        ctx.caster);
+                }
+                amounts.append(landed);
+            }
+            out.effects.append(std::make_shared<PoisonEffect>(affected, amounts));
         }
         return {};
     }
@@ -380,6 +477,17 @@ private:
         for (const Server_Player *p : players) {
             if (!p->hasLifeCounter()) {
                 return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
+            }
+        }
+        // Both halves are tested before anything changes: one replaceable half leaves the whole exchange to the players.
+        const int a = players[0]->getLifeTotal();
+        const int b = players[1]->getLifeTotal();
+        if (a != b && players[0] != players[1]) {
+            if (const QString why = lifeChangeRefusal(ctx, players[0], b); !why.isEmpty()) {
+                return why;
+            }
+            if (const QString why = lifeChangeRefusal(ctx, players[1], a); !why.isEmpty()) {
+                return why;
             }
         }
         out.effects.append(std::make_shared<ExchangeLifeEffect>(players[0], players[1]));
