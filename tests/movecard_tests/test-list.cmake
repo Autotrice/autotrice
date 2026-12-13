@@ -46,6 +46,7 @@ set(MOVECARD_STANDARD_TESTS
   branch_test
   cant_block_by_shapes_test
   cant_change_life_test
+  cant_prevent_damage_test
   cant_target_test
   card_effects_test
   card_eot_buffs_test
