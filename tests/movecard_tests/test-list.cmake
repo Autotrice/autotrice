@@ -29,6 +29,7 @@ set(MOVECARD_STANDARD_TESTS
   ascend_blessing_test
   at_random_test
   attach_effect_test
+  attach_move_aura_test
   attach_nonspell_test
   attach_remember_test
   attached_by_static_test
