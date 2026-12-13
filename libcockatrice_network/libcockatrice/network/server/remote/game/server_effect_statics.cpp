@@ -117,7 +117,7 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
     }
     QList<int> ids;
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.untilEndOfCombat) {
+        if (expiredAt(entry.duration, {serverrules::DurationMoment::EndOfCombat, -1})) {
             ids.append(entry.id);
         }
     }
@@ -278,7 +278,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             complete = complete && face->svars.contains(name);
         }
         if (complete) {
-            sources.append({entry.id, controller, card, face, entry.triggers, entry.permanent, entry.delayed});
+            sources.append({entry.id, controller, card, face, entry.triggers, entry.isPermanent(), entry.delayed});
         }
     }
     return sources;
