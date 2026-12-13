@@ -389,6 +389,7 @@ set(MOVECARD_STANDARD_TESTS
   token_order_test
   token_pump_test
   token_row_test
+  token_unread_test
   trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
