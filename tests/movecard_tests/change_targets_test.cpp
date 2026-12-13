@@ -124,6 +124,12 @@ const char *kScripts[][2] = {
     {"magnet", "Name:Test Magnet\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | DefinedMagnet$ Self | ChangeSingleTarget$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"pest", "Name:Test Pest\nManaCost:X X G\nTypes:Sorcery\n"
+             "A:SP$ Destroy | TargetMin$ 0 | TargetMax$ X | ValidTgts$ Artifact,Enchantment | TgtPrompt$ x\n"
+             "SVar:X:Count$xPaid\n"},
+    {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
+    {"swat", "Name:Test Swat\nManaCost:1 R\nTypes:Instant\n"
+             "A:SP$ ChangeTargets | TargetType$ Spell,Activated,Triggered | Optional$ True | ValidTgts$ Card,Emblem\n"},
     {"rebound", "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
                 "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
                 "TargetRestriction$ Player\n"},
@@ -132,7 +138,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound"}) {
+    for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound",
+                             "Test Pest", "Test Relic", "Test Swat"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -473,6 +480,65 @@ TEST_F(ChangeTargetsTest, DeflectPicksANewTargetAndUndoRestoresIt)
     const QList<Server_Arrow *> back = arrowsFrom(players[0], bolt);
     ASSERT_EQ(back.size(), 1);
     EXPECT_EQ(back.first()->getTargetItem(), players[1]);
+}
+
+// #729: Deflecting Swat on Pest Infestation ("up to X target artifacts and/or enchantments", no controller restriction)
+// must offer every player's artifacts, not only the caster's.
+TEST_F(ChangeTargetsTest, SwatOnAnUpToXSpellOffersEveryPlayersArtifacts)
+{
+    startGame();
+    Server_Card *mine = place(players[0], "Test Relic", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[2], "Test Relic", ZoneNames::TABLE);
+    Server_Card *pest = place(players[0], "Test Pest", ZoneNames::HAND);
+    Server_Card *swat = place(players[2], "Test Swat", ZoneNames::HAND);
+    ASSERT_TRUE(mine && theirs && pest && swat);
+    ASSERT_EQ(moveCmd(players[0], {pest}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    pest->setXPaid(1);
+    ASSERT_EQ(arrowTo(players[0], pest, players[0], mine), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[2], {swat}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[2], swat, players[0], pest), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[2], swat), Response::RespOk);
+    const auto offers = [&](const Server_Card *card) {
+        for (const auto &option : game->getPendingResolve()->spec.options) {
+            if (option.cardId == card->getId()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // "You may" is asked first (yes is the first option); then the pick of a new target.
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the swat asks";
+    if (!offers(theirs) && !offers(mine)) {
+        Command_PromptResponse yes;
+        yes.set_prompt_id(game->getPendingResolve()->promptId);
+        yes.add_option(0u);
+        GameEventStorage ges;
+        ASSERT_EQ(players[2]->cmdPromptResponse(yes, rc, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "a pick of new targets follows";
+    }
+    const bool offersTheirs = offers(theirs);
+    ASSERT_TRUE(offersTheirs) << "the other player's artifact is a legal target for the caster's Pest";
+
+    // Move it there, then the Pest resolves with X=1 (DanFLewis/webatrice#270: TargetMax$ X) and destroys it.
+    unsigned theirsIndex = 0;
+    const auto &options = game->getPendingResolve()->spec.options;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].cardId == theirs->getId()) {
+            theirsIndex = unsigned(i);
+        }
+    }
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(theirsIndex);
+    GameEventStorage picked;
+    ASSERT_EQ(players[2]->cmdPromptResponse(pick, rc, picked), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], pest).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], pest).first()->getTargetItem(), theirs);
+
+    ASSERT_EQ(resolveCmd(players[0], pest), Response::RespOk);
+    EXPECT_FALSE(zone(players[2], ZoneNames::TABLE)->getCards().contains(theirs)) << "the moved target is destroyed";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(mine)) << "the old target is spared";
 }
 
 TEST_F(ChangeTargetsTest, RedirectIsAskedAsYouMayAndNoKeepsTheTarget)
