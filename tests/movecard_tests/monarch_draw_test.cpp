@@ -413,8 +413,7 @@ TEST_F(MonarchDrawTest, OneNoticeWhenTheEndStepIsSkippedOrReentered)
     game->nextTurn();
     EXPECT_EQ(refusals(), 1);
 
-    // A second turn for the monarch: entering the end step, re-entering it and ending the turn is one notice.
-    game->nextTurn();
+    // Back to the monarch's turn: entering the end step, re-entering it and ending the turn is one notice.
     game->nextTurn();
     ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     const int before = refusals();
