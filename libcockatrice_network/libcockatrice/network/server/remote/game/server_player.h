@@ -149,6 +149,15 @@ public:
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
     /// battlefield with haste; it is exiled at the end step or if it would leave (Server_Game::exileUnearthed).
     Response::ResponseCode unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// Command_ActivateAbility with `cast_prepared` (PREPARED-3, CR 723.3c): cast a copy of the prepare spell of the
+    /// prepared permanent @p cmd names on the sender's battlefield. The permanent loses `prepared` as the spell is
+    /// cast.
+    Response::ResponseCode castPreparedFromTable(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// PREPARED-3 undo: whether the newest payment record paid for the spell with id @p spellId.
+    bool lastPaymentIsFor(int spellId) const;
+    /// PREPARED-3 undo: takes back the newest payment record when it paid for @p spellId; false (nothing changed) if
+    /// not.
+    bool undoLastPaymentFor(int spellId, GameEventStorage &ges);
     void forgetDrawnCard(int cardId);
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
     void changeLife(int delta, GameEventStorage &ges);

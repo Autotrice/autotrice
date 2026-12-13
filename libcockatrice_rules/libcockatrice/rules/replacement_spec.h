@@ -62,6 +62,8 @@ struct ReplacementSpec
         /// enter tapped"). The server taps every matching permanent as it enters, read against the line's controller
         /// (`OppCtrl`, `YouCtrl`).
         EntersTappedLine,
+        /// `Event$ Moved` ... `DB$ Untap | ETB$ True | Defined$ ReplacedCard` (Gond Gate, Warp Speed): wins over any tapped line.
+        EntersUntappedLine,
         /// `Event$ Moved | [Origin$ Stack |] Destination$ Battlefield | ValidCard$ <selector>.IsRemembered |
         /// ReplaceWith$ <SVar: DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType[s]$ T[,T...] |
         /// CounterNum$ N>` held by an Effect that remembers a cast spell (`RememberObjects$ TriggeredCard`), applied
@@ -69,6 +71,11 @@ struct ReplacementSpec
         /// "that creature enters with additional counters"). The server applies it in
         /// Server_Game::applyEnterReplacements, reading the entering card against the Effect's remembered set.
         RememberedEntersWithCounters,
+        /// `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ ReplaceEffect |
+        /// VarName$ LifeGained | VarValue$ <SVar: ReplaceCount$LifeGained/Plus.<N> or /Twice>>` on a permanent
+        /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
+        /// automates (GainLife, lifelink, SetLife and ExchangeLife upwards), in the order that gives the most life.
+        LifeGainAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -269,8 +276,16 @@ struct ReplacementSpec
         Prevention filter;
     } damageAmount;
 
+    /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
+    /// (`Twice`: multiplier 2; `Plus.N`: add N). The line is the gainer's own (`ValidPlayer$ You`).
+    struct LifeGainAmount
+    {
+        int add = 0;
+        int multiplier = 1;
+    } lifeGain;
+
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
-    ValidSelector entersTappedValid;
+    ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
 
     /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
     /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).
@@ -336,8 +351,8 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
-               kind == RememberedEntersWithCounters;
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
+               kind == RememberedEntersWithCounters || kind == LifeGainAmountLine;
     }
     [[nodiscard]] QString reason() const
     {
@@ -350,6 +365,9 @@ struct ReplacementSpec
     static const QSet<QString> &inertEvents();
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
+    /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
+    static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);
 };
 
 } // namespace rules

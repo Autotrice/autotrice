@@ -1,6 +1,7 @@
 #include "keyword_grant.h"
 
 #include "alt_cast_spec.h"
+#include "protection_spec.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -22,6 +23,41 @@ bool wardCostOf(const QString &keyword, QString &cost)
     }
     cost = keyword.mid(5).trimmed();
     return !cost.isEmpty();
+}
+
+bool isChosenColorProtection(const QString &keyword)
+{
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    return (parts.size() == 2 || parts.size() == 3) && parts[0] == QLatin1String("Protection") &&
+           parts[1].trimmed() == QLatin1String("Card.ChosenColor");
+}
+
+bool isGrantableParamKeyword(const QString &keyword)
+{
+    static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
+    static const QRegularExpression landwalk(
+        QStringLiteral(R"(^Landwalk:(Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Lair|Locus|Cave)$)"));
+    if (payLife.match(keyword).hasMatch() || landwalk.match(keyword).hasMatch()) {
+        return true;
+    }
+    if (!keyword.startsWith(QLatin1String("Protection"))) {
+        return false;
+    }
+    if (isChosenColorProtection(keyword)) {
+        return true;
+    }
+    if (keyword.startsWith(QLatin1String("Protection:"))) {
+        // `Protection:<quality>[:<text>]`; a further `:<exception>` (702.16n-p) is not read, so it stays manual.
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        const QString quality = parts.value(1).trimmed();
+        if (parts.size() > 3 || quality.contains(QLatin1String("Player")) ||
+            quality.contains(QLatin1String("Emblem")) || quality.contains(QLatin1String("Chosen")) ||
+            quality.contains(QLatin1String("Remembered"))) {
+            return false;
+        }
+    }
+    const ProtectionSpec spec = ProtectionSpec::parse(keyword);
+    return spec.present && (spec.everything || spec.eachColor || spec.selector.isSupported());
 }
 
 QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &unsupported)
@@ -81,7 +117,8 @@ bool effectZonesWalked(const ScriptAbility &ability)
     return true;
 }
 
-KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+KeywordGrant
+KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars, bool battlefieldStatic)
 {
     KeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -134,8 +171,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
-        if ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
-            keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe"))) {
+        const bool readable = battlefieldStatic && isGrantableParamKeyword(keyword);
+        if (!readable &&
+            ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
+             keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {
             result.unsupported.append(QStringLiteral("keyword:") + keyword);
         }
         result.keywords.append(keyword);

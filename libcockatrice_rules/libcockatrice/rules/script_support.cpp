@@ -427,6 +427,68 @@ static QString conditionTextOf(const ScriptAbility &ability)
     return parts.join(QLatin1Char('|'));
 }
 
+/// F1-5: the plain built-in forms the resolver wraps in a guard (Level 2 of design-f1-step-conditions.md: a fixed or
+/// existing subject, nothing asked now or when the step runs, no earlier answer read). Mirrors
+/// guardedeffect::canGuardBuiltIn on the server; keep them in step.
+static bool builtInGuardable(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    static const QSet<QString> apis = {"Draw",  "GainLife", "LoseLife", "Mill",    "PutCounter", "RemoveCounter",
+                                       "Token", "Pump",     "PumpAll",  "Destroy", "ChangeZone"};
+    static const QSet<QString> asking = {"Optional", "OptionalDecider", "UnlessCost",     "Choices",
+                                         "Remember", "RememberDrawn",   "RememberTokens", "RememberChanged"};
+    if (!apis.contains(ability.api)) {
+        return false;
+    }
+    for (const auto &pair : ability.params) {
+        const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars.value(pair.second.trimmed());
+        if (asking.contains(pair.first) || value.contains(QLatin1String("Remembered")) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+            return false;
+        }
+    }
+    if (ability.api == QLatin1String("ChangeZone")) {
+        return ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+               !ability.has(QStringLiteral("Hidden"));
+    }
+    if (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter")) {
+        const QString kind = ability.param(QStringLiteral("CounterType")).trimmed();
+        return !kind.isEmpty() && kind != QLatin1String("Any");
+    }
+    return true;
+}
+
+/// F1-5: true when the resolver can measure the condition of a `DB$ Branch` when its first step is reached, although an
+/// earlier link may have changed what it counts: the count is one the planner can re-read (no remembered, chosen or
+/// targeted cards, which an earlier link may have moved), every link of both arms is a guardable built-in form, and
+/// nothing after the Branch (along its SubAbility$) changes anything. Mirrors the server's guardedBranch.
+static bool branchGuardable(const CardFace &face, const ScriptAbility &branch)
+{
+    const QString name = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    static const QRegularExpression chainState(
+        QStringLiteral("[Rr]emembered|[Ii]mprinted|[Cc]hosen|[Tt]argeted|[Pp]arent"));
+    if (chainState.match(face.svars.value(name, name)).hasMatch()) {
+        return false;
+    }
+    const BranchPlan plan = BranchPlan::parse(branch, face.svars);
+    if (!plan.reasons.isEmpty() || plan.links.isEmpty()) {
+        return false;
+    }
+    for (const ScriptAbility &link : plan.links) {
+        if (!builtInGuardable(link, face.svars)) {
+            return false;
+        }
+    }
+    QString next = branch.param(QStringLiteral("SubAbility")).trimmed();
+    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+        const ScriptAbility later = ScriptAbility::parse(face.svars.value(next));
+        if (!later.isValid() || !linkfacts::Writes::isNeutral(later.api)) {
+            return false;
+        }
+        next = later.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return next.isEmpty();
+}
+
 /// F1-3: true when the resolver wraps @p ability in a guard that reads its condition when the step runs: a registered
 /// family, whose later links (along SubAbility$) change nothing a condition can read or are guarded by the very same
 /// condition. Mirrors guardedeffect::laterLinksAgree on the server. The caller still refuses what the guard can't
@@ -439,7 +501,12 @@ static bool guardedWhenReached(const CardFace &face, const ScriptAbility &abilit
         return api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                api == QLatin1String("Token") || api == QLatin1String("Draw");
     };
-    if (!EffectRegistry::instance().find(ability.api) || plainFormOutsideHandler(ability.api)) {
+    // F1-5: the plain built-in forms of those APIs are guarded too (Step::guard in the resolver).
+    const auto guardable = [&](const ScriptAbility &link) {
+        return builtInGuardable(link, face.svars) ||
+               (EffectRegistry::instance().find(link.api) && !plainFormOutsideHandler(link.api));
+    };
+    if (!guardable(ability)) {
         return false;
     }
     const QString condition = conditionTextOf(ability);
@@ -456,8 +523,7 @@ static bool guardedWhenReached(const CardFace &face, const ScriptAbility &abilit
         if (linkfacts::Writes::isNeutral(current.api)) {
             continue;
         }
-        if (condition.isEmpty() || conditionTextOf(current) != condition ||
-            !EffectRegistry::instance().find(current.api) || plainFormOutsideHandler(current.api)) {
+        if (condition.isEmpty() || conditionTextOf(current) != condition || !guardable(current)) {
             return false;
         }
     }
@@ -1482,8 +1548,10 @@ void checkChain(const CardFace &face,
     }
     // BRANCH-SUB: the resolver works the condition out before any link runs, so a Branch after an effect that may
     // change what it counts stays manual.
+    // F1-5: unless both arms can be guarded and the condition measured when the first of them is reached.
     if (ability.api == QLatin1String("Branch") && !flow.earlier.isEmpty() &&
-        linkfacts::conflicts(linkfacts::branchReads(ability, face.svars), flow.writes)) {
+        linkfacts::conflicts(linkfacts::branchReads(ability, face.svars), flow.writes) &&
+        !branchGuardable(face, ability)) {
         reasons.append(QStringLiteral("branch:after-") + flow.earlier);
     }
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
@@ -2950,15 +3018,6 @@ FaceSupport checkSupport(const CardFace &face)
         entry.api = face.triggers[i].api;
         checkTrigger(face, face.triggers[i], entry.reasons);
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
-        result.abilities.append(entry);
-    }
-    // PREPARED-1: the designation is automated, but casting the copy of the prepare spell (CR 723.3c) is still done by
-    // hand. Until the server can cast it, the prepare spell face reports that one reason, so its card is not full.
-    if (face.prepareSpell) {
-        AbilitySupport entry;
-        entry.source = QStringLiteral("prepare");
-        entry.api = QStringLiteral("Prepare");
-        entry.reasons.append(QStringLiteral("prepared:cast-copy"));
         result.abilities.append(entry);
     }
     checkKeywords(face, result.keywordLines);

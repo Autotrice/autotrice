@@ -117,6 +117,13 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         const bool tap = link.api == QLatin1String("TapAll");
+        // RememberTapped$ / RememberUntapped$: the permanents this link changes are remembered for the links after it.
+        const QString rememberKey = tap ? QStringLiteral("RememberTapped") : QStringLiteral("RememberUntapped");
+        const bool remember = link.param(rememberKey).trimmed() == QLatin1String("True");
+        if (link.has(rememberKey) && (!remember || !ctx.remembered)) {
+            return QStringLiteral("%1 %2 is not resolved by the server yet").arg(link.api, rememberKey);
+        }
+        QList<Server_Card *> toRemember;
         const QString valid = link.param(QStringLiteral("ValidCards"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         QList<TapAllEffect::Entry> entries;
@@ -150,6 +157,21 @@ public:
                     ++omitted;
                 } else {
                     entries.append({p, permanent->getId()});
+                    toRemember.append(permanent);
+                }
+            }
+        }
+        if (remember) {
+            if (omitted > 0) {
+                // The cap leaves some out; a remembered set that misses them would make the count after it wrong.
+                return QStringLiteral("%1 would change more than %2 permanents and remember them; resolve it by hand")
+                    .arg(link.api)
+                    .arg(kMaxCards);
+            }
+            ctx.remembered->produced = true;
+            for (Server_Card *card : toRemember) {
+                if (!ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
                 }
             }
         }

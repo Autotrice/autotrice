@@ -7,6 +7,7 @@
 
 #include "../effect_handler.h"
 #include "../server_card_effects.h"
+#include "guarded_effect.h"
 
 #include <QHash>
 #include <QList>
@@ -89,6 +90,13 @@ struct Step
     /// Damage, CardCounter (loyalty), Life: the step is damage dealt by a DealDamage / DamageAll link, so
     /// DamageDone triggers watch it
     bool dealsDamage = false;
+    /// F1-5: the step's condition, read when the step is reached. Skip does nothing and adds no undo entry; Unreadable
+    /// does nothing and is reported as a partial resolve (guardLabel names the part).
+    guardedeffect::Reader guard = {};
+    QString guardLabel = {};
+    /// F1-5: an amount that reads what an earlier link changes is worked out when the step is reached (false: it can't
+    /// be read now, the step is reported like an unreadable guard). The signed change, as `amount` is.
+    guardedeffect::AmountReader lateAmount = {};
 };
 
 /// The one target an arrow from the spell points at.
