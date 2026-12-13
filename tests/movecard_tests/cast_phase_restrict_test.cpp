@@ -309,7 +309,10 @@ TEST(CastPhaseParser, ReadsCombatWindowAndSorcerySpeedOnly)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Phases$ Upkeep->Draw").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False").isEmpty());
-    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat").isEmpty());
+    // W23-1: the combat window is read for activations too (CR 602.5); a combined mode line stays with the combat reader.
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeActivated | ValidCard$ Card | Phases$ Upkeep->Draw").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantAttack,CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat").isEmpty());
 }
 
 namespace

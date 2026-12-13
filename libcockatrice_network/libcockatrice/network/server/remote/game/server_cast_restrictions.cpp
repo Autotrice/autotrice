@@ -119,6 +119,37 @@ bool conditionHolds(Server_Game *game, const rules::CardScriptLibrary &library, 
     return p.spec.condition.evaluate(p.spec.condition.measure(board, p.face->svars)) == rules::Match::Yes;
 }
 
+/// W23-1: whether @p caster controls more permanents of the qualifier's type than the static's controller. False when
+/// either side's types can't be read, so an unreadable board never restricts (CR 101.2 needs a certain "can't").
+bool casterHasMore(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   const Provider &p,
+                   int casterId)
+{
+    using Q = rules::CastRestrictionStatic::CasterQualifier;
+    const char *type = p.spec.qualifier == Q::MoreCreatures   ? "Creature"
+                       : p.spec.qualifier == Q::MoreArtifacts ? "Artifact"
+                                                              : "Enchantment";
+    bool readable = true;
+    auto count = [&](const Server_Player *player) {
+        int n = 0;
+        for (const Server_Card *card : permanentsOf(player)) {
+            const rules::CardFacts facts = factsOf(library, card, true, false, false, card);
+            readable = readable && facts.typesKnown && !facts.typesMutable;
+            n += facts.types.contains(QLatin1String(type)) ? 1 : 0;
+        }
+        return n;
+    };
+    int caster = -1;
+    for (const Server_Player *player : livePlayers(game)) {
+        if (player->getPlayerId() == casterId) {
+            caster = count(player);
+        }
+    }
+    const int controller = count(p.controller);
+    return readable && caster >= 0 && caster > controller;
+}
+
 bool cardMatches(const rules::CardScriptLibrary &library, const Provider &p, const Server_Card *card, int cardControllerId)
 {
     if (!p.spec.hasCard) {
@@ -166,7 +197,11 @@ QString activationRefusal(Server_Game *game,
             (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;
         }
-        if (!p.spec.affectedZones.contains(zone) || !p.spec.affects(activatorId == p.controller->getPlayerId()) ||
+        if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
+            return false; // W23-1: `Phases$ BeginCombat->EndCombat`
+        }
+        if (!p.spec.affectedZones.contains(zone) ||
+            !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) ||
             !cardMatches(library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
             return false;
         }
@@ -207,6 +242,10 @@ QString castRestriction(Server_Game *game,
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }
+        if (p.spec.qualifier != rules::CastRestrictionStatic::CasterQualifier::None &&
+            !casterHasMore(game, library, p, casterId)) {
+            return false;
+        }
         if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
             return false;
         }
@@ -227,14 +266,18 @@ QString castRestriction(Server_Game *game,
             if (!history || history->castsTruncated) {
                 return false;
             }
-            if (priorCasts < 0) {
-                priorCasts = 0;
-                for (const rules::TurnCast &cast : history->casts) {
-                    priorCasts += cast.casterId == casterId ? 1 : 0;
+            // Only the caster's earlier spells that match ValidCard$ count; one that can't be told apart doesn't.
+            priorCasts = 0;
+            const rules::TurnCast *last = nullptr;
+            for (const rules::TurnCast &cast : history->casts) {
+                if (cast.casterId == casterId &&
+                    (!p.spec.hasCard || p.spec.card.matches(cast.spell.card) == rules::Match::Yes)) {
+                    ++priorCasts;
+                    last = &cast;
                 }
-                if (alreadyCounted && priorCasts > 0) {
-                    --priorCasts;
-                }
+            }
+            if (alreadyCounted && last == &history->casts.last() && priorCasts > 0) {
+                --priorCasts; // the spell being paid for is the newest cast and is already in the history
             }
 
             if (priorCasts < p.spec.numLimit) {

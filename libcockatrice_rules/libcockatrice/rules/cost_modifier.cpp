@@ -194,11 +194,17 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.applies = Applies::Ability;
     }
 
+    // W23-1: a spell filter the server can't test would price every spell: `ValidSpell$ Spell.Buyback` stays manual.
+    if (!mod.validSpell.isEmpty() && mod.applies != Applies::Ability) {
+        mod.reasons.append(QStringLiteral("validSpell:") + mod.validSpell);
+    }
     mod.activatorText = ability.param(key("Activator")).trimmed();
     if (mod.activatorText.isEmpty()) {
         mod.activator = Activator::Any;
     } else if (mod.activatorText == QLatin1String("You")) {
         mod.activator = Activator::You;
+    } else if (mod.activatorText == QLatin1String("Player")) {
+        mod.activator = Activator::Any; // W23-1: every player who casts or activates
     } else if (mod.activatorText == QLatin1String("Opponent") || mod.activatorText == QLatin1String("Player.Opponent")) {
         mod.activator = Activator::Opponent;
     } else {
