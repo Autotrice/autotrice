@@ -4,6 +4,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include "effect_duration.h"
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -42,9 +43,16 @@ struct EffectStatic
     QStringList replacements; ///< FX-REPL: the SVars of the source's script that hold the effect's replacement lines
     int id = -1;          ///< FX-S3: assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
     QStringList triggers; ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
-    bool untilNextTurn = false;    ///< DURATIONS: `UntilYourNextTurn`; dropped when its controller's next turn begins
-    bool permanent = false;        ///< FX-S3: an emblem; kept past the end of the turn
-    bool untilEndOfCombat = false; ///< `UntilEndOfCombat`: see serverrules::expireEndOfCombatEffects
+    /// How long it lasts (D2 DURATION-EFFECTS). EndOfTurn (the default) lapses with the turn; untilTurnOf(controller)
+    /// (`UntilYourNextTurn`) when its controller's next turn begins; permanent() (an emblem, FX-S3) is kept past the
+    /// end of the turn; endOfCombat() (`UntilEndOfCombat`) see serverrules::expireEndOfCombatEffects. A delayed trigger
+    /// made for this turn only is EndOfTurn, any other one permanent().
+    serverrules::Duration duration;
+    /// An emblem: kept for the rest of the game.
+    bool isPermanent() const
+    {
+        return duration.kind == serverrules::Duration::Kind::Permanent;
+    }
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
@@ -57,8 +65,7 @@ struct EffectStatic
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
     // found).
     bool delayed = false;
-    bool thisTurn = false; ///< lapses at the end of the turn it was made in
-    bool armed = true;     ///< false until the end of the turn it was made in (NextTurn$)
+    bool armed = true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false;    ///< its offer was made; it offers nothing more
     bool oneOff = false;   ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
     const Server_Card *sourceCard = nullptr;
@@ -82,7 +89,8 @@ struct EffectStatic
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId && sourceCardId == o.sourceCardId &&
                statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
-               permanent == o.permanent && untilNextTurn == o.untilNextTurn;
+               isPermanent() == o.isPermanent() && (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
+                                                       (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
     }
 };
 

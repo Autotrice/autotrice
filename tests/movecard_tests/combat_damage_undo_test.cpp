@@ -591,7 +591,7 @@ TEST_F(CombatUndoSpells, UntilEndOfCombatPumpAndEffectAreBackAndExpireAgain)
     cast("Test Rally", bear);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_TRUE(game->getEffectStatics().first().untilEndOfCombat);
+    EXPECT_TRUE(game->getEffectStatics().first().duration.kind == serverrules::Duration::Kind::EndOfCombat);
     const QStringList staticsBefore = game->getEffectStatics().first().statics;
     const auto pumpBefore = game->getEotBuffs().first().duration;
     ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
@@ -604,7 +604,7 @@ TEST_F(CombatUndoSpells, UntilEndOfCombatPumpAndEffectAreBackAndExpireAgain)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_TRUE(game->getEffectStatics().first().untilEndOfCombat);
+    EXPECT_TRUE(game->getEffectStatics().first().duration.kind == serverrules::Duration::Kind::EndOfCombat);
     EXPECT_EQ(game->getEffectStatics().first().statics, staticsBefore);
     EXPECT_TRUE(game->getEotBuffs().first().duration == pumpBefore);
     ASSERT_EQ(dealCmd(), Response::RespOk);

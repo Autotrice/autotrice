@@ -863,6 +863,7 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     // host id. All of those maps stay valid because ids never change here.
     // The current host therefore keeps its id and needs no re-key tracking.
     seatOrder.clear();
+    seatHistory.clear();
     for (auto *participant : orderedParticipants) {
         if (!participant->isSpectator()) {
             seatOrder.append(participant->getPlayerId());
@@ -2395,6 +2396,14 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     room->getServer()->removePersistentPlayer(QString::fromStdString(participant->getUserInfo()->name()), room->getId(),
                                               gameId, participant->getPlayerId());
     participants.remove(participant->getPlayerId());
+    if (!participant->isSpectator()) {
+        // CR 800.4m: the seat stays in turn order for effects that wait for that player's turn.
+        for (int id : seatOrder) {
+            if (!seatHistory.contains(id)) {
+                seatHistory.append(id);
+            }
+        }
+    }
     seatOrder.removeAll(participant->getPlayerId());
     extraTurnQueue.removeAll(participant->getPlayerId());
     turnsToSkip.remove(participant->getPlayerId());
@@ -2605,9 +2614,13 @@ void Server_Game::clearEotBuffsAtTurnEnd()
     // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
     const auto dropExpired = [this]() {
         const int before = eotBuffs.size();
+        const QList<serverrules::DurationMoment> ends = turnEndMoments();
         eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
-                                      [](const EndOfTurnBuff &b) {
-                                          return serverrules::expiredAt(b.duration, {serverrules::DurationMoment::TurnEnd});
+                                      [&ends](const EndOfTurnBuff &b) {
+                                          return std::any_of(ends.begin(), ends.end(),
+                                                             [&b](const serverrules::DurationMoment &moment) {
+                                                                 return serverrules::expiredAt(b.duration, moment);
+                                                             });
                                       }),
                        eotBuffs.end());
         return before - int(eotBuffs.size());
@@ -2639,19 +2652,25 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
         return;
     }
     int expired = 0;
+    const QList<serverrules::DurationMoment> ends = turnEndMoments();
+    const auto lapses = [&ends](const EffectStatic &entry) {
+        return std::any_of(ends.begin(), ends.end(), [&entry](const serverrules::DurationMoment &moment) {
+            return serverrules::expiredAt(entry.duration, moment);
+        });
+    };
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
         if (effectStatics[i].delayed) {
             // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and been
             // dealt with.
             EffectStatic &entry = effectStatics[i];
-            if ((entry.fired && !delayedOfferPending(entry.id)) || (entry.thisTurn && entry.armed)) {
+            if ((entry.fired && !delayedOfferPending(entry.id)) || (lapses(entry) && entry.armed)) {
                 effectStatics.removeAt(i);
             } else {
                 entry.armed = true;
             }
             continue;
         }
-        if (!effectStatics[i].permanent && !effectStatics[i].untilNextTurn) { // emblems stay for the rest of the game
+        if (lapses(effectStatics[i])) { // emblems and until-next-turn effects stay
             effectStatics.removeAt(i);
             ++expired;
         }
@@ -2675,19 +2694,23 @@ void Server_Game::clearUntilNextTurnAtTurnStart()
 {
     // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. Turn-ended hooks run with activePlayer
     // already set to the player whose turn begins, so what that player made for "until your next turn" lapses now.
+    // CR 800.4m: so does what a player who has left made, when the turn of their seat would have begun.
+    const QList<serverrules::DurationMoment> starts = turnStartMoments();
+    const auto lapses = [&starts](const serverrules::Duration &duration) {
+        return std::any_of(starts.begin(), starts.end(), [&duration](const serverrules::DurationMoment &moment) {
+            return serverrules::expiredAt(duration, moment);
+        });
+    };
     int expired = 0;
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
-        if (effectStatics[i].untilNextTurn && effectStatics[i].controllerId == activePlayer) {
+        if (lapses(effectStatics[i].duration)) {
             effectStatics.removeAt(i);
             ++expired;
         }
     }
     const int before = eotBuffs.size();
     eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
-                                  [this](const EndOfTurnBuff &b) {
-                                      return serverrules::expiredAt(b.duration,
-                                                                    {serverrules::DurationMoment::TurnStart, activePlayer});
-                                  }),
+                                  [&lapses](const EndOfTurnBuff &b) { return lapses(b.duration); }),
                    eotBuffs.end());
     expired += before - int(eotBuffs.size());
     if (expired == 0 || !automateCardEffects || !gameStarted) {
@@ -2710,6 +2733,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
     removeArrows(0, true);
 
     releaseUntapHolds();
+    // The turn-ended hooks below see the player and turn that are ending through turnChange: by then activePlayer
+    // and turnNumber already name the next turn.
+    turnChange.outgoingPlayer = activePlayer;
+    turnChange.outgoingTurn = turnNumber;
+    turnChange.skippedSeats = pendingSkippedSeats;
+    pendingSkippedSeats.clear();
     activePlayer = _activePlayer;
     ++turnNumber;
     if (!startingExtraTurn) {
@@ -3668,6 +3697,26 @@ void Server_Game::nextTurn()
             }
         }
     } while (players.value(keys[listPos])->getConceded() || takeSkippedTurn(keys[listPos]));
+
+    // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
+    // their turns would have begun: effects waiting for them end there, in turn order.
+    pendingSkippedSeats.clear();
+    const QList<int> &history = seatHistory.isEmpty() ? seatOrder : seatHistory;
+    const int from = lastRegularTurnPlayer != -1 ? lastRegularTurnPlayer : activePlayer;
+    int pos = history.indexOf(from);
+    if (activePlayer != -1 && pos >= 0 && history.contains(keys[listPos])) {
+        for (int step = 0; step < history.size(); ++step) {
+            pos = turnOrderReversed ? (pos + history.size() - 1) % history.size() : (pos + 1) % history.size();
+            const int seat = history.at(pos);
+            if (seat == keys[listPos]) {
+                break;
+            }
+            const Server_AbstractPlayer *there = players.value(seat, nullptr);
+            if (!there || there->getConceded()) {
+                pendingSkippedSeats.append(seat);
+            }
+        }
+    }
 
     setActivePlayer(keys[listPos]);
 }
