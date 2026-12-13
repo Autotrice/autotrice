@@ -12,6 +12,7 @@
 #include "defined_spec.h"
 #include "dice_spec.h"
 #include "effect_registry.h"
+#include "effects/alter_attribute.h"
 #include "effects/fixed_tokens.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
@@ -2638,6 +2639,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbOtherCounter other = EtbOtherCounter::parse(line, face.svars); other.present) {
             entry.recognised = true; // applied by server_etb_counters.cpp as another creature enters
             prefixed(other.unsupported);
+        } else if (const EtbPrepared prepared = EtbPrepared::parse(line, face.svars); prepared.present) {
+            entry.recognised = true; // PREPARED-2: applied by server_etb_counters.cpp as the permanent enters
+            prefixed(prepared.unsupported);
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
