@@ -114,7 +114,7 @@ public:
             EndOfTurnBuff buff;
             buff.targetPlayerId = caster->getPlayerId();
             buff.targetCardId = army->getId();
-            buff.permanent = true;
+            buff.duration = serverrules::Duration::permanent();
             buff.addTypes = {addType};
             game->addEotBuffs({buff});
             ResolveUndoStep step;

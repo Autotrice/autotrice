@@ -33,6 +33,10 @@ private:
     /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
     rules::RestrictedMana restrictedLots;
     static constexpr int MAX_MANA_HISTORY = 20;
+    /// MADNESS-MORE: exiled madness cards (state Pending) not yet asked, in discard order; ids are re-checked when asked.
+    QList<int> madnessQueue;
+    /// MADNESS-MORE: set while an undone discard takes its madness cards back, so no new question opens meanwhile.
+    bool madnessHold = false;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
     // stay valid until their owner's clearZones() (concede, game end) deletes the cards. Before that,
@@ -236,6 +240,18 @@ public:
     Response::ResponseCode answerMadness(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// KW-MADNESS: the card in exile (state Pending) goes to its owner's graveyard instead.
     void madnessToGraveyard(int cardId, GameEventStorage &ges);
+    /// MADNESS-MORE: a card just exiled for madness (state Pending) joins this player's waiting list, in discard order.
+    void queueMadness(int cardId)
+    {
+        madnessQueue.append(cardId);
+    }
+    /// MADNESS-MORE: asks the next waiting madness card (discarding player's in discard order, then the other players in
+    /// turn order from the active player) unless another question is open. A card that can't be asked goes to the
+    /// graveyard and the one after it is tried.
+    void askNextMadness(GameEventStorage &ges);
+    /// MADNESS-MORE: an undone discard takes the card back out of exile: closes its question if it is the open one and
+    /// puts it in the graveyard without asking the next waiting card.
+    void withdrawMadness(int cardId, GameEventStorage &ges);
     /// KW-CREW-COST: opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
     bool openCrewPrompt(Server_Card *vehicle, Server_Card *token, int needed, const QList<CrewCandidate> &options,
                         GameEventStorage &ges);

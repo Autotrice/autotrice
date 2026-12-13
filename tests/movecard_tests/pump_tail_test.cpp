@@ -357,7 +357,7 @@ TEST_F(PumpTailTest, AnimateRemoveKeywordsTakesFlyingAwayAndUndoRestoresIt)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     EXPECT_EQ(game->getEotBuffs().first().removeKeywords, QStringList{"Flying"});
-    EXPECT_TRUE(game->getEotBuffs().first().permanent);
+    EXPECT_EQ(game->getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

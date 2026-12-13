@@ -4693,7 +4693,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
                     EndOfTurnBuff grant;
                     grant.addKeywords = perOwnerPlan.pumpKeywords;
-                    grant.permanent = !perOwnerPlan.pumpUntilEndOfTurn;
+                    if (!perOwnerPlan.pumpUntilEndOfTurn) {
+                        grant.duration = serverrules::Duration::permanent();
+                    }
                     grant.sourceName = nameOf(card);
                     step.buffs.append(grant);
                 }

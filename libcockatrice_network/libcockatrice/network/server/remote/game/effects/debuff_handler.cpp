@@ -46,7 +46,7 @@ public:
         buff.sourceName = sourceName;
         buff.removeKeywords = keywords;
         if (untilNextTurn) {
-            buff.untilControllerId = casterId; // lapses when the caster's next turn begins
+            buff.duration = serverrules::Duration::untilTurnOf(casterId); // lapses when the caster's next turn begins
         }
         game->addEotBuffs({buff});
         ResolveUndoStep undoStep;
