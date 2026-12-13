@@ -60,6 +60,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_caster_qualifier_test
   cast_modes_test
   cast_phase_restrict_test
+  cast_restrict_forms_test
   cast_restrict_test
   cda_condition_test
   change_targets_test
@@ -132,6 +133,7 @@ set(MOVECARD_STANDARD_TESTS
   cost_leave_exile_test
   cost_paid_lki_test
   count_resolved_amount_test
+  counter_abilities_test
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
@@ -366,6 +368,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_choice_test
   replacement_order_test
   replacement_other_redirect_test
   resolved_limit_test

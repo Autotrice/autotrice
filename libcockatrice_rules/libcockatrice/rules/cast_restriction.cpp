@@ -70,10 +70,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         // Caster$ may carry player words: `Player.Opponent`, `Player.Other`, `Player.You` and `.Active` / `.!Active`.
         // Anything else after a dot (EnchantedBy, attackedWith..., withMoreX) is unreadable.
         const QStringList pieces = ability.param(playerKey).trimmed().split(QLatin1Char('.'));
-        const bool qualified = pieces.size() > 1;
-        if (qualified && out.kind == CantBeActivated) {
-            out.who = ValidSelector::PlayerWord::None;
-        } else {
+        {
             out.who = ValidSelector::parsePlayerWord(pieces.first());
             for (int i = 1; i < pieces.size() && out.who != ValidSelector::PlayerWord::None; ++i) {
                 const QString &word = pieces[i];
@@ -87,6 +84,15 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                     out.who = ValidSelector::PlayerWord::Opponent;
                 } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("You")) {
                     out.who = ValidSelector::PlayerWord::You;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Opponent &&
+                           word == QLatin1String("withMoreCreaturesThanYou")) {
+                    out.qualifier = CasterQualifier::MoreCreatures;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Opponent &&
+                           word == QLatin1String("withMoreArtifactsThanYou")) {
+                    out.qualifier = CasterQualifier::MoreArtifacts;
+                } else if (i == 1 && out.kind == CantBeCast && out.who == ValidSelector::PlayerWord::Opponent &&
+                           word == QLatin1String("withMoreEnchantmentsThanYou")) {
+                    out.qualifier = CasterQualifier::MoreEnchantments;
                 } else {
                     out.who = ValidSelector::PlayerWord::None;
                 }
@@ -117,14 +123,15 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("NumLimitEachTurn"))) {
         bool ok = false;
         out.numLimit = ability.param(QStringLiteral("NumLimitEachTurn")).trimmed().toInt(&ok);
-        if (!ok || out.numLimit < 1 || out.kind != CantBeCast ||
-            (ability.has(QStringLiteral("ValidCard")) && ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card"))) {
+        // W23-1: ValidCard$ may be a selector (`Card.nonCreature`): only the caster's earlier matching spells count.
+        if (!ok || out.numLimit < 1 || out.kind != CantBeCast) {
             out.reasons.append(QStringLiteral("param:NumLimitEachTurn"));
         }
     }
     if (ability.has(QStringLiteral("Phases"))) {
-        // Only the whole-combat window is read; it belongs to CantBeCast (a spell cast during combat).
-        if (out.kind == CantBeCast && ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
+        // Only the whole-combat window is read: a spell cast, or (not in a combined mode line) an ability activated,
+        // during combat.
+        if ((out.kind == CantBeCast || (out.kind == CantBeActivated && !combined)) && ability.param(QStringLiteral("Phases")).trimmed() == QLatin1String("BeginCombat->EndCombat")) {
             out.combatOnly = true;
         } else {
             out.reasons.append(QStringLiteral("param:Phases"));
