@@ -250,7 +250,7 @@ Match hasKeywordFact(const CardFacts &card, const QString &keyword)
             return Match::Yes;
         }
     }
-    return Match::No;
+    return card.keywordsIncomplete ? Match::Unknown : Match::No;
 }
 
 Match notType(Match m)
@@ -469,6 +469,21 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
         selector.alternatives.append(term);
     }
     return selector;
+}
+
+QStringList ValidSelector::keywordsRead() const
+{
+    QStringList names;
+    for (const Term &term : alternatives) {
+        for (const QString &prop : term.props) {
+            QString keyword;
+            bool negated = false;
+            if (parseKeywordProp(prop, keyword, negated) && !names.contains(keyword)) {
+                names.append(keyword);
+            }
+        }
+    }
+    return names;
 }
 
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX)

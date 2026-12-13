@@ -5,6 +5,7 @@
 #include "server_effect_statics.h"
 #include "server_granted_abilities.h"
 #include "server_combat.h"
+#include "server_card_effects.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -15,6 +16,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/protection_spec.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -39,7 +41,144 @@ void addCounterKeywords(const Server_Card *card, QStringList &keywords)
         }
     }
 }
+
+thread_local int keywordWalkDepth = 0;
+
+struct KeywordWalkGuard
+{
+    KeywordWalkGuard()
+    {
+        ++keywordWalkDepth;
+    }
+    ~KeywordWalkGuard()
+    {
+        --keywordWalkDepth;
+    }
+    KeywordWalkGuard(const KeywordWalkGuard &) = delete;
+    KeywordWalkGuard &operator=(const KeywordWalkGuard &) = delete;
+};
+
+/// Whether keyword @p have (as written after `K:`, e.g. `Protection:Card.Red`) answers a `withX` test for @p name.
+bool keywordIs(const QString &have, const QString &name)
+{
+    const QString t = have.trimmed();
+    return t == name || t.startsWith(name + QLatin1Char(':')) || t.startsWith(name + QLatin1Char(' '));
+}
+
+bool anyKeywordIs(const QStringList &list, const QString &name)
+{
+    for (const QString &k : list) {
+        if (keywordIs(k, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The keyword names a gate's IsPresent$ selectors read.
+QStringList gateKeywordsRead(const rules::StaticCondition &condition)
+{
+    QStringList names;
+    if (condition.conditional && condition.hasPresence) {
+        names = condition.presentSelector.keywordsRead();
+    }
+    if (condition.secondPresence) {
+        for (const QString &name : gateKeywordsRead(*condition.secondPresence)) {
+            if (!names.contains(name)) {
+                names.append(name);
+            }
+        }
+    }
+    return names;
+}
+
+/// Whether anything but a keyword static puts @p name on, or takes it off, some battlefield permanent: an
+/// until-end-of-turn grant or loss, a copy's exception, a counter, suspend's haste, suspect's menace.
+bool otherSourceOf(Server_Game *game, const QString &name)
+{
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.removeKeywords, name)) {
+            return true;
+        }
+    }
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            QStringList list = card->getCopyMods().addKeywords;
+            addCounterKeywords(card, list);
+            if (card->isSuspected()) {
+                list.append(QStringLiteral("Menace"));
+            }
+            if (card->getSuspendCastBy() >= 0) {
+                list.append(QStringLiteral("Haste"));
+            }
+            if (anyKeywordIs(list, name)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// The keywords @p card has before the keyword statics that read keywords: printed, until-end-of-turn grants and
+/// @p granted (copy exceptions, counters, suspend and the statics that read none), less what a Debuff took away.
+QStringList keywordsSoFar(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          const QStringList &granted)
+{
+    QStringList list;
+    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        list = chosen.script->faces[qMax(0, chosen.face)].keywords;
+    }
+    const int playerId = card->getZone()->getPlayer()->getPlayerId();
+    for (const QStringList &more : {game->eotKeywordsOf(playerId, card->getId()), granted}) {
+        for (const QString &keyword : more) {
+            if (!list.contains(keyword)) {
+                list.append(keyword);
+            }
+        }
+    }
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+            for (const QString &lost : buff.removeKeywords) {
+                list.removeAll(lost);
+            }
+        }
+    }
+    return list;
+}
+
+bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    const auto isKeywordLine = [](const rules::ScriptAbility &line) {
+        return line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"));
+    };
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+            const Server_CardZone *zone = player->getZones().value(name);
+            for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face =
+                    (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &line : face->statics) {
+                    if (isKeywordLine(line)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return !serverrules::effectStaticSources(game, library).isEmpty();
+}
 } // namespace
+
+bool keywordWalkActive()
+{
+    return keywordWalkDepth > 0;
+}
 
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -58,8 +197,24 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     addCounterKeywords(card, result.keywords);
+    if (!anyKeywordLine(game, library)) {
+        return result; // nothing on the board can grant a keyword: skip the walk
+    }
+    const KeywordWalkGuard guard; // factsOf answers printed keywords until we leave
     ContinuousWalk walk(game, library, card);
-    walk.forEach([&](const ContinuousStatic &line) {
+    // KEYWORD-FACTS: a grant whose selector or gate reads a keyword waits for the second pass (see below).
+    struct Deferred
+    {
+        QStringList reads; ///< keywords its selector tests
+        QStringList adds;  ///< keywords it gave this card
+    };
+    QList<Deferred> deferred;
+    QStringList named; ///< every keyword some keyword static grants, whoever it reaches
+    bool sawReader = false;
+    const auto visitGrant = [&](const ContinuousStatic &line, bool secondPass) {
+        if (!line.ability->has(QStringLiteral("AddKeyword"))) {
+            return;
+        }
         const rules::KeywordGrant grant = rules::KeywordGrant::parse(*line.ability, line.face->svars);
         if (!grant.present) {
             return;
@@ -68,7 +223,27 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             result.unknown = true;
             return;
         }
+        const QStringList selectorReads = grant.affected.keywordsRead();
+        const QStringList gateReads = gateKeywordsRead(grant.condition);
+        const bool reader = !selectorReads.isEmpty() || !gateReads.isEmpty();
+        if (!secondPass) {
+            named.append(grant.keywords);
+            if (reader) {
+                sawReader = true;
+                return;
+            }
+        } else if (!reader) {
+            return;
+        }
         if (grant.condition.conditional) {
+            // A gate counting other cards' keywords sees printed ones. That is right unless something on the board
+            // gives or takes that keyword.
+            for (const QString &name : gateReads) {
+                if (anyKeywordIs(named, name) || otherSourceOf(game, name)) {
+                    result.unknown = true;
+                    return;
+                }
+            }
             // Read from the board on every call: a gate that fails grants nothing, one that can't be
             // decided leaves the list incomplete.
             const rules::Match gate = walk.gate(line, grant.condition);
@@ -79,9 +254,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 return;
             }
         }
-        const rules::Match match = walk.affects(line, grant.affected);
+        const QStringList judged = secondPass ? keywordsSoFar(game, library, card, result.keywords) : QStringList();
+        const rules::Match match = walk.affects(line, grant.affected, secondPass ? &judged : nullptr);
         if (match == rules::Match::Unknown) {
             result.unknown = true;
+        } else if (secondPass) {
+            // Judged against the list before any second-pass grant, so the order of the grants can't matter: the
+            // keywords are added once every one has been judged.
+            deferred.append({selectorReads, match == rules::Match::Yes ? grant.keywords : QStringList()});
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
                 if (!result.keywords.contains(keyword)) {
@@ -89,7 +269,29 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 }
             }
         }
-    });
+    };
+    walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, false); });
+    if (sawReader) {
+        walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, true); });
+        // A second-pass grant that gives a keyword another one reads: the order would matter, so the answer is
+        // unknown rather than a guess.
+        for (int i = 0; i < deferred.size(); ++i) {
+            for (int j = 0; j < deferred.size(); ++j) {
+                for (const QString &added : deferred[i].adds) {
+                    if (i != j && deferred[j].reads.contains(added.section(QLatin1Char(':'), 0, 0).trimmed())) {
+                        result.unknown = true;
+                    }
+                }
+            }
+        }
+        for (const Deferred &grant : deferred) {
+            for (const QString &keyword : grant.adds) {
+                if (!result.keywords.contains(keyword)) {
+                    result.keywords.append(keyword);
+                }
+            }
+        }
+    }
     return result;
 }
 

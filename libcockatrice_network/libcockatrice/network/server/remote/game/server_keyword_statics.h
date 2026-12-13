@@ -23,6 +23,12 @@ struct GrantedKeywords
 };
 
 /**
+ * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts
+ * meanwhile (serverrules::factsOf) answers the printed keywords, so a keyword read inside a keyword walk can't loop.
+ */
+bool keywordWalkActive();
+
+/**
  * Works out the keywords granted to @p card from the live board. Nothing is cached: every call walks every
  * live player's face-up permanents. A grant the server can't evaluate, or a selector that can't be decided,
  * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive.

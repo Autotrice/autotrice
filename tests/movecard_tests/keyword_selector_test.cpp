@@ -464,8 +464,8 @@ TEST_F(KeywordSelectorTest, KeywordLoopIsUnknown)
     bool unknown = false;
     combatKeywordsOf(server.library, eagle, &unknown);
     EXPECT_TRUE(unknown);
-    EXPECT_EQ(match("Creature.withReach", bear), rules::Match::Unknown);
-    EXPECT_NE(match("Creature.withReach", bear), rules::Match::Yes);
+    EXPECT_EQ(match("Creature.withReach", eagle), rules::Match::Unknown); // each one's keyword feeds the other
+    EXPECT_EQ(match("Creature.withReach", bear), rules::Match::No);       // nothing starts the loop for it
 }
 
 TEST_F(KeywordSelectorTest, OtherZonesPrinted)
