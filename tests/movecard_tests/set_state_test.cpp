@@ -401,8 +401,9 @@ TEST_F(SetStateTest, ACountGateStandsOnlyWhereEarlierLinksCannotChangeIt)
     const char *token = "AB$ Token | Cost$ T | TokenScript$ g_1_1_snake | SubAbility$ Turn";
     const char *draw = "AB$ Draw | Cost$ T | SubAbility$ Turn";
     EXPECT_EQ(reasons(token, "Count$Valid Creature.YouCtrl"), QStringList{});
-    EXPECT_TRUE(reasons(draw, "Count$ValidHand Card.YouOwn").contains("condition:after-draw"));
-    EXPECT_TRUE(reasons(draw, "Count$Valid Creature.YouCtrl").contains("condition:after-draw"));
+    // F1-3: the resolver reads the count again when the step runs, so a draw before it no longer matters.
+    EXPECT_EQ(reasons(draw, "Count$ValidHand Card.YouOwn"), QStringList{});
+    EXPECT_EQ(reasons(draw, "Count$Valid Creature.YouCtrl"), QStringList{});
 }
 
 } // namespace
