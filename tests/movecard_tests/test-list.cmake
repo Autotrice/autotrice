@@ -228,6 +228,7 @@ set(MOVECARD_STANDARD_TESTS
   library_count_test
   library_look_test
   library_position_n_test
+  monarch_draw_test
   library_search_test
   life_end_test
   link_facts_resolve_test
