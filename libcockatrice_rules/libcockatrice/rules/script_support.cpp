@@ -3019,15 +3019,6 @@ FaceSupport checkSupport(const CardFace &face)
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);
     }
-    // PREPARED-1: the designation is automated, but casting the copy of the prepare spell (CR 723.3c) is still done by
-    // hand. Until the server can cast it, the prepare spell face reports that one reason, so its card is not full.
-    if (face.prepareSpell) {
-        AbilitySupport entry;
-        entry.source = QStringLiteral("prepare");
-        entry.api = QStringLiteral("Prepare");
-        entry.reasons.append(QStringLiteral("prepared:cast-copy"));
-        result.abilities.append(entry);
-    }
     checkKeywords(face, result.keywordLines);
     return result;
 }
