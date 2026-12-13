@@ -212,6 +212,7 @@ set(MOVECARD_STANDARD_TESTS
   grant_static_server_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
+  guarded_effect_test
   ignore_landwalk_test
   immediate_trigger_play_test
   immediate_trigger_remember_test
