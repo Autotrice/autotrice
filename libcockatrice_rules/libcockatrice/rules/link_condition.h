@@ -106,6 +106,9 @@ struct LinkGate
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
+    /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
+    /// when it was paid. The support check keeps the reason unless the ability's cost records them.
+    bool sacrificed = false;
     ValidSelector selector;
     ConditionCompare compare;
     /// The selector reads something an earlier link of the same resolve may change (counters, P/T, tapped, combat,
@@ -233,15 +236,19 @@ struct LinkGate
             out.onBattlefield = false;
             const QString form = link.param(QStringLiteral("ConditionDefined")).trimmed();
             out.parentTarget = form == QLatin1String("ParentTarget");
+            out.sacrificed = form == QLatin1String("Sacrificed");
             out.defined = DefinedSpec::parse(form);
             using Kind = DefinedSpec::Kind;
             static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
                                                  Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
-            if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+            if (!out.parentTarget && !out.sacrificed &&
+                (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
-        out.reads.facts = linkfacts::selectorFacts(present);
+        if (!out.sacrificed) { // the sacrificed cards were fixed when the cost was paid: no earlier link changes them
+            out.reads.facts = linkfacts::selectorFacts(present);
+        }
         if (out.onBattlefield) {
             out.reads.facts.bits |= linkfacts::Members; // counts the permanents on the battlefield
         }

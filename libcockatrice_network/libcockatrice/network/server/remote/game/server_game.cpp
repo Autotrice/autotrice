@@ -707,6 +707,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     rolledFirstPlayer = -1;
     extraTurnQueue.clear();
     turnsToSkip.clear();
+    phaseSkips.clear();
     lastRegularTurnPlayer = -1;
     // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
     if ((commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
@@ -2397,6 +2398,8 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     seatOrder.removeAll(participant->getPlayerId());
     extraTurnQueue.removeAll(participant->getPlayerId());
     turnsToSkip.remove(participant->getPlayerId());
+    phaseSkips.removeIf(
+        [id = participant->getPlayerId()](const PhaseSkipEntry &entry) { return entry.playerId == id; });
 
     bool spectator = participant->isSpectator();
     GameEventStorage ges;
@@ -2727,6 +2730,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
         extraPhaseQueue.clear(); // EXTRA-PHASES: an AddPhase insertion only applies within the turn that queued it
         extraPhasesDirty = true;
     }
+    turnOverPhaseSkips();
     spellsCastThisTurn.clear();
     lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();
@@ -2917,7 +2921,7 @@ void Server_Game::setActivePhase(int newPhase)
 {
     QMutexLocker locker(&gameMutex);
 
-    newPhase = takeExtraPhaseRedirect(activePhase, newPhase);
+    newPhase = redirectPhase(newPhase);
 
     removeArrows(newPhase);
     if (combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
@@ -3386,22 +3390,29 @@ bool Server_Game::passTurn()
     if (gameStarted && activePlayer != -1) {
         const auto players = getPlayers();
         const Server_AbstractPlayer *outgoing = players.value(activePlayer);
-        if (outgoing && !outgoing->getConceded()) {
-            for (int phase = activePhase + 1; phase <= END_PHASE; ++phase) {
-                if (stopsNotifiedThisTurn & (1 << phase)) {
+        const auto othersStopAt = [this, &players](int phase) {
+            for (auto it = phaseStops.constBegin(); it != phaseStops.constEnd(); ++it) {
+                if (it.key() == activePlayer || !(it.value() & (1u << phase))) {
                     continue;
                 }
-                for (auto it = phaseStops.constBegin(); it != phaseStops.constEnd(); ++it) {
-                    if (it.key() == activePlayer || !(it.value() & (1u << phase))) {
-                        continue;
-                    }
-                    const Server_AbstractPlayer *stopper = players.value(it.key());
-                    if (!participants.contains(it.key()) || (stopper && stopper->getConceded())) {
-                        continue;
-                    }
-                    setActivePhase(phase);
+                const Server_AbstractPlayer *stopper = players.value(it.key());
+                if (participants.contains(it.key()) && !(stopper && stopper->getConceded())) {
                     return true;
                 }
+            }
+            return false;
+        };
+        if (outgoing && !outgoing->getConceded()) {
+            for (int phase = activePhase + 1; phase <= END_PHASE; ++phase) {
+                if ((stopsNotifiedThisTurn & (1 << phase)) || !othersStopAt(phase)) {
+                    continue;
+                }
+                setActivePhase(phase);
+                if (activePhase > phase && !othersStopAt(activePhase)) {
+                    phase = activePhase; // SKIP-PHASE: the phase with the stop is skipped, so the pass goes on
+                    continue;
+                }
+                return true;
             }
         }
     }
@@ -3608,8 +3619,119 @@ void Server_Game::forgetPhasesReached(int firstPhase, int lastPhase)
     }
 }
 
-int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
+int Server_Game::addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span)
 {
+    QMutexLocker locker(&gameMutex);
+    PhaseSkipEntry entry;
+    entry.id = nextPhaseSkipId++;
+    entry.playerId = playerId;
+    entry.firstPhase = firstPhase;
+    entry.lastPhase = lastPhase;
+    entry.span = span;
+    entry.live = span != PhaseSkipSpan::WholeNextTurn;
+    phaseSkips.append(entry);
+    return entry.id;
+}
+
+bool Server_Game::removePhaseSkip(int id)
+{
+    QMutexLocker locker(&gameMutex);
+    return phaseSkips.removeIf([id](const PhaseSkipEntry &entry) { return entry.id == id && !entry.used; }) > 0;
+}
+
+bool Server_Game::phaseSkipUnused(int id) const
+{
+    for (const PhaseSkipEntry &entry : phaseSkips) {
+        if (entry.id == id) {
+            return !entry.used;
+        }
+    }
+    return false; // used up, or over with its turn
+}
+
+int Server_Game::getPhaseSkipCount(int playerId) const
+{
+    int count = 0;
+    for (const PhaseSkipEntry &entry : phaseSkips) {
+        count += entry.playerId == playerId ? 1 : 0;
+    }
+    return count;
+}
+
+void Server_Game::turnOverPhaseSkips()
+{
+    phaseSkips.removeIf([](const PhaseSkipEntry &entry) { return entry.live && entry.span != PhaseSkipSpan::NextOne; });
+    for (PhaseSkipEntry &entry : phaseSkips) {
+        entry.live = entry.live || entry.playerId == activePlayer;
+    }
+}
+
+int Server_Game::takePhaseSkip(int origin, int newPhase)
+{
+    if (!automateCardEffects || !gameStarted) {
+        return -1;
+    }
+    // One skip is used per step or phase skipped (CR 614.10a: two "skip your next" effects skip the next two). With
+    // several to choose from the affected player would spend the lasting one first (the enum's order), then the oldest.
+    int best = -1;
+    for (int i = 0; i < phaseSkips.size(); ++i) {
+        const PhaseSkipEntry &entry = phaseSkips.at(i);
+        if (!entry.live || entry.playerId != activePlayer || origin >= entry.firstPhase ||
+            newPhase < entry.firstPhase || newPhase > entry.lastPhase) {
+            continue;
+        }
+        if (best == -1 || entry.span < phaseSkips.at(best).span) {
+            best = i;
+        }
+    }
+    if (best == -1) {
+        return -1;
+    }
+    const PhaseSkipEntry taken = phaseSkips.at(best);
+    if (taken.span == PhaseSkipSpan::NextOne || taken.span == PhaseSkipSpan::NextOneThisTurn) {
+        phaseSkips.removeAt(best);
+    } else {
+        phaseSkips[best].used = true;
+    }
+    // Nothing happens in a skipped step: no "at the beginning of" offers and no stop notices for it.
+    for (int phase = taken.firstPhase; phase <= taken.lastPhase; ++phase) {
+        offeredPhasesThisTurn |= 1 << phase;
+        stopsNotifiedThisTurn |= 1 << phase;
+    }
+    return taken.lastPhase;
+}
+
+int Server_Game::redirectPhase(int intendedPhase)
+{
+    // Extra phases come first: one inserted before the regular phase is the next one, so it is what a pending skip
+    // skips. A skipped phase is then left at its end like one that was played, which brings the next inserted phase
+    // or the place the game was headed to; that one may be skipped too. Each round uses up a skip or an inserted copy.
+    int fromPhase = activePhase;
+    while (true) {
+        ExtraPhaseRedirect redirect;
+        redirect.origin = fromPhase;
+        const int newPhase = takeExtraPhaseRedirect(fromPhase, intendedPhase, redirect);
+        const int skippedTo = takePhaseSkip(redirect.origin, newPhase);
+        if (skippedTo == -1) {
+            return newPhase;
+        }
+        startingExtraPhase = {}; // a skipped extra phase never begins
+        fromPhase = redirect.began ? qMin(redirect.exitPhase, skippedTo) : skippedTo;
+        intendedPhase = fromPhase + 1;
+    }
+}
+
+int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase, ExtraPhaseRedirect &redirect)
+{
+    const auto begin = [this, &redirect](const ExtraPhaseEntry &entry) {
+        redirect.began = true;
+        redirect.exitPhase = entry.exitPhase;
+        redirect.origin = -1;
+        extraPhasesDirty = true;
+        startingExtraPhase = entry.onStart;
+        forgetPhasesReached(entry.startPhase, entry.exitPhase);
+        return entry.startPhase;
+    };
     for (int i = 0; i < extraPhaseQueue.size(); ++i) {
         ExtraPhaseEntry &entry = extraPhaseQueue[i];
         // Leaving the insertion point forward, with a copy still owed: jump to the extra phase's start instead,
@@ -3619,21 +3741,16 @@ int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
             entry.capturedResumePhase = intendedPhase;
             --entry.remaining;
             entry.active = true;
-            extraPhasesDirty = true;
-            startingExtraPhase = entry.onStart;
-            forgetPhasesReached(entry.startPhase, entry.exitPhase);
-            return entry.startPhase;
+            return begin(entry);
         }
         // Leaving the inserted phase(s) forward: another copy if one is still owed, else resume and drop the entry.
         if (entry.active && entry.exitPhase == fromPhase && intendedPhase > fromPhase) {
             if (entry.remaining > 0) {
                 --entry.remaining;
-                extraPhasesDirty = true;
-                startingExtraPhase = entry.onStart;
-                forgetPhasesReached(entry.startPhase, entry.exitPhase);
-                return entry.startPhase;
+                return begin(entry);
             }
             const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;
+            redirect.origin = entry.followedByPhase != -1 ? -1 : entry.afterPhase;
             extraPhaseQueue.removeAt(i);
             extraPhasesDirty = true;
             return resumePhase;

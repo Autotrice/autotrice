@@ -36,6 +36,18 @@ QStringList checkScry(const ScriptAbility &ability, bool playerChosen, const QMa
 {
     static const QSet<QString> allowed = {"ScryNum", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (!ability.has(QStringLiteral("ScryNum"))) {
+        // Without ScryNum$ it is scry 1, as in Forge. The resolver asks an Optional$ link's "may" of the caster, so
+        // "each opponent may scry 1" stays manual.
+        if (ability.has(QStringLiteral("Optional")) &&
+            ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            const QString reason = QStringLiteral("param:Scry.Optional");
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+        return reasons;
+    }
     // ScryNum may be an amount the server works out when the Scry resolves (`X`, `Count$...`); it is checked against
     // the cap then.
     bool isInteger = false;
