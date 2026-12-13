@@ -17,8 +17,8 @@ const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantme
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};
 
 /// `Gains$ Choice` with `Choices$ AnyColor`, or fixed colours (`Gains$ red`, `Gains$ black,red`), on the ability's own
-/// permanent or one targeted permanent, until end of turn. Choices$ may also name colorless or card types (see parseProtectionChoices);
-/// Duration$ and Defined$ stay manual.
+/// permanent or one targeted permanent, until end of turn. Choices$ may also name colorless or card types (see
+/// parseProtectionChoices); Duration$ and Defined$ stay manual.
 QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains", "Choices", "Defined"};
@@ -55,10 +55,6 @@ QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
 
 } // namespace
 
-/// Reads `Choices$` of `Gains$ Choice`: `AnyColor`, `colorless`, `CardType` (every card type) or one card type, in any
-/// order and case. The keyword for each option is what the grant stores. An unknown word, or an empty list, gives
-/// false: the support check and the handler both read the list through here, so they refuse the same shapes. (The
-/// handler declares this function itself: it lives in the rules library with the support check.)
 bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out)
 {
     out.clear();

@@ -18,7 +18,6 @@
 
 using effecthandlers::nameOf;
 
-
 namespace
 {
 
