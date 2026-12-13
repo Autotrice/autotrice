@@ -81,11 +81,11 @@ TEST(ValidSelectorHost, IsMonstrous)
 
 TEST(ValidSelectorHost, FurtherHostPropertiesStayRefused)
 {
-    for (const char *text : {"Aura.AttachedTo Creature.YouCtrl", "Aura.AttachedTo Permanent.YouCtrl",
-                             "Aura.AttachedTo Creature.EquippedBy", "Aura.AttachedTo Creature.EnchantedBy",
-                             "Aura.AttachedTo Targeted", "Aura.AttachedTo Player", "Aura.AttachedTo You",
-                             "Aura.AttachedTo Creature.IsRemembered", "Aura.AttachedTo", "Aura.AttachedTo  Creature",
-                             "Aura.IsMonstrousNow"}) {
+    for (const char *text :
+         {"Aura.AttachedTo Creature.YouCtrl", "Aura.AttachedTo Permanent.YouCtrl",
+          "Aura.AttachedTo Creature.EquippedBy", "Aura.AttachedTo Creature.EnchantedBy", "Aura.AttachedTo Targeted",
+          "Aura.AttachedTo Player", "Aura.AttachedTo You", "Aura.AttachedTo Creature.IsRemembered", "Aura.AttachedTo",
+          "Aura.AttachedTo  Creature", "Aura.IsMonstrousNow"}) {
         EXPECT_FALSE(ValidSelector::parse(text).isSupported()) << text;
     }
 }
