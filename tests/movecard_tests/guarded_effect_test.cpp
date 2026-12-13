@@ -99,13 +99,36 @@ const char *kScripts[][2] = {
            "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
            "ConditionSVarCompare$ GE4\nSVar:X:Count$Valid Creature\n"
            "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Hatched Four\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"icebox", "Name:Test Icebox\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an ice "
+               "counter, transform it.\n"
+               "SVar:TrigIce:DB$ PutCounter | Defined$ Self | CounterType$ ICE | CounterNum$ 1 | SubAbility$ DBTurn\n"
+               "SVar:DBTurn:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+               "ConditionSVarCompare$ GE1\nSVar:X:Count$CardCounters.ICE\n"
+               "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"icebox2", "Name:Test Icebox Gate\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigIce | TriggerDescription$ When this enters, put an ice counter on it; then if it has an "
+                "ice counter, transform it.\n"
+                "SVar:TrigIce:DB$ PutCounter | Defined$ Self | CounterType$ ICE | CounterNum$ 1 | SubAbility$ DBTurn\n"
+                "SVar:DBTurn:DB$ SetState | ConditionPresent$ Card.Self+counters_GE1_ICE | Defined$ Self | "
+                "Mode$ Transform\n"
+                "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced Gate\nTypes:Creature Werewolf\nPT:3/3\n"},
+    {"sleuth", "Name:Test Sleuth\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigDraw | TriggerDescription$ When this enters, draw two cards; then if you have two cards "
+               "in hand, investigate.\n"
+               "SVar:TrigDraw:DB$ Draw | NumCards$ 2 | SubAbility$ DBClue\n"
+               "SVar:DBClue:DB$ Investigate | ConditionCheckSVar$ X | ConditionSVarCompare$ GE2\n"
+               "SVar:X:Count$ValidHand Card.YouOwn\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Bear"}) {
+    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -173,6 +196,7 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n");
         server.library.addTokenScript("g_1_1_snake_test",
                                       "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
         for (int i = 0; i < 3; ++i) {
@@ -406,6 +430,59 @@ TEST_F(GuardedEffectTest, UnreadableAtRunTimeReportsPartial)
     EXPECT_EQ(runs, 1);
     EXPECT_EQ(undoSteps.size(), 1);
     EXPECT_EQ(partialNotices(ges), 1);
+}
+
+/// A counter put on by the step before: the count read when the step runs sees it, the count read at planning did not.
+TEST_F(GuardedEffectTest, ACounterJustPutOnIsSeenByTheStepAfter)
+{
+    startGame();
+    ENTER_AND_RESOLVE(players[0], "Test Icebox", icebox)
+    EXPECT_EQ(icebox->getActiveFace(), "Test Iced");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(icebox->getActiveFace(), QString());
+    int counters = 0;
+    for (int amount : icebox->getCounters()) {
+        counters += amount;
+    }
+    EXPECT_EQ(counters, 0); // the counter went with it
+}
+
+TEST_F(GuardedEffectTest, AConditionPresentGateIsMeasuredWhenTheStepRuns)
+{
+    startGame();
+    ENTER_AND_RESOLVE(players[0], "Test Icebox Gate", icebox)
+    EXPECT_EQ(icebox->getActiveFace(), "Test Iced Gate");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(icebox->getActiveFace(), QString());
+}
+
+/// The planning-time question of the design: a registered family's ConditionCheckSVar$ behind a draw. Read when the
+/// chain is planned the hand is empty and nothing would happen; read when the step runs it holds the two new cards.
+TEST_F(GuardedEffectTest, ARegisteredFamilyConditionIsNotReadBeforeTheEarlierStepRuns)
+{
+    startGame();
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    {
+        const QList<Server_Card *> held = hand->getCards();
+        QList<CardToMove> moves(held.size());
+        QList<const CardToMove *> pointers;
+        for (int i = 0; i < held.size(); ++i) {
+            moves[i].set_card_id(held[i]->getId());
+            pointers.append(&moves[i]);
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, hand, pointers, grave, 0, 0), Response::RespOk);
+    }
+    ASSERT_TRUE(hand->getCards().isEmpty());
+    int clues = 0;
+    ENTER_AND_RESOLVE(players[0], "Test Sleuth", sleuth)
+    (void)sleuth;
+    for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        clues += card->getName() == QLatin1String("Clue Token") ? 1 : 0;
+    }
+    EXPECT_EQ(hand->getCards().size(), 2);
+    EXPECT_EQ(clues, 1);
 }
 
 } // namespace

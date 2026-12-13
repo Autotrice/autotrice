@@ -76,12 +76,12 @@ TEST(RegisteredConditionSvar, AnUnreadableCountIsRefused)
     }
 }
 
-TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsRefused)
+TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsReadWhenTheStepRuns)
 {
+    // F1-3: the resolver guards the link and reads the count again when the step runs, so it stands after any link.
     for (const auto &[api, link] : kApis) {
-        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$ValidHand Card.YouOwn"), "condition:after-draw")) << api;
-        EXPECT_TRUE(hasReason(chain(kDraw, link, "Count$LifeYouGainedThisTurn"), "condition:after-draw")) << api;
-        // Counts that link can't change stand after it.
+        EXPECT_EQ(chain(kDraw, link, "Count$ValidHand Card.YouOwn"), QStringList{}) << api;
+        EXPECT_EQ(chain(kDraw, link, "Count$LifeYouGainedThisTurn"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$Monarch.1.0"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$PromisedGift.1.0"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$ResolvedThisTurn"), QStringList{}) << api;
