@@ -1402,3 +1402,25 @@ void offerAttackCosts(Server_Game *game,
         }
     }
 }
+
+bool offeredByAutomation(const TriggerEvent &event)
+{
+    using Event = rules::TriggerSpec::Event;
+    static const QList<Event> kinds = {
+        Event::ChangesZoneAll, Event::ZoneChanged,
+        // DESTROYALL-DIES: a permanent an effect (a mass destroy or sacrifice, a destroy, a paid sacrifice) put
+        // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
+        Event::Dies, Event::Cycled, Event::Discarded, Event::DiscardedAll, Event::Sacrificed, Event::Exploited,
+        Event::TapsForMana, Event::LifeLost,
+        Event::Drawn, // a Draw effect's cards
+        Event::Taps, Event::Untaps, Event::BecomeMonstrous,
+        // counters an effect or an ability put on or took off (costs too)
+        Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
+        Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
+        Event::ExhaustActivated,
+        // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
+        Event::Clashed, Event::RolledDie,
+        // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
+        Event::Entered};
+    return kinds.contains(event.kind);
+}

@@ -4,6 +4,7 @@
 #include <QList>
 #include <QPair>
 #include <QPointer>
+#include <QString>
 
 class GameEventStorage;
 class QObject;
@@ -35,6 +36,23 @@ struct CardFace;
  * Nothing here runs in a game with automation off.
  */
 
+/// F1-6: what Sagas did in the first part of a resolve that paused, offered once it has finished.
+struct HeldSagas
+{
+    /// A Saga whose lore counters went up. Held with its name: a token may be gone by the time it is offered.
+    struct Raised
+    {
+        QPointer<Server_Card> card;
+        QString name;
+        int controllerId = -1;
+        int was = 0;
+        int now = 0;
+        int skipBelow = 0; ///< Read ahead: the chapters before the chosen one are skipped
+    };
+    QList<Raised> raised;
+    QList<QPointer<QObject>> readAhead; ///< Read ahead Sagas that entered and still need their chapter choice
+};
+
 /// The lore counters of every face-up Saga permanent, taken before a command so offerChapters() can see which went up.
 class SagaLoreWatch
 {
@@ -46,8 +64,12 @@ public:
     /// Offers every chapter a lore counter reached since the snapshot. Does nothing if nothing went up. @p made
     /// collects the offers' (player id, stack card id), as for offerSagaEntry.
     void offerChapters(GameEventStorage &ges, QList<QPair<int, int>> *made = nullptr);
+    /// F1-6: keeps those chapters in @p held instead of offering them.
+    void holdChapters(HeldSagas &held);
 
 private:
+    QList<HeldSagas::Raised> takeRaised();
+
     Server_Game *game;
     bool active = false;
     QList<QPair<QPointer<Server_Card>, int>> before;
@@ -56,9 +78,15 @@ private:
 /// Each of @p entered (cards that just entered a battlefield) that is a Saga gets its lore counter as it enters
 /// (rule 714.3a: no stack); the command's SagaLoreWatch then offers the chapter it reaches. A Read ahead Saga is
 /// offered its chapter choice instead. When @p made is set, each offer's (player id, stack card id) is appended so a
-/// resolve's undo can withdraw it.
-void offerSagaEntry(Server_Game *game, const QList<QPointer<QObject>> &entered, GameEventStorage &ges,
-                    QList<QPair<int, int>> *made = nullptr);
+/// resolve's undo can withdraw it. When @p held is set, the chapter choices are kept there instead of offered.
+void offerSagaEntry(Server_Game *game,
+                    const QList<QPointer<QObject>> &entered,
+                    GameEventStorage &ges,
+                    QList<QPair<int, int>> *made = nullptr,
+                    HeldSagas *held = nullptr);
+
+/// F1-6: offers what @p held kept, to the players still in the game. @p made as for offerSagaEntry.
+void offerHeldSagas(Server_Game *game, const HeldSagas &held, GameEventStorage &ges, QList<QPair<int, int>> *made);
 
 /// Puts a lore counter on each Saga @p turnPlayerId controls, as their precombat main phase begins (rule 714.3b: a
 /// turn-based action, no stack), and offers the chapters that reaches (through the open command's SagaLoreWatch

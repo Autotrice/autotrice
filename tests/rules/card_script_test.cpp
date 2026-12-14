@@ -250,15 +250,19 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
     // A pick after a Draw is asked against the hand as the draw leaves it; only other hand changes stay manual.
     EXPECT_TRUE(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose")
                     .isEmpty());
+    // F1-6: a plain last pick by one player is asked once the first part has happened; other picks stay manual.
+    EXPECT_FALSE(
+        spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
+                     "DB$ Discard | Defined$ You | Mode$ TgtChoose")
+            .contains(QStringLiteral("prompt:after-changezone")));
     EXPECT_EQ(spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
-                           "DB$ Discard | Defined$ You | Mode$ TgtChoose")
+                           "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose")
                   .last(),
               QStringLiteral("prompt:after-changezone"));
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB", "DB$ Draw | NumCards$ 1")
                     .isEmpty());
-    EXPECT_EQ(spellReasons("SP$ Token | TokenScript$ w_1_1 | SubAbility$ DB", "DB$ Sacrifice | SacValid$ Creature")
-                  .last(),
-              QStringLiteral("prompt:after-token"));
+    EXPECT_FALSE(spellReasons("SP$ Token | TokenScript$ w_1_1 | SubAbility$ DB", "DB$ Sacrifice | SacValid$ Creature")
+                     .contains(QStringLiteral("prompt:after-token")));
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB",
                            "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose"),
               QStringList{"prompt:after-discard"});

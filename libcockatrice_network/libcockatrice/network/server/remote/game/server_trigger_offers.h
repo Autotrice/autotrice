@@ -124,4 +124,8 @@ void offerAttackCosts(Server_Game *game,
                       GameEventStorage &ges,
                       QList<QPair<int, int>> *created = nullptr);
 
+/// The events an automated command (resolve, ability, combat damage, cost payment) offers triggers for, without
+/// disturbing the manual-only enters/dies/taps/lifegained path.
+bool offeredByAutomation(const TriggerEvent &event);
+
 #endif

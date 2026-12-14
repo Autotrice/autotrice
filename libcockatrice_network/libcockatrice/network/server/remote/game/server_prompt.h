@@ -7,6 +7,10 @@
 #include <memory>
 
 struct CostPayRequest;
+namespace resolvepause
+{
+struct PausedResolve;
+}
 
 /// One choice in a prompt. @c key identifies it independent of its position, so an answer
 /// recorded earlier is checked against what the live board offers when the resolve is planned
@@ -160,6 +164,10 @@ public:
     bool truncated = false;
     /// MODES-AT-CAST: in: plan only, stop once the questions are known (nothing is applied even when none is needed).
     bool castProbe = false;
+    /// F1-6: in: the resolve may run its first part and stop before its last Discard or Sacrifice (resolve_pause.h).
+    bool canPause = false;
+    /// F1-6: out: it did. The first part has happened, the spell is still on the stack and the pick is to be asked.
+    std::shared_ptr<resolvepause::PausedResolve> paused;
 
 private:
     QList<QStringList> answers;
@@ -182,6 +190,9 @@ struct PendingResolve
     /// PROMPT-AFTER: the question lists cards an earlier Draw link will draw. If it is cancelled, times out, goes
     /// stale or its players leave, the draw still happens and the rest of the spell is left for manual resolution.
     bool revealsDraw = false;
+    /// F1-6: set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
+    /// question unanswered must go through resolvepause::finishPausedResolve (revealsDraw is set to get it there).
+    std::shared_ptr<resolvepause::PausedResolve> paused;
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;
