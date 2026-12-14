@@ -220,6 +220,7 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   filter_mana_test
   noted_play_test
+  object_identity_test
   overload_test
   exploit_test
   explore_test
