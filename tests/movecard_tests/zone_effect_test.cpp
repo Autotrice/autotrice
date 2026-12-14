@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -39,7 +40,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -534,7 +534,12 @@ TEST_F(ZoneEffectTest, ReanimateEntersTappedWhenTheScriptSaysSo)
     Server_Card *slow = put(players[0], "Test Slow", ZoneNames::GRAVE);
     Server_Card *spell = put(players[0], "Test Reanimate", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, slow), Response::RespOk);
-    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    game->clearTriggerEvents(); // the moves that set the game up
+    GameCommand command;        // the whole command: enters replacements apply when the resolve is done
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().first()->getTapped());
 }

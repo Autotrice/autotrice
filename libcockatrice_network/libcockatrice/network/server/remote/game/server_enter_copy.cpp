@@ -1,17 +1,18 @@
 // Enters-as-a-copy (ETB-COPY): see server_enter_copy.h.
 
 #include "server_enter_copy.h"
-#include "server_gap_recorder.h"
 
 #include "../server.h"
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
-#include "server_mutators.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_etb_counters.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_rules_support.h"
@@ -63,10 +64,14 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
 {
     QList<Server_Card *> candidates;
     blocked = false;
+    const QSet<const Server_Card *> batch = enteringWith(game, entering); // CR 614.12: not on the battlefield yet
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
         const Server_CardZone *table = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (batch.contains(card)) {
+                continue;
+            }
             rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
             if (grave) {
                 facts.ownerKnown = true;
@@ -202,18 +207,20 @@ rules::EtbDevour devourOf(const rules::CardFace &face, QString &unreadable, bool
     return found;
 }
 
-/// The permanents @p entering's controller may sacrifice to its Devour keyword.
-QList<Server_Card *> devourCandidates(const rules::CardScriptLibrary &library,
+/// The permanents @p entering's controller may sacrifice to its Devour keyword: not one entering with it (CR 614.13a).
+QList<Server_Card *> devourCandidates(const Server_Game *game,
+                                      const rules::CardScriptLibrary &library,
                                       const rules::EtbDevour &devour,
                                       Server_Player *controller,
                                       Server_Card *entering)
 {
     QList<Server_Card *> candidates;
     const rules::ValidSelector selector = rules::ValidSelector::parse(devour.selector);
+    const QSet<const Server_Card *> batch = enteringWith(game, entering);
     const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
         // PHASING: phased-out permanents can't be devoured.
-        if (card == entering || card->isOfferedTrigger() || !serverrules::exists(card)) {
+        if (batch.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
@@ -235,7 +242,7 @@ bool offerEnterDevour(Server_Game *game,
                       GameEventStorage &ges)
 {
     const QString what = QStringLiteral("devours");
-    const QList<Server_Card *> candidates = devourCandidates(library, devour, controller, card);
+    const QList<Server_Card *> candidates = devourCandidates(game, library, devour, controller, card);
     if (candidates.isEmpty()) {
         card->setEtbReplacementApplied(true); // nothing to sacrifice: it enters without counters
         return false;
@@ -288,7 +295,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     QList<Server_Card *> chosen;
     bool stale = !devour.isValid();
     if (!stale) {
-        const QList<Server_Card *> candidates = devourCandidates(*library, devour, controller, card);
+        const QList<Server_Card *> candidates = devourCandidates(game, *library, devour, controller, card);
         for (const QString &key : keys) {
             Server_Card *match = nullptr;
             for (Server_Card *candidate : candidates) {
@@ -332,7 +339,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const QString type = QStringLiteral("+1/+1");
         const int amount =
             effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller, type,
-                                                devoured * devour.perCreature, controller);
+                                                devoured * devour.perCreature, controller, enteringWith(game, card));
         if (amount > 0 && table) {
             ResolveUndoStep step;
             step.kind = ResolveUndoStep::CardCounter;

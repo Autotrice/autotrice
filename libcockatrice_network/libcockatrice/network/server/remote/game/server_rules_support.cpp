@@ -422,6 +422,40 @@ void fillCombatRelations(rules::CardFacts &facts,
 
 namespace
 {
+/// FACTS-PUMPED-PT: a battlefield card that has no computed P/T string yet has its printed P/T in @p power and
+/// @p toughness. This adds what the server's recompute (recomputePtStatics) would on top of that, in its order:
+/// an until-end-of-turn set P/T (layer 7b), +1/+1 and -1/-1 counters, until-end-of-turn pumps (7c) and a switch (7d).
+/// Static P/T changes aren't added: the recompute alone knows when they apply. Off the battlefield, or while a
+/// type/colour/keyword walk judges a selector (it sees printed values), nothing is added.
+void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (grantingTypes || keywordWalkActive() || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE ||
+        !zone->getPlayer() || !zone->getPlayer()->getGame()) {
+        return;
+    }
+    const Server_Game *game = zone->getPlayer()->getGame();
+    const int playerId = zone->getPlayer()->getPlayerId();
+    game->eotSetPtOf(playerId, card->getId(), power, toughness);
+    int delta = 0;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        const QString type = card->getCounterType(it.key());
+        if (type == QLatin1String("+1/+1")) {
+            delta += it.value();
+        } else if (type == QLatin1String("-1/-1")) {
+            delta -= it.value();
+        }
+    }
+    int eotPower = 0;
+    int eotToughness = 0;
+    game->eotDeltaOf(playerId, card->getId(), eotPower, eotToughness);
+    power += delta + eotPower;
+    toughness += delta + eotToughness;
+    if (game->eotPtSwitchesOf(playerId, card->getId()) % 2 == 1) {
+        qSwap(power, toughness);
+    }
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -671,6 +705,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             int t = 0;
             if (face->basePowerToughness(p, t)) {
                 applyCopyPt(card, p, t);
+                applyCurrentPtChanges(card, p, t);
                 facts.powerKnown = true;
                 facts.power = p;
                 facts.toughness = t;
