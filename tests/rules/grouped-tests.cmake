@@ -116,6 +116,7 @@ set(RULES_GROUPED_TESTS
     counter_player_added_all_test
     counter_added_once_source_test
     changezone_num_test
+    changezone_condsvar_test
     changezone_mandatory_test
     defined_spec_test
     deal_damage_defined_support_test

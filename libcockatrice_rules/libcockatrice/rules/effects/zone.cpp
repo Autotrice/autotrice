@@ -817,6 +817,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "Destination",
                                           "LibraryPosition",
                                           "Defined",
+                                          "Mandatory", // a defined card has nothing to decline
                                           "Tapped",
                                           "RememberChanged",
                                           "Imprint",
