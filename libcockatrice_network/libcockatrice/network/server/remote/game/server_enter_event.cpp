@@ -292,6 +292,8 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
     QList<serverrules::TypeGrantStep> steps;
     bool skippedPotentialDep = false;
     qsizetype lastStepCountOnSkip = 0;
+    bool skippedRemoveLandDep = false;
+    qsizetype lastRemoveLandSkipSteps = 0;
 
     for (const TypeSrc &ts : sources) {
         bool removesLand = false;
@@ -335,8 +337,14 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             continue;
         }
         if (m == rules::Match::No) {
-            skippedPotentialDep = true;
-            lastStepCountOnSkip = steps.size();
+            if (!skippedPotentialDep) {
+                skippedPotentialDep = true;
+                lastStepCountOnSkip = steps.size();
+            }
+            if (removesLand && !skippedRemoveLandDep) {
+                skippedRemoveLandDep = true;
+                lastRemoveLandSkipSteps = steps.size();
+            }
             continue;
         }
         if (grant.condition.conditional) {
@@ -377,6 +385,9 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
     }
     if (skippedPotentialDep && steps.size() > lastStepCountOnSkip) {
         res.typesUncertain = true;
+        if (skippedRemoveLandDep && steps.size() > lastRemoveLandSkipSteps) {
+            res.intrinsicUncertain = true;
+        }
     }
     return res;
 }

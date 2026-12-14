@@ -208,6 +208,8 @@ const char *kScripts[][2] = {
                          "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Creature\n"},
     {"creature_to_artifact", "Name:Test Creature To Artifact\nManaCost:2 U\nTypes:Enchantment\n"
                              "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact\n"},
+    {"ench_to_land", "Name:Test Ench To Land\nManaCost:3\nTypes:Artifact\n"
+                     "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Land\n"},
     {"test_enchantment", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
     {"chosen_color_bear", "Name:Test Chosen Color Bear\nManaCost:2 W\nTypes:Creature Bear\nPT:2/2\n"
                           "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
@@ -863,6 +865,43 @@ TEST_F(EnterStaticLookaheadTest, KeywordCounterAndExtUntappedWithUnknownExtTap)
     Server_Card *enteringBear = put(players[0], "Test Bear", ZoneNames::STACK);
     resolve(enteringBear);
     EXPECT_FALSE(enteringBear->getTapped());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_GE(gapCountFor(QStringLiteral("Test Bear")), 1);
+}
+
+// 12. existingTypesOf keeps first skipped-dep step count across later skips and tracks skipped RemoveLandTypes$ True.
+TEST_F(EnterStaticLookaheadTest, ExistingTypesOfPreservesFirstSkipAndTracksRemoveLandDep)
+{
+    // Earlier skip (Creature -> Artifact) + middle grant (Ench -> Creature) + later skip (Land -> Swamp) must keep
+    // typesUncertain=true on existing holder Test Kismet so Test Artifact Remover flags AbilityLossKind::Unknown.
+    startGame();
+    put(players[1], "Test Creature To Artifact");
+    put(players[1], "Test Ench To Creature");
+    put(players[1], "Test Urborg");
+    put(players[1], "Test Artifact Remover");
+    put(players[1], "Test Kismet");
+    Server_Card *bear1 = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear1));
+    EXPECT_FALSE(bear1->getTapped());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_GE(gapCountFor(QStringLiteral("Test Bear")), 1);
+
+    // Skipped RemoveLandTypes$ True (Blood Moon) before a later static turns existing holder Test Kismet into a Land
+    // must set intrinsicUncertain=true on existingCardLoss so the ETB tapper stays manual.
+    delete game;
+    game = nullptr;
+    for (auto *ui : uis) {
+        ui->notices.clear();
+    }
+    startGame();
+    put(players[1], "Test Blood Moon");
+    put(players[1], "Test Ench To Land");
+    put(players[1], "Test Kismet");
+    Server_Card *bear2 = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(bear2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear2));
+    EXPECT_FALSE(bear2->getTapped());
     EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
     EXPECT_GE(gapCountFor(QStringLiteral("Test Bear")), 1);
 }
