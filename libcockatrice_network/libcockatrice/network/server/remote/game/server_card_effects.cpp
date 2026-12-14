@@ -22,6 +22,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_enter_event.h"
 #include "server_etb_counters.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -1382,16 +1383,105 @@ static bool isPermanentFace(const rules::CardFace &face)
     return false;
 }
 
-QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
-                                                  Server_CardZone *stack,
-                                                  GameEventStorage &ges,
-                                                  ResolveRecord *recordOut,
-                                                  QString *warningOut)
+class CommitTokenEnterEffect : public PlannedEffect
 {
-    Q_UNUSED(warningOut);
+public:
+    CommitTokenEnterEffect(Server_Game *_game,
+                           const rules::CardScriptLibrary *_library,
+                           int _createStepCount,
+                           QList<EnterPlan> _plans)
+        : game(_game), library(_library), createStepCount(_createStepCount), plans(std::move(_plans))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!game || !library || createStepCount <= 0) {
+            return;
+        }
+        QList<int> stepIndices;
+        for (int i = undoSteps.size() - 1; i >= 0 && stepIndices.size() < createStepCount; --i) {
+            const ResolveUndoStep &st = undoSteps.at(i);
+            if (st.kind == ResolveUndoStep::CreateTokens) {
+                stepIndices.prepend(i);
+            } else if (st.kind != ResolveUndoStep::EotBuff) {
+                break;
+            }
+        }
+        QList<Server_Card *> createdCards;
+        QList<Server_Player *> controllers;
+        for (int idx : stepIndices) {
+            const ResolveUndoStep &st = undoSteps.at(idx);
+            Server_Player *owner = qobject_cast<Server_Player *>(game->getPlayers().value(st.playerId, nullptr));
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (int tokenId : st.createdTokenIds) {
+                if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
+                    createdCards.append(token);
+                    controllers.append(owner);
+                }
+            }
+        }
+        if (createdCards.isEmpty()) {
+            return;
+        }
+        for (Server_Card *token : createdCards) {
+            if (!game->enteredCards().contains(token)) {
+                game->noteEntered(token);
+            }
+        }
+        while (plans.size() < createdCards.size() && !plans.isEmpty()) {
+            plans.append(plans.last());
+        }
+        EnterBatch::commitPreMove(game, *library, createdCards, controllers, plans, ges, undoSteps);
+    }
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    int createStepCount = 0;
+    QList<EnterPlan> plans;
+};
+
+QString resolvePermanentSpellImpl(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  Server_Player *caster,
+                                  Server_Card *card,
+                                  Server_CardZone *stack,
+                                  GameEventStorage &ges,
+                                  ResolveRecord *recordOut,
+                                  PromptCursor *cursor)
+{
     if (card->getDestroyOnZoneChange()) {
         return QStringLiteral("a copy of a permanent spell is put onto the battlefield by hand");
     }
+    PromptCursor noPrompts;
+    PromptCursor &prompts = cursor ? *cursor : noPrompts;
+    auto ask = [&](const PromptSpec &spec, QStringList &keys) {
+        if (prompts.ask(spec, keys)) {
+            return true;
+        }
+        if (!cursor && prompts.refusal.isEmpty()) {
+            prompts.refusal = QStringLiteral("this spell needs a choice, which this command can't ask");
+        }
+        return false;
+    };
+    QList<EnterPlan> plans;
+    QString staleError;
+    if (game->getAutomateCardEffects()) {
+        PreMoveEnterItem item;
+        item.card = card;
+        item.controller = caster;
+        item.displayName = card->getName();
+        item.token = false;
+        item.faceDown = card->getFaceDown();
+        if (!EnterBatch::planPreMove(game, library, {item}, ask, plans, {}, &staleError)) {
+            return staleError.isEmpty() ? prompts.refusal : staleError;
+        }
+        if (cursor && cursor->hasUnusedAnswers()) {
+            return QStringLiteral("a buffered answer is no longer needed; resolve it by hand");
+        }
+    }
+
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
@@ -1404,9 +1494,12 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
     if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
         return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
     }
+    if (!plans.isEmpty()) {
+        EnterBatch::commitPreMove(game, library, {card}, {caster}, plans, ges, record.steps, &record);
+    }
     serverrules::checkPermanentAscend(game, library, ges);
     for (int pid : game->getCitysBlessingHolders()) {
-        if (!blessingBefore.contains(pid)) {
+        if (!blessingBefore.contains(pid) && !record.citysBlessingGrantedTo.contains(pid)) {
             record.citysBlessingGrantedTo.append(pid);
         }
     }
@@ -1414,6 +1507,16 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
         *recordOut = std::move(record);
     }
     return {};
+}
+
+QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
+                                                  Server_CardZone *stack,
+                                                  GameEventStorage &ges,
+                                                  ResolveRecord *recordOut,
+                                                  QString *warningOut)
+{
+    Q_UNUSED(warningOut);
+    return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, nullptr);
 }
 
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
@@ -2220,7 +2323,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             firstLink = rules::ScriptAbility::parse(QStringLiteral("SP$ Destroy | ValidTgts$ Card"));
         } else if (spell == -1 && isPermanentFace(face)) {
             // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
-            return resolvePermanentSpell(card, stack, ges, recordOut, warningOut);
+            return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
         }
         if (spell == -1 && !auraLostTarget && !auraAttach) {
             if (support.vetoed) {
@@ -5633,6 +5736,8 @@ QString runResolveSegment(SegmentContext &seg,
                 batchSum += made.second;
             }
             int runningTotal = baseTokensPlanned;
+            QList<PreMoveEnterItem> tokenEnterItems;
+            int createStepCount = 0;
             for (Server_Player *tokenOwner : tokenOwners) {
                 effectsupport::TokenPlan perOwnerPlan = tokenPlan;
                 perOwnerPlan.total = runningTotal + batchSum;
@@ -5766,7 +5871,39 @@ QString runResolveSegment(SegmentContext &seg,
                     grant.sourceName = nameOf(card);
                     step.buffs.append(grant);
                 }
+                bool ownerHasTokens = false;
+                for (const auto &made : perOwnerPlan.tokens) {
+                    if (made.second <= 0) {
+                        continue;
+                    }
+                    ownerHasTokens = true;
+                    const auto tokScript = library.findToken(made.first);
+                    const QString label = tokScript ? rules::tokenAppearance(tokScript->faces[0]).name : made.first;
+                    for (int n = 0; n < made.second; ++n) {
+                        PreMoveEnterItem enterItem;
+                        enterItem.controller = tokenOwner;
+                        enterItem.tokenScript = made.first;
+                        enterItem.displayName = label;
+                        enterItem.token = true;
+                        enterItem.effectTapped = perOwnerPlan.tapped;
+                        tokenEnterItems.append(enterItem);
+                    }
+                }
+                if (ownerHasTokens) {
+                    ++createStepCount;
+                }
                 steps.append(step);
+            }
+            if (!tokenEnterItems.isEmpty()) {
+                QList<EnterPlan> tokenPlans;
+                QString staleError;
+                if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, leaving, &staleError)) {
+                    return staleError.isEmpty() ? prompts.refusal : staleError;
+                }
+                Step commitStep{Step::Handler, {}, 0};
+                commitStep.effect =
+                    std::make_shared<CommitTokenEnterEffect>(game, &library, createStepCount, std::move(tokenPlans));
+                steps.append(commitStep);
             }
             tokensPlanned = runningTotal;
             ++supportedEffects;
@@ -6134,7 +6271,9 @@ QString runResolveSegment(SegmentContext &seg,
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (int tokenId : created.createdTokenIds) {
                 if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
-                    game->noteEntered(token);
+                    if (!game->enteredCards().contains(token)) {
+                        game->noteEntered(token);
+                    }
                 }
             }
         }

@@ -8,12 +8,17 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+#include <functional>
 #include <optional>
+#include <utility>
 
 class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
+struct ResolveRecord;
+struct ResolveUndoStep;
 
 namespace rules
 {
@@ -46,6 +51,7 @@ struct EnterPlan
     QSet<QString> usedLines;
     QString pendingLineKey;      ///< Line key corresponding to the currently open prompt
     bool manualFallback = false; ///< Mandatory copy/choice timed out or was cancelled and stays manual
+    bool copyManualFallback = false; ///< Unreadable/blocked Copy leaves the final copied profile unknown
 
     // Tap/untap outcome decided via F2-6 orderReplacements
     bool tapDecided = false;
@@ -53,7 +59,47 @@ struct EnterPlan
     bool doesntUntap = false;
     bool untappedGapRecorded = false;
 
+    // Pre-move S4-4 planned decisions committed atomically once the card/Batch lands on TABLE
+    struct DevourChoice
+    {
+        QList<QPointer<QObject>> targets;
+        int perCreature = 1;
+    };
+    struct DeferredNotice
+    {
+        QString reason;
+        QString what;
+        QString gapBucket;
+    };
+    QString initialFace;
+    QString tokenScript;
+    QString displayName;
+    bool faceDown = false;
+    QString chosenCopyName;
+    QString copySourceCard;
+    QString copySourceFace;
+    QList<QPair<bool, QString>> chosenValues;
+    QList<DevourChoice> devourChoices;
+    int payLifeTotal = 0;
+    QList<QPointer<QObject>> revealCards;
+    QList<DeferredNotice> deferredNotices;
+    bool deferUntappedGap = false;
+
     static EnterPlan fromEvent(const Server_Game *game, const TriggerEvent &event);
+};
+
+/// S4-4: Input descriptor for a permanent or token about to enter TABLE via an automated resolve.
+struct PreMoveEnterItem
+{
+    Server_Card *card = nullptr;         ///< Moving card; nullptr for a not-yet-created token
+    Server_Player *controller = nullptr; ///< Controller on TABLE
+    QString initialFace;                 ///< Chosen active face on entry (e.g. Transformed$ True), empty if default
+    QString tokenScript;                 ///< Script name when creating a token (card == nullptr)
+    QString displayName;                 ///< Display name for prompts
+    bool token = false;
+    bool faceDown = false;
+    bool effectTapped = false;
+    QMap<QString, int> effectCounters;
 };
 
 /**
@@ -96,7 +142,31 @@ public:
                                     Server_Card *card,
                                     EnterPlan &plan,
                                     const QSet<const Server_Card *> &enteringSet,
-                                    GameEventStorage &ges);
+                                    GameEventStorage &ges,
+                                    QList<ResolveUndoStep> *undoSteps = nullptr);
+
+    using AskFn = std::function<bool(const PromptSpec &spec, QStringList &keys)>;
+
+    /// S4-4: Plans CR 616.1a-g entry replacements for @p items BEFORE moving any card or creating any token.
+    /// Returns false when @p ask stopped on an open prompt or a buffered answer became stale.
+    static bool planPreMove(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const QList<PreMoveEnterItem> &items,
+                            const AskFn &ask,
+                            QList<EnterPlan> &outPlans,
+                            const QSet<const Server_Card *> &excludedFromBoard = {},
+                            QString *errorOut = nullptr);
+
+    /// S4-4: Commits pre-planned @p plans for @p committedCards into one undo unit and marks their Entered events
+    /// already replaced so post-move EnterBatch::run leaves them untouched.
+    static void commitPreMove(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const QList<Server_Card *> &committedCards,
+                              const QList<Server_Player *> &controllers,
+                              QList<EnterPlan> &plans,
+                              GameEventStorage &ges,
+                              QList<ResolveUndoStep> &undoSteps,
+                              ResolveRecord *recordOut = nullptr);
 
     /// Refreshes last-known facts in TurnHistory for an entering token after Copy/transform settles.
     static void
