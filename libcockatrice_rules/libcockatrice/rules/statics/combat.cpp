@@ -1,8 +1,8 @@
-#include "static_checks.h"
-
 #include "../attack_restrict.h"
+#include "../block_restrict.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
+#include "static_checks.h"
 
 namespace rules
 {
@@ -72,6 +72,13 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         }
         return true;
     }
+    if (ability.api == QLatin1String("BlockRestrict")) {
+        // "No more than N creatures can block each combat"; the server reports a combat with more blockers.
+        for (const QString &reason : BlockRestrict::parse(ability).reasons) {
+            reasons.append(QStringLiteral("static:BlockRestrict:") + reason);
+        }
+        return true;
+    }
     if (ability.api == QLatin1String("TapPowerValue")) {
         int kinds = 0;
         int bonus = 0;
@@ -105,9 +112,9 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     }
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
-    if (const CombatRestriction combat = CombatRestriction::parse(ability); combat.isSupported() &&
-                                                                      combat.condition.unmeasurable(face.svars).isEmpty() &&
-                                                                      combat.unreadableX(face.svars).isEmpty()) {
+    if (const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
+        combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
+        combat.unreadableX(face.svars).isEmpty()) {
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
         // CAST-RESTRICT: a CantBeActivated part the server enforces is no longer manual.
         const bool activationRead = CastRestrictionStatic::parse(ability).isSupported();
