@@ -231,7 +231,6 @@ protected:
     {
         return player->getZones().value(ZoneNames::TABLE)->getCards().contains(card);
     }
-
 };
 
 namespace
@@ -244,8 +243,8 @@ Server_CardZone *table(Server_Player *p)
 
 TEST_F(GainControlMassTest, TheCasterTakesOnlyTheMatchingPermanentsOfEveryOpponentAndUndoReturnsThem)
 {
-    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(
-                  "SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You")),
+    EXPECT_EQ(rules::checkAbilityLink(
+                  rules::ScriptAbility::parse("SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You")),
               QStringList{});
     startGame();
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);

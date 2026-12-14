@@ -603,7 +603,9 @@ public:
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = massTake ? 0 : !spec.toOwner && *ctx.remembered->chosenRight ? 1 : int(seats.size()) - 1;
+        const int towardTaker = massTake                                        ? 0
+                                : !spec.toOwner && *ctx.remembered->chosenRight ? 1
+                                                                                : int(seats.size()) - 1;
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
         QList<std::shared_ptr<PlannedEffect>> detach, gain, attach;
         QSet<const Server_Card *> moving;

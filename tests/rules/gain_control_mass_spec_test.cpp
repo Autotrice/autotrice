@@ -1,6 +1,6 @@
 /** @file gain_control_mass_spec_test.cpp
- *  @brief W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` with no target or Defined$ is "gain control of all <selector>",
- *         for good or until end of turn, optionally untapped and with haste. Anything else beside it stays manual.
+ *  @brief W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` with no target or Defined$ is "gain control of all
+ * <selector>", for good or until end of turn, optionally untapped and with haste. Anything else beside it stays manual.
  *  @ingroup Tests
  */
 
@@ -24,14 +24,15 @@ QStringList reasons(const QString &line)
 
 TEST(GainControlMass, ReadsTheEndOfTurnTakeWithUntapAndHaste)
 {
-    const ControlSpec s = control(
-        "SP$ GainControl | AllValid$ Creature | Untap$ True | AddKWs$ Haste | LoseControl$ EOT");
+    const ControlSpec s =
+        control("SP$ GainControl | AllValid$ Creature | Untap$ True | AddKWs$ Haste | LoseControl$ EOT");
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.allValid, "Creature");
     EXPECT_TRUE(s.untap);
     EXPECT_EQ(s.addKeywords, QStringList{"Haste"});
     EXPECT_EQ(s.duration, ControlSpec::Duration::UntilEndOfTurn);
-    EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | Untap$ True | AddKWs$ Haste | LoseControl$ EOT").isEmpty());
+    EXPECT_TRUE(
+        reasons("SP$ GainControl | AllValid$ Creature | Untap$ True | AddKWs$ Haste | LoseControl$ EOT").isEmpty());
 }
 
 TEST(GainControlMass, ReadsThePermanentTakeWithOrWithoutNewController)
