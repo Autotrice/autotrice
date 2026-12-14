@@ -267,6 +267,7 @@ set(MOVECARD_STANDARD_TESTS
   library_count_test
   library_look_test
   library_position_n_test
+  loyalty_x_test
   monarch_draw_test
   move_counter_forms_test
   loss_notices_test
