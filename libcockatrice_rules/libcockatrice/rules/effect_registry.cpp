@@ -15,8 +15,9 @@ namespace
 
 // StoreSVar: the support side of the plan-time SVar write (resolve side: game/effects/dice_handler.cpp, which already
 // carries ResultSVar$). Supported: `Type$ Number | Expression$ <integer>` and `Type$ CountSVar | Expression$
-// <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Also `Type$ Count|Targeted` (an amount text) and
-// `Type$ Calculate` (`A/Plus|Minus|Times.B`, A and B amounts). Everything else (Unless*, Condition*) is refused with its own reason.
+// <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Also `Type$
+// Count|Targeted` (an amount text) and `Type$ Calculate` (`A/Plus|Minus|Times.B`, A and B amounts). Everything else
+// (Unless*, Condition*) is refused with its own reason.
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
