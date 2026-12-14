@@ -194,6 +194,10 @@ private:
     Servatrice_IslServer *islServer;
     mutable QMutex loginMessageMutex;
     QString loginMessage;
+    mutable QMutex serverIconMutex;
+    QByteArray serverIconPng;
+    QString serverIconUrl;
+    QString serverIconHash;
     mutable QMutex shutdownStateMutex;
     QString dbPrefix;
     QMap<QString, bool> serverRequiredFeatureList;
@@ -253,9 +257,19 @@ private:
     QHostAddress getServerTCPHost() const;
     QHostAddress getServerWebSocketHost() const;
 
+public:
+    struct ServerIconSnapshot
+    {
+        QByteArray png;
+        QString url;
+        QString hash;
+    };
+
 public slots:
     void scheduleShutdown(const QString &reason, int minutes);
     void updateLoginMessage();
+    void loadServerIcon();
+    void setServerIcon(const QByteArray &png, const QString &url, const QString &hash);
     void setRequiredFeatures(const QString &featureList);
     void onEmailDelivered(const QString &userName, EmailType type, const QString &token, qint64 rowId);
     void onEmailPermanentlyFailed(const QString &userName,
@@ -287,6 +301,11 @@ public:
     {
         QMutexLocker locker(&loginMessageMutex);
         return loginMessage;
+    }
+    ServerIconSnapshot getServerIcon() const
+    {
+        QMutexLocker locker(&serverIconMutex);
+        return {serverIconPng, serverIconUrl, serverIconHash};
     }
     SessionEvent *getLoginSessionEvent() const override;
     SessionEvent *makeShutdownEvent() const;

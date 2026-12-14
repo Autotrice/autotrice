@@ -3659,6 +3659,63 @@ bool Servatrice_DatabaseInterface::getLatestServerMessage(int serverId, QString 
     return true;
 }
 
+bool Servatrice_DatabaseInterface::getServerIcon(int serverId, ServerIconRecord &out)
+{
+    out = {};
+    if (!checkSql()) {
+        return false;
+    }
+
+    QSqlQuery *query =
+        prepareQuery("select icon_png, icon_url, icon_hash from {prefix}_server_icon where id_server = :id_server");
+    query->bindValue(":id_server", serverId);
+    if (!execSqlQuery(query)) {
+        return false;
+    }
+    if (!query->next()) {
+        return true;
+    }
+
+    out.png = query->value(0).toByteArray();
+    out.url = query->value(1).toString();
+    out.hash = query->value(2).toString();
+    return true;
+}
+
+bool Servatrice_DatabaseInterface::setServerIcon(int serverId,
+                                                 const QByteArray &png,
+                                                 const QString &url,
+                                                 const QString &hash,
+                                                 const QString &adminName)
+{
+    if (!checkSql()) {
+        return false;
+    }
+
+    QSqlQuery *query = prepareQuery(
+        "insert into {prefix}_server_icon (id_server, icon_png, icon_url, icon_hash, updated_at, updated_by) "
+        "values (:id_server, :icon_png, :icon_url, :icon_hash, NOW(), :updated_by) "
+        "on duplicate key update icon_png = values(icon_png), icon_url = values(icon_url), "
+        "icon_hash = values(icon_hash), updated_at = values(updated_at), updated_by = values(updated_by)");
+    query->bindValue(":id_server", serverId);
+    query->bindValue(":icon_png", png.isEmpty() ? QVariant() : QVariant(png));
+    query->bindValue(":icon_url", url);
+    query->bindValue(":icon_hash", hash);
+    query->bindValue(":updated_by", adminName.left(35));
+    return execSqlQuery(query);
+}
+
+bool Servatrice_DatabaseInterface::clearServerIcon(int serverId)
+{
+    if (!checkSql()) {
+        return false;
+    }
+
+    QSqlQuery *query = prepareQuery("delete from {prefix}_server_icon where id_server = :id_server");
+    query->bindValue(":id_server", serverId);
+    return execSqlQuery(query);
+}
+
 QList<Server_DatabaseInterface::ServerListEntryRecord> Servatrice_DatabaseInterface::getServerListEntries()
 {
     QList<ServerListEntryRecord> entries;

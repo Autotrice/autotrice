@@ -67,6 +67,7 @@
 #include <google/protobuf/stubs/port.h>
 #include <libcockatrice/protocol/featureset.h>
 #include <libcockatrice/protocol/pb/event_connection_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_server_icon.pb.h>
 #include <libcockatrice/protocol/pb/event_server_message.pb.h>
 #include <libcockatrice/protocol/pb/event_server_shutdown.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_room_channel.pb.h>
@@ -656,6 +657,7 @@ bool Servatrice::initServer()
     }
 
     updateLoginMessage();
+    loadServerIcon();
 
     try {
         if (getISLNetworkEnabled()) {
@@ -942,6 +944,49 @@ void Servatrice::updateLoginMessage()
         }
         delete se;
     }
+}
+
+void Servatrice::loadServerIcon()
+{
+    if (!servatriceDatabaseInterface->checkSql()) {
+        return;
+    }
+
+    Server_DatabaseInterface::ServerIconRecord record;
+    if (servatriceDatabaseInterface->getServerIcon(serverId, record)) {
+        QMutexLocker locker(&serverIconMutex);
+        serverIconPng = record.png;
+        serverIconUrl = record.url;
+        serverIconHash = record.hash;
+    }
+}
+
+void Servatrice::setServerIcon(const QByteArray &png, const QString &url, const QString &hash)
+{
+    {
+        QMutexLocker locker(&serverIconMutex);
+        serverIconPng = png;
+        serverIconUrl = url;
+        serverIconHash = hash;
+    }
+
+    Event_ServerIcon event;
+    event.set_hash(hash.toStdString());
+    if (!png.isEmpty()) {
+        event.set_image(png.constData(), static_cast<size_t>(png.size()));
+    }
+    if (!url.isEmpty()) {
+        event.set_url(url.toStdString());
+    }
+    SessionEvent *se = Server_ProtocolHandler::prepareSessionEvent(event);
+    {
+        QReadLocker locker(&clientsLock);
+        QMapIterator<QString, Server_ProtocolHandler *> usersIterator(users);
+        while (usersIterator.hasNext()) {
+            usersIterator.next().value()->sendProtocolItem(*se);
+        }
+    }
+    delete se;
 }
 
 void Servatrice::setRequiredFeatures(const QString &featureList)

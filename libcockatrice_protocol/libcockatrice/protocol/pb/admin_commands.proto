@@ -14,6 +14,7 @@ message AdminCommand {
         SET_ACCOUNT_EMAIL = 1021;
         SET_ACCOUNT_DISABLED = 1022;
         GET_ADMIN_LOG = 1023;
+        SET_SERVER_ICON = 1024;
     }
     extensions 100 to max;
 }
@@ -130,4 +131,15 @@ message Command_GetAdminLog {
     optional string target_name = 1; // only entries about this account; empty for all
     optional uint32 offset = 2;
     optional uint32 limit = 3 [default = 50]; // at most 200
+}
+
+// Admin only: set or clear the server's default icon (used for browser tab favicon and unloaded card placeholder).
+// Supply either image (PNG/JPEG, re-encoded to PNG) or url (validated http/https); omit both to clear to default.
+// Answered with Response_SetServerIcon.
+message Command_SetServerIcon {
+    extend AdminCommand {
+        optional Command_SetServerIcon ext = 1024;
+    }
+    optional bytes image = 1;
+    optional string url = 2;
 }
