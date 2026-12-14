@@ -23,7 +23,7 @@
 
 class QSqlQuery;
 
-#define DATABASE_SCHEMA_VERSION 43
+#define DATABASE_SCHEMA_VERSION 44
 
 class Servatrice;
 
@@ -302,6 +302,13 @@ public:
     // {prefix}_uptime table. valid is false when no snapshot exists yet.
     UptimeSnapshot getLatestUptimeSnapshot(int serverId) override;
     bool getLatestServerMessage(int serverId, QString &message) override;
+    bool getServerIcon(int serverId, ServerIconRecord &out) override;
+    bool setServerIcon(int serverId,
+                       const QByteArray &png,
+                       const QString &url,
+                       const QString &hash,
+                       const QString &adminName) override;
+    bool clearServerIcon(int serverId) override;
     QList<ServerListEntryRecord> getServerListEntries() override;
     void recordUptime(const UptimeRecord &record) override;
     QList<BootstrapRoomRecord> getBootstrapRooms(int serverId) override;

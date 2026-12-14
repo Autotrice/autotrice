@@ -1,0 +1,14 @@
+syntax = "proto2";
+import "session_event.proto";
+
+// Broadcast to connected clients when an admin updates or clears the server's default icon.
+message Event_ServerIcon {
+    extend SessionEvent {
+        optional Event_ServerIcon ext = 1011;
+    }
+    optional string hash = 1;
+    // Re-encoded PNG when uploaded directly.
+    optional bytes image = 2;
+    // Validated http/https URL when set by URL.
+    optional string url = 3;
+}

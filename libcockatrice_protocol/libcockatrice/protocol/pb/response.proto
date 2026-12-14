@@ -99,6 +99,8 @@ message Response {
         UPLOAD_PROXY_ART = 1121;         // Response to a proxy art upload
         GET_PROXY_ART = 1122;            // Response with a proxy art image
         LIST_MY_PROXY_ART = 1123;        // Response listing the caller's proxy art
+        GET_SERVER_ICON = 1124;          // Response with the server's custom default icon
+        SET_SERVER_ICON = 1125;          // Response to updating the server's custom default icon
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules

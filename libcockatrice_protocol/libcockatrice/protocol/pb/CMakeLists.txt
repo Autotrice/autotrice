@@ -156,6 +156,7 @@ set(PROTO_FILES
     event_room_channel_say.proto
     event_room_say.proto
     event_server_complete_list.proto
+    event_server_icon.proto
     event_server_identification.proto
     event_server_message.proto
     event_server_shutdown.proto
@@ -193,6 +194,7 @@ set(PROTO_FILES
     response_ack_submissions.proto
     response_fetch_external_deck.proto
     response_proxy_art.proto
+    response_server_icon.proto
     response_deck_list.proto
     response_deck_share_create.proto
     response_deck_share_download.proto

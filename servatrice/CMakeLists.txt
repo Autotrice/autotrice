@@ -15,6 +15,7 @@ set(servatrice_SOURCES
     src/ratelimiter.cpp
     src/resend_activation.cpp
     src/proxy_art.cpp
+    src/server_icon.cpp
     src/servatrice.cpp
     src/servatrice_connection_pool.cpp
     src/servatrice_database_interface.cpp

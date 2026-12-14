@@ -1229,6 +1229,28 @@ public:
     {
         return true;
     }
+    struct ServerIconRecord
+    {
+        QByteArray png;
+        QString url;
+        QString hash;
+    };
+    virtual bool getServerIcon(int /* serverId */, ServerIconRecord & /* out */)
+    {
+        return false;
+    }
+    virtual bool setServerIcon(int /* serverId */,
+                               const QByteArray & /* png */,
+                               const QString & /* url */,
+                               const QString & /* hash */,
+                               const QString & /* adminName */)
+    {
+        return false;
+    }
+    virtual bool clearServerIcon(int /* serverId */)
+    {
+        return false;
+    }
 };
 
 #endif
