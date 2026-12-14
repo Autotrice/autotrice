@@ -346,9 +346,9 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
 
 namespace
 {
-/// True when every static on the board that gives a card type can be read now: the grant is understood, and a gate on
-/// it (a life total, a count) measures to a yes or a no. Otherwise a creature count read after an earlier step could
-/// miss a creature the static makes, and the guard would skip a step it should run.
+/// True when every static on the board that gives or takes away a card type can be read now: the grant is understood,
+/// and a gate on it (a life total, a count) measures to a yes or a no. Otherwise a creature count read after an earlier
+/// step could miss a creature the static makes, and the guard would skip a step it should run.
 bool typeGrantsReadable(const EffectPlanContext &ctx)
 {
     if (!ctx.library) {
@@ -369,7 +369,7 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
                 if (!grant.supported()) {
                     return false;
                 }
-                bool cardType = false;
+                bool cardType = grant.removal.touchesCardTypes();
                 for (const QString &type : grant.types) {
                     cardType = cardType || cardTypes.contains(type);
                 }

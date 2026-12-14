@@ -1,5 +1,9 @@
 #include "target_spec.h"
 
+#include "count_expr.h"
+
+#include <QRegularExpression>
+
 namespace rules
 {
 
@@ -62,6 +66,45 @@ CounterKinds CounterKinds::parse(const QString &text)
         }
     }
     return kinds;
+}
+
+QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    QStringList reasons;
+    const auto read = [&](const QString &key, int *number) {
+        const QString text = ability.param(key, QStringLiteral("1")).trimmed();
+        bool isNumber = false;
+        *number = text.toInt(&isNumber);
+        if (!isNumber) {
+            const CountExpr expr = CountExpr::parseAmount(text, svars);
+            if (!ability.has(QStringLiteral("ValidTgts")) || !expr.isSupported() || expr.usesTarget() ||
+                expr.usesParentTarget()) {
+                reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            }
+        }
+        return isNumber;
+    };
+    int min = 0;
+    int max = 0;
+    const bool minIsNumber = read(QStringLiteral("TargetMin"), &min);
+    const bool maxIsNumber = read(QStringLiteral("TargetMax"), &max);
+    if ((minIsNumber && min < 0) || (maxIsNumber && max < 1) ||
+        (minIsNumber && maxIsNumber && ability.has(QStringLiteral("TargetMin")) && min > max)) {
+        reasons.append(QStringLiteral("targets:many"));
+    }
+    // "X target lands" with a cost of X: nothing ties the X that was paid to the number of targets.
+    static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
+    if (svars.value(QStringLiteral("X")).trimmed().startsWith(QLatin1String("TargetedObjects$")) &&
+        xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
+        reasons.append(QStringLiteral("expr:%1.Cost").arg(ability.api));
+    }
+    return reasons;
+}
+
+bool mayTakeSeveralTargets(const ScriptAbility &ability)
+{
+    const QString max = ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed();
+    return max != QLatin1String("0") && max != QLatin1String("1");
 }
 
 } // namespace rules

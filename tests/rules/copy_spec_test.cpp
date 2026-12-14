@@ -113,7 +113,9 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Paired");
     EXPECT_FALSE(colorSelector.isSupported());
     const CopySpec manyTargets = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2");
-    EXPECT_EQ(manyTargets.unsupported, (QStringList{"targets:many"}));
+    EXPECT_EQ(manyTargets.unsupported, QStringList{}); // the tokens of each target
+    const CopySpec manyClone = parseLine("SP$ Clone | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2");
+    EXPECT_EQ(manyClone.unsupported, (QStringList{"targets:many"}));
     const CopySpec nothing = parseLine("SP$ CopyPermanent | NumCopies$ 2");
     EXPECT_EQ(nothing.unsupported, (QStringList{"source:CopyPermanent"}));
     const CopySpec populate = parseLine("DB$ CopyPermanent | Populate$ True");

@@ -5,6 +5,7 @@
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/damage_counter_removal.h"
 #include "effects/earlier_targets.h"
 #include "effects/entering_amount.h"
 #include "effects/guarded_effect.h"
@@ -3406,6 +3407,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QMap<Server_Card *, int> plannedDamage;
     QMap<Server_Card *, int> plannedPrevented;         // REPL-S4: damage the shields already stop in this plan
     QMap<Server_Player *, int> plannedPlayerPrevented; // the same for shields on players (card id -1)
+    QMap<Server_Card *, int> plannedCounterLoss;       // F2-7: +1/+1 counters lost to prevented damage in this plan
     QList<Server_Card *> damageOrder;
     QMap<Server_Card *, Server_Player *> damageController;
     bool lethalPhase = false;
@@ -3520,14 +3522,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // victim's prevention shield. A prevented part gets its notice like an Effect's prevention; the doubling needs
     // none (the Step carries the final amount). F2-2: the shield is ordered with the other lines (it comes off before
     // any doubling), so the Prevent step for what it stops is planned here, not by the caller.
-    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
+    // F2-7: @p keepShield leaves the shield out of it (the victim's controller chose to lose counters instead).
+    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount,
+                                    bool keepShield = false) {
         int stopped = 0;
         int counters = 0;
         int shieldUsed = 0;
         QString by;
         QString counterType;
-        const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1) -
-                           (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
+        const int shield =
+            keepShield ? 0
+                       : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1) -
+                             (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
             &stopped, &by, &counters, &counterType, shield, &shieldUsed);
@@ -3601,7 +3607,43 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (amount > 0 && preventedByEffect(battlefield, permanent, amount)) {
             return QString();
         }
-        amount = replacedByPermanents(battlefield, permanent, amount);
+        // F2-7: "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
+        damagecounters::Outcome removal;
+        if (amount > 0) {
+            removal = damagecounters::decide(game, library, battlefield, permanent,
+                                             {{effectDamageSource, effectDamageSourceController, amount}}, false,
+                                             game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
+                                                 plannedPrevented.value(permanent),
+                                             plannedCounterLoss.value(permanent), ask);
+            if (!removal.refusal.isEmpty()) {
+                return removal.refusal;
+            }
+            if (removal.asking) {
+                return QStringLiteral("asking"); // `halted` is set; the callers return prompts.refusal
+            }
+        }
+        amount = replacedByPermanents(battlefield, permanent, amount, removal.applies && !removal.useShield);
+        if (removal.applies) {
+            if (amount > 0 && !effectsupport::damageCantBePrevented(game, library, effectDamageSource,
+                                                                    effectDamageSourceController, false)) {
+                effectPrevented.append({permanent, amount, permanent->getName()});
+                amount = 0;
+            }
+            if (removal.removed > 0) {
+                Step lose{Step::NamedCounter, {}, -removal.removed};
+                lose.card = permanent;
+                lose.controller = battlefield;
+                lose.counterType = QStringLiteral("P1P1");
+                steps.append(lose);
+                plannedCounterLoss[permanent] += removal.removed;
+                if (permanent->getDamage() > 0 && !plannedDamage.contains(permanent)) {
+                    // Damage it already has may be lethal without the counter.
+                    plannedDamage.insert(permanent, 0);
+                    damageOrder.append(permanent);
+                    damageController.insert(permanent, battlefield);
+                }
+            }
+        }
         // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.
         int counterId = 0;
         if (isCreature(library, permanent)) {
@@ -4695,7 +4737,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             if (m == rules::Match::Yes) {
                                 reason = damageCard(permanent, p, amount);
                                 if (!reason.isEmpty()) {
-                                    return reason;
+                                    return halted ? prompts.refusal : reason;
                                 }
                             }
                         }
@@ -4732,7 +4774,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (hit[i].card) {
                         reason = damageCard(hit[i].card, hit[i].controller, split[i]);
                         if (!reason.isEmpty()) {
-                            return reason;
+                            return halted ? prompts.refusal : reason;
                         }
                     } else if (split[i] > 0) {
                         if (!hit[i].player->hasLifeCounter()) {
@@ -4762,7 +4804,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (each.card) {
                         reason = damageCard(each.card, each.controller, amount);
                         if (!reason.isEmpty()) {
-                            return reason;
+                            return halted ? prompts.refusal : reason;
                         }
                     } else if (each.player) {
                         hurtPlayers.append(each.player);
@@ -4787,7 +4829,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     for (const EffectTarget &each : definedCards) {
                         reason = damageCard(each.card, each.controller, amount);
                         if (!reason.isEmpty()) {
-                            return reason;
+                            return halted ? prompts.refusal : reason;
                         }
                     }
                 } else {
@@ -4795,7 +4837,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (!reason.isEmpty()) {
-                return reason;
+                return halted ? prompts.refusal : reason;
             }
             if (const QString dying = resolvearms::planDyingExile(armContext, link); !dying.isEmpty()) {
                 return dying;
@@ -5222,7 +5264,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const int total = creature->getDamage() + plannedDamage.value(creature);
             if (!toughnessOf(library, creature, toughness)) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
-            } else if (total >= toughness) {
+            } else if (total > 0 && total >= toughness - plannedCounterLoss.value(creature)) {
+                // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (wouldRegenerate(game, damageController.value(creature), creature)) {
@@ -6988,11 +7031,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     break;
                 }
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-                const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
+                // F2-7: a permanent that died in this resolve was put back above, under a new id.
+                const int cardId = leftIds.value({step.playerId, step.cardId}, step.cardId);
+                const Server_Card *c = table ? table->getCard(cardId) : nullptr;
                 if (c) {
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
-                    cmd.set_card_id(step.cardId);
+                    cmd.set_card_id(cardId);
                     if (step.counterType.isEmpty()) {
                         cmd.set_counter_id(step.counterId);
                     } else {

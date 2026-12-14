@@ -216,7 +216,12 @@ struct Parser
 
     void targets()
     {
-        if ((spec.targetMax > 1) || spec.targetMin > 1) {
+        // A CopyPermanent makes the tokens for each targeted permanent. Not so for a permanent that becomes a copy, a
+        // copied spell, tokens for a targeted player, or attacking tokens (one question per target).
+        const bool each = spec.api == CopySpec::Api::CopyPermanent && !spec.validTgts.isEmpty() &&
+                          !spec.targetsController() && !spec.attacking;
+        const int max = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
+        if (max < 1 || spec.targetMin > max || (max > 1 && !each)) {
             refuse(QStringLiteral("targets:many"));
         }
     }

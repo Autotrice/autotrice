@@ -14,6 +14,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "damage_counter_removal.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -190,6 +191,10 @@ public:
                 }
                 if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
                     return QStringLiteral("%1 has a damage prevention shield; do it by hand")
+                        .arg(nameOf(recipient.card));
+                }
+                if (damagecounters::lineActive(*ctx.library, recipient.card)) {
+                    return QStringLiteral("%1 loses counters instead of taking damage; do it by hand")
                         .arg(nameOf(recipient.card));
                 }
                 QString byEffect;

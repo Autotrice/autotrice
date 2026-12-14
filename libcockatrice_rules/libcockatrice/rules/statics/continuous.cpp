@@ -180,8 +180,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // AbilityGrant has read the affected set (continuousAffectedSelector) and the zone
         } else if (pt.kind == PtStatic::None && !grant.present && typeGrant.supported() &&
-                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
-            continue; // TypeGrant has read the affected set and the zone
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
+                    key == QLatin1String("Secondary"))) {
+            continue; // TypeGrant has read the affected set and the zone; Secondary$ only hides the line's text
         } else if (key == QLatin1String("AffectedDefined")) {
             // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
             if (!ptOnOthers) {
@@ -238,6 +239,16 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                      (grantOk || abilityGrantRuns || goad.supported() || (ptOnOthers && pt.condition.isSupported()) ||
                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
+        } else if (TypeRemoval::isKey(key) && typeGrant.present) {
+            // REMOVE-TYPES: TypeGrant reads the removals with the rest of the line, all or nothing.
+            if (!typeGrant.supported() || pt.defining) {
+                for (const QString &why : typeGrant.unsupported) {
+                    if (why.startsWith(QLatin1String("type:")) && !reasons.contains(why)) {
+                        reasons.append(why);
+                    }
+                }
+                reasons.append(QStringLiteral("static-param:Continuous.") + key);
+            }
         } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&
                    !pt.defining) {
             continue; // TypeGrant has read it with AddType$ (grantedTypesOf)
