@@ -98,6 +98,7 @@ set(RULES_GROUPED_TESTS
     copy_remembered_test
     copy_defined_name_test
     dice_amount_test
+    store_svar_forms_test
     store_svar_test
     one_of_branches_test
     link_facts_counters_test
