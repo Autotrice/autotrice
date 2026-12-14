@@ -165,6 +165,9 @@ const char *kScripts[][2] = {
                   "A:SP$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit_chooser | TokenOwner$ You\n"},
     {"maketapped", "Name:Test Make Tapped Token\nManaCost:2 G\nTypes:Sorcery\n"
                    "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_2_2_bear | TokenTapped$ True | TokenOwner$ You\n"},
+    {"destroyandclone", "Name:Test Destroy And Clone Token\nManaCost:3 U B\nTypes:Sorcery\n"
+                        "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBCloneTok\n"
+                        "SVar:DBCloneTok:DB$ Token | TokenAmount$ 1 | TokenScript$ u_1_1_clone | TokenOwner$ You\n"},
 };
 
 const char *kTokenScripts[][2] = {
@@ -175,11 +178,19 @@ const char *kTokenScripts[][2] = {
                              "Execute$ TrigGain | TriggerDescription$ enters\n"
                              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
+    {"u_1_1_clone", "Name:Clone Token\nManaCost:no cost\nColors:blue\nTypes:Creature Shapeshifter\nPT:1/1\n"
+                    "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
 };
 
-std::string makeDeck()
+std::string makeDeck(const char *onlyCard = nullptr)
 {
     DeckList deck;
+    if (onlyCard) {
+        for (int i = 0; i < 15; ++i) {
+            deck.addCard(onlyCard, "main");
+        }
+        return deck.writeToString_Native().toStdString();
+    }
     for (const auto &[path, text] : kScripts) {
         Q_UNUSED(path);
         const QString name = QString(text).section('\n', 0, 0).mid(5);
@@ -228,7 +239,10 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool commander = false, bool automate = true)
+    void startGame(bool commander = false,
+                   bool automate = true,
+                   const char *p0OnlyCard = nullptr,
+                   const char *p1OnlyCard = nullptr)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -257,7 +271,8 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            const char *onlyCard = i == 0 ? p0OnlyCard : (i == 1 ? p1OnlyCard : nullptr);
+            cmd.set_deck(makeDeck(onlyCard));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -747,6 +762,72 @@ TEST_F(EnterPremoveResolveTest, ManualMoveKeepsPostMoveTimingAndAutomationOffRef
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
     GameEventStorage ges;
     EXPECT_EQ(resolveRaw(players[0], bear, ges), Response::RespFunctionNotAllowed);
+}
+
+// 11. zone_handler WithCounters$ doubles under an existing Season on TABLE and reverts in one undo.
+TEST_F(EnterPremoveResolveTest, ZoneHandlerWithCountersDoublesAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Season");
+    Server_Card *hydra = put(players[0], "Test Hydra", ZoneNames::GRAVE);
+    Server_Card *raise = aim("Test Raise With Counters", {hydra});
+
+    resolve(raise);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(hydra));
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 10);
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(hydra));
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 0);
+}
+
+// 12. Regression: preMoveCardKey includes playerId so cards with identical cardId across players don't collide.
+TEST_F(EnterPremoveResolveTest, CopyPromptKeyDistinguishesPlayersWithSameCardId)
+{
+    startGame(false, true, "Test Bear", "Test Color Spirit");
+    Server_Card *p0Bear = put(players[0], "Test Bear");
+    Server_Card *p1Spirit = put(players[1], "Test Color Spirit");
+    ASSERT_EQ(p0Bear->getId(), p1Spirit->getId());
+
+    Server_Card *clone = put(players[2], "Test Clone", ZoneNames::STACK);
+    resolve(clone, 2);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    EXPECT_NE(game->getPendingResolve()->spec.options[0].key, game->getPendingResolve()->spec.options[1].key);
+
+    // Selecting the second player's card (same cardId as players[0]'s Bear) copies Test Color Spirit, not Bear.
+    answer({"Test Color Spirit"});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Blue"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(clone->getCopyOf(), QStringLiteral("Test Color Spirit"));
+    EXPECT_EQ(clone->getChosenColor(), QStringLiteral("Blue"));
+    EXPECT_EQ(counter(clone, QStringLiteral("P1P1")), 1);
+}
+
+// 13. Regression: Token pre-move planning excludes permanents marked leaving by an earlier link in the same resolve.
+TEST_F(EnterPremoveResolveTest, TokenCreationExcludesLeavingPermanents)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spell = aim("Test Destroy And Clone Token", {bear});
+
+    resolve(spell);
+    // Destroy marks bear as leaving before the Token link plans, so Clone Token must NOT offer bear as a copy choice.
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(bear));
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *token = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    EXPECT_TRUE(token->getCopyOf().isEmpty());
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
 }
 
 } // namespace

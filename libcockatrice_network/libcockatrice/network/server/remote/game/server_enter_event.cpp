@@ -309,7 +309,9 @@ void addCounterDelta(GameEventStorage &ges,
 
 QString preMoveCardKey(const Server_Card *card)
 {
-    return QStringLiteral("c%1").arg(card->getId());
+    const int playerId =
+        card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId() : -1;
+    return QStringLiteral("p%1c%2").arg(playerId).arg(card ? card->getId() : -1);
 }
 
 const rules::CardFace *

@@ -5897,7 +5897,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!tokenEnterItems.isEmpty()) {
                 QList<EnterPlan> tokenPlans;
                 QString staleError;
-                if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, {}, &staleError)) {
+                if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, leaving, &staleError)) {
                     return staleError.isEmpty() ? prompts.refusal : staleError;
                 }
                 Step commitStep{Step::Handler, {}, 0};
