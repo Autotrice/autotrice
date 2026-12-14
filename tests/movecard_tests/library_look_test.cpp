@@ -336,7 +336,8 @@ TEST_F(LibraryLookTest, SupportCheck)
     }
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone2$ Battlefield"))
                     .contains(QStringLiteral("dig:destination2")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 3"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 99"))
+                    // (grouped test: RNG_Abstract *rng comes from the group)
                     .contains(QStringLiteral("dig:library-position")));
     // DIG-PARAMS: face down only into exile, Tapped only onto the battlefield, player targets
     // only.

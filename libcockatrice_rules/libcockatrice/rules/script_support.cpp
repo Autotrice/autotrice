@@ -1112,7 +1112,10 @@ void checkParams(const ScriptAbility &ability,
             !(value.trimmed() == QLatin1String("1") && ability.api == QLatin1String("ChangeZone") &&
               ability.has(QStringLiteral("AlternativeDecider"))) &&
             !(ability.api == QLatin1String("ChangeZone") && isInteger(value.trimmed()) &&
-              value.trimmed().toInt() >= 1)) { // CHANGEZONE-V3: zone.cpp checks the rest; a fixed N from the top
+              value.trimmed().toInt() >= 1) &&
+            // Dig places a card N down itself; library_look.cpp checks the number against its cap.
+            !((ability.api == QLatin1String("Dig") || ability.api == QLatin1String("DigMultiple")) &&
+              isInteger(value.trimmed()) && value.trimmed().toInt() >= 1)) { // CHANGEZONE-V3: zone.cpp checks the rest; a fixed N from the top
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }

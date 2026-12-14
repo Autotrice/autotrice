@@ -184,6 +184,8 @@ struct LookResult
     QList<int> looked;          ///< the top cards when planned, top first
     QList<int> top;             ///< cards that stay on top, top first
     QList<int> bottom;          ///< cards that go to the bottom, the first of them the highest
+    QList<int> mid;             ///< cards that go to a fixed place N from the top (`LibraryPosition$ N`, N >= 1)
+    QList<int> midAt;           ///< the place of each card of `mid` (0 is the top); placed last to first
     QList<int> grave;           ///< cards that go to the graveyard
     QList<int> hand;            ///< cards that go to the hand
     QList<int> exile;           ///< cards that go to exile
@@ -209,8 +211,8 @@ public:
                       Server_Game *_game = nullptr,
                       const rules::CardScriptLibrary *_library = nullptr,
                       QList<Server_Player *> _players = {})
-        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)),
-          library(_library), players(std::move(_players))
+        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)), library(_library),
+          players(std::move(_players))
     {
     }
 
@@ -293,6 +295,11 @@ public:
         }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);
+        // LibraryPosition$ N: the card goes N cards down. Each card comes from the top of the library, so a later card
+        // landing on the same place pushes the earlier one up: the first of a group ends highest.
+        for (int i = 0; i < result.mid.size(); ++i) {
+            moveFromLibrary(player, ges, result.mid[i], deck, qMin<int>(result.midAt[i], deck->getCards().size() - 1));
+        }
         if (game) {
             // Scry and Surveil triggers ("whenever you scry"); a Dig is neither.
             if (result.api == QLatin1String("Scry")) {
@@ -309,6 +316,7 @@ public:
         step.data.insert(QStringLiteral("looked"), toVariants(result.looked));
         step.data.insert(QStringLiteral("top"), toVariants(result.top));
         step.data.insert(QStringLiteral("bottom"), toVariants(result.bottom));
+        step.data.insert(QStringLiteral("mid"), toVariants(result.mid));
         step.data.insert(QStringLiteral("grave"), toVariants(movedGrave));
         step.data.insert(QStringLiteral("hand"), toVariants(movedHand));
         step.data.insert(QStringLiteral("exile"), toVariants(movedExile));
@@ -319,6 +327,9 @@ public:
         QStringList parts;
         if (!result.bottom.isEmpty()) {
             parts.append(QStringLiteral("%1 to the bottom").arg(result.bottom.size()));
+        }
+        if (!result.mid.isEmpty()) {
+            parts.append(QStringLiteral("%1 into the library").arg(result.mid.size()));
         }
         if (!movedGrave.isEmpty()) {
             parts.append(QStringLiteral("%1 to the graveyard").arg(movedGrave.size()));
@@ -454,7 +465,8 @@ public:
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
         }
         if (count == 0 && !isDig) {
-            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b, 701.25c)
+            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b,
+                       // 701.25c)
         }
         if (count > kMaxLook) {
             return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
@@ -484,7 +496,8 @@ public:
                 kinds.append(rules::ValidSelector::parse(QStringLiteral("Card"), true));
             }
         } else {
-            kinds.append(rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
+            kinds.append(
+                rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
         }
         bool kindsUseX = false;
         for (const rules::ValidSelector &kind : kinds) {
@@ -511,12 +524,16 @@ public:
         const QString restZone =
             zoneOfForge(link.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed());
         // A DigMultiple has one LibraryPosition$, for the rest.
-        const bool pickedOnTop = !multiple && link.param(QStringLiteral("LibraryPosition"), QStringLiteral("-1"))
-                                                      .trimmed() == QLatin1String("0");
-        const bool restOnTop =
-            link.param(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"),
-                       QStringLiteral("-1"))
-                .trimmed() == QLatin1String("0");
+        // -1 is the bottom, 0 the top, N >= 1 the place N cards down.
+        auto libraryPosition = [&](const QString &key) {
+            bool ok = false;
+            const int value = link.param(key, QStringLiteral("-1")).trimmed().toInt(&ok);
+            return (ok && value >= -1 && value <= kMaxLook) ? value : -1;
+        };
+        const int pickedPos = multiple ? -1 : libraryPosition(QStringLiteral("LibraryPosition"));
+        const int restPos =
+            libraryPosition(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"));
+        const bool restOnTop = restPos == 0;
         const bool revealAll = link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
@@ -581,7 +598,8 @@ public:
         // WithMayLook$: the owner already sees their own face-down exile; another player's would need a permission.
         if (isDig && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True")) {
             for (Server_Player *p : lookers) {
-                if (ctx.targeted || p != ctx.caster || !exileFaceDown || pickedZone != QLatin1String(ZoneNames::EXILE)) {
+                if (ctx.targeted || p != ctx.caster || !exileFaceDown ||
+                    pickedZone != QLatin1String(ZoneNames::EXILE)) {
                     return QStringLiteral("Dig may-look at another player's exiled cards is not supported; resolve it "
                                           "by hand");
                 }
@@ -612,7 +630,8 @@ public:
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
             // Choser$ Targeted: the targeted player picks from their own library.
-            const bool targetChooses = ctx.targeted && link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
+            const bool targetChooses =
+                ctx.targeted && link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
             Server_Player *chooser = (ctx.targeted && !targetChooses) ? ctx.caster : p;
             if (chooser != p &&
                 (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
@@ -758,8 +777,8 @@ public:
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
                                                              .arg(changeValid)
                                                              .arg(take)
-                                         : take == 1 ? QStringLiteral("a card")
-                                                     : QStringLiteral("up to %1 cards").arg(take),
+                                              : take == 1 ? QStringLiteral("a card")
+                                                          : QStringLiteral("up to %1 cards").arg(take),
                                               pickedName, yours) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
@@ -833,7 +852,12 @@ public:
                 spec.min = rest.size();
                 spec.max = rest.size();
                 spec.text =
-                    isDig ? (restOnTop
+                    isDig ? (restPos >= 1
+                                 ? QStringLiteral("Put the rest %2 cards down in %1 library in any order (first is "
+                                                  "highest)")
+                                       .arg(yours)
+                                       .arg(restPos)
+                             : restOnTop
                                  ? QStringLiteral("Put the rest on top of %1 library in any order (first is on top)")
                                        .arg(yours)
                                  : QStringLiteral(
@@ -863,7 +887,7 @@ public:
                 }
             }
             // Where a card goes: the zone's list, or the top or bottom of the library.
-            auto place = [&](int id, const QString &zone, bool onTop) {
+            auto place = [&](int id, const QString &zone, int libPos) {
                 if (zone == QLatin1String(ZoneNames::GRAVE)) {
                     result.grave.append(id);
                 } else if (zone == QLatin1String(ZoneNames::EXILE)) {
@@ -871,7 +895,12 @@ public:
                 } else if (zone == QLatin1String(ZoneNames::TABLE)) {
                     result.table.append(id);
                 } else if (zone == QLatin1String(ZoneNames::DECK)) {
-                    (onTop ? result.top : result.bottom).append(id);
+                    if (libPos >= 1) {
+                        result.mid.append(id);
+                        result.midAt.append(libPos);
+                    } else {
+                        (libPos == 0 ? result.top : result.bottom).append(id);
+                    }
                 } else {
                     result.hand.append(id);
                 }
@@ -882,12 +911,12 @@ public:
                 } else if (api == QLatin1String("Surveil")) {
                     result.grave.append(c->getId());
                 } else {
-                    place(c->getId(), pickedZone, pickedOnTop);
+                    place(c->getId(), pickedZone, pickedPos);
                 }
             }
             for (const Server_Card *c : ordered) {
                 if (isDig) {
-                    place(c->getId(), restZone, restOnTop);
+                    place(c->getId(), restZone, restPos);
                 } else {
                     result.top.append(c->getId());
                 }
@@ -895,7 +924,7 @@ public:
             if (ctx.remembered) {
                 for (Server_Card *c : looked) {
                     const int id = c->getId();
-                    if (!result.top.contains(id) && !result.bottom.contains(id)) {
+                    if (!result.top.contains(id) && !result.bottom.contains(id) && !result.mid.contains(id)) {
                         ctx.remembered->movedFromLibrary.insert(c);
                     }
                 }
@@ -907,9 +936,9 @@ public:
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
-                                                      : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
-            out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library,
-                                                                 ctx.players));
+                                : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
+            out.effects.append(
+                std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library, ctx.players));
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }
@@ -960,7 +989,16 @@ public:
         }
         // The cards that stayed in the library must still sit where the look left them. A card that is in the hand or
         // graveyard instead was drawn or milled by a later step, which is undone first.
-        const QList<int> library = libraryIds(deck);
+        QList<int> library = libraryIds(deck);
+        // Cards put N down sit between the top and bottom groups; they only have to be in the library (or gone with a
+        // later step) and are set aside before the top and bottom groups are checked.
+        for (int id : fromVariants(step.data.value(QStringLiteral("mid")))) {
+            if (library.contains(id)) {
+                library.removeAll(id);
+            } else if (!hand->getCard(id) && !grave->getCard(id) && !cardElsewhere(p, id)) {
+                return QStringLiteral("a card %1 looked at has left their library").arg(p->getPlayerName());
+            }
+        }
         for (const QString &key : {QStringLiteral("top"), QStringLiteral("bottom")}) {
             const bool top = key == QLatin1String("top");
             QList<int> present;

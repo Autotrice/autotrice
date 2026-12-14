@@ -41,7 +41,7 @@ TEST(DigMultipleRules, FormsTheServerCannotRunStayManualWithAReason)
                     .contains(QStringLiteral("param:DigMultiple.ChooseAmount")));
     EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | SourceZone$ Graveyard")
                     .contains(QStringLiteral("param:DigMultiple.SourceZone")));
-    EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | LibraryPosition$ 3")
+    EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | LibraryPosition$ 99")
                     .contains(QStringLiteral("dig:library-position")));
     EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 25 | ChangeValid$ Creature,Land")
                     .contains(QStringLiteral("cap:DigMultiple.DigNum")));
