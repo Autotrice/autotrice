@@ -1,0 +1,31 @@
+syntax = "proto2";
+import "response.proto";
+
+// Response to Command_GetServerIcon. When no custom server icon is set, hash/image/url are empty.
+message Response_GetServerIcon {
+    extend Response {
+        optional Response_GetServerIcon ext = 1124;
+    }
+    optional string hash = 1;
+    // Re-encoded PNG when the icon was uploaded directly.
+    optional bytes image = 2;
+    // Validated http/https image URL when set by URL.
+    optional string url = 3;
+}
+
+// Response to Command_SetServerIcon.
+message Response_SetServerIcon {
+    extend Response {
+        optional Response_SetServerIcon ext = 1125;
+    }
+    enum Status {
+        OK = 0;
+        NOT_AN_IMAGE = 1;
+        TOO_LARGE = 2;
+        BAD_URL = 3;
+        FAILED = 4;
+    }
+    optional Status status = 1;
+    // Active icon SHA-256 hash after the update, or empty when cleared to default.
+    optional string hash = 2;
+}

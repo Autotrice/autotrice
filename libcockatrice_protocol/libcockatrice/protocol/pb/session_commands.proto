@@ -54,6 +54,7 @@ message SessionCommand {
         LIST_MY_PROXY_ART = 1049;
         DELETE_PROXY_ART = 1051;
         FETCH_EXTERNAL_DECK = 1050;
+        GET_SERVER_ICON = 1052;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
         REPLAY_MODIFY_MATCH = 1102;
@@ -303,4 +304,11 @@ message Command_DeleteProxyArt {
         optional Command_DeleteProxyArt ext = 1051;
     }
     optional string id = 1;
+}
+
+// Any client (before or after login) may fetch the active server icon. Answered with Response_GetServerIcon.
+message Command_GetServerIcon {
+    extend SessionCommand {
+        optional Command_GetServerIcon ext = 1052;
+    }
 }

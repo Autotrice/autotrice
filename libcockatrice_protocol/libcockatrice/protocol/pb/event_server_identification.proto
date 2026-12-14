@@ -27,4 +27,8 @@ message Event_ServerIdentification {
     optional bool supports_resend_activation = 7;
     // True when the server stores player-uploaded proxy art ([proxyart] path is set): clients may offer uploading.
     optional bool supports_proxy_art = 8;
+    // True when the server supports customizable server icons via GetServerIcon / SetServerIcon / Event_ServerIcon.
+    optional bool supports_server_icon = 9;
+    // SHA-256 hex digest of the active custom server icon, or empty when using the client built-in default.
+    optional string server_icon_hash = 10;
 }

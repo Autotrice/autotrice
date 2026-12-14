@@ -28,6 +28,7 @@
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
 #include "libcockatrice/protocol/pb/moderator_commands.pb.h"
 #include "libcockatrice/protocol/pb/response_proxy_art.pb.h"
+#include "libcockatrice/protocol/pb/response_server_icon.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_deck_share_item.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_deck_share_summary.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_replay_match.pb.h"
@@ -40,6 +41,7 @@
 #include "metrics_registry.h"
 #include "proxy_art.h"
 #include "resend_activation.h"
+#include "server_icon.h"
 #include "servatrice.h"
 #include "server.h"
 #include "server_database_interface.h"
@@ -250,6 +252,11 @@ bool AbstractServerSocketInterface::initSession()
     identEvent.set_supports_card_effect_automation(servatrice->getCardScriptLibrary() != nullptr);
     identEvent.set_supports_resend_activation(resendActivationEnabled());
     identEvent.set_supports_proxy_art(!servatrice->getProxyArtPath().isEmpty());
+    identEvent.set_supports_server_icon(true);
+    const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
+    if (!icon.hash.isEmpty()) {
+        identEvent.set_server_icon_hash(icon.hash.toStdString());
+    }
     SessionEvent *identSe = prepareSessionEvent(identEvent);
     sendProtocolItem(*identSe);
     delete identSe;
@@ -413,6 +420,8 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdListMyProxyArt(cmd.GetExtension(Command_ListMyProxyArt::ext), rc);
         case SessionCommand::DELETE_PROXY_ART:
             return cmdDeleteProxyArt(cmd.GetExtension(Command_DeleteProxyArt::ext), rc);
+        case SessionCommand::GET_SERVER_ICON:
+            return cmdGetServerIcon(cmd.GetExtension(Command_GetServerIcon::ext), rc);
         case SessionCommand::FETCH_EXTERNAL_DECK:
             return cmdFetchExternalDeck(cmd.GetExtension(Command_FetchExternalDeck::ext), rc);
         case SessionCommand::REPORT_ISSUE:
@@ -583,6 +592,8 @@ AbstractServerSocketInterface::processExtendedAdminCommand(int cmdType, const Ad
             return cmdSetAccountDisabled(cmd.GetExtension(Command_SetAccountDisabled::ext), rc);
         case AdminCommand::GET_ADMIN_LOG:
             return cmdGetAdminLog(cmd.GetExtension(Command_GetAdminLog::ext), rc);
+        case AdminCommand::SET_SERVER_ICON:
+            return cmdSetServerIcon(cmd.GetExtension(Command_SetServerIcon::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -1532,6 +1543,22 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeleteProxyArt(const Co
     if (!databaseInterface->isProxyArtInUse(id)) {
         proxyart::Store(servatrice->getProxyArtPath()).remove(id);
     }
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdGetServerIcon(const Command_GetServerIcon & /*cmd*/,
+                                                                       ResponseContainer &rc)
+{
+    const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
+    auto *re = new Response_GetServerIcon;
+    re->set_hash(icon.hash.toStdString());
+    if (!icon.png.isEmpty()) {
+        re->set_image(icon.png.constData(), static_cast<size_t>(icon.png.size()));
+    }
+    if (!icon.url.isEmpty()) {
+        re->set_url(icon.url.toStdString());
+    }
+    rc.setResponseExtension(re);
     return Response::RespOk;
 }
 
@@ -4450,6 +4477,69 @@ AbstractServerSocketInterface::cmdUpdateServerMessage(const Command_UpdateServer
                                                       ResponseContainer & /*rc*/)
 {
     QMetaObject::invokeMethod(servatrice, [srv = servatrice] { srv->updateLoginMessage(); });
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdSetServerIcon(const Command_SetServerIcon &cmd,
+                                                                       ResponseContainer &rc)
+{
+    auto *re = new Response_SetServerIcon;
+    rc.setResponseExtension(re);
+
+    const bool hasImage = cmd.has_image() && !cmd.image().empty();
+    const bool hasUrl = cmd.has_url() && !cmd.url().empty();
+    if (hasImage && hasUrl) {
+        re->set_status(Response_SetServerIcon::BAD_URL);
+        return Response::RespOk;
+    }
+
+    servericon::Prepared prepared;
+    if (hasImage) {
+        const auto &bytes = cmd.image();
+        prepared = servericon::prepareImage(QByteArray(bytes.data(), static_cast<int>(bytes.size())));
+    } else if (hasUrl) {
+        prepared = servericon::prepareUrl(QString::fromStdString(cmd.url()));
+    } else {
+        prepared = servericon::prepareClear();
+    }
+
+    switch (prepared.rejection) {
+        case servericon::Rejection::None:
+            break;
+        case servericon::Rejection::NotAnImage:
+            re->set_status(Response_SetServerIcon::NOT_AN_IMAGE);
+            return Response::RespOk;
+        case servericon::Rejection::TooLarge:
+            re->set_status(Response_SetServerIcon::TOO_LARGE);
+            return Response::RespOk;
+        case servericon::Rejection::BadUrl:
+            re->set_status(Response_SetServerIcon::BAD_URL);
+            return Response::RespOk;
+    }
+
+    const QString adminName = userInfo ? QString::fromStdString(userInfo->name()) : QString();
+    if (databaseInterface->checkSql()) {
+        const bool ok = prepared.clear
+                            ? databaseInterface->clearServerIcon(servatrice->getServerID())
+                            : databaseInterface->setServerIcon(servatrice->getServerID(), prepared.png, prepared.url,
+                                                               prepared.hash, adminName);
+        if (!ok) {
+            re->set_status(Response_SetServerIcon::FAILED);
+            return Response::RespOk;
+        }
+    }
+
+    const QString details = prepared.clear
+                                ? QStringLiteral("cleared")
+                                : (!prepared.png.isEmpty() ? QStringLiteral("uploaded png") : QStringLiteral("url"));
+    logAdminAction(QStringLiteral("SET_SERVER_ICON"), {}, details);
+
+    QMetaObject::invokeMethod(servatrice, [srv = servatrice, png = prepared.png, url = prepared.url, hash = prepared.hash] {
+        srv->setServerIcon(png, url, hash);
+    });
+
+    re->set_status(Response_SetServerIcon::OK);
+    re->set_hash(prepared.hash.toStdString());
     return Response::RespOk;
 }
 

@@ -218,6 +218,7 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
             case SessionCommand::FORGOT_PASSWORD_CHALLENGE:
             case SessionCommand::REQUEST_PASSWORD_SALT:
             case SessionCommand::LIST_SUBMISSIONS:
+            case SessionCommand::GET_SERVER_ICON:
                 return true;
             default:
                 return false;
