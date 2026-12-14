@@ -1092,8 +1092,8 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         expectedCards.append(item.card);
         controllers.append(item.controller);
     }
-    out.effects.append(std::make_shared<CommitZoneEnterEffect>(
-        ctx.game, ctx.library, std::move(expectedCards), std::move(controllers), std::move(enterPlans)));
+    out.effects.append(std::make_shared<CommitZoneEnterEffect>(ctx.game, ctx.library, std::move(expectedCards),
+                                                               std::move(controllers), std::move(enterPlans)));
     return {};
 }
 
@@ -2139,9 +2139,9 @@ private:
         }
         out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, owner, destination, 0, spec.tapped));
         bool enterPending = false;
-        if (const QString reason = planPreMoveBatch(
-                ctx, {makePreMoveEnterItem(card, owner, QString(), false, spec.tapped, QString(), 0)}, out,
-                enterPending);
+        if (const QString reason =
+                planPreMoveBatch(ctx, {makePreMoveEnterItem(card, owner, QString(), false, spec.tapped, QString(), 0)},
+                                 out, enterPending);
             !reason.isEmpty() || enterPending) {
             return reason;
         }
@@ -2981,8 +2981,8 @@ private:
                 return {}; // the resolver reports the question
             }
             if (defenderPlayerId >= 0) {
-                out.effects.append(
-                    std::make_shared<EnterAttackingDefenderEffect>(ctx.game, attackerCard, attackerCtrl, defenderPlayerId));
+                out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(ctx.game, attackerCard, attackerCtrl,
+                                                                                  defenderPlayerId));
             }
         }
         return {};

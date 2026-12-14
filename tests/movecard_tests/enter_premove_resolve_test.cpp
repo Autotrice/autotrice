@@ -113,10 +113,10 @@ const char *kScripts[][2] = {
     {"envclone", "Name:Test Env Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
                  "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Enchantment.Other\n"},
     {"spirit", "Name:Test Color Spirit\nManaCost:2 W\nTypes:Creature Angel\nPT:2/2\n"
-                "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
-                "K:etbCounter:P1P1:1\n"
-                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
-                "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+               "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+               "K:etbCounter:P1P1:1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+               "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"shock",
      "Name:Test Shock\nManaCost:no cost\nTypes:Land Island Swamp\n"
      "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | ReplacementResult$ "

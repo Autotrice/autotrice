@@ -81,13 +81,14 @@ bool entersTappedByLine(const rules::CardScriptLibrary &library,
     return false;
 }
 
-bool entersUntappedByLine(const rules::CardScriptLibrary &library,
-                          const QList<Server_Player *> &live,
-                          const Server_Card *card,
-                          const Server_Player *controller,
-                          const QSet<const Server_Card *> &entering,
-                          bool &unreadable,
-                          const std::function<rules::CardFacts(const Server_Player *, const Server_Card *)> &factsFn = {})
+bool entersUntappedByLine(
+    const rules::CardScriptLibrary &library,
+    const QList<Server_Player *> &live,
+    const Server_Card *card,
+    const Server_Player *controller,
+    const QSet<const Server_Card *> &entering,
+    bool &unreadable,
+    const std::function<rules::CardFacts(const Server_Player *, const Server_Card *)> &factsFn = {})
 {
     bool found = false;
     for (Server_Player *holderPlayer : live) {
@@ -311,9 +312,8 @@ QString preMoveCardKey(const Server_Card *card)
     return QStringLiteral("c%1").arg(card->getId());
 }
 
-const rules::CardFace *projectedFaceOf(const rules::CardScriptLibrary &library,
-                                       const PreMoveEnterItem &item,
-                                       const EnterPlan &plan)
+const rules::CardFace *
+projectedFaceOf(const rules::CardScriptLibrary &library, const PreMoveEnterItem &item, const EnterPlan &plan)
 {
     if (plan.faceDown) {
         return nullptr;
@@ -333,8 +333,7 @@ const rules::CardFace *projectedFaceOf(const rules::CardScriptLibrary &library,
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
 
-const rules::CardFace *findStoredCopySourceFace(const rules::CardScriptLibrary &library,
-                                                const EnterPlan &plan)
+const rules::CardFace *findStoredCopySourceFace(const rules::CardScriptLibrary &library, const EnterPlan &plan)
 {
     if (!plan.copySourceCard.isEmpty()) {
         if (plan.token && !plan.tokenScript.isEmpty() && plan.copyCount <= 1) {
@@ -569,8 +568,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
     const auto factsFn = [&](const Server_Player *holderPlayer, const Server_Card *holder) {
         return projectedFactsOf(library, item, plan, &face, controller == holderPlayer, item.card == holder, holder);
     };
-    const bool extTapped =
-        entersTappedByLine(library, live, item.card, controller, excludedFromBoard, factsFn);
+    const bool extTapped = entersTappedByLine(library, live, item.card, controller, excludedFromBoard, factsFn);
     bool extUntappedUnreadable = false;
     const bool extUntapped =
         entersUntappedByLine(library, live, item.card, controller, excludedFromBoard, extUntappedUnreadable, factsFn);
@@ -1261,7 +1259,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
     std::stable_sort(order.begin(), order.end(),
                      [&](int a, int b) { return rankOf(items.at(a).controller) < rankOf(items.at(b).controller); });
 
-    // Exclude leaving permanents, permanents already on TABLE from this entering batch, and permanents chosen to devour.
+    // Exclude leaving permanents, permanents already on TABLE from this entering batch, and permanents chosen to
+    // devour.
     QSet<const Server_Card *> boardExcluded = excludedFromBoard;
     for (const PreMoveEnterItem &item : items) {
         if (item.card) {
@@ -1320,11 +1319,10 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         pspec.responderId = controller->getPlayerId();
                         pspec.min = spec.optional ? 0 : 1;
                         pspec.max = 1;
-                        pspec.text = grave
-                                         ? QStringLiteral("Choose a card in a graveyard for %1 to enter as a copy of")
-                                               .arg(cardLabel)
-                                         : QStringLiteral("Choose a permanent for %1 to enter as a copy of")
-                                               .arg(cardLabel);
+                        pspec.text =
+                            grave ? QStringLiteral("Choose a card in a graveyard for %1 to enter as a copy of")
+                                        .arg(cardLabel)
+                                  : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(cardLabel);
                         for (const Server_Card *candidate : candidates) {
                             PromptOption o;
                             o.key = preMoveCardKey(candidate);
@@ -1354,10 +1352,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 return false;
                             }
                             const rules::CardFace *chosenFace = serverrules::faceOf(library, chosen);
-                            plan.copySourceCard =
-                                !plan.chosenCopyName.isEmpty()
-                                    ? plan.chosenCopyName
-                                    : (item.card ? item.card->getName() : plan.tokenScript);
+                            plan.copySourceCard = !plan.chosenCopyName.isEmpty()
+                                                      ? plan.chosenCopyName
+                                                      : (item.card ? item.card->getName() : plan.tokenScript);
                             plan.chosenCopyName =
                                 (!chosen->getActiveFace().isEmpty() && chosenFace && library.find(chosenFace->name))
                                     ? chosenFace->name
@@ -1502,8 +1499,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         }
                         if (!choice.targets.isEmpty()) {
                             plan.devourChoices.append(choice);
-                            plan.effectCounters[QStringLiteral("+1/+1")] +=
-                                choice.targets.size() * choice.perCreature;
+                            plan.effectCounters[QStringLiteral("+1/+1")] += choice.targets.size() * choice.perCreature;
                         }
                     }
                 }
@@ -1651,8 +1647,8 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 continue;
             }
             ResolveRecord devourRecord;
-            const auto moves = creaturedamage::moveZeroToughness(game, library, leaving, devourRecord, ges,
-                                                                 controller->getPlayerId());
+            const auto moves =
+                creaturedamage::moveZeroToughness(game, library, leaving, devourRecord, ges, controller->getPlayerId());
             undoSteps.append(devourRecord.steps);
             if (recordOut) {
                 for (int pid : devourRecord.citysBlessingGrantedTo) {
@@ -1673,9 +1669,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 }
             }
             const QString type = QStringLiteral("+1/+1");
-            const int amount = effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card,
-                                                                   controller, type, devoured * dev.perCreature,
-                                                                   controller, enteringSet);
+            const int amount =
+                effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,
+                                                    devoured * dev.perCreature, controller, enteringSet);
             addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
         }
 
