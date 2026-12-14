@@ -19,12 +19,13 @@ static QStringList reasonsOf(const char *text)
 
 TEST(ChangeZoneCondSVar, TriggeredMoveWithGateIsSupported)
 {
-    const QStringList r = reasonsOf("Name:Test Gate\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
-                                    "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                    "Execute$ TrigMove\n"
-                                    "SVar:TrigMove:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
-                                    "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | ConditionSVarCompare$ LT7\n"
-                                    "SVar:X:Count$LifeYouGainedThisTurn\n");
+    const QStringList r =
+        reasonsOf("Name:Test Gate\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
+                  "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                  "Execute$ TrigMove\n"
+                  "SVar:TrigMove:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                  "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | ConditionSVarCompare$ LT7\n"
+                  "SVar:X:Count$LifeYouGainedThisTurn\n");
     EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
@@ -41,9 +42,10 @@ TEST(ChangeZoneCondSVar, KickerCountGateOnSecondSearchIsSupported)
 
 TEST(ChangeZoneCondSVar, OptionalWithGateStaysManual)
 {
-    const QStringList r = reasonsOf("Name:Test Opt\nManaCost:2\nTypes:Sorcery\n"
-                                    "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
-                                    "Optional$ True | ConditionCheckSVar$ X\nSVar:X:Count$ValidBattlefield Land.YouCtrl\n");
+    const QStringList r =
+        reasonsOf("Name:Test Opt\nManaCost:2\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
+                  "Optional$ True | ConditionCheckSVar$ X\nSVar:X:Count$ValidBattlefield Land.YouCtrl\n");
     EXPECT_TRUE(r.contains(QStringLiteral("condition:Optional"))) << r.join(',').toStdString();
 }
 
