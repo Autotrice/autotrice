@@ -153,7 +153,7 @@ inline QString playerCounterName(const QString &forgeType)
 {
     const QString t = forgeType.trimmed().toLower();
     if (t == QLatin1String("poison") || t == QLatin1String("energy") || t == QLatin1String("experience") ||
-        t == QLatin1String("ticket")) {
+        t == QLatin1String("ticket") || t == QLatin1String("radiation")) {
         return t;
     }
     return {};

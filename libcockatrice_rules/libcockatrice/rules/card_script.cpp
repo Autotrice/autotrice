@@ -130,6 +130,29 @@ void addImplicitSelf(ScriptAbility &ability)
     }
     ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
 }
+
+/// W23-8: `Radiation` puts radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which
+/// is a player-counter PutCounter. Rewritten here so support checks and resolution read the one form.
+/// `VillainousChoice` is deliberately not aliased to GenericChoice: the spell's controller applies the chosen effect
+/// against the choosing player, so the roles can differ and the api stays manual.
+void canonicalizeAlias(ScriptAbility &ability)
+{
+    if (ability.api == QLatin1String("Radiation")) {
+        ability.api = QStringLiteral("PutCounter");
+        for (auto &pair : ability.params) {
+            if (pair.first == QLatin1String("Num")) {
+                pair.first = QStringLiteral("CounterNum");
+            }
+        }
+        if (!ability.has(QStringLiteral("CounterNum"))) {
+            ability.params.append({QStringLiteral("CounterNum"), QStringLiteral("1")});
+        }
+        if (!ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts"))) {
+            ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
+        }
+        ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    }
+}
 } // namespace
 
 bool ScriptAbility::isSpellSelfExile() const
@@ -176,6 +199,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
             result.params.append({key, value});
         }
     }
+    canonicalizeAlias(result);
     addImplicitSelf(result);
     return result;
 }
