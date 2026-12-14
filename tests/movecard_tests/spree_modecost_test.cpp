@@ -100,17 +100,15 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
-    {"reducer",
-     "Name:Test Sorcery Reducer\nManaCost:1\nTypes:Artifact\n"
-     "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1\n"},
-    {"spree_twin",
-     "Name:Test Spree Wild\nManaCost:1 G\nTypes:Sorcery\nK:Spree\n"
-     "A:SP$ Charm | Choices$ DBRamp,DBToken | MinCharmNum$ 1 | CharmNum$ 2\n"
-     "SVar:DBRamp:DB$ ChangeZone | ModeCost$ 1 | Origin$ Library | Destination$ Battlefield | "
-     "ChangeType$ Land.Basic | ChangeNum$ 1 | SpellDescription$ Search for a basic land.\n"
-     "SVar:DBToken:DB$ Token | ModeCost$ 3 | TokenScript$ g_x_x_elemental | TokenPower$ X | "
-     "TokenToughness$ X | TokenOwner$ You | SpellDescription$ Create an X/X Elemental.\n"
-     "SVar:X:Count$Valid Land.YouCtrl\n"},
+    {"reducer", "Name:Test Sorcery Reducer\nManaCost:1\nTypes:Artifact\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"spree_twin", "Name:Test Spree Wild\nManaCost:1 G\nTypes:Sorcery\nK:Spree\n"
+                   "A:SP$ Charm | Choices$ DBRamp,DBToken | MinCharmNum$ 1 | CharmNum$ 2\n"
+                   "SVar:DBRamp:DB$ ChangeZone | ModeCost$ 1 | Origin$ Library | Destination$ Battlefield | "
+                   "ChangeType$ Land.Basic | ChangeNum$ 1 | SpellDescription$ Search for a basic land.\n"
+                   "SVar:DBToken:DB$ Token | ModeCost$ 3 | TokenScript$ g_x_x_elemental | TokenPower$ X | "
+                   "TokenToughness$ X | TokenOwner$ You | SpellDescription$ Create an X/X Elemental.\n"
+                   "SVar:X:Count$Valid Land.YouCtrl\n"},
     {"spree_tgt",
      "Name:Test Spree Glamer\nManaCost:W\nTypes:Instant\nK:Spree\n"
      "A:SP$ Charm | Choices$ DBBounce,DBKill | MinCharmNum$ 1 | CharmNum$ 2\n"
@@ -134,23 +132,22 @@ const char *kScripts[][2] = {
      "A:SP$ Charm | Choices$ DBPing,DBDraw | MinCharmNum$ 1 | CharmNum$ 2\n"
      "SVar:DBPing:DB$ DealDamage | ModeCost$ 2 | ValidTgts$ Player | NumDmg$ 2 | SpellDescription$ Deal 2.\n"
      "SVar:DBDraw:DB$ Draw | ModeCost$ 1 | NumCards$ 1 | SpellDescription$ Draw 1.\n"},
-    {"spree_repeat",
-     "Name:Test Spree Repeat\nManaCost:R\nTypes:Sorcery\nK:Spree\n"
-     "A:SP$ Charm | Choices$ DBPing,DBDraw | MinCharmNum$ 1 | CharmNum$ 2 | CanRepeatModes$ True\n"
-     "SVar:DBPing:DB$ LoseLife | ModeCost$ 1 | Defined$ Opponent | LifeAmount$ 2 | SpellDescription$ Opponent loses 2.\n"
-     "SVar:DBDraw:DB$ Draw | ModeCost$ 2 | NumCards$ 1 | SpellDescription$ Draw 1.\n"},
-    {"spree_bad",
-     "Name:Test Spree Bad\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
-     "A:SP$ Charm | Choices$ DBBad | MinCharmNum$ 1 | CharmNum$ 1\n"
-     "SVar:DBBad:DB$ Draw | ModeCost$ X | NumCards$ 1 | SpellDescription$ Draw.\n"},
+    {"spree_repeat", "Name:Test Spree Repeat\nManaCost:R\nTypes:Sorcery\nK:Spree\n"
+                     "A:SP$ Charm | Choices$ DBPing,DBDraw | MinCharmNum$ 1 | CharmNum$ 2 | CanRepeatModes$ True\n"
+                     "SVar:DBPing:DB$ LoseLife | ModeCost$ 1 | Defined$ Opponent | LifeAmount$ 2 | SpellDescription$ "
+                     "Opponent loses 2.\n"
+                     "SVar:DBDraw:DB$ Draw | ModeCost$ 2 | NumCards$ 1 | SpellDescription$ Draw 1.\n"},
+    {"spree_bad", "Name:Test Spree Bad\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
+                  "A:SP$ Charm | Choices$ DBBad | MinCharmNum$ 1 | CharmNum$ 1\n"
+                  "SVar:DBBad:DB$ Draw | ModeCost$ X | NumCards$ 1 | SpellDescription$ Draw.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sorcery Reducer", "Test Spree Wild", "Test Spree Glamer", "Test Tiered Magic",
-                             "Test Tiered Magic", "Test Spree Black", "Test Spree Alt", "Test Spree Repeat",
-                             "Test Spree Bad"}) {
+    for (const char *name :
+         {"Test Sorcery Reducer", "Test Spree Wild", "Test Spree Glamer", "Test Tiered Magic", "Test Tiered Magic",
+          "Test Spree Black", "Test Spree Alt", "Test Spree Repeat", "Test Spree Bad"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -244,7 +241,8 @@ protected:
             server.library.addScript(path, text);
         }
         server.library.addTokenScript(
-            "g_x_x_elemental", "Name:Elemental Token\nManaCost:no cost\nColors:green\nTypes:Creature Elemental\nPT:0/0\n");
+            "g_x_x_elemental",
+            "Name:Elemental Token\nManaCost:no cost\nColors:green\nTypes:Creature Elemental\nPT:0/0\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -560,7 +558,8 @@ TEST_F(SpreeModecostTest, SpreeCastModesMustBeChosenBeforePayAndBothModesChargeA
     EXPECT_EQ(pool(p, "g"), 0);
     EXPECT_TRUE(forest->getTapped());
 
-    // Resolve: DBRamp asks which basic land to put onto the battlefield (now 2 lands), then DBToken makes a 2/2 Elemental.
+    // Resolve: DBRamp asks which basic land to put onto the battlefield (now 2 lands), then DBToken makes a 2/2
+    // Elemental.
     const int landsBefore = zone(p, ZoneNames::TABLE)->getCards().size();
     GameEventStorage resGes;
     ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();

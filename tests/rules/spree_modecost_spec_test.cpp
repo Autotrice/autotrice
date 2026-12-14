@@ -43,8 +43,8 @@ TEST(SpreeModecostSpecTest, ModeCostSpecParsesValidCosts)
     EXPECT_TRUE(absent.valid);
 
     for (const char *expr : {"0", "1", "3", "5 U", "B B", "PayLife<2>", "2 PayLife<3>"}) {
-        const ScriptAbility link =
-            ScriptAbility::parse(QStringLiteral("DB$ Draw | ModeCost$ %1 | NumCards$ 1").arg(QString::fromLatin1(expr)));
+        const ScriptAbility link = ScriptAbility::parse(
+            QStringLiteral("DB$ Draw | ModeCost$ %1 | NumCards$ 1").arg(QString::fromLatin1(expr)));
         const ModeCostSpec spec = ModeCostSpec::parse(link);
         EXPECT_TRUE(spec.present) << expr;
         EXPECT_TRUE(spec.valid) << expr << ": " << spec.reasons.join(',').toStdString();
@@ -60,8 +60,8 @@ TEST(SpreeModecostSpecTest, ModeCostSpecParsesValidCosts)
 TEST(SpreeModecostSpecTest, ModeCostSpecRejectsInvalidCosts)
 {
     for (const char *expr : {"", "X", "Sac<1/Creature>", "T", "Q", "no cost", "garbage", "SubCounter<1/LOYALTY>"}) {
-        const ScriptAbility link =
-            ScriptAbility::parse(QStringLiteral("DB$ Draw | ModeCost$ %1 | NumCards$ 1").arg(QString::fromLatin1(expr)));
+        const ScriptAbility link = ScriptAbility::parse(
+            QStringLiteral("DB$ Draw | ModeCost$ %1 | NumCards$ 1").arg(QString::fromLatin1(expr)));
         const ModeCostSpec spec = ModeCostSpec::parse(link);
         EXPECT_TRUE(spec.present) << expr;
         EXPECT_FALSE(spec.valid) << expr;
@@ -71,11 +71,11 @@ TEST(SpreeModecostSpecTest, ModeCostSpecRejectsInvalidCosts)
 
 TEST(SpreeModecostSpecTest, AddModeCostsAndPlanPayment)
 {
-    const CardScript spree = CardScript::parse(
-        "Name:Test Spree\nManaCost:1 G\nTypes:Sorcery\nK:Spree\n"
-        "A:SP$ Charm | Choices$ DBRamp,DBToken | MinCharmNum$ 1 | CharmNum$ 2\n"
-        "SVar:DBRamp:DB$ ChangeZone | ModeCost$ 1 | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic\n"
-        "SVar:DBToken:DB$ Draw | ModeCost$ 3 | NumCards$ 2\n");
+    const CardScript spree = CardScript::parse("Name:Test Spree\nManaCost:1 G\nTypes:Sorcery\nK:Spree\n"
+                                               "A:SP$ Charm | Choices$ DBRamp,DBToken | MinCharmNum$ 1 | CharmNum$ 2\n"
+                                               "SVar:DBRamp:DB$ ChangeZone | ModeCost$ 1 | Origin$ Library | "
+                                               "Destination$ Battlefield | ChangeType$ Land.Basic\n"
+                                               "SVar:DBToken:DB$ Draw | ModeCost$ 3 | NumCards$ 2\n");
     const CardFace &face = spree.faces[0];
     const ScriptAbility &charm = face.abilities[0];
     const Cost base = Cost::forSpell(face, charm);
@@ -115,11 +115,11 @@ TEST(SpreeModecostSpecTest, AddModeCostsAndPlanPayment)
 
 TEST(SpreeModecostSpecTest, TieredZeroCostAndRepeatableModes)
 {
-    const CardScript tiered = CardScript::parse(
-        "Name:Test Tiered\nManaCost:1 U\nTypes:Instant\nK:Tiered\n"
-        "A:SP$ Charm | Choices$ DBA,DBB\n"
-        "SVar:DBA:DB$ Draw | PrecostDesc$ Mild | ModeCost$ 0 | NumCards$ 1\n"
-        "SVar:DBB:DB$ Draw | PrecostDesc$ Heavy | ModeCost$ 4 U | NumCards$ 3\n");
+    const CardScript tiered =
+        CardScript::parse("Name:Test Tiered\nManaCost:1 U\nTypes:Instant\nK:Tiered\n"
+                          "A:SP$ Charm | Choices$ DBA,DBB\n"
+                          "SVar:DBA:DB$ Draw | PrecostDesc$ Mild | ModeCost$ 0 | NumCards$ 1\n"
+                          "SVar:DBB:DB$ Draw | PrecostDesc$ Heavy | ModeCost$ 4 U | NumCards$ 3\n");
     const CardFace &tFace = tiered.faces[0];
     const ScriptAbility &tCharm = tFace.abilities[0];
     const Cost tBase = Cost::forSpell(tFace, tCharm);
@@ -138,10 +138,10 @@ TEST(SpreeModecostSpecTest, TieredZeroCostAndRepeatableModes)
     EXPECT_EQ(heavyMode.mana.coloredCount('U'), 2);
 
     // Repeatable Charm adds ModeCost$ once per selection.
-    const CardScript repeat = CardScript::parse(
-        "Name:Test Repeat\nManaCost:R\nTypes:Sorcery\nK:Spree\n"
-        "A:SP$ Charm | Choices$ DBPing | MinCharmNum$ 1 | CharmNum$ 2 | CanRepeatModes$ True\n"
-        "SVar:DBPing:DB$ DealDamage | ModeCost$ 1 | ValidTgts$ Player | NumDmg$ 2\n");
+    const CardScript repeat =
+        CardScript::parse("Name:Test Repeat\nManaCost:R\nTypes:Sorcery\nK:Spree\n"
+                          "A:SP$ Charm | Choices$ DBPing | MinCharmNum$ 1 | CharmNum$ 2 | CanRepeatModes$ True\n"
+                          "SVar:DBPing:DB$ DealDamage | ModeCost$ 1 | ValidTgts$ Player | NumDmg$ 2\n");
     const CardFace &rFace = repeat.faces[0];
     const ScriptAbility &rCharm = rFace.abilities[0];
     const Cost twice = addModeCosts(Cost::forSpell(rFace, rCharm), rFace, rCharm, {"DBPing", "DBPing"}, &reasons);
@@ -193,24 +193,20 @@ TEST(SpreeModecostSpecTest, CheckSupportCoversSpreeAndTieredAndRejectsStrayModeC
         "SVar:DBPumpAll:DB$ PumpAll | ModeCost$ 2 | ValidCards$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +1\n"));
 
     // Invalid ModeCost$ on a Charm mode stays unsupported.
-    EXPECT_FALSE(supported(
-        "Name:Test Bad ModeCost\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
-        "A:SP$ Charm | Choices$ DBBad | MinCharmNum$ 1 | CharmNum$ 1\n"
-        "SVar:DBBad:DB$ Draw | ModeCost$ X | NumCards$ 1\n"));
-    EXPECT_FALSE(supported(
-        "Name:Test Sac ModeCost\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
-        "A:SP$ Charm | Choices$ DBBad | MinCharmNum$ 1 | CharmNum$ 1\n"
-        "SVar:DBBad:DB$ Draw | ModeCost$ Sac<1/Creature> | NumCards$ 1\n"));
+    EXPECT_FALSE(supported("Name:Test Bad ModeCost\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
+                           "A:SP$ Charm | Choices$ DBBad | MinCharmNum$ 1 | CharmNum$ 1\n"
+                           "SVar:DBBad:DB$ Draw | ModeCost$ X | NumCards$ 1\n"));
+    EXPECT_FALSE(supported("Name:Test Sac ModeCost\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
+                           "A:SP$ Charm | Choices$ DBBad | MinCharmNum$ 1 | CharmNum$ 1\n"
+                           "SVar:DBBad:DB$ Draw | ModeCost$ Sac<1/Creature> | NumCards$ 1\n"));
 
     // Stray ModeCost$ outside a SP$ Charm mode stays unsupported.
     EXPECT_FALSE(supported("Name:Test Stray\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | ModeCost$ 1 | NumCards$ 1\n"));
-    EXPECT_FALSE(supported(
-        "Name:Test Sub Stray\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
-        "A:SP$ Charm | Choices$ DBDraw | MinCharmNum$ 1 | CharmNum$ 1\n"
-        "SVar:DBDraw:DB$ Draw | ModeCost$ 1 | NumCards$ 1 | SubAbility$ DBLose\n"
-        "SVar:DBLose:DB$ LoseLife | ModeCost$ 1 | LifeAmount$ 1 | Defined$ You\n"));
-    EXPECT_FALSE(supported(
-        "Name:Test AB Charm\nTypes:Artifact\n"
-        "A:AB$ Charm | Cost$ T | Choices$ DBDraw\n"
-        "SVar:DBDraw:DB$ Draw | ModeCost$ 1 | NumCards$ 1\n"));
+    EXPECT_FALSE(supported("Name:Test Sub Stray\nManaCost:1\nTypes:Sorcery\nK:Spree\n"
+                           "A:SP$ Charm | Choices$ DBDraw | MinCharmNum$ 1 | CharmNum$ 1\n"
+                           "SVar:DBDraw:DB$ Draw | ModeCost$ 1 | NumCards$ 1 | SubAbility$ DBLose\n"
+                           "SVar:DBLose:DB$ LoseLife | ModeCost$ 1 | LifeAmount$ 1 | Defined$ You\n"));
+    EXPECT_FALSE(supported("Name:Test AB Charm\nTypes:Artifact\n"
+                           "A:AB$ Charm | Cost$ T | Choices$ DBDraw\n"
+                           "SVar:DBDraw:DB$ Draw | ModeCost$ 1 | NumCards$ 1\n"));
 }

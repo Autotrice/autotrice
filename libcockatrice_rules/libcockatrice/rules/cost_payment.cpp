@@ -774,9 +774,9 @@ Cost addModeCosts(const Cost &baseCost,
     for (const QString &m : charm.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         validModes.append(m.trimmed());
     }
-    const bool repeatable = charm.param(QStringLiteral("CanRepeatModes"))
-                                .trimmed()
-                                .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const bool repeatable =
+        charm.param(QStringLiteral("CanRepeatModes")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+        0;
     QSet<QString> seen;
     for (const QString &rawKey : chosenModes) {
         const QString key = rawKey.trimmed();
