@@ -507,9 +507,25 @@ void offerTriggers(Server_Game *game,
             }
         }
     }
+    // S4-2: a card that left while its question was open did enter, and it is judged as it was when it did. The same
+    // card back on the battlefield is another object.
+    const auto leftWhileHeld = [](const TriggerEvent &event) {
+        const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        return event.kind == rules::TriggerSpec::Event::Entered && event.enterHeld &&
+               (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                card->getZoneChanges() != event.subjectZoneChanges);
+    };
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
+        if (leftWhileHeld(event)) {
+            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
+            if (player && !player->getConceded() && !event.faceDown) {
+                watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, player});
+            }
+            continue;
+        }
         if (rule && rule->subjectIsBatch && rule->watchesLeavers) {
             // Every face-up card of the batch that left a battlefield sees the others leave with it.
             for (int b = 0; b < event.batch.size(); ++b) {
@@ -655,7 +671,10 @@ void offerTriggers(Server_Game *game,
             // A spell on the stack is not a permanent: its facts were captured when it was cast.
             context.spell = event.spell;
         }
-        if (rule->subjectIsLive) {
+        const bool departedEntry = leftWhileHeld(event);
+        if (departedEntry) {
+            subject = nullptr; // judged by the facts captured as it entered
+        } else if (rule->subjectIsLive) {
             // Still on its mover's battlefield, and not itself an offer.
             Server_CardZone *table = subject ? subject->getZone() : nullptr;
             Server_Player *owner = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
@@ -684,12 +703,14 @@ void offerTriggers(Server_Game *game,
             context.damageCombat = event.combatDamage;
             context.damageAmount = event.eventAmount;
         }
-        const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
+        const int count = rule->watchesLeavers || departedEntry ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {
             const Watcher &watcher = watchers[w];
-            // A cycled card sees its own cycling only, never the other events of the command.
+            // A cycled card sees its own cycling only, never the other events of the command. So does a card that left
+            // before its held entry was offered: its own entry only.
             if (watcher.leaverEvent >= 0 && watcher.leaverEvent != e &&
-                events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::Cycled) {
+                (departedEntry || events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::Cycled ||
+                 events[watcher.leaverEvent].kind == rules::TriggerSpec::Event::Entered)) {
                 continue;
             }
             // Each leaver family (ChangesZoneAll, ZoneChanged, Dies) watches only events of its own kind, so a card

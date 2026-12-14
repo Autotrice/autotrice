@@ -21,11 +21,12 @@
 #define SERVERGAME_H
 
 #include "../server_response_containers.h"
-#include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "effect_duration.h"
+#include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
+#include "server_enter_copy.h"
 #include "server_play_permissions.h"
 #include "server_prompt.h"
 #include "server_sba.h"
@@ -194,7 +195,9 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
-    QList<PendingResolve> deferredEnterPrompts; ///< enter-tapped questions waiting for the open prompt to close
+    EnterPromptQueue enterPrompts;             ///< what permanents ask as they enter, and their held Entered events
+    int resolveDepth = 0;                      ///< resolves recorded less those undone: the number of the last record
+    int commandResolveDepth = 0;               ///< resolveDepth when the command being processed started
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in
     /// setActivePlayer.
@@ -425,6 +428,11 @@ public:
     {
         return participants;
     }
+    /// The seats including those of players who have left; empty while nobody has.
+    QList<int> getSeatHistory() const
+    {
+        return seatHistory;
+    }
     QList<int> getSeatOrder() const
     {
         return seatOrder;
@@ -499,6 +507,7 @@ public:
     void pushResolveRecord(const ResolveRecord &record)
     {
         ++resolvesRecorded;
+        ++resolveDepth;
         resolveHistory.append(record);
         if (!resolveHistory.last().turnHistoryBefore) {
             resolveHistory.last().turnHistoryBefore = historyAtCommandStart;
@@ -552,6 +561,25 @@ public:
             resolveHistory.last().offeredTokens.append(offers);
         }
     }
+    /// The number of the last resolve record; undoing it gives the number back.
+    int getResolveDepth() const
+    {
+        return resolveDepth;
+    }
+    /// The number of the record the command being processed made, 0 when it made none.
+    int getCommandResolveDepth() const
+    {
+        return resolveDepth > commandResolveDepth ? resolveDepth : 0;
+    }
+    /// Adds offers and undo steps to record @p number (getResolveDepth), if it is still in the history.
+    void addToResolve(int number, const QList<QPair<int, int>> &offers, const QList<ResolveUndoStep> &steps)
+    {
+        const int index = int(resolveHistory.size()) - 1 - (resolveDepth - number);
+        if (number > 0 && index >= 0 && index < resolveHistory.size()) {
+            resolveHistory[index].offeredTokens.append(offers);
+            resolveHistory[index].steps.append(steps);
+        }
+    }
     bool hasResolveHistory() const
     {
         return !resolveHistory.isEmpty();
@@ -569,6 +597,8 @@ public:
                 turnHistory = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
             }
             resolveHistory.removeLast();
+            --resolveDepth;
+            enterPrompts.dropUndone(this);
         }
     }
     void stackCardAdded(int playerId, int cardId);
@@ -710,11 +740,13 @@ public:
         if (snapshot && epoch == turnHistoryEpoch) {
             turnHistory = std::make_shared<rules::TurnHistory>(*snapshot);
         }
+        enterPrompts.dropUndone(this);
     }
     /// A command is about to run: remembers the history so a resolve it records can give it back on undo.
     void markCommandStart()
     {
         historyAtCommandStart = turnHistory;
+        commandResolveDepth = resolveDepth;
     }
     /// Cards @p playerId drew (any path); the undo of a draw takes them back with @p undo.
     /// Life @p playerId gained where no LifeGained event is noted (an effect's gain); the history counts it.
@@ -765,6 +797,11 @@ public:
         QList<TriggerEvent> events;
         events.swap(pendingTriggerEvents);
         return events;
+    }
+    /// Puts back events taken with takeTriggerEvents, which the turn history has already counted.
+    void setTriggerEvents(const QList<TriggerEvent> &events)
+    {
+        pendingTriggerEvents = events;
     }
     /// A Read ahead Saga resolved its chapter choice during this command: chapters before @p firstChapter (0-based)
     /// are skipped, not offered, when its lore counters go up. Forgotten when the next command starts.
@@ -836,15 +873,22 @@ public:
     /// Applies the self enter-state replacements (enters tapped, doesn't untap) of the cards that entered. Run before
     /// offerTriggers so the offers see the final state.
     void applyEnterReplacements(GameEventStorage &ges);
-    /// Asks the oldest waiting enter-tapped question once no prompt is open. An effect that enters a card while its
-    /// own prompt is being answered (a fetch land's search), or two such cards at once, queue theirs.
+    /// CR 603.6: brings the statics up to date and reads the facts of the cards that entered again, as they are now.
+    void refreshEnteredFacts(GameEventStorage &ges);
+    EnterPromptQueue &getEnterPrompts()
+    {
+        return enterPrompts;
+    }
+    /// EnterPromptQueue::advance: finishes the entry of each card whose question is settled, then asks the next one
+    /// once no prompt is open.
     void openDeferredEnterPrompt(GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode
     answerEnterTapUnlessLife(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
-    /// Forgets the "entered" event of @p card, so its enters triggers wait until it has become what it copies.
-    void dropEnteredEvent(const QObject *card);
+    /// Takes the Entered event of @p card out of the command being processed, so its enters triggers wait; none when it
+    /// did not enter. The cards that entered together are still each other's batch afterwards.
+    std::optional<TriggerEvent> takeEnteredEvent(const QObject *card);
     /// A Resolve put a permanent spell onto the battlefield: the command handler then applies its enters
     /// replacements and offers its enters triggers, as it does after a move by hand. Cleared by takeResolveEntered().
     void noteResolveEntered()
