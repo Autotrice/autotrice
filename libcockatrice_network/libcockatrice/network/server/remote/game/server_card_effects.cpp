@@ -1764,7 +1764,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (entry->delayed && entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
-                    if (Server_Card *live = serverrules::rememberedCard(game, object)) {
+                    Server_Card *live = serverrules::rememberedCard(game, object);
+                    if (!live) {
+                        continue;
+                    }
+                    // The same object only (CR 400.7): where it was remembered, or one move on from there when the
+                    // trigger follows it ("when it dies, return it"; a spell that resolved).
+                    const bool onTable = live->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                    const int moves = object.zoneChanges < 0 ? 0 : live->getZoneChanges() - object.zoneChanges;
+                    if (moves == 0 || (moves == 1 && ((object.zone == QLatin1String(ZoneNames::TABLE) && !onTable) ||
+                                                      object.zone == QLatin1String(ZoneNames::STACK)))) {
                         delayedCards.append(live);
                     }
                 }
