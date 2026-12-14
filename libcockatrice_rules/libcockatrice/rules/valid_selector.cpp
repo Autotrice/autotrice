@@ -163,15 +163,16 @@ const QSet<QString> &subtypeProps()
         "Ninja", "Myr", "Fungus", "Kavu", "Aurochs", "Barbarian", "Nightmare", "Citizen", "Klingon", "Arcane", "Borg",
         "Gorgon", "Lhurgoyf", "Pegasus", "Kor", "Minion", "Spawn", "Cave", "Survivor", "Elder", "Otter", "Rabbit",
         "Mount", "Satyr", "Mutant", "Gamma", "Ape", "Monkey", "Spacecraft", "Berserker", "Mouse", "Wraith", "Centaur",
-        "Detective", "Scarecrow", "Nightstalker", "Villain", "Thrull", "Town", "Halfling", "God", "Avatar",
-        "Salamander", "Pilot", "Spider", "Fox"};
+        "Detective", "Pest", "Robot", "Employee", "Performer", "Scarecrow", "Nightstalker", "Villain", "Thrull", "Town",
+        "Halfling", "God", "Avatar", "Salamander", "Pilot", "Spider", "Fox"};
     return words;
 }
 
-/// `counters_GE1_P1P1`: at least / at most / exactly N counters of one kind on the card.
+/// `counters_GE1_P1P1`: at least / at most / exactly N counters of one kind on the card. The kind is as Forge writes it
+/// (`P1P1`, `LORE`, `Flying`); the card's counters are keyed in upper case, so the caller upper-cases it.
 bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kind)
 {
-    static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ)([0-9]+)_([A-Z0-9]+)$"));
+    static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ)([0-9]+)_([A-Za-z0-9]+)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
@@ -179,6 +180,18 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
     op = m.captured(1);
     value = m.captured(2).toInt();
     kind = m.captured(3);
+    return true;
+}
+
+/// `powerLTtoughness`: the card's power compared with its own toughness.
+bool parsePowerVsToughness(const QString &prop, QString &op)
+{
+    static const QRegularExpression shape(QStringLiteral("^power(GE|LE|EQ|LT|GT)toughness$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    op = m.captured(1);
     return true;
 }
 
@@ -679,6 +692,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "IsMonstrous"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
+                                             "isDamaged",
+                                             "!isDamaged",
                                              "attackedThisTurn",
                                              "!attackedThisTurn",
                                              "equipped",
@@ -736,9 +751,9 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                 QString sref;
                 return props.contains(p) || stateProps.contains(p) || !attachedToWord(p).isEmpty() || negType ||
                        isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                       parseCounterProp(p, o, n, ck) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY) ||
-                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
-                       parseSharesProp(p, sk, sref);
+                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY) || parseKeywordProp(p, k, f) ||
+                       parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
             };
             // The generic `!` prefix negates any such property (an Unknown stays Unknown); `X` tests and combat
             // references are not negated, as their bookkeeping (X binding, combat refs) is read from the plain form.
@@ -845,6 +860,22 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.attackedKnown                                                      ? Match::Unknown
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
                                                                                          : Match::No;
+        } else if (prop == QLatin1String("isDamaged") || prop == QLatin1String("!isDamaged")) {
+            // Damage marked on it now (the same count wasDealtDamageThisTurn reads).
+            m = !card.dealtDamageKnown                                       ? Match::Unknown
+                : (card.dealtDamage == (prop == QLatin1String("isDamaged"))) ? Match::Yes
+                                                                             : Match::No;
+        } else if (QString cmpOp; parsePowerVsToughness(prop, cmpOp)) {
+            if (!card.powerKnown) {
+                m = Match::Unknown;
+            } else {
+                const bool holds = cmpOp == QLatin1String("GE")   ? card.power >= card.toughness
+                                   : cmpOp == QLatin1String("LE") ? card.power <= card.toughness
+                                   : cmpOp == QLatin1String("LT") ? card.power < card.toughness
+                                   : cmpOp == QLatin1String("GT") ? card.power > card.toughness
+                                                                  : card.power == card.toughness;
+                m = holds ? Match::Yes : Match::No;
+            }
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
@@ -1063,7 +1094,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
-                const int have = card.counters.value(kind, 0);
+                const int have = card.counters.value(kind.toUpper(), 0);
                 const bool holds = op == QLatin1String("GE")   ? have >= number
                                    : op == QLatin1String("LE") ? have <= number
                                                                : have == number;
