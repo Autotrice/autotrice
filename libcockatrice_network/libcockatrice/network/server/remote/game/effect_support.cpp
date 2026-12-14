@@ -617,6 +617,22 @@ QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, cons
     return {};
 }
 
+std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx)
+{
+    const QMap<QString, QString> *svars = svarsOf(ctx);
+    if (!svars || !ctx.library) {
+        return {};
+    }
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(text.trimmed(), *svars);
+    if (!expr.isSupported() || !expr.usesChosenColor() || expr.usesLibraryCards()) {
+        return {};
+    }
+    return [expr, board = boardFor(ctx, false)](const QString &letter) mutable {
+        board.chosenColor = letter;
+        return expr.evaluate(board);
+    };
+}
+
 bool amountOf(const rules::ScriptAbility &link,
               const QString &key,
               const EffectPlanContext &ctx,
