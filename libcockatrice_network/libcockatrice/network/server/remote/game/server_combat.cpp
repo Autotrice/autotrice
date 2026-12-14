@@ -1977,14 +1977,16 @@ QString CombatResolver::deal(Server_Player *dealer,
     }
     Plan plan;
     this->plan(cmd, plan);
-    if (const QString refusal = refusalOf(plan); !refusal.isEmpty()) {
-        return refusal;
+    if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
+        return problem;
     }
     // F2-7: every choice is made before the first change.
     PromptCursor cursor(answers);
     Removals removals;
-    if (const QString refusal = planRemovals(game, library, plan, cursor, removals); !refusal.isEmpty()) {
-        return refusal;
+    if (const QString problem = planRemovals(game, library, plan, cursor, removals); !problem.isEmpty()) {
+        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), QStringLiteral("Combat damage"), {}, {},
+                          problem, QStringLiteral("combat"));
+        return problem;
     }
     if (cursor.needed.valid) {
         if (game->getPendingResolve()) {
