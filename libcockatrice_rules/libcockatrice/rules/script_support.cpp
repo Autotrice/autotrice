@@ -1493,11 +1493,25 @@ void checkChain(const CardFace &face,
                 gate.selector.usesX() && !flow.earlier.isEmpty() &&
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
-            if ((disturbed || xMayChange) && !(guardedWhenReached(face, ability,
-                                                                  !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                                                      !ability.has(QStringLiteral("ValidTgts"))) &&
-                                               !remembered)) {
-                reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
+            const bool targetMovedGate =
+                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
+            const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
+                                       ability.api == QLatin1String("Surveil");
+            const bool pausesConditionHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
+                                             !targetMovedGate && isPausingLink;
+            const bool pausedMovedTarget = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
+                                           targetMovedGate && flow.targetMoved &&
+                                           !ability.has(QStringLiteral("ValidTgts")) && isPausingLink;
+            if ((disturbed || xMayChange || pausedMovedTarget) &&
+                !((guardedWhenReached(face, ability,
+                                      !flow.targetMoved && flow.writes.targetLinks <= 1 &&
+                                          !ability.has(QStringLiteral("ValidTgts"))) &&
+                   !remembered && !targetMovedGate) ||
+                  pausesConditionHere)) {
+                reasons.append(
+                    QStringLiteral("condition:after-") +
+                    ((afterBoard || (pausedMovedTarget && !flow.board.isEmpty())) ? flow.board : flow.earlier));
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
@@ -1556,9 +1570,16 @@ void checkChain(const CardFace &face,
                                       : ability.api == QLatin1String("Investigate") ? QStringLiteral("Num")
                                                                                     : QString();
             const QString amount = amountKey.isEmpty() ? QString() : ability.param(amountKey).trimmed();
-            // F1-3: the guard re-reads the condition, never an amount the handler works out when planning.
+            // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
             const bool reread = guardedWhenReached(face, ability);
-            if ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount))) {
+            const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+            const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) &&
+                                        !count.contains(QLatin1String("Remembered")) &&
+                                        !operand.contains(QLatin1String("Remembered")) &&
+                                        (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
+                                         ability.api == QLatin1String("Surveil"));
+            if (!pausesSvarHere &&
+                ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount)))) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
         }
@@ -1609,8 +1630,10 @@ void checkChain(const CardFace &face,
             !flow.insideSpellCast) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
-        // F1-6: a plain last pick by one player is asked once the rest has happened.
-        const bool asksLate = flow.plain && pausedPick(ability);
+        // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.
+        const ScriptAbility pickAbility = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        const bool asksLate =
+            flow.plain && !ability.has(QStringLiteral("Optional")) && pausedPick(pickAbility, &face.svars);
         if (api == QLatin1String("Discard") && !flow.hand.isEmpty() && !unpromptedPick(ability) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }

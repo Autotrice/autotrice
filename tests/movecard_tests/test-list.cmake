@@ -78,6 +78,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   dig_attacking_test
+  f1_7_pause_multi_test
   dig_defined_player_test
   host_identity_test
   changezone_facedown_test
@@ -231,6 +232,7 @@ set(MOVECARD_STANDARD_TESTS
   exhaust_test
   evoke_test
   filter_mana_test
+  mana_riders_test
   movecounter_extra_test
   noted_play_test
   object_identity_rest_test
@@ -501,6 +503,7 @@ set(MOVECARD_STANDARD_TESTS
   unless_pays_test
   unpreventable_effects_test
   unprompted_after_test
+  valid_selector_shares_server_test
   venture_test
   vote_test
   wheels_test
