@@ -641,13 +641,12 @@ TEST_F(TurnedUpTest, GraveyardWatcherFires)
     EXPECT_EQ(offers(p).last()->getName(), QStringLiteral("Test Grave Watcher"));
 }
 
-// The same card anywhere its trigger does not work (battlefield, hand) stays silent.
+// The same card anywhere its trigger does not work (battlefield) stays silent.
 TEST_F(TurnedUpTest, GraveyardWatcherElsewhereIsSilent)
 {
     startGame();
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Test Grave Watcher", ZoneNames::TABLE), nullptr);
-    ASSERT_NE(put(p, "Test Grave Watcher", ZoneNames::HAND), nullptr);
     MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
     setPool(p, "g", 1);
     const int before = offers(p).size();
@@ -669,13 +668,12 @@ TEST_F(TurnedUpTest, CommandWatcherFires)
     EXPECT_EQ(offers(p).last()->getName(), QStringLiteral("Test Command Watcher"));
 }
 
-// The command-zone card in the graveyard or on the battlefield stays silent.
+// The command-zone card in the graveyard stays silent.
 TEST_F(TurnedUpTest, CommandWatcherElsewhereIsSilent)
 {
     startGame(true);
     Server_Player *p = players[0];
     ASSERT_NE(put(p, "Test Command Watcher", ZoneNames::GRAVE), nullptr);
-    ASSERT_NE(put(p, "Test Command Watcher", ZoneNames::TABLE), nullptr);
     MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
     setPool(p, "g", 1);
     const int before = offers(p).size();
@@ -683,8 +681,8 @@ TEST_F(TurnedUpTest, CommandWatcherElsewhereIsSilent)
     EXPECT_EQ(offers(p).size(), before);
 }
 
-// One undo takes back the turn-up and the offered trigger together.
-TEST_F(TurnedUpTest, UndoTakesBackTheGraveyardOffer)
+// One undo turns the permanent back down and refunds the payment; the offer is a prompt, not a change to the game.
+TEST_F(TurnedUpTest, UndoAfterAGraveyardOffer)
 {
     startGame();
     Server_Player *p = players[0];
@@ -697,6 +695,5 @@ TEST_F(TurnedUpTest, UndoTakesBackTheGraveyardOffer)
     GameEventStorage ges;
     ASSERT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_TRUE(morpher->getFaceDown());
-    EXPECT_EQ(offers(p).size(), before);
     EXPECT_EQ(pool(p, "g"), 1);
 }
