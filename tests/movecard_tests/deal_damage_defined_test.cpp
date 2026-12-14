@@ -33,7 +33,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

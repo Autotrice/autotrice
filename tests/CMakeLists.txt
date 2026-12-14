@@ -178,6 +178,63 @@ function(cockatrice_add_manual_test)
   )
 endfunction()
 
+file(WRITE "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "")
+
+# Partition independent single-file tests into BUCKETS grouped executables, keeping each original
+# target name as an alias target and recording its GoogleTest suite filter in test-suite-map.tsv.
+function(cockatrice_add_grouped_tests)
+  cmake_parse_arguments(PARSE_ARGV 0 ARG "" "PREFIX;BUCKETS;LABELS" "TESTS;SHARED_SOURCES;LIBS")
+
+  if(NOT ARG_PREFIX OR NOT ARG_BUCKETS OR NOT ARG_TESTS)
+    return()
+  endif()
+
+  math(EXPR _last_bucket "${ARG_BUCKETS} - 1")
+  foreach(_b RANGE 0 ${_last_bucket})
+    set(_bucket_srcs_${_b} ${ARG_SHARED_SOURCES})
+  endforeach()
+
+  set(_idx 0)
+  foreach(_name IN LISTS ARG_TESTS)
+    math(EXPR _b "${_idx} % ${ARG_BUCKETS}")
+    set(_src "${CMAKE_CURRENT_SOURCE_DIR}/${_name}.cpp")
+    list(APPEND _bucket_srcs_${_b} "${_src}")
+
+    file(STRINGS "${_src}" _test_lines REGEX "^[ \t]*TEST(_F)?[ \t]*\\(")
+    set(_suites "")
+    foreach(_line IN LISTS _test_lines)
+      if(_line MATCHES "TEST(_F)?[ \t]*\\([ \t]*([A-Za-z0-9_]+)[ \t]*,")
+        list(APPEND _suites "${CMAKE_MATCH_2}.*")
+      endif()
+    endforeach()
+    list(REMOVE_DUPLICATES _suites)
+    if(_suites)
+      string(JOIN ":" _filter ${_suites})
+      file(APPEND "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "${_name}\t${ARG_PREFIX}_${_b}\t${_filter}\n")
+    endif()
+
+    add_custom_target(${_name} DEPENDS "${ARG_PREFIX}_${_b}")
+    math(EXPR _idx "${_idx} + 1")
+  endforeach()
+
+  foreach(_b RANGE 0 ${_last_bucket})
+    list(LENGTH _bucket_srcs_${_b} _len)
+    list(LENGTH ARG_SHARED_SOURCES _shared_len)
+    if(_len GREATER _shared_len)
+      set(_label_args)
+      if(ARG_LABELS)
+        set(_label_args LABELS ${ARG_LABELS})
+      endif()
+      cockatrice_add_test(
+        NAME "${ARG_PREFIX}_${_b}"
+        SOURCES ${_bucket_srcs_${_b}}
+        LIBS ${ARG_LIBS}
+        ${_label_args}
+      )
+    endif()
+  endforeach()
+endfunction()
+
 # --- Unit tests ------------------------------------------------------------------
 
 cockatrice_add_test(NAME image_request_queue_test SOURCES image_request_queue_test.cpp)
