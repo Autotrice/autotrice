@@ -326,6 +326,9 @@ struct CardRulesState
     /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
     /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
+    /// W23-1 NumLoyaltyAct: loyalty abilities activated from this permanent in turn loyaltyPaidEpoch (a card may
+    /// activate more than one with a `Twice$` / `Additional$` static). Z, R, U: as loyaltyPaidEpoch.
+    int loyaltyPaidCount = 0;
     /// ACTIVATION-LIMIT, server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
     /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
     int activationEpoch = -1;
@@ -743,9 +746,27 @@ public:
     {
         return rules.loyaltyPaidEpoch;
     }
-    void setLoyaltyPaidEpoch(int epoch)
+    /// Loyalty abilities activated from this permanent in turn @p epoch (0 in any other turn).
+    int getLoyaltyActCount(int epoch) const
     {
+        return rules.loyaltyPaidEpoch == epoch ? rules.loyaltyPaidCount : 0;
+    }
+    /// Counts a loyalty activation in turn @p epoch.
+    void recordLoyaltyAct(int epoch)
+    {
+        rules.loyaltyPaidCount = rules.loyaltyPaidEpoch == epoch ? rules.loyaltyPaidCount + 1 : 1;
         rules.loyaltyPaidEpoch = epoch;
+    }
+    /// Takes back the latest loyalty activation; @p prevEpoch is what getLoyaltyPaidEpoch() held before the first
+    /// activation of the turn.
+    void undoLoyaltyAct(int prevEpoch)
+    {
+        if (rules.loyaltyPaidCount > 1) {
+            --rules.loyaltyPaidCount;
+        } else {
+            rules.loyaltyPaidEpoch = prevEpoch;
+            rules.loyaltyPaidCount = 0;
+        }
     }
     /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn).
     int getActivationCount(int abilityIndex, int epoch) const
@@ -1438,5 +1459,19 @@ inline QList<Server_Card *> TriggerEventRecord::batchPtrs() const
     }
     return result;
 }
+
+namespace rules
+{
+class CardScriptLibrary;
+}
+class Server_Game;
+
+namespace serverrules
+{
+/// W23-1: how many loyalty abilities @p source (a planeswalker) may activate in the current turn: one, two with a
+/// `Mode$ NumLoyaltyAct | Twice$ True` static covering it, plus every `Additional$ N` (CR 606.3). Defined in
+/// server_cast_restrictions.cpp; 1 with automation off.
+int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source);
+} // namespace serverrules
 
 #endif

@@ -160,6 +160,43 @@ bool cardMatches(const rules::CardScriptLibrary &library, const Provider &p, con
     return p.spec.card.matches(facts) == rules::Match::Yes;
 }
 
+/// W23-1: `cmcGT$ Land` / `cmcGT$ N`: whether @p spell's mana value is greater than the caster's land count (or N).
+/// False when the spell's mana value or a land's type can't be read, so an unreadable board never restricts.
+bool spellCmcExceeds(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const Provider &p,
+                     const Server_Card *spell,
+                     int casterId)
+{
+    using C = rules::CastRestrictionStatic::CmcGreater;
+    const rules::CardFacts spellFacts = factsOf(library, spell, spell->getZone()->getPlayer()->getPlayerId() == p.controller->getPlayerId(),
+                                                spell == p.card, false, p.card);
+    if (!spellFacts.cmcKnown) {
+        return false;
+    }
+    int limit = p.spec.cmcFixed;
+    if (p.spec.cmcGreater == C::CasterLands) {
+        limit = -1;
+        for (const Server_Player *player : livePlayers(game)) {
+            if (player->getPlayerId() != casterId) {
+                continue;
+            }
+            limit = 0;
+            for (const Server_Card *card : permanentsOf(player)) {
+                const rules::CardFacts facts = factsOf(library, card, true, false, false, card);
+                if (!facts.typesKnown || facts.typesMutable) {
+                    return false;
+                }
+                limit += facts.types.contains(QLatin1String("Land")) ? 1 : 0;
+            }
+        }
+        if (limit < 0) {
+            return false;
+        }
+    }
+    return spellFacts.cmc > limit;
+}
+
 } // namespace
 
 QString activationRefusal(Server_Game *game,
@@ -224,6 +261,23 @@ bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &libra
     });
 }
 
+int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects()) {
+        return 1;
+    }
+    bool twice = false;
+    int additional = 0;
+    eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
+        if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) && conditionHolds(game, library, p)) {
+            twice |= p.spec.loyaltyTwice;
+            additional += p.spec.loyaltyAdditional;
+        }
+        return false; // every provider counts
+    });
+    return (twice ? 2 : 1) + additional;
+}
+
 QString castRestriction(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         int casterId,
@@ -240,6 +294,9 @@ QString castRestriction(Server_Game *game,
         if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
+            return false;
+        }
+        if (p.spec.cmcGreater != rules::CastRestrictionStatic::CmcGreater::None && !spellCmcExceeds(game, library, p, spell, casterId)) {
             return false;
         }
         if (p.spec.qualifier != rules::CastRestrictionStatic::CasterQualifier::None &&

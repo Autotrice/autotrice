@@ -208,6 +208,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
 void CardRulesState::resetOnEnterBattlefield()
 {
     loyaltyPaidEpoch = -1; // a new permanent: no loyalty ability used yet
+    loyaltyPaidCount = 0;
     clearActivations();    // a new permanent: no activations counted yet
 }
 

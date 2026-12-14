@@ -27,6 +27,7 @@ struct CastRestrictionStatic
         CantBeCast,
         CantBeActivated,
         CastWithFlash,
+        NumLoyaltyAct, ///< W23-1: `Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Twice$ True | Additional$ N`
     };
     enum class SaKind
     {
@@ -62,6 +63,20 @@ struct CastRestrictionStatic
         MoreEnchantments,
     };
     CasterQualifier qualifier = CasterQualifier::None;
+    /// W23-1: NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
+    /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
+    bool loyaltyTwice = false;
+    int loyaltyAdditional = 0;
+    /// W23-1: `cmcGT$ Land` (CantBeCast): the spell's mana value may not exceed the caster's land count; `cmcGT$ N`
+    /// a fixed number. `Turns` (turns begun) is not read.
+    enum class CmcGreater
+    {
+        None,
+        Fixed,
+        CasterLands,
+    };
+    CmcGreater cmcGreater = CmcGreater::None;
+    int cmcFixed = 0;
     int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn (matching card, when ValidCard$ is a selector); 0 for none
     QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent

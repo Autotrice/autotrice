@@ -62,6 +62,7 @@ set(MOVECARD_STANDARD_TESTS
   card_trigger_amount_test
   cascade_test
   cast_caster_qualifier_test
+  cast_loyalty_flash_test
   cast_modes_test
   cast_others_cards_test
   cast_phase_restrict_test
