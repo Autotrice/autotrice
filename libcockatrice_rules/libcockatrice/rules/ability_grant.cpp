@@ -9,6 +9,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -70,11 +71,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.present = true;
 
     static const QSet<QString> allowed = {
-        "Affected",   "AffectedDefined", "AddAbility",   "AddTrigger",     "AddStaticAbility", "AddSVar",
-        "AddKeyword", "AddPower",        "AddToughness", "AddType",        "AffectedZone",     "EffectZone",
-        "CheckSVar",  "SVarCompare",     "IsPresent",    "PresentCompare", "PresentZone",      "Condition",
-        "Station",    "SetPower",        "SetToughness",
-        // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second presence).
+        "Affected", "AffectedDefined", "AddAbility", "AddTrigger", "AddStaticAbility", "AddSVar", "AddKeyword",
+        "AddPower", "AddToughness", "AddType", "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare", "IsPresent",
+        "PresentCompare", "PresentZone", "Condition", "Station", "SetPower", "SetToughness", "SetColor",
+        // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
+        // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
         "PresentZone2", "PresentPlayer2"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
@@ -103,7 +104,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // AddAbility$: each name is an SVar holding an `AB$` / `SP$`-style line; checked with its whole SubAbility$ chain.
     result.abilities = namesOf(ability, QStringLiteral("AddAbility"));
     for (const QString &name : result.abilities) {
-        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         bool bad = !line.isValid();
         if (!bad) {
             bad = !checkAbilityChain(grantorFace, line).isEmpty();
@@ -152,15 +153,10 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     result.unsupported.removeDuplicates();
     for (const QString &name : result.abilities) {
-        const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
+        const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         if (parseGrantedMana(grantorFace, line, name).unsupported.isEmpty()) {
             result.manaAbilities.append(name);
-        } else if (line.isValid() && line.kind == QLatin1String("AB") && line.api != QLatin1String("Mana") &&
-                   line.api != QLatin1String("ManaReflected") && !line.has(QStringLiteral("ActivationZone")) &&
-                   !line.has(QStringLiteral("Planeswalker")) &&
-                   ActivationRestriction::parse(line).limit == 0 &&
-                   ActivationRestriction::parse(line).reasons.isEmpty() &&
-                   grantedCostPayable(line.param(QStringLiteral("Cost")))) {
+        } else if (grantedActivationRuns(grantorFace, line)) {
             result.activatedAbilities.append(name);
         }
     }
@@ -183,6 +179,98 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         result.present && !result.triggers.isEmpty() && result.abilities.isEmpty() && result.statics.isEmpty();
     result.activatedOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                            result.statics.isEmpty() && result.activatedAbilities.size() == result.abilities.size();
+    return result;
+}
+
+ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar)
+{
+    ScriptAbility line;
+    if (svar.startsWith(QLatin1Char('#'))) {
+        bool ok = false;
+        const int index = svar.mid(1).toInt(&ok);
+        if (ok && index >= 0 && index < grantor.abilities.size()) {
+            line = grantor.abilities[index];
+        }
+    } else {
+        line = ScriptAbility::parse(grantor.svars.value(svar));
+    }
+    const auto marker = [](const QPair<QString, QString> &param) {
+        return param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True");
+    };
+    line.params.erase(std::remove_if(line.params.begin(), line.params.end(), marker), line.params.end());
+    return line;
+}
+
+bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line)
+{
+    if (!line.isValid() || line.kind != QLatin1String("AB") || line.api == QLatin1String("Mana") ||
+        line.api == QLatin1String("ManaReflected") || line.has(QStringLiteral("ActivationZone")) ||
+        line.has(QStringLiteral("Planeswalker")) || line.has(QStringLiteral("Activator"))) {
+        return false;
+    }
+    const ActivationRestriction restriction = ActivationRestriction::parse(line);
+    if (restriction.limit != 0 || !restriction.reasons.isEmpty()) {
+        return false;
+    }
+    const StaticCondition gate = StaticCondition::parseParams(line);
+    if (gate.conditional && (!gate.isSupported() || !gate.unmeasurable(grantor.svars).isEmpty())) {
+        return false;
+    }
+    return grantedCostPayable(line.param(QStringLiteral("Cost")));
+}
+
+GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardFace &face)
+{
+    GainedAbilities result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+        return result;
+    }
+    result.present = true;
+    // Everything else on such a line (a per-turn limit, loyalty-only, spend-any-colour, triggers, P/T) is not read.
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "EffectZone", "GainsAbilitiesOf",
+                                          "GainsAbilitiesOfZones"};
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !StaticCondition::isGateKey(param.first)) {
+            result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional) {
+        result.unsupported.append(result.condition.reasons);
+        if (result.condition.isSupported()) {
+            result.unsupported.append(result.condition.unmeasurable(face.svars));
+        }
+    }
+    if (ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
+        QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("param:EffectZone"));
+    }
+    result.affected = ValidSelector::parse(continuousAffectedSelector(ability, result.unsupported));
+    const QString from = ability.param(QStringLiteral("GainsAbilitiesOf")).trimmed();
+    result.from = ValidSelector::parse(from);
+    for (const QString &part : result.affected.unsupported + result.from.unsupported) {
+        result.unsupported.append(QStringLiteral("valid:") + part);
+    }
+    // The links between the source and a card (exiled with it, imprinted, chosen) are not recorded for these statics.
+    for (const char *link : {"ExiledWith", "Imprinted", "Chosen", "Remembered", "TopLibrary"}) {
+        if (from.contains(QLatin1String(link))) {
+            result.unsupported.append(QStringLiteral("valid:") + from);
+        }
+    }
+    static const QSet<QString> readable = {"Battlefield", "Graveyard", "Exile"};
+    for (const QString &raw : ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
+                                  .split(QLatin1Char(','))) {
+        const QString zone = raw.trimmed();
+        if (readable.contains(zone)) {
+            result.zones.append(zone);
+        } else {
+            result.unsupported.append(QStringLiteral("zone:") + zone);
+        }
+    }
+    result.zones.removeDuplicates();
+    result.unsupported.removeDuplicates();
     return result;
 }
 

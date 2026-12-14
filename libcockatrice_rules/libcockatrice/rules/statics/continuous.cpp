@@ -106,6 +106,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
          (kAbilityGrantsRun || (kManaGrantsRun && abilityGrant.manaOnly) ||
           (kTriggerGrantsRun && abilityGrant.triggerOnly) || (kActivatedGrantsRun && abilityGrant.activatedOnly) ||
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
+    // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."); a line the server can't run
+    // keeps its keys' legacy reasons below.
+    const bool gainsRun = GainedAbilities::parse(ability, face).supported();
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
@@ -141,6 +144,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (gainsRun) {
+            continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
         } else if (key == QLatin1String("SetColor")) {
             if (!colorOk) {
                 reasons.append(color.unsupported);

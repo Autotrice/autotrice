@@ -1,4 +1,5 @@
 include(${CMAKE_CURRENT_LIST_DIR}/test-list.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
 # gap_guard_test scans the sources; give it the tree root so it works from any working directory.
 set_source_files_properties(
@@ -6,6 +7,9 @@ set_source_files_properties(
 )
 
 foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
+  if(movecard_test IN_LIST MOVECARD_GROUPED_TESTS)
+    continue()
+  endif()
   cockatrice_add_test(
     NAME
     ${movecard_test}
@@ -19,6 +23,23 @@ foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
     server
   )
 endforeach()
+
+cockatrice_add_grouped_tests(
+  PREFIX
+  movecard_suite
+  BUCKETS
+  8
+  LABELS
+  server
+  TESTS
+  ${MOVECARD_GROUPED_TESTS}
+  SHARED_SOURCES
+  ${CMAKE_CURRENT_SOURCE_DIR}/movecard_rng.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+)
 
 cockatrice_add_test(
   NAME

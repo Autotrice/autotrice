@@ -61,7 +61,6 @@
 #include "game/server_cant_target.h"
 #include <libcockatrice/rules/cant_target.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
