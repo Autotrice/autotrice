@@ -111,8 +111,7 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"trigger-valid:(none)"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.withMostLife | Execute$ X"),
               QStringList{"trigger-param:Attacks.Attacked"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X"),
-              QStringList{"trigger-param:Attacks.Attacked"});
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature | Execute$ X"),
               QStringList{"trigger-param:Attacks.IsPresent"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | CheckSVar$ X | SVarCompare$ GE3 | Execute$ X"),
@@ -133,6 +132,20 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:AttackersDeclared.AttackingPlayer"});
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackedTarget$ Player.hasInitiative | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.AttackedTarget"});
+}
+
+TEST(TriggerAttacks, BattleTargetIsAcceptedOnlyWhenListed)
+{
+    using Kind = AttackTargets::Kind;
+    const TriggerSpec battle = specOf("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Battle | Execute$ X");
+    EXPECT_TRUE(battle.attacks.attacked.accepts(Kind::Battle, false));
+    EXPECT_FALSE(battle.attacks.attacked.accepts(Kind::Player, true));
+    EXPECT_FALSE(battle.attacks.attacked.accepts(Kind::Planeswalker, true));
+    const TriggerSpec player = specOf("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player | Execute$ X");
+    EXPECT_FALSE(player.attacks.attacked.accepts(Kind::Battle, false));
+    const TriggerSpec mixed = specOf("Mode$ AttackersDeclared | AttackedTarget$ You,Battle | Execute$ X");
+    EXPECT_TRUE(mixed.attacks.unsupported.isEmpty());
+    EXPECT_TRUE(mixed.attacks.attacked.accepts(Kind::Battle, false));
 }
 
 TEST(TriggerAttacks, OtherAttackModesStayUnsupported)
