@@ -451,6 +451,7 @@ set(MOVECARD_STANDARD_TESTS
   token_row_test
   token_unread_test
   trigger_attacker_dig_test
+  trigger_conditions_2_test
   trigger_gates_3_test
   trigger_event_phase_server_test
   trigger_gates_test

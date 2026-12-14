@@ -67,14 +67,16 @@ struct TriggerSpec
         Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
         CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
         CounterRemovedOnce, ///< counters of one kind were removed from a permanent (triggers/counter_added_once.cpp)
-        CounterRemoved, ///< one counter was removed from a permanent, noted once per counter (same file)
-        ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
-        Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
-        Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
-        RolledDie,        ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
-        CommitCrime,       ///< a player committed a crime: targeted an opponent or their things (triggers/commit_crime.cpp)
-        FullyUnlock,       ///< a Room had its second door unlocked (triggers/fully_unlock.cpp)
-        State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
+        CounterRemoved,     ///< one counter was removed from a permanent, noted once per counter (same file)
+        ExhaustActivated,   ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
+        AbilityActivated,   ///< a player put an activated ability (not a mana ability) on a stack (Mode$ AbilityCast;
+                          ///< same file); the subject is the ability's source
+        Clashed,     ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
+        Exploited,   ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
+        RolledDie,   ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
+        CommitCrime, ///< a player committed a crime: targeted an opponent or their things (triggers/commit_crime.cpp)
+        FullyUnlock, ///< a Room had its second door unlocked (triggers/fully_unlock.cpp)
+        State,       ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
     {
@@ -181,6 +183,9 @@ struct TriggerSpec
     bool hasTargetsValid = false;
     /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other target.
     bool singleTarget = false;
+    QString
+        activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
+    bool activationFromBattlefield = false; ///< AbilityActivated: only an ability of a permanent counts
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
