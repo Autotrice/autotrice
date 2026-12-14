@@ -907,6 +907,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
+    facts.isEmblem = !card->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Emblem"));
     // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read (rules::TriggerSelfState).
     // The enters event captures its facts while the spell is still on the stack, so a stack spell reads its cast
     // origin.

@@ -504,6 +504,7 @@ set(MOVECARD_STANDARD_TESTS
   unless_pays_test
   unpreventable_effects_test
   unprompted_after_test
+  valid_selector_player_emblem_server_test
   valid_selector_shares_server_test
   venture_test
   vote_test

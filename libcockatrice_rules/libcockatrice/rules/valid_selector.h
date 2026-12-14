@@ -90,6 +90,7 @@ struct CardFacts
     bool blockingTriggeredAttacker = false;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
+    bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
     /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server
     /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
