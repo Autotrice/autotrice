@@ -50,6 +50,6 @@ TEST(DelayedSpellCastSpec, UnreadFormsStayManualWithAReason)
     EXPECT_FALSE(parse("BadFilter").supported());
     EXPECT_FALSE(parse("BadWho").supported());
     EXPECT_FALSE(parse("BadExec").supported());
-    EXPECT_TRUE(parse("Lki").reasons.contains("delayed:RememberObjects.TriggeredNewCardLKICopy"));
+    EXPECT_TRUE(parse("Lki").reasons.contains("delayed:RememberObjects.TriggeredNewCardLKICopy.SpellCast"));
     EXPECT_FALSE(parse("Ok").reasons.contains("delayed:mode.SpellCast"));
 }
