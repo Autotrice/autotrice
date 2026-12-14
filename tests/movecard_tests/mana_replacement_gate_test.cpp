@@ -338,8 +338,10 @@ TEST(ManaGateParseTest, ProduceManaIsNotInertAndKeepsItsFilters)
     const rules::ReplacementSpec odd = rules::ReplacementSpec::parse(
         face, rules::ScriptAbility::parse("Event$ ProduceMana | ValidCard$ Land | Mystery$ 1 | ReplaceWith$ X"));
     EXPECT_TRUE(odd.manaProduce.unreadable);
-    // The other inert events stay inert.
-    EXPECT_TRUE(rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ LoseMana | ReplaceWith$ X"))
+    // Only GameLoss and GameWin stay inert; LoseMana is retired from the inert set.
+    EXPECT_FALSE(rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ LoseMana | ReplaceWith$ X"))
+                     .isInert());
+    EXPECT_TRUE(rules::ReplacementSpec::parse(face, rules::ScriptAbility::parse("Event$ GameLoss | Layer$ CantHappen"))
                     .isInert());
 }
 
