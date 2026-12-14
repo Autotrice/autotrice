@@ -213,7 +213,7 @@ private:
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
     bool sagaLoreWatchOpen = false;            ///< see setSagaLoreWatchOpen
-    QList<EndOfTurnBuff> eotBuffs;
+    mutable QList<EndOfTurnBuff> eotBuffs;     ///< read through getEotBuffs(), which follows what moved
     QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
@@ -610,7 +610,8 @@ public:
         TriggerEvent &noted = pendingTriggerEvents.last();
         noted.subjectKey = quintptr(noted.subject.data());
         noted.damagedBy = turnHistory->damagedBy.value({noted.subjectKey, noted.subjectZoneChanges});
-        if (noted.kind == rules::TriggerSpec::Event::CounterAddedOnce) {
+        if (noted.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
+            noted.kind == rules::TriggerSpec::Event::CounterAdded) {
             noted.counterPutter = counterActor >= 0 ? counterActor : noted.controllerId;
         }
         recordTurnHistory(event);
@@ -922,6 +923,7 @@ public:
     Server_Card *endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr) const;
     const QList<EndOfTurnBuff> &getEotBuffs() const
     {
+        followBuffTargets(eotBuffs); // S5-1: a card may have moved earlier in this command
         return eotBuffs;
     }
     void addEotBuffs(const QList<EndOfTurnBuff> &buffs)

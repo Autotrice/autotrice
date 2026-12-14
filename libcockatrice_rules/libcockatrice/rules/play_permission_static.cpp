@@ -53,7 +53,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("mayplay:param.") + key);
             }
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
-            result.ignoreType = true; // spend mana as though of any type: a payment matter, paid by hand
+            result.ignoreType = true; // spend mana as though of any type
         } else if (key == QLatin1String("MayPlayIgnoreColor")) {
             result.ignoreColor = true; // spend mana as though of any color
         } else if (key == QLatin1String("MayLookAt")) {

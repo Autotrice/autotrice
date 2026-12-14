@@ -3754,8 +3754,12 @@ TEST_F(CardEffectsTest, EvendoStyleLandEntersTappedThroughZoneChangeEffect)
     Server_Card *reanim = put(players[0], "Test Reanimate Land", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], reanim, land), Response::RespOk);
 
+    game->clearTriggerEvents(); // the moves that set the game up
+    GameCommand command;        // the whole command: enters replacements apply when the resolve is done
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(reanim->getId());
+    ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], reanim, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Evendo"), 0);
     Server_Card *onTable = nullptr;
     for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {

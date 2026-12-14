@@ -231,6 +231,8 @@ private:
                     g.lapseEpoch = serverrules::endStepEpochFor(game, g.playerId);
                 }
                 g.limitGroup = groups[i];
+                g.ignoreColor = m.spec.ignoreColor;
+                g.ignoreType = m.spec.ignoreType;
                 g.card = const_cast<Server_Card *>(card);
                 out.append(g);
             }

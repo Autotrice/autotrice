@@ -119,15 +119,25 @@ void readZoneSizeAsCount(ScriptAbility &gate, TriggerSpec::Event event)
                (selector == QLatin1String("Card.YouOwn") || selector == QLatin1String("Card.YouCtrl"))) {
         expr = QStringLiteral("Count$ValidLibrary Card.YouOwn");
     }
+    // `IsPresent$ Desert | PresentZone$ Battlefield,Graveyard | PresentPlayer$ You`: one count over both of your zones.
+    // Only a bare type word: a property such as `tapped` or `Other` would not mean the same in each zone.
+    static const QRegularExpression typeWord(QStringLiteral("^[A-Z][A-Za-z'-]*$"));
+    const bool bothZones =
+        zone == QLatin1String("Battlefield,Graveyard") || zone == QLatin1String("Graveyard,Battlefield");
+    const bool yourBothZones = bothZones && typeWord.match(selector).hasMatch() &&
+                               gate.param(QStringLiteral("PresentPlayer")).trimmed() == QLatin1String("You");
+    if (yourBothZones) {
+        expr = QStringLiteral("Count$ValidBattlefield,Graveyard %1.YouCtrl").arg(selector);
+    }
     // A second expression or a narrowed count would need combining; those stay as written.
     if (expr.isEmpty() || gate.has(QStringLiteral("CheckSVar")) || gate.has(QStringLiteral("SVarCompare")) ||
-        gate.has(QStringLiteral("PresentPlayer")) || gate.has(QStringLiteral("PresentDefined"))) {
+        (gate.has(QStringLiteral("PresentPlayer")) && !yourBothZones) || gate.has(QStringLiteral("PresentDefined"))) {
         return;
     }
     const QString compare = gate.param(QStringLiteral("PresentCompare"), QStringLiteral("GE1"));
     gate.params.removeIf([](const auto &param) {
         return param.first == QLatin1String("IsPresent") || param.first == QLatin1String("PresentZone") ||
-               param.first == QLatin1String("PresentCompare");
+               param.first == QLatin1String("PresentCompare") || param.first == QLatin1String("PresentPlayer");
     });
     gate.params.append({QStringLiteral("CheckSVar"), expr});
     gate.params.append({QStringLiteral("SVarCompare"), compare});

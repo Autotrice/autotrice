@@ -310,12 +310,18 @@ face is read).
 
 ## Known gaps
 
+- Mana spent as though it were another kind (CR 609.4b): a `ManaConvert` static on the battlefield (`X->Y` words,
+  `ValidPlayer$ You`, `ValidCard$`, `ValidSA$`) and a play permission's `MayPlayIgnoreColor$` / `MayPlayIgnoreType$` widen
+  what each type in the pool pays in `planPayment`/`checkPayment`. A permission's is noted as the card is cast, so its
+  source may leave afterwards. The pool, mana restrictions and the colours noted as spent stay real. By hand: `<-` words,
+  statics of an Effect or a conspiracy, `ManaConversion$` on `Play` effects, and payments made while resolving
+  (`UnlessCost$`, ward), which do not read conversions yet.
 - Mana: `Command_TapForMana` taps a permanent for the `AB$ Mana` abilities whose `Cost$` is exactly `T` (and the
   intrinsic basic land types) and adds the mana to the six stock pool counters; `Command_UndoMana` undoes the
   player's newest tap (history is per player). Refused, so the client falls back to its own guess: `Produced$
   Chosen`, `SubAbility$`, conditions, extra cost parts, face-down or split cards, and any board
-  holding a face-up `ManaConvert` static or a `Continuous` static that removes or sets land types or abilities
-  (Blood Moon). MANA-S7 reads the rest: a plain `AddType$` static (`Affected$` a selector, `AffectedDefined$`
+  holding a face-up `ManaConvert` static with a `<-` word (Celestial Dawn) or a `Continuous` static that removes or sets
+  land types or abilities (Blood Moon). MANA-S7 reads the rest: a plain `AddType$` static (`Affected$` a selector, `AffectedDefined$`
   Self/Enchanted/Equipped, no condition) gives its land the type in `factsOf`, so a granted basic land type adds
   its intrinsic ability; `Amount$ X` counted by a supported `Count$` expression is read from the board at the
   tap (a count the server can't answer, such as while type-changing statics are out, is refused);
