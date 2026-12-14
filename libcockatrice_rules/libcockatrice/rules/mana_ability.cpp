@@ -729,7 +729,8 @@ void parseTypeRemoval(const ScriptAbility &ability,
                       TypeGrant &grant)
 {
     if (ability.has(QStringLiteral("RemoveLandTypes"))) {
-        grant.unsupported.append(QStringLiteral("param:RemoveLandTypes")); // two masks on one line: not read
+        // Its own reason: callers that read RemoveLandTypes$ with AddType$ take the `param:` one back.
+        grant.unsupported.append(QStringLiteral("removal:with-RemoveLandTypes"));
     }
     ScriptAbility rest = ability; // the line without its removals, for the readers of its other parts
     rest.params.clear();
