@@ -79,6 +79,8 @@ struct CostPart
     /// PW-LOYALTY: `AddCounter<N/LOYALTY>` is +N, `SubCounter<N/LOYALTY>` is -N (N a plain integer); anything else
     /// (an X amount, another counter) is not a loyalty cost.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
+    /// LOYALTY-X: `SubCounter<X/LOYALTY>`, the player announces X and pays that many loyalty counters.
+    [[nodiscard]] bool isLoyaltyX() const;
 
     [[nodiscard]] bool targetsSelf() const
     {
@@ -107,6 +109,8 @@ struct Cost
     [[nodiscard]] const CostPart *part(const QString &kind) const;
     /// PW-LOYALTY: the net loyalty change this cost makes (one loyalty part), or nothing when it has none.
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
+    /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
+    [[nodiscard]] bool hasLoyaltyX() const;
     /// This cost with every `X` mana shard charged as @p x generic mana (X >= 0); the same cost when it has none.
     [[nodiscard]] Cost withX(int x) const;
     /// This cost with @p extra added @p times over (an additional cost such as Kicker or Buyback): mana shards and parts

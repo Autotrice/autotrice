@@ -102,6 +102,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ninja", "Name:Test Ninja\nManaCost:2 U\nTypes:Creature Ninja\nPT:2/1\nK:Ninjutsu:1 U\n"},
+    {"cninja", "Name:Test Commander Ninja\nManaCost:2 U B\nTypes:Legendary Creature Ninja\nPT:2/1\n"
+               "K:Ninjutsu:U B:Commander\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -119,7 +121,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Ninja"}) {
+    for (const char *name : {"Test Bear", "Test Ninja", "Test Commander Ninja"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -519,4 +521,20 @@ TEST_F(NinjutsuTest, UndoingThePaymentPutsTheAttackerBack)
     ASSERT_NE(attack, nullptr);
     EXPECT_EQ(attack->defenderPlayerId, 1);
     EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty());
+}
+
+TEST_F(NinjutsuTest, CommanderNinjutsuFromTheCommandZoneStaysManual)
+{
+    startGame();
+    Server_Card *ninja = put(players[0], "Test Commander Ninja", ZoneNames::HAND);
+    ASSERT_NE(ninja, nullptr);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(ninja->getId());
+    cmd.set_ability_index(0);
+    cmd.set_zone(ZoneNames::HAND);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk)
+        << "the Commander form is not expanded into an ability";
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
