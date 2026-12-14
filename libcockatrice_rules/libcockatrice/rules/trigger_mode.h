@@ -63,6 +63,9 @@ struct TriggerContext
     QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
     int rolledResult = -1; ///< RolledDie events: the number rolled
     bool clashWon = false; ///< Clashed events: whether the player this event is about won the clash
+    bool firstTokenBatch = false; ///< TokenCreatedOnce: true for the creating player's first token batch this turn
+    int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    int expendAfter = 0;          ///< ManaExpend: mana spent casting spells this turn after paying this cost
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
@@ -76,10 +79,11 @@ struct TriggerEventRule
     /// How often one watcher's trigger is offered within one command's events.
     enum class Once
     {
-        Never,      ///< once per event
-        PerWatcher, ///< once however many events match (one declaration, many attackers)
-        PerSubject, ///< once per subject card (an attacker blocked by several creatures)
-        PerDefender ///< once per (attacking player, attacked player or planeswalker) however many attackers match
+        Never,        ///< once per event
+        PerWatcher,   ///< once however many events match (one declaration, many attackers)
+        PerSubject,   ///< once per subject card (an attacker blocked by several creatures)
+        PerDefender,  ///< once per (attacking player, attacked player or planeswalker) however many attackers match
+        PerTokenBatch ///< once per (watcher, trigger, token-creation batch, creator) for TokenCreatedOnce
     };
     Once once = Once::Never;
     bool subjectIsBlocker = false;  ///< the subject is a declared blocker (live); the event's blocker slot holds the attacker it blocks
@@ -167,6 +171,8 @@ void registerTransformedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedTrigger(TriggerModeRegistry &registry);
 void registerClashedTrigger(TriggerModeRegistry &registry);
 void registerRolledDieTrigger(TriggerModeRegistry &registry);
+void registerTokenCreatedTriggers(TriggerModeRegistry &registry);
+void registerManaExpendTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

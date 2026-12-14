@@ -46,6 +46,8 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerClashedTrigger(*this);
     registerRolledDieTrigger(*this);
     registerExploitedTrigger(*this);
+    registerTokenCreatedTriggers(*this);
+    registerManaExpendTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

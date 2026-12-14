@@ -218,6 +218,16 @@ struct Server_Game::RulesState
     QList<EndStepDuty> endStepDuties;
     QList<EndStepDuty> departedUnearths;
     int offeredPhasesThisTurn = 0;
+    int tokenBatch = 1;
+    void advanceTokenBatchIfUsed(const QList<TriggerEvent> &pending)
+    {
+        for (const TriggerEvent &event : pending) {
+            if (event.kind == rules::TriggerSpec::Event::Entered && event.token && event.tokenBatch == tokenBatch) {
+                ++tokenBatch;
+                return;
+            }
+        }
+    }
     QHash<QString, int> stateTriggerLatches;
     int stateTriggerResolvesSeen = 0;
     QHash<int, quint32> phaseStops;
@@ -1299,6 +1309,20 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
         event.token = c->getDestroyOnZoneChange();
         if (const Server_CardZone *zone = c->getZone()) {
             event.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+            if (kind == rules::TriggerSpec::Event::Entered && event.token && !event.faceDown &&
+                zone->getName() == ZoneNames::TABLE && !c->isOfferedTrigger() && !c->isOfferedAbility()) {
+                event.ownerId = event.controllerId; // CR 111.2: the player who creates a token is its owner
+                event.tokenBatch = rules->tokenBatch;
+                if (automateCardEffects && event.controllerId >= 0) {
+                    const auto it = rules->turnHistory->firstTokenBatch.constFind(event.controllerId);
+                    if (it == rules->turnHistory->firstTokenBatch.constEnd()) {
+                        editTurnHistory().firstTokenBatch.insert(event.controllerId, event.tokenBatch);
+                        event.firstTokenBatch = true;
+                    } else {
+                        event.firstTokenBatch = (*it == event.tokenBatch);
+                    }
+                }
+            }
         }
     }
     noteTriggerEvent(event);
@@ -1586,6 +1610,23 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, 
     noteTriggerEvent(event);
 }
 
+void Server_Game::noteManaSpentToCastSpell(int playerId, int amount)
+{
+    if (!automateCardEffects || playerId < 0 || amount <= 0) {
+        return;
+    }
+    const int before = rules->turnHistory->manaSpentCastingSpells.value(playerId, 0);
+    const int after = before + amount;
+    editTurnHistory().manaSpentCastingSpells[playerId] = after;
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::ManaExpend;
+    event.controllerId = playerId;
+    event.expendBefore = before;
+    event.eventAmount = after;
+    event.turnPlayerId = activePlayer;
+    noteTriggerEvent(event);
+}
+
 QList<QPointer<QObject>> Server_Game::enteredCards() const
 {
     QList<QPointer<QObject>> cards;
@@ -1635,6 +1676,7 @@ std::optional<TriggerEvent> Server_Game::takeEnteredEvent(const QObject *card)
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
     EnterBatch::run(this, ges, false);
+    rules->advanceTokenBatchIfUsed(pendingTriggerEvents);
 }
 
 void Server_Game::refreshEnteredFacts(GameEventStorage &ges)
@@ -1729,6 +1771,7 @@ void Server_Game::openCastChoices(GameEventStorage &ges)
 
 void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *created)
 {
+    rules->advanceTokenBatchIfUsed(pendingTriggerEvents);
     const QList<TriggerEvent> events = pendingTriggerEvents;
     pendingTriggerEvents.clear();
     rules->manualTappedOnMove.clear();
@@ -1750,6 +1793,7 @@ void Server_Game::noteZoneBatch(const TriggerEvent &batch)
 
 void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>> *createdOut)
 {
+    rules->advanceTokenBatchIfUsed(pendingTriggerEvents);
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
         if (offeredByAutomation(event)) {
@@ -4772,6 +4816,7 @@ bool Server_Game::aPlayerCastTwoSpellsLastTurn() const
 
 void Server_Game::clearTriggerEvents()
 {
+    rules->advanceTokenBatchIfUsed(pendingTriggerEvents);
     pendingTriggerEvents.clear();
     rules->manualTappedOnMove.clear();
     rules->enterPrompts.clearRefusedPlans();
