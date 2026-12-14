@@ -1,5 +1,6 @@
 #include "valid_selector.h"
 
+#include "animate_spec.h"
 #include "cost.h"
 #include "gap_report.h"
 
@@ -296,6 +297,220 @@ Match namedMatch(const CardFacts &card, const QString &name)
     return Match::No;
 }
 
+enum class SharesKind
+{
+    None,
+    SharesName,
+    DoesNotShareName,
+    SharesCreatureType,
+};
+
+bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
+{
+    kind = SharesKind::None;
+    ref.clear();
+    static const QSet<QString> nameRefs = {"Self",        "Enchanted",   "Equipped",             "YourGraveyard",
+                                           "Graveyard",   "Battlefield", "NonToken",             "OtherYourBattlefield",
+                                           "Room.YouCtrl"};
+    static const QSet<QString> typeRefs = {"Self", "Enchanted", "Equipped"};
+    if (prop == QLatin1String("sharesNameWith")) {
+        kind = SharesKind::SharesName;
+        ref = QStringLiteral("Self");
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("sharesNameWith "))) {
+        ref = prop.mid(15).trimmed();
+        if (!nameRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesName;
+        return true;
+    }
+    if (prop == QLatin1String("doesNotShareNameWith")) {
+        kind = SharesKind::DoesNotShareName;
+        ref = QStringLiteral("Self");
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("doesNotShareNameWith "))) {
+        ref = prop.mid(21).trimmed();
+        if (!nameRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::DoesNotShareName;
+        return true;
+    }
+    if (prop == QLatin1String("sharesCreatureTypeWith")) {
+        kind = SharesKind::SharesCreatureType;
+        ref = QStringLiteral("Self");
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("sharesCreatureTypeWith "))) {
+        ref = prop.mid(23).trimmed();
+        if (!typeRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesCreatureType;
+        return true;
+    }
+    return false;
+}
+
+QStringList splitNameHalves(const QString &name)
+{
+    QStringList halves;
+    if (!name.contains(QLatin1String(" // "))) {
+        if (!name.isEmpty()) {
+            halves.append(name);
+        }
+        return halves;
+    }
+    for (const QString &half : name.split(QStringLiteral(" // "))) {
+        const QString t = half.trimmed();
+        if (!t.isEmpty()) {
+            halves.append(t);
+        }
+    }
+    return halves;
+}
+
+const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
+{
+    if (ref == QLatin1String("Self")) {
+        return &card.sourceNameRef;
+    }
+    if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+        return &card.attachedHostNameRef;
+    }
+    if (ref == QLatin1String("YourGraveyard")) {
+        return &card.yourGraveyardNames;
+    }
+    if (ref == QLatin1String("Graveyard")) {
+        return &card.graveyardNames;
+    }
+    if (ref == QLatin1String("Battlefield")) {
+        return &card.battlefieldNames;
+    }
+    if (ref == QLatin1String("NonToken")) {
+        return &card.nonTokenNames;
+    }
+    if (ref == QLatin1String("OtherYourBattlefield")) {
+        return &card.otherYourBattlefieldNames;
+    }
+    if (ref == QLatin1String("Room.YouCtrl")) {
+        return &card.roomYouCtrlNames;
+    }
+    return nullptr;
+}
+
+/// CR 201.2 / 708.2: a nameless (face-down) card has no name and shares a name with nothing.
+Match matchSharesName(const CardFacts &card, const QString &ref)
+{
+    if (card.nameless) {
+        return Match::No;
+    }
+    if (!card.nameKnown) {
+        return Match::Unknown;
+    }
+    CardFacts::NameRef effective;
+    if (ref == QLatin1String("Self") && card.isSource && !card.sourceNameRef.known) {
+        effective.known = true;
+        effective.names.append(card.name);
+        if (card.nameBothHalves && card.name.contains(QLatin1String(" // "))) {
+            effective.names.append(splitNameHalves(card.name));
+        }
+    } else if (const CardFacts::NameRef *slot = nameRefFor(card, ref)) {
+        effective = *slot;
+    } else {
+        return Match::Unknown;
+    }
+
+    QStringList candidateNames{card.name};
+    if (card.nameBothHalves && card.name.contains(QLatin1String(" // "))) {
+        candidateNames.append(splitNameHalves(card.name));
+    }
+    for (const QString &candidateName : candidateNames) {
+        if (effective.names.contains(candidateName)) {
+            return Match::Yes;
+        }
+    }
+    // Away from the stack/battlefield (nameBothHalves) halves are already exact matches above; otherwise a half
+    // comparison against a split name is ambiguous like namedMatch.
+    if (!card.nameBothHalves && card.name.contains(QLatin1String(" // "))) {
+        const QStringList cardHalves = splitNameHalves(card.name);
+        for (const QString &refName : effective.names) {
+            for (const QString &refHalf : splitNameHalves(refName)) {
+                if (cardHalves.contains(refHalf)) {
+                    return Match::Unknown;
+                }
+            }
+        }
+    } else {
+        for (const QString &refName : effective.names) {
+            if (refName.contains(QLatin1String(" // ")) && splitNameHalves(refName).contains(card.name)) {
+                return Match::Unknown;
+            }
+        }
+    }
+    return effective.known ? Match::No : Match::Unknown;
+}
+
+/// CR 205.3m: only Creature, Kindred, and Tribal objects have creature subtypes.
+QStringList creatureSubtypesOf(const QStringList &types)
+{
+    if (!types.contains(QLatin1String("Creature")) && !types.contains(QLatin1String("Kindred")) &&
+        !types.contains(QLatin1String("Tribal"))) {
+        return {};
+    }
+    static const QSet<QString> otherNonCreature = {"Ongoing", "Elite", "Host"};
+    QStringList out;
+    for (const QString &word : types) {
+        if (!nonCreatureWords().contains(word) && !isCardTypeWord(word) && !otherNonCreature.contains(word) &&
+            subtypeOwner(word) == QLatin1String("Creature")) {
+            out.append(word);
+        }
+    }
+    return out;
+}
+
+Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
+{
+    CardFacts::CreatureTypeRef effective;
+    if (ref == QLatin1String("Self")) {
+        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
+            effective = card.sourceTypeRef;
+        } else if (card.isSource) {
+            effective.known = card.typesKnown;
+            effective.typesMutable = card.typesMutable;
+            effective.changeling = card.changeling;
+            effective.types = card.types;
+        }
+    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+        effective = card.attachedHostTypeRef;
+    }
+    if (card.typesMutable || effective.typesMutable) {
+        return Match::Unknown;
+    }
+    if (!card.typesKnown || !effective.known) {
+        return Match::Unknown;
+    }
+    const QStringList cardSubs = creatureSubtypesOf(card.types);
+    const QStringList refSubs = creatureSubtypesOf(effective.types);
+    const bool cardHasAny = card.changeling || !cardSubs.isEmpty();
+    const bool refHasAny = effective.changeling || !refSubs.isEmpty();
+    if (!cardHasAny || !refHasAny) {
+        return Match::No;
+    }
+    if (card.changeling || effective.changeling) {
+        return Match::Yes;
+    }
+    for (const QString &sub : cardSubs) {
+        if (refSubs.contains(sub)) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
 Match notType(Match m)
 {
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
@@ -514,10 +729,13 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                 const bool negType = p.startsWith(QLatin1String("non")) &&
                                      (typeProps().contains(p.mid(3)) || subtypeProps().contains(p.mid(3)));
                 QString named;
+                SharesKind sk = SharesKind::None;
+                QString sref;
                 return props.contains(p) || stateProps.contains(p) || !attachedToWord(p).isEmpty() || negType ||
                        isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
                        parseCounterProp(p, o, n, ck) || parseNumeric(p, s, o, n, ix, xOk && allowX, allowY) ||
-                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named);
+                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
+                       parseSharesProp(p, sk, sref);
             };
             // The generic `!` prefix negates any such property (an Unknown stays Unknown); `X` tests and combat
             // references are not negated, as their bookkeeping (X binding, combat refs) is read from the plain form.
@@ -847,10 +1065,16 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 m = notType(hasType(card, prop.mid(3)));
             } else if (QString name; parseNamedProp(prop, name)) {
                 m = namedMatch(card, name);
-            } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
-                m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
-            } else {
-                m = Match::Unknown; // a property the server does not know can't be answered
+            } else if (SharesKind sk = SharesKind::None; true) {
+                if (QString sref; parseSharesProp(prop, sk, sref)) {
+                    m = sk == SharesKind::SharesName       ? matchSharesName(card, sref)
+                        : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
+                                                             : matchSharesCreatureType(card, sref);
+                } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
+                    m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
+                } else {
+                    m = Match::Unknown; // a property the server does not know can't be answered
+                }
             }
         }
         return m;
