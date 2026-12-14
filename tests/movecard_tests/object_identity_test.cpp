@@ -433,15 +433,24 @@ TEST_F(ObjectIdentityTest, ARememberedCreatureIsStillRememberedUnderANewControll
     ASSERT_EQ(bear->getPT(), "6/6");
     steal(0, bear);
     EXPECT_EQ(bear->getPT(), "6/6");
-    steal(2, bear);
-    EXPECT_EQ(bear->getPT(), "6/6");
-    ASSERT_EQ(undoResolve(players[2]), Response::RespOk);
-    EXPECT_EQ(bear->getPT(), "6/6");
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "6/6");
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "2/2");
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(ObjectIdentityTest, ARememberedCreatureIsStillRememberedUnderAThirdController)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    castAt(players[1], "Test Boon", bear);
+    steal(0, bear);
+    steal(2, bear);
+    EXPECT_EQ(bear->getPT(), "6/6");
+    ASSERT_EQ(undoResolve(players[2]), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zoneOf(0, ZoneNames::TABLE));
+    EXPECT_EQ(bear->getPT(), "6/6");
 }
 
 TEST_F(ObjectIdentityTest, ARememberedCreatureThatLeftAndCameBackInOneCommandIsForgotten)
