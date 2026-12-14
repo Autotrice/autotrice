@@ -49,6 +49,7 @@ set(MOVECARD_STANDARD_TESTS
   blessing_gates_server_test
   blight_test
   blocking_selector_test
+  branch_phasing_rest_test
   branch_test
   cant_block_by_shapes_test
   cant_change_life_test

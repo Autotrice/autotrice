@@ -452,8 +452,9 @@ TEST_F(ApiSmall3Test, SupportCheck)
     EXPECT_TRUE(supported("DB$ ProtectionAll | ValidCards$ Creature.YouCtrl | Gains$ Choice | Choices$ AnyColor"));
     EXPECT_TRUE(supported("DB$ ProtectionAll | ValidCards$ Creature.White+YouCtrl | Gains$ ChosenColor"));
     EXPECT_TRUE(supported("DB$ ProtectionAll | ValidCards$ Creature | Gains$ red,black"));
-    EXPECT_FALSE(supported("DB$ ProtectionAll | ValidCards$ Creature | ValidPlayers$ You | Gains$ ChosenColor"));
-    EXPECT_FALSE(supported("DB$ ProtectionAll | ValidCards$ Creature | Gains$ TargetedCardColor"));
+    EXPECT_TRUE(supported("DB$ ProtectionAll | ValidCards$ Creature | ValidPlayers$ You | Gains$ ChosenColor"));
+    EXPECT_TRUE(supported("DB$ ProtectionAll | ValidCards$ Creature | Gains$ TargetedCardColor"));
+    EXPECT_FALSE(supported("DB$ ProtectionAll | ValidCards$ Creature | ValidPlayers$ Player | Gains$ ChosenColor"));
 }
 
 /// Test Connive targeting a bear, discarding the ogre from the hand: a nonland card, so a counter; undo restores it
