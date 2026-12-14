@@ -3965,7 +3965,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
                 loyaltyProblem = QStringLiteral("the loyalty ability's permanent is not on your battlefield");
             } else if (source->getLoyaltyActCount(game->getTurnEpoch()) >=
-                           serverrules::loyaltyActivationLimit(game, *library, source)) {
+                       serverrules::loyaltyActivationLimit(game, *library, source)) {
                 loyaltyProblem = QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName());
             } else if (source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
                            loyaltyDelta <

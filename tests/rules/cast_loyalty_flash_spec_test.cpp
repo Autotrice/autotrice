@@ -45,8 +45,7 @@ TEST(CastLoyaltyFlashSpecTest, AdditionalIsRead)
 
 TEST(CastLoyaltyFlashSpecTest, ConditionIsRead)
 {
-    const char *line =
-        "Mode$ NumLoyaltyAct | CheckSVar$ X | ValidCard$ Planeswalker.YouCtrl | Twice$ True";
+    const char *line = "Mode$ NumLoyaltyAct | CheckSVar$ X | ValidCard$ Planeswalker.YouCtrl | Twice$ True";
     EXPECT_TRUE(parse(line).condition.conditional);
 }
 
@@ -54,12 +53,15 @@ TEST(CastLoyaltyFlashSpecTest, MalformedLoyaltyStaysManual)
 {
     // Needs exactly one of Twice$ / Additional$, a real number, and a ValidCard$.
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl").isEmpty());
-    EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Twice$ True | Additional$ 1").isEmpty());
+    EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Twice$ True | Additional$ 1")
+                     .isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Additional$ 0").isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Additional$ X").isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | Twice$ True").isEmpty());
     // `OnlySourceAbs$` lines live in an Effect, which is not read here.
-    EXPECT_FALSE(coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True").isEmpty());
+    EXPECT_FALSE(
+        coverageReasons("Mode$ NumLoyaltyAct | ValidCard$ Card.EffectSource | Additional$ 2 | OnlySourceAbs$ True")
+            .isEmpty());
     // Twice$/Additional$ mean nothing on the other modes.
     EXPECT_FALSE(coverageReasons("Mode$ CantBeCast | ValidCard$ Card | Twice$ True").isEmpty());
 }

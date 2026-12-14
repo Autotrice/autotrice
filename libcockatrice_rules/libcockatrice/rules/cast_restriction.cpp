@@ -40,9 +40,10 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         return out;
     }
 
-    static const QSet<QString> plain = {"Description", "Secondary", "EffectZone", "ValidCard", "ValidSA", "Caster",
-                                        "Activator", "NumLimitEachTurn", "Origin", "AffectedZone", "Mode", "Phases",
-                                        "OnlySorcerySpeed", "Twice", "Additional", "cmcGT"};
+    static const QSet<QString> plain = {"Description",      "Secondary",    "EffectZone", "ValidCard",
+                                        "ValidSA",          "Caster",       "Activator",  "NumLimitEachTurn",
+                                        "Origin",           "AffectedZone", "Mode",       "Phases",
+                                        "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
                                                 "PresentZone"};
     for (const auto &[key, value] : ability.params) {

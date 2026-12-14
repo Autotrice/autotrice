@@ -169,8 +169,9 @@ bool spellCmcExceeds(Server_Game *game,
                      int casterId)
 {
     using C = rules::CastRestrictionStatic::CmcGreater;
-    const rules::CardFacts spellFacts = factsOf(library, spell, spell->getZone()->getPlayer()->getPlayerId() == p.controller->getPlayerId(),
-                                                spell == p.card, false, p.card);
+    const rules::CardFacts spellFacts =
+        factsOf(library, spell, spell->getZone()->getPlayer()->getPlayerId() == p.controller->getPlayerId(),
+                spell == p.card, false, p.card);
     if (!spellFacts.cmcKnown) {
         return false;
     }
@@ -269,7 +270,8 @@ int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &li
     bool twice = false;
     int additional = 0;
     eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
-        if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) && conditionHolds(game, library, p)) {
+        if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
+            conditionHolds(game, library, p)) {
             twice |= p.spec.loyaltyTwice;
             additional += p.spec.loyaltyAdditional;
         }
@@ -296,7 +298,8 @@ QString castRestriction(Server_Game *game,
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }
-        if (p.spec.cmcGreater != rules::CastRestrictionStatic::CmcGreater::None && !spellCmcExceeds(game, library, p, spell, casterId)) {
+        if (p.spec.cmcGreater != rules::CastRestrictionStatic::CmcGreater::None &&
+            !spellCmcExceeds(game, library, p, spell, casterId)) {
             return false;
         }
         if (p.spec.qualifier != rules::CastRestrictionStatic::CasterQualifier::None &&

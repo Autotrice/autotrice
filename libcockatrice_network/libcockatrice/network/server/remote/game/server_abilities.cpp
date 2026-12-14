@@ -384,7 +384,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     const bool loyaltyAbility =
         ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     if (loyaltyAbility && source->getLoyaltyActCount(player->getGame()->getTurnEpoch()) >=
-                               serverrules::loyaltyActivationLimit(player->getGame(), library, source)) {
+                              serverrules::loyaltyActivationLimit(player->getGame(), library, source)) {
         // One loyalty ability per planeswalker per turn (more with NumLoyaltyAct); manual play (moving the counters by
         // hand) still works.
         return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()), false);
