@@ -48,9 +48,11 @@ TEST(TurnFaceDownSpec, RealCards)
         bool handled;        ///< its SetState line is supported (other lines of the card may not be)
         bool sample = false; ///< every line of the card is supported
     };
+    // Obscuring Aether is not a sample: its `ValidSpell$ Spell.isCastFaceDown` cost reduction is refused since #1078
+    // (W23-1), on purpose. Before that the filter was ignored, which would have given every creature spell {1} less.
     for (const Card &card :
          {Card{"b/backslide", true, true}, Card{"m/master_of_the_veil", true, true},
-          Card{"m/mischievous_quanar", true, true}, Card{"o/obscuring_aether", true, true},
+          Card{"m/mischievous_quanar", true, true}, Card{"o/obscuring_aether", true},
           Card{"w/wall_of_deceit", true, true}, Card{"v/vesuvan_shapeshifter", true}, Card{"c/cyber_conversion", false},
           Card{"i/illithid_harvester_plant_tadpoles", false}, Card{"i/ixidron", false},
           Card{"m/mondassian_colony_ship", false}, Card{"w/weaver_of_lies", false}}) {

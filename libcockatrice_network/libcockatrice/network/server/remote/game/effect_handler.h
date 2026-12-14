@@ -109,8 +109,8 @@ struct EffectPlanContext
     /// COPY-SPELL: the spell an offered SpellCast trigger is about (Defined$ TriggeredSpellAbility), or null. A view of
     /// the offer's TriggerEventRecord::spell.
     Server_Card *triggeredSpell = nullptr;
-    /// A permanent amounts do not count, because the effect is a replacement that applies as it enters (614.12).
-    const Server_Card *excludeFromBoard = nullptr;
+    /// Permanents amounts do not count, because the effect is a replacement that applies as they enter (614.12).
+    QSet<const Server_Card *> excludeFromBoard;
     QList<Server_Player *> players; ///< the players still in the game
     /// The players a Defined$ value names (You, Player, Opponent, ChosenPlayer...).
     std::function<QList<Server_Player *>(const QString &defined)> definedPlayers;

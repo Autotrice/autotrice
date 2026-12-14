@@ -37,7 +37,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -477,7 +476,9 @@ TEST_F(ConditionGateTest, ExilingYourOnlyHumanCountsTheHumanAsGone)
 }
 
 // Known gap: factsOf (server_rules_support.cpp, owned by selectors-rest) ignores until-end-of-turn pumps while a card
-// has no computed P/T string, so X reads the base toughness (2, not 5). Enable once factsOf adds eotDeltaOf.
+// has no computed P/T string, so X reads the base toughness (2, not 5). FACTS-PUMPED-PT fixed that for a card still on
+// the battlefield; here the gate delays the amount until the target is in exile, so the amount needs the target's facts
+// from before the move (effect_support.cpp boardFor / server_card_effects.cpp). Enable once it does.
 TEST_F(ConditionGateTest, DISABLED_ExileLosesLifeEqualToAPumpedToughness)
 {
     startGame();
