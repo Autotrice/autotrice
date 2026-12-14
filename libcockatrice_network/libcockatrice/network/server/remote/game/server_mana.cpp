@@ -2160,7 +2160,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         if (Server_Card *source = table->getCard(record.loyaltySourceId)) {
             mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, QStringLiteral("loyalty"),
                                            record.loyaltyBefore);
-            source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
+            source->undoLoyaltyAct(record.loyaltyPrevEpoch);
         }
     }
     if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
@@ -3964,7 +3964,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
             if (!source || !sourceTable || sourceTable->getCard(source->getId()) != source) {
                 loyaltyProblem = QStringLiteral("the loyalty ability's permanent is not on your battlefield");
-            } else if (source->getLoyaltyPaidEpoch() == game->getTurnEpoch()) {
+            } else if (source->getLoyaltyActCount(game->getTurnEpoch()) >=
+                       serverrules::loyaltyActivationLimit(game, *library, source)) {
                 loyaltyProblem = QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName());
             } else if (source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
                            loyaltyDelta <
@@ -4269,7 +4270,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.loyaltyDelta = loyaltyDelta;
         record.loyaltyBefore = before;
         record.loyaltyPrevEpoch = loyaltySource->getLoyaltyPaidEpoch();
-        loyaltySource->setLoyaltyPaidEpoch(game->getTurnEpoch());
+        loyaltySource->recordLoyaltyAct(game->getTurnEpoch());
         if (before + loyaltyDelta <= 0) {
             result.issues << QStringLiteral("%1 has no loyalty left; put it into the graveyard (state-based action)")
                                  .arg(loyaltySource->getName());

@@ -4,6 +4,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -114,17 +115,15 @@ bool conditionHolds(Server_Game *game, const rules::CardScriptLibrary &library, 
         return true;
     }
     const QList<Server_Player *> players = livePlayers(game);
-    rules::BoardView board = buildBoard(players, library, p.controller, p.card, anyTypeChangingStatic(players, library));
+    rules::BoardView board =
+        buildBoard(players, library, p.controller, p.card, anyTypeChangingStatic(players, library));
     board.yourTurn = game->getActivePlayer() == p.controller->getPlayerId();
     return p.spec.condition.evaluate(p.spec.condition.measure(board, p.face->svars)) == rules::Match::Yes;
 }
 
 /// W23-1: whether @p caster controls more permanents of the qualifier's type than the static's controller. False when
 /// either side's types can't be read, so an unreadable board never restricts (CR 101.2 needs a certain "can't").
-bool casterHasMore(Server_Game *game,
-                   const rules::CardScriptLibrary &library,
-                   const Provider &p,
-                   int casterId)
+bool casterHasMore(Server_Game *game, const rules::CardScriptLibrary &library, const Provider &p, int casterId)
 {
     using Q = rules::CastRestrictionStatic::CasterQualifier;
     const char *type = p.spec.qualifier == Q::MoreCreatures   ? "Creature"
@@ -150,7 +149,10 @@ bool casterHasMore(Server_Game *game,
     return readable && caster >= 0 && caster > controller;
 }
 
-bool cardMatches(const rules::CardScriptLibrary &library, const Provider &p, const Server_Card *card, int cardControllerId)
+bool cardMatches(const rules::CardScriptLibrary &library,
+                 const Provider &p,
+                 const Server_Card *card,
+                 int cardControllerId)
 {
     if (!p.spec.hasCard) {
         return true;
@@ -158,6 +160,58 @@ bool cardMatches(const rules::CardScriptLibrary &library, const Provider &p, con
     const rules::CardFacts facts = factsOf(library, card, cardControllerId == p.controller->getPlayerId(),
                                            card == p.card, p.card->getParentCard() == card, p.card);
     return p.spec.card.matches(facts) == rules::Match::Yes;
+}
+
+/// W23-1: `cmcGT$ Land` / `cmcGT$ N`: whether @p spell's mana value is greater than the caster's land count (or N).
+/// False when the spell's mana value or a land's type can't be read, so an unreadable board never restricts; an
+/// unreadable land count is recorded as a gap.
+bool spellCmcExceeds(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const Provider &p,
+                     const Server_Card *spell,
+                     int casterId)
+{
+    using C = rules::CastRestrictionStatic::CmcGreater;
+    const rules::CardFacts spellFacts =
+        factsOf(library, spell, spell->getZone()->getPlayer()->getPlayerId() == p.controller->getPlayerId(),
+                spell == p.card, false, p.card);
+    if (!spellFacts.cmcKnown) {
+        return false;
+    }
+    int limit = p.spec.cmcFixed;
+    if (p.spec.cmcGreater == C::CasterLands) {
+        if (anyTypeChangingStatic(livePlayers(game), library)) {
+            // Fails open (the cast stays allowed), but on record: a static may have turned permanents into or out of
+            // lands.
+            gaplog::recordGap(game, QStringLiteral("refused:cast"), p.card->getName(), {}, QStringLiteral("CantBeCast"),
+                              QStringLiteral("cmcGT$ Land: a static changes permanent types"), QStringLiteral("cast"));
+            return false;
+        }
+        limit = -1;
+        for (const Server_Player *player : livePlayers(game)) {
+            if (player->getPlayerId() != casterId) {
+                continue;
+            }
+            limit = 0;
+            for (const Server_Card *card : permanentsOf(player)) {
+                const rules::CardFacts facts = factsOf(library, card, true, false, false, card);
+                if (!facts.typesKnown || facts.typesMutable) {
+                    // Fails open (the cast stays allowed), but on record: the land count can't be read.
+                    gaplog::recordGap(
+                        game, QStringLiteral("refused:cast"), p.card->getName(), {}, QStringLiteral("CantBeCast"),
+                        QStringLiteral("cmcGT$ Land: a permanent's types can't be read"), QStringLiteral("cast"));
+                    return false;
+                }
+                limit += facts.types.contains(QLatin1String("Land")) ? 1 : 0;
+            }
+        }
+        if (limit < 0) {
+            gaplog::recordGap(game, QStringLiteral("refused:cast"), p.card->getName(), {}, QStringLiteral("CantBeCast"),
+                              QStringLiteral("cmcGT$ Land: the caster was not found"), QStringLiteral("cast"));
+            return false;
+        }
+    }
+    return spellFacts.cmc > limit;
 }
 
 } // namespace
@@ -184,11 +238,12 @@ QString activationRefusal(Server_Game *game,
     using Sa = rules::CastRestrictionStatic::SaKind;
     const bool isMana = !ability || ability->api == QLatin1String("Mana");
     const bool isLoyalty =
-        ability && ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        ability &&
+        ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+            0;
     // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
     // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
-    const bool hasTapCost =
-        ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
+    const bool hasTapCost = ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
@@ -211,7 +266,10 @@ QString activationRefusal(Server_Game *game,
     return reason;
 }
 
-bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &library, int activatorId, const Server_Card *source)
+bool activationHasFlash(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        int activatorId,
+                        const Server_Card *source)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return false;
@@ -219,9 +277,28 @@ bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &libra
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
         return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
-               p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) &&
+               p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
+                                    activatorId == game->getActivePlayer()) &&
                cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
+}
+
+int loyaltyActivationLimit(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects()) {
+        return 1;
+    }
+    bool twice = false;
+    int additional = 0;
+    eachProvider(game, library, rules::CastRestrictionStatic::NumLoyaltyAct, nullptr, [&](const Provider &p) {
+        if (cardMatches(library, p, source, source->getZone()->getPlayer()->getPlayerId()) &&
+            conditionHolds(game, library, p)) {
+            twice |= p.spec.loyaltyTwice;
+            additional += p.spec.loyaltyAdditional;
+        }
+        return false; // every provider counts
+    });
+    return (twice ? 2 : 1) + additional;
 }
 
 QString castRestriction(Server_Game *game,
@@ -242,6 +319,10 @@ QString castRestriction(Server_Game *game,
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }
+        if (p.spec.cmcGreater != rules::CastRestrictionStatic::CmcGreater::None &&
+            !spellCmcExceeds(game, library, p, spell, casterId)) {
+            return false;
+        }
         if (p.spec.qualifier != rules::CastRestrictionStatic::CasterQualifier::None &&
             !casterHasMore(game, library, p, casterId)) {
             return false;
@@ -252,13 +333,15 @@ QString castRestriction(Server_Game *game,
         if (p.spec.sorcerySpeedOnly) {
             bool otherOnStack = false;
             for (const StackRef &ref : game->getStackOrder()) {
-                otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+                otherOnStack |=
+                    !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
             }
             const int phase = game->getActivePhase();
             if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
                 return false;
             }
-            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spell->getName());
+            reason =
+                QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spell->getName());
             return true;
         }
         if (p.spec.numLimit > 0) {
@@ -283,7 +366,8 @@ QString castRestriction(Server_Game *game,
             if (priorCasts < p.spec.numLimit) {
                 return false;
             }
-            reason = QStringLiteral("%1 limits spells cast each turn to %2").arg(p.card->getName()).arg(p.spec.numLimit);
+            reason =
+                QStringLiteral("%1 limits spells cast each turn to %2").arg(p.card->getName()).arg(p.spec.numLimit);
             return true;
         }
         reason = QStringLiteral("%1 forbids casting %2").arg(p.card->getName(), spell->getName());
@@ -292,7 +376,8 @@ QString castRestriction(Server_Game *game,
     return reason;
 }
 
-QString castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, int casterId, const Server_Card *spell)
+QString
+castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, int casterId, const Server_Card *spell)
 {
     if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
         return {};
@@ -324,16 +409,18 @@ QString castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &lib
     if (granted.unknown || granted.keywords.contains(QLatin1String("Flash"))) {
         return {};
     }
-    const bool flash = eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
-        return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell || p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
-               p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
-               cardMatches(library, p, spell, casterId) &&
-               conditionHolds(game, library, p);
-    });
+    const bool flash =
+        eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
+            return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
+                    p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
+                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
+                   cardMatches(library, p, spell, casterId) && conditionHolds(game, library, p);
+        });
     if (flash) {
         return {};
     }
-    return QStringLiteral("%1 can only be cast in its owner's main phase with an empty stack (sorcery speed)").arg(spell->getName());
+    return QStringLiteral("%1 can only be cast in its owner's main phase with an empty stack (sorcery speed)")
+        .arg(spell->getName());
 }
 
 } // namespace serverrules

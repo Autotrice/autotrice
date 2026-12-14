@@ -2989,9 +2989,10 @@ static bool staticDisjointFromEtb(const ScriptAbility &ability)
     if (staticContinuousAbilityGrantOnly(ability)) {
         return true;
     }
-    static const QSet<QString> safeApis = {
-        "AlternativeCost", "ReduceCost", "RaiseCost", "CantBeCast",  "CantBeActivated", "MayPlay",     "CantAttack",
-        "CantBlock",       "MustAttack", "MustBlock", "MaxHandSize", "AdjustLandPlays", "OptionalCost"};
+    static const QSet<QString> safeApis = {"AlternativeCost", "ReduceCost",   "RaiseCost",   "CantBeCast",
+                                           "CantBeActivated", "MayPlay",      "CantAttack",  "CantBlock",
+                                           "MustAttack",      "MustBlock",    "MaxHandSize", "AdjustLandPlays",
+                                           "OptionalCost",    "NumLoyaltyAct"};
     return safeApis.contains(ability.api);
 }
 
@@ -3006,8 +3007,9 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     if (ability.api == QLatin1String("AlternativeCost")) {
         return !ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"));
     }
-    static const QSet<QString> safeApis = {"CantAttack",  "CantBlock",       "MustAttack", "MustBlock",
-                                           "MaxHandSize", "AdjustLandPlays", "MayPlay",    "OptionalCost"};
+    static const QSet<QString> safeApis = {"CantAttack", "CantBlock",    "MustAttack",
+                                           "MustBlock",  "MaxHandSize",  "AdjustLandPlays",
+                                           "MayPlay",    "OptionalCost", "NumLoyaltyAct"};
     return safeApis.contains(ability.api);
 }
 

@@ -34,13 +34,16 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         out.kind = CantBeActivated;
     } else if (ability.api == QLatin1String("CastWithFlash")) {
         out.kind = CastWithFlash;
+    } else if (ability.api == QLatin1String("NumLoyaltyAct")) {
+        out.kind = NumLoyaltyAct;
     } else {
         return out;
     }
 
-    static const QSet<QString> plain = {"Description", "Secondary", "EffectZone", "ValidCard", "ValidSA", "Caster",
-                                        "Activator", "NumLimitEachTurn", "Origin", "AffectedZone", "Mode", "Phases",
-                                        "OnlySorcerySpeed"};
+    static const QSet<QString> plain = {"Description",      "Secondary",    "EffectZone", "ValidCard",
+                                        "ValidSA",          "Caster",       "Activator",  "NumLimitEachTurn",
+                                        "Origin",           "AffectedZone", "Mode",       "Phases",
+                                        "OnlySorcerySpeed", "Twice",        "Additional", "cmcGT"};
     static const QSet<QString> conditionKeys = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
                                                 "PresentZone"};
     for (const auto &[key, value] : ability.params) {
@@ -62,6 +65,47 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         out.hasCard = true;
         for (const QString &why : out.card.unsupported) {
             out.reasons.append(QStringLiteral("selector:") + why);
+        }
+    }
+
+    if (out.kind == NumLoyaltyAct) {
+        // `Twice$ True` or `Additional$ N` (N >= 1), not both. Planeswalker-only: it needs a ValidCard$ to say whose.
+        if (ability.has(QStringLiteral("Twice"))) {
+            out.loyaltyTwice = ability.param(QStringLiteral("Twice")).trimmed() == QLatin1String("True");
+            if (!out.loyaltyTwice) {
+                out.reasons.append(QStringLiteral("param:Twice"));
+            }
+        }
+        if (ability.has(QStringLiteral("Additional"))) {
+            bool ok = false;
+            out.loyaltyAdditional = ability.param(QStringLiteral("Additional")).trimmed().toInt(&ok);
+            if (!ok || out.loyaltyAdditional < 1) {
+                out.loyaltyAdditional = 0;
+                out.reasons.append(QStringLiteral("param:Additional"));
+            }
+        }
+        if (out.loyaltyTwice == (out.loyaltyAdditional > 0)) {
+            out.reasons.append(QStringLiteral("param:Twice|Additional"));
+        }
+        if (!out.hasCard) {
+            out.reasons.append(QStringLiteral("param:ValidCard"));
+        }
+    } else if (ability.has(QStringLiteral("Twice")) || ability.has(QStringLiteral("Additional"))) {
+        out.reasons.append(QStringLiteral("param:Twice|Additional"));
+    }
+    if (ability.has(QStringLiteral("cmcGT"))) {
+        const QString cmc = ability.param(QStringLiteral("cmcGT")).trimmed();
+        bool ok = false;
+        const int fixed = cmc.toInt(&ok);
+        if (out.kind != CantBeCast) {
+            out.reasons.append(QStringLiteral("param:cmcGT"));
+        } else if (cmc == QLatin1String("Land")) {
+            out.cmcGreater = CmcGreater::CasterLands;
+        } else if (ok && fixed >= 0) {
+            out.cmcGreater = CmcGreater::Fixed;
+            out.cmcFixed = fixed;
+        } else {
+            out.reasons.append(QStringLiteral("param:cmcGT")); // `Turns` and other counts stay manual
         }
     }
 
