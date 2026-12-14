@@ -54,6 +54,7 @@ struct TriggerEvent
     int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
+    QPointer<QObject> abilityToken; ///< AbilityActivated: the ability on the stack (TriggeredSpellAbility)
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     bool spellTargetEvent = false;            ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
@@ -63,6 +64,7 @@ struct TriggerEvent
     int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one
     QString counterType;     ///< CounterAddedOnce events: the kind of counter put on, as the server names it
+    QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
     QList<ZoneBatchCard> batch; ///< ChangesZoneAll events: every card moved together
     QString originZone;         ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
@@ -102,7 +104,7 @@ struct TriggerEvent
     bool combatDamage = false;
     int damageSourceZoneChanges = 0; ///< DamageDone: the source's and damaged card's zone-change counts then
     int damagedZoneChanges = 0;
-    int counterPutter = -1;  ///< CounterAddedOnce: who put the counters (turn history)
+    int counterPutter = -1;  ///< CounterAddedOnce / CounterAdded: who put the counters (turn history)
     quintptr subjectKey = 0; ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0;             ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)

@@ -29,8 +29,11 @@ const QString kFamily = QStringLiteral("DelayedTrigger");
 class DelayedTriggerEffect : public PlannedEffect
 {
 public:
-    DelayedTriggerEffect(Server_Game *_game, const EffectStatic &_entry, const QList<Server_Card *> &_cards)
-        : game(_game), entry(_entry), cards(_cards)
+    DelayedTriggerEffect(Server_Game *_game,
+                         const EffectStatic &_entry,
+                         const QList<Server_Card *> &_cards,
+                         bool _dropMoved)
+        : game(_game), entry(_entry), cards(_cards), dropMoved(_dropMoved)
     {
     }
 
@@ -40,6 +43,12 @@ public:
             const Server_CardZone *zone = card->getZone();
             if (zone) {
                 entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
+                // DELAYED-REFS: off the battlefield a card that moves is another object (rule 400.7), so it is
+                // dropped from the set. On it the zone-change count decides when the trigger resolves instead, because
+                // a change of controller gives the card a new id without making it a new object.
+                if (dropMoved && zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    entry.forgetOnMoved = true;
+                }
             }
         }
         entry.id = game->addEffectStatic(entry);
@@ -55,7 +64,33 @@ private:
     Server_Game *game;
     EffectStatic entry;
     QList<Server_Card *> cards;
+    bool dropMoved; ///< a remembered card that leaves its (non-battlefield) zone is forgotten
 };
+
+/// DELAYED-REFS: the card @p which names in the event recorded on @p offer; null when it has moved since. False when
+/// the event supplied no such card at all.
+bool eventCard(const Server_Card &offer, rules::DelayedTriggerSpec::TriggeredObject which, Server_Card *&card)
+{
+    using Object = rules::DelayedTriggerSpec::TriggeredObject;
+    const TriggerEventRecord &event = offer.getOfferedEvent();
+    switch (which) {
+        case Object::NewCard:
+            card = event.newCardPtr();
+            return event.newCardZoneChanges >= 0;
+        case Object::Attacker:
+            card = event.attackerPtr();
+            return event.attackerZoneChanges >= 0;
+        case Object::Blocker:
+            card = event.blockerPtr();
+            return event.blockerZoneChanges >= 0;
+        case Object::Target:
+            card = event.damagedCardPtr();
+            return event.damagedCardZoneChanges >= 0;
+        case Object::None:
+            break;
+    }
+    return false;
+}
 
 class DelayedTriggerHandler : public EffectHandler
 {
@@ -82,6 +117,11 @@ public:
             return QStringLiteral("this delayed trigger is done by hand");
         }
         Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        if (!source && ctx.spell) {
+            // DELAYED-REFS: a "when this dies" offer names no source permanent: its source is the event's own card.
+            auto *left = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data());
+            source = left && left->getName() == ctx.spell->getName() ? left : nullptr;
+        }
         if (!source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster) {
             return QStringLiteral("the source of this delayed trigger has left; do it by hand");
         }
@@ -90,6 +130,10 @@ public:
             return QStringLiteral("the face this delayed trigger comes from is not known; do it by hand");
         }
 
+        const bool fromEvent = spec.triggeredObject != rules::DelayedTriggerSpec::TriggeredObject::None;
+        if (fromEvent && (!ctx.spell || !ctx.spell->isOfferedTrigger())) {
+            return QStringLiteral("this delayed trigger needs the event of an offered trigger; do it by hand");
+        }
         QList<Server_Card *> cards;
         const QString filter =
             spec.rememberObjects.startsWith(QLatin1String("Targeted.")) ? spec.rememberObjects.mid(9) : QString();
@@ -129,6 +173,15 @@ public:
             if (self) {
                 cards.append(self);
             }
+        } else if (fromEvent) {
+            Server_Card *card = nullptr;
+            if (!eventCard(*ctx.spell, spec.triggeredObject, card)) {
+                return QStringLiteral("the event that set this trigger off names no such card; do it by hand");
+            }
+            // Moved since the event: another object (rule 400.7). The trigger is still made, with nothing to act on.
+            if (card) {
+                cards.append(card);
+            }
         } else if (!spec.rememberObjects.isEmpty()) { // Remembered, RememberedLKI
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral(
@@ -151,7 +204,7 @@ public:
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
         entry.remembers = !spec.rememberObjects.isEmpty();
-        out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards));
+        out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent));
         return {};
     }
 

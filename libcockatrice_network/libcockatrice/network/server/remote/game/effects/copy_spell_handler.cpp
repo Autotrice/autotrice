@@ -95,10 +95,10 @@ public:
         QVariantList ids;
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
-            if (original->isOfferedTrigger()) {
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger()};
-            } else if (original->isOfferedAbility()) {
+            if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
                 mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1};
+            } else if (original->isOfferedTrigger()) {
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger()};
             }
             Server_Card *copy = caster->createTokenCard(stack, {original->getName(), original->getProviderId()},
                                                         int(stack->getCards().size()), 0, original->getAnnotation(),

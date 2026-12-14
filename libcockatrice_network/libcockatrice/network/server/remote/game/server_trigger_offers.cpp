@@ -172,6 +172,8 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event, const QList<int> &m
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
+    } else if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
+        record.spell = qobject_cast<Server_Card *>(event.abilityToken.data());
     }
     if (scope.hasTriggeredCards) {
         for (int idx : matchedBatch) {
@@ -657,6 +659,7 @@ void offerTriggers(Server_Game *game,
         context.mainPhaseCount = phaseCounts[e].second;
         context.produced = event.produced;
         context.counterType = event.counterType;
+        context.activationKinds = event.activationKinds;
         context.counterTotal = event.kind == rules::TriggerSpec::Event::CounterAdded ||
                                        event.kind == rules::TriggerSpec::Event::CounterRemoved
                                    ? event.eventAmount
@@ -742,8 +745,9 @@ void offerTriggers(Server_Game *game,
             const auto attachedToWatcher = [&watcher](const rules::CardFacts &judged) {
                 return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
             };
-            if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce) {
-                // Mode$ CounterPlayerAddedAll ValidSource$: who put the counters on.
+            if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
+                event.kind == rules::TriggerSpec::Event::CounterAdded) {
+                // ValidSource$ (Mode$ CounterPlayerAddedAll, CounterAdded): who put the counters on.
                 context.sourceKnown = event.counterPutter >= 0;
                 context.sourceIsController = event.counterPutter == watcher.controller->getPlayerId();
             }
@@ -843,6 +847,9 @@ void offerTriggers(Server_Game *game,
                     context.facts.ownerKnown = true; // it was in its controller's hand
                     context.facts.youOwn = context.facts.youControl;
                 }
+                if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
+                    context.originZone = event.originZone; // the zone the ability was activated from
+                }
                 if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
                     context.originZone = event.originZone; // the zone the land was played from
                 }
@@ -860,7 +867,8 @@ void offerTriggers(Server_Game *game,
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
                     context.controllerIsTurnPlayer = watcherId == game->getActivePlayer();
                 }
-                if (event.kind != rules::TriggerSpec::Event::CounterAddedOnce) {
+                if (event.kind != rules::TriggerSpec::Event::CounterAddedOnce &&
+                    event.kind != rules::TriggerSpec::Event::CounterAdded) {
                     context.sourceKnown = event.sourceControllerId >= 0;
                     context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
                 }
@@ -1438,7 +1446,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
-        Event::ExhaustActivated,
+        Event::ExhaustActivated, Event::AbilityActivated,
         // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
         Event::Clashed, Event::RolledDie,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.

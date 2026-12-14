@@ -63,10 +63,24 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// link's controller that fires through the trigger offer path at the named phase, carrying the remembered cards.
 struct DelayedTriggerSpec
 {
-    QString svar;            ///< the SVar of the face that holds this link (the trigger line is read from it)
-    QString rememberObjects; ///< `RememberObjects$` (Targeted, ParentTarget, Remembered, RememberedLKI, Self), or empty
-    bool thisTurn = false;   ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
-    bool nextTurn = false;   ///< `NextTurn$ True`: does not fire before the next turn
+    QString svar; ///< the SVar of the face that holds this link (the trigger line is read from it)
+    /// `RememberObjects$`: Targeted, ParentTarget, Remembered, RememberedLKI, Self, one of the trigger event's cards
+    /// (see triggeredObject), or empty.
+    QString rememberObjects;
+    /// DELAYED-REFS: the trigger event's card `RememberObjects$` names: the card in its new zone
+    /// (`TriggeredNewCardLKICopy`), the attacker, the blocker or the damaged permanent. The line alone doesn't say
+    /// which event set the outer trigger off, so the server refuses when that event supplied no such card.
+    enum class TriggeredObject
+    {
+        None,
+        NewCard,
+        Attacker,
+        Blocker,
+        Target
+    };
+    TriggeredObject triggeredObject = TriggeredObject::None;
+    bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
+    bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
     bool onlyIfRemembered =
         false;           ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
     QStringList reasons; ///< why the link can't be run; empty when it can

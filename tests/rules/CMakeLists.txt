@@ -16,8 +16,10 @@ cockatrice_add_grouped_tests(
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME trigger_conditions_2_spec_test SOURCES trigger_conditions_2_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME play_permission_static_test SOURCES play_permission_static_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME delayed_refs_spec_test SOURCES delayed_refs_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spell_controller_rules_test SOURCES copy_spell_controller_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spec_triggeredcards_test SOURCES copy_triggeredcards_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_setcolor_rules_test SOURCES copy_setcolor_test.cpp LIBS libcockatrice_rules)
@@ -35,4 +37,5 @@ cockatrice_add_test(NAME token_timed_duty_spec_test SOURCES token_timed_duty_spe
 cockatrice_add_test(NAME changezone_computed_test SOURCES changezone_computed_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_event_phase_test SOURCES trigger_event_phase_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME combat_rules_rest_rules_test SOURCES combat_rules_rest_rules_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME mana_convert_spec_test SOURCES mana_convert_spec_test.cpp LIBS libcockatrice_rules)

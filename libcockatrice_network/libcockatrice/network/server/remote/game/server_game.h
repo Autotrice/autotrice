@@ -640,7 +640,8 @@ public:
         TriggerEvent &noted = pendingTriggerEvents.last();
         noted.subjectKey = quintptr(noted.subject.data());
         noted.damagedBy = turnHistory->damagedBy.value({noted.subjectKey, noted.subjectZoneChanges});
-        if (noted.kind == rules::TriggerSpec::Event::CounterAddedOnce) {
+        if (noted.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
+            noted.kind == rules::TriggerSpec::Event::CounterAdded) {
             noted.counterPutter = counterActor >= 0 ? counterActor : noted.controllerId;
         }
         recordTurnHistory(event);

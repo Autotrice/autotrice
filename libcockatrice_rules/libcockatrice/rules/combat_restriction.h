@@ -14,8 +14,8 @@ namespace rules
 
 /**
  * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
- * CantAttackUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server reports these as
- * advisory combat issues in a later slice.
+ * CantAttackUnless, CantBlockUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server
+ * reports these as advisory combat issues in a later slice.
  *
  * Statics with a condition (IsPresent$, CheckSVar$, Condition$ ...), a defender filter the server can't
  * evaluate (Target$, UnlessDefender$), or any parameter this parser doesn't know keep their kind but are
@@ -37,6 +37,9 @@ struct CombatRestriction
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
         NoCombatDamage,  ///< AssignNoCombatDamage: `attacker` (attacking or blocking) assigns no combat damage
         AssignUnblocked, ///< AssignCombatDamageAsUnblocked: blocked `attacker` assigns its damage as though unblocked
+        BlockCost,       ///< CantBlockUnless: `blocker` can't block `attacker` unless `cost` is paid
+        MustBeBlocked,   ///< hidden keyword: `attacker` must be blocked if able
+        AllMustBlock,    ///< hidden keyword: every creature able to block `attacker` does so
     };
 
     enum DefenderBit
@@ -121,9 +124,12 @@ struct CombatRestriction
     ValidSelector attacker;
     /// CantBlock and CantBlockBy: the creature that blocks (ValidCard$ / ValidBlocker$).
     ValidSelector blocker;
-    /// CantAttackUnless: the cost to pay for each attacker.
+    /// CantAttackUnless / CantBlockUnless: the cost to pay for each attacker / blocker.
     Cost cost;
     bool hasCost = false;
+    /// `Cost$ X|Y|Z` whose SVar counts something on the board: the generic mana to pay is that SVar's value. Only set
+    /// by the parse that is given the card's SVars.
+    QString costVar;
     /// `Mode$ CantAttack,CantBlock`: the same ValidCard$ can't attack and can't block (`blocker` equals `attacker`).
     bool alsoCantBlock = false;
     /// Other modes in a combined `Mode$` (CantBeActivated, CantCrew, CantTransform): not enforced by the server,
@@ -161,10 +167,15 @@ struct CombatRestriction
     /// matching CantBlock / CantAttack restriction on its `Affected$` creatures (HIDDEN-KW).
     static CombatRestriction parse(const ScriptAbility &ability);
 
+    /// The same for a static printed on a card with @p svars, which also reads a counted cost (see costVar). An
+    /// Effect's static has no such SVars to count from (its X was announced), so it uses the parse above.
+    static CombatRestriction parse(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
     /// HIDDEN-KW: the restriction a hidden keyword text implies for the cards @p affected selects: `CARDNAME can't
     /// block.` is CantBlock, `CARDNAME can't attack.` CantAttack, `CARDNAME can't attack or block.` CantAttack with
-    /// alsoCantBlock. None for any other text (several keywords, `can't be blocked`, ...). Reusable by the Pump
-    /// path (`KW.HIDDEN CARDNAME can't block.`).
+    /// alsoCantBlock, `CARDNAME must be blocked if able.` MustBeBlocked and `All creatures able to block
+    /// CARDNAME do so.` AllMustBlock. None for any other text (several keywords, `can't be blocked`, ...). Reusable by
+    /// the Pump path (`KW.HIDDEN CARDNAME can't block.`).
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 
