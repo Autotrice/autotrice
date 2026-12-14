@@ -1,6 +1,6 @@
 /** @file trigger_phase_present_svar_test.cpp
  *  @brief Phase triggers: remaining IsPresent gate forms (mixed-case counter kinds, isDamaged, power vs
- * toughness). Uses made-up scripts only.
+ * toughness). Uses made-up scripts only. Phase.CheckSVar forms are out of scope for this slice and stay manual.
  *  @ingroup Tests
  */
 

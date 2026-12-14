@@ -169,7 +169,7 @@ const QSet<QString> &subtypeProps()
 }
 
 /// `counters_GE1_P1P1`: at least / at most / exactly N counters of one kind on the card. The kind is as Forge writes it
-/// (`P1P1`, `LORE`, `Flying`); the card's counters are keyed in upper case, so the caller upper-cases it.
+/// (`P1P1`, `LORE`, `Flying`); the card's counters are keyed in upper case, so @p kind is returned upper-cased.
 bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kind)
 {
     static const QRegularExpression shape(QStringLiteral("^counters_(GE|LE|EQ)([0-9]+)_([A-Za-z0-9]+)$"));
@@ -179,7 +179,7 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
     }
     op = m.captured(1);
     value = m.captured(2).toInt();
-    kind = m.captured(3);
+    kind = m.captured(3).toUpper();
     return true;
 }
 
@@ -861,7 +861,8 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
                                                                                          : Match::No;
         } else if (prop == QLatin1String("isDamaged") || prop == QLatin1String("!isDamaged")) {
-            // Damage marked on it now (the same count wasDealtDamageThisTurn reads).
+            // Damage currently marked on it (the server fills dealtDamage from card->getDamage() > 0, so removed or
+            // healed damage no longer counts; the same fact wasDealtDamageThisTurn reads).
             m = !card.dealtDamageKnown                                       ? Match::Unknown
                 : (card.dealtDamage == (prop == QLatin1String("isDamaged"))) ? Match::Yes
                                                                              : Match::No;
@@ -1094,7 +1095,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
-                const int have = card.counters.value(kind.toUpper(), 0);
+                const int have = card.counters.value(kind, 0);
                 const bool holds = op == QLatin1String("GE")   ? have >= number
                                    : op == QLatin1String("LE") ? have <= number
                                                                : have == number;
