@@ -80,6 +80,7 @@ void Server_Card::resetState(bool keepAnnotations)
         setAnnotation(QString());
     }
     setDoesntUntap(false);
+    lastTablePlayerId = -1;
     rules.resetPermanent(keepAnnotations);
 }
 
@@ -115,6 +116,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     prepared = false;
     unlockedDoors.clear();
     timestamp = 0;
+    defaultControllerId = -1;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -190,6 +192,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         prepared = false;  // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
         timestamp = 0;
+        defaultControllerId = -1;
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
@@ -290,6 +293,9 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
         resetState(toZone == ZoneNames::STACK);
     }
     rules.resetOnZoneChange(fromZone, toZone);
+    if (toZone != ZoneNames::TABLE) {
+        lastTablePlayerId = -1;
+    }
     // CURSE-ATTACH: the same condition the caller clears parentCard under (a move within the same zone name, such as
     // gaining control of the enchanted permanent's controller, keeps the attachment).
     if (fromZone != toZone) {
@@ -598,6 +604,35 @@ bool Server_Card::incrementCounter(int counterId, int delta, Event_SetCardCounte
     }
 
     return true;
+}
+
+void Server_Card::setZone(Server_CardZone *_zone)
+{
+    if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer()) {
+        lastTablePlayerId = zone->getPlayer()->getPlayerId();
+    }
+    zone = _zone;
+    if (!zone) {
+        return;
+    }
+    if (zone->getName() == ZoneNames::TABLE) {
+        const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+        if (rules.defaultControllerId < 0 && playerId >= 0) {
+            rules.defaultControllerId = playerId;
+        }
+        if (lastTablePlayerId >= 0 && playerId >= 0 && lastTablePlayerId != playerId) {
+            if (Server_Game *g = zone->getPlayer()->getGame();
+                g && g->getAutomateCardEffects() && g->getGameStarted() && !g->isAutomatedControlChange()) {
+                g->noteManualControlOverride(this, playerId);
+            }
+        }
+        if (playerId >= 0) {
+            lastTablePlayerId = playerId;
+        }
+    } else {
+        rules.defaultControllerId = -1;
+        lastTablePlayerId = -1;
+    }
 }
 
 void Server_Card::setFaceDown(bool _facedown)
