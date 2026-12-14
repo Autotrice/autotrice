@@ -115,7 +115,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
             result.ignoreType = true; // spend mana as though of any type
         } else if (key == QLatin1String("MayPlayIgnoreColor") || key == QLatin1String("MaySpendManaAsAnyColor")) {
-            // spend mana as though of any color; only an explicit True turns it on, any other value stays manual
+            // spend mana as though of any color. MayPlayIgnoreColor keeps its older reading (any value turns it on);
+            // MaySpendManaAsAnyColor is strict: only an explicit True turns it on, any other value stays manual.
             if (ability.param(key).trimmed() == QLatin1String("True")) {
                 result.ignoreColor = true;
             } else if (key == QLatin1String("MaySpendManaAsAnyColor")) {

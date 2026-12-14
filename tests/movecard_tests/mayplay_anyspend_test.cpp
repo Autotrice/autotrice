@@ -1,6 +1,6 @@
 /** @file mayplay_anyspend_test.cpp
- *  @brief W24-2: MayPlay spend-as-any-color and remaining non-mana AltCost overrides: W24-2: MayPlay spend-as-any-color
- * and remaining non-mana AltCost overrides Uses made-up scripts only.
+ *  @brief W24-2: MayPlay spend-as-any-color (MaySpendManaAsAnyColor$ True) pays a cost across colors;
+ * a plain MayPlay line does not. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -234,7 +234,8 @@ TEST_F(MayplayAnyspendTest, AnyColorPermissionLetsGreenPayRed)
     Server_Card *giant = put(p, "Test Giant", ZoneNames::GRAVE);
     Server_Counter *g = counter(p, "g");
     ASSERT_NE(g, nullptr);
-    ASSERT_TRUE(g->setCount(2) || g->getCount() == 2);
+    (void)g->setCount(2);
+    ASSERT_EQ(g->getCount(), 2);
     serverrules::playPermissionsOf(game, server.library, p->getPlayerId());
     CardToMove move;
     move.set_card_id(giant->getId());
@@ -267,7 +268,8 @@ TEST_F(MayplayAnyspendTest, PlainPermissionDoesNotPayAcrossColors)
     Server_Card *giant = put(p, "Test Giant", ZoneNames::GRAVE);
     Server_Counter *g = counter(p, "g");
     ASSERT_NE(g, nullptr);
-    ASSERT_TRUE(g->setCount(2) || g->getCount() == 2);
+    (void)g->setCount(2);
+    ASSERT_EQ(g->getCount(), 2);
     serverrules::playPermissionsOf(game, server.library, p->getPlayerId());
     CardToMove move;
     move.set_card_id(giant->getId());
@@ -278,7 +280,7 @@ TEST_F(MayplayAnyspendTest, PlainPermissionDoesNotPayAcrossColors)
     cmd.set_card_id(giant->getId());
     ResponseContainer rc(0);
     GameEventStorage ges2;
-    p->cmdPayCost(cmd, rc, ges2);
+    ASSERT_EQ(p->cmdPayCost(cmd, rc, ges2), Response::RespOk);
     auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
     EXPECT_TRUE(!re || !re->paid());
     EXPECT_EQ(g->getCount(), 2);
