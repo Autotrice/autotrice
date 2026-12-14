@@ -135,8 +135,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter"),
-                QStringLiteral("AddOrRemoveCounter")};
+        return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter"), QStringLiteral("AddOrRemoveCounter")};
     }
 
     bool multipleTargets() const override
@@ -265,6 +264,7 @@ public:
             if (amounts.size() != receivers.size()) {
                 return QStringLiteral("the answer no longer fits the permanents to move counters onto; do it by hand");
             }
+            QList<std::shared_ptr<CounterPickEffect>> splitEffects; // appended only once every receiver passed
             int remaining = have; // never take more than the permanent holds, whatever the answers add up to
             for (int i = 0; i < receivers.size(); ++i) {
                 const int n = qMin(amounts[i].toInt(), remaining);
@@ -359,7 +359,8 @@ public:
                 target = {subjects.first().card, subjects.first().controller};
                 self = {};
             }
-            if (link.api == QLatin1String("AddOrRemoveCounter") && !target.card && link.has(QStringLiteral("ValidTgts"))) {
+            if (link.api == QLatin1String("AddOrRemoveCounter") && !target.card &&
+                link.has(QStringLiteral("ValidTgts"))) {
                 return {}; // TargetMin$ 0 chosen with no targets: nothing happens (do not fall back to self)
             }
             from = target.card ? target : self;
@@ -436,8 +437,8 @@ public:
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
                 const int landing = effectsupport::replacedCounterCount(
-                    *ctx.library, ctx.players, from.card,
-                    qobject_cast<const Server_Player *>(from.controller), kind, count, ctx.caster);
+                    *ctx.library, ctx.players, from.card, qobject_cast<const Server_Player *>(from.controller), kind,
+                    count, ctx.caster);
                 if (landing <= 0) {
                     return {};
                 }
