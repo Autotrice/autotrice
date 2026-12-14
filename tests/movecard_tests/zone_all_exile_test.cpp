@@ -299,14 +299,14 @@ TEST_F(ZoneAllExileTest, SupportCheck)
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ -1 | "
           "RandomOrder$ True",
           "DB$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Library | "
-          "LibraryPosition$ -1 | RandomOrder$ True"}) {
+          "LibraryPosition$ -1 | RandomOrder$ True",
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library",
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library | LibraryPosition$ -1",
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ -1"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
     for (const char *manual :
          {"DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Exile",
-          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library",
-          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library | LibraryPosition$ -1",
-          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ -1",
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ 6 | "
           "RandomOrder$ True",
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | Shuffle$ True | "

@@ -11,6 +11,7 @@
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -19,6 +20,7 @@
 #include <QMap>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -74,10 +76,11 @@ public:
                   const rules::CardScriptLibrary *_library,
                   Server_Player *_caster,
                   QString _spellName,
-                  bool _tapped = false)
+                  bool _tapped = false,
+                  int _libraryX = -1)
         : moves(std::move(_moves)), origin(std::move(_origin)), gainControl(_gainControl), isSacrifice(_isSacrifice),
           destination(std::move(_destination)), omitted(_omitted), auras(_auras), game(_game), library(_library),
-          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped)
+          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped), libraryX(_libraryX)
     {
     }
 
@@ -134,6 +137,7 @@ private:
         step.kind = ResolveUndoStep::LeaveBattlefield;
         step.playerId = caster->getPlayerId();
         const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
+        const int destX = toLibrary ? libraryX : 0;
         // One card at a time in `moves` order: a batch move would sort the cards and lose a shuffled order.
         QList<ResolveSnapshotCard> snaps;
         // Pass 1: snapshot every card and note the attachments left behind before any move unattaches them.
@@ -150,7 +154,7 @@ private:
                 game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
             }
             snaps.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
-                                                     destination, toLibrary ? -1 : 0));
+                                                     destination, destX));
             for (Server_Card *attached : permanent->getAttachedCards()) {
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
@@ -172,7 +176,8 @@ private:
                                          {permanent}, owner->getZones().value(ZoneNames::TABLE), 0);
             }
             effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {permanent},
-                                     owner->getZones().value(destination), destination == ZoneNames::TABLE ? 0 : -1);
+                                     owner->getZones().value(destination),
+                                     destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1));
             if (!snaps[i].wasToken) {
                 snaps[i].movedCardId = permanent->getId();
             }
@@ -209,9 +214,18 @@ private:
             }
             const int slot = from->getCards().indexOf(m.card);
             const int fromId = m.card->getId();
+            const int destX = destination == ZoneNames::TABLE ? 0 : (destination == ZoneNames::DECK ? libraryX : -1);
             // The receiver makes the move: only a card a player moves onto their own battlefield is noted as entered,
             // which its enters triggers and replacements need.
-            effectsupport::moveCards(ges, destPlayer, from, {m.card}, to, destination == ZoneNames::TABLE ? 0 : -1);
+            if (origin == ZoneNames::DECK) {
+                // Hidden zones address cards by 0-based slot rather than card id.
+                CardToMove move;
+                move.set_card_id(slot);
+                mutators::moveCard(destPlayer, ges, from, {&move}, to, destX,
+                                   destination == ZoneNames::TABLE ? kAutoTableRow : 0);
+            } else {
+                effectsupport::moveCards(ges, destPlayer, from, {m.card}, to, destX);
+            }
             if (tapped && destination == ZoneNames::TABLE && m.card->getZone() == to && !m.card->getTapped()) {
                 // `Tapped$ True`: state of this battlefield visit, so undo moving the card back clears it.
                 mutators::setCardTapped(destPlayer, ges, m.card->getId(), true, false);
@@ -261,6 +275,7 @@ private:
     Server_Player *caster;
     QString spellName;
     bool tapped;
+    int libraryX;
 };
 
 QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
@@ -327,6 +342,68 @@ bool onlyCastersCards(const QString &valid, bool fromBattlefield)
     return true;
 }
 
+/// Owner of @p card on @p holder's zone, reading an "Owner: name" annotation when present. Returns nullptr when the
+/// annotation names nobody in @p game.
+Server_Player *ownerOfCard(Server_Game *game, const Server_Card *card, Server_Player *holder)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    const QRegularExpressionMatch match = ownerRegex.match(card->getAnnotation());
+    if (!match.hasMatch()) {
+        return holder;
+    }
+    const QString name = match.captured(1).trimmed();
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(p);
+        if (player && player->getUserInfo() &&
+            QString::compare(QString::fromStdString(player->getUserInfo()->name()), name, Qt::CaseInsensitive) == 0) {
+            return player;
+        }
+    }
+    return nullptr;
+}
+
+struct SelectorAlt
+{
+    rules::ValidSelector selector;
+    bool needsTargetedPlayerOwn = false;
+    bool hasHostSelector = false;
+    rules::ValidSelector hostSelector;
+};
+
+QList<SelectorAlt> parseSelectorAlts(const QString &valid, bool allowTargetedPlayerOwn)
+{
+    QList<SelectorAlt> alts;
+    for (const QString &rawAlt : valid.split(QLatin1Char(','))) {
+        const QString altText = rawAlt.trimmed();
+        SelectorAlt alt;
+        QString prefix = altText;
+        const int plusAt = altText.indexOf(QLatin1String("+AttachedTo "));
+        const int dotAt = altText.indexOf(QLatin1String(".AttachedTo "));
+        const int attachedIdx = plusAt >= 0 && dotAt >= 0 ? qMin(plusAt, dotAt) : qMax(plusAt, dotAt);
+        if (attachedIdx >= 0) {
+            prefix = altText.left(attachedIdx);
+            const QString host = altText.mid(attachedIdx + 1 + QStringLiteral("AttachedTo ").size()).trimmed();
+            alt.hasHostSelector = true;
+            alt.hostSelector = rules::ValidSelector::parse(host.isEmpty() ? QStringLiteral("Card") : host, true);
+        }
+        QString checkPrefix = prefix;
+        if (allowTargetedPlayerOwn) {
+            const int dot = prefix.indexOf(QLatin1Char('.'));
+            if (dot >= 0) {
+                const QString base = prefix.left(dot);
+                QStringList props = prefix.mid(dot + 1).split(QLatin1Char('+'));
+                if (props.removeAll(QStringLiteral("TargetedPlayerOwn")) > 0) {
+                    alt.needsTargetedPlayerOwn = true;
+                    checkPrefix = props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+'));
+                }
+            }
+        }
+        alt.selector = rules::ValidSelector::parse(checkPrefix.isEmpty() ? QStringLiteral("Card") : checkPrefix, true);
+        alts.append(alt);
+    }
+    return alts;
+}
+
 class ZoneAllHandler : public EffectHandler
 {
 public:
@@ -342,6 +419,13 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        auto recordRefusal = [&](const QString &why) -> QString {
+            if (!why.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                  QStringLiteral("resolve"));
+            }
+            return why;
+        };
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
@@ -354,17 +438,29 @@ public:
                     return p.first == QLatin1String("UseAllOriginZones");
                 });
             }
-            return effecthandlers::planRecordingExile(stripped, ctx, out, [&] { return planMoveAll(stripped, ctx, out); });
+            return recordRefusal(
+                effecthandlers::planRecordingExile(stripped, ctx, out, [&] { return planMoveAll(stripped, ctx, out); }));
         }
-        // UseAllOriginZones$ True (hand + graveyard shuffled into the library): one move per origin zone, each with
-        // its own undo step, then each owner shuffles once.
+        // UseAllOriginZones$ True (hand + graveyard (+ battlefield) shuffled into the library): one move per origin zone,
+        // each with its own undo step, then each owner shuffles once.
         if (link.param(QStringLiteral("UseAllOriginZones")).trimmed() != QLatin1String("True") ||
-            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True")) {
-            return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") ||
+            link.has(QStringLiteral("LibraryPosition")) || link.has(QStringLiteral("RandomOrder"))) {
+            return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
         }
         const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
-        if (origins.size() > 2) {
-            return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+        if (origins.size() < 2 || origins.size() > 3) {
+            return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
+        }
+        QSet<QString> seenOrigins;
+        for (const QString &rawOrigin : origins) {
+            const QString trimmed = rawOrigin.trimmed();
+            if ((trimmed != QLatin1String("Hand") && trimmed != QLatin1String("Graveyard") &&
+                 trimmed != QLatin1String("Battlefield")) ||
+                seenOrigins.contains(trimmed)) {
+                return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
+            }
+            seenOrigins.insert(trimmed);
         }
         QList<Server_Player *> shuffled;
         const QString reason = effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
@@ -385,7 +481,7 @@ public:
             return {};
         });
         if (!reason.isEmpty()) {
-            return reason;
+            return recordRefusal(reason);
         }
         for (Server_Player *who : shuffled) {
             out.effects.append(effecthandlers::makeShuffleEffect(who));
@@ -437,7 +533,11 @@ public:
         bool fromBattlefield = true;
         bool fromExile = false;
         bool fromHand = false;
+        bool fromLibrary = false;
+        bool shuffle = false;
         bool bottomRandom = false;
+        bool orderedLibrary = false;
+        int libraryX = -1;
         bool gainControl = false;
         bool tapped = false;
         QString destination = ZoneNames::GRAVE;
@@ -463,49 +563,73 @@ public:
         } else {
             const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
             destination = zoneNamed(spec.destination);
-            // ZoneMoveSpec reads Shuffle$ for ChangeZone only. A library is only entered when it is shuffled after.
+            // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
             QStringList unsupported = spec.unsupported;
             unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
-            const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
-            fromExile = spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
-            bottomRandom = spec.origins.size() == 1 && !shuffle && destination == ZoneNames::DECK &&
-                           link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") &&
+            const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
+            const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
+            shuffle = shuffleVal == QLatin1String("True");
+            if (hasShuffle && !shuffle && (shuffleVal != QLatin1String("False") || destination == ZoneNames::DECK)) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            if (spec.origins.size() != 1 || destination.isEmpty()) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
+            fromExile = spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
+            fromHand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand;
+            fromLibrary = spec.origins.first() == rules::ZoneMoveSpec::Zone::Library;
+            if ((!fromBattlefield && !fromExile && !fromHand && !fromLibrary &&
+                 spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
+                (playerTargeted && fromExile) ||
+                (spec.destination == spec.origins.first() && destination != ZoneNames::DECK)) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            const QString libPosVal = link.param(QStringLiteral("LibraryPosition")).trimmed();
+            bottomRandom = !hasShuffle && destination == ZoneNames::DECK && libPosVal == QLatin1String("-1") &&
                            link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True");
             if (bottomRandom) {
                 unsupported.removeAll(QStringLiteral("zone-param:LibraryPosition"));
                 unsupported.removeAll(QStringLiteral("zone-param:RandomOrder"));
+            } else if (destination == ZoneNames::DECK && !link.has(QStringLiteral("RandomOrder")) &&
+                       (!link.has(QStringLiteral("LibraryPosition")) || libPosVal == QLatin1String("0") ||
+                        libPosVal == QLatin1String("-1"))) {
+                libraryX = link.has(QStringLiteral("LibraryPosition")) ? libPosVal.toInt() : 0;
+                orderedLibrary = !hasShuffle;
             } else if (link.has(QStringLiteral("LibraryPosition")) || link.has(QStringLiteral("RandomOrder"))) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
-            if ((shuffle || bottomRandom) != (destination == ZoneNames::DECK)) {
+            if (destination == ZoneNames::DECK && !shuffle && !bottomRandom && !orderedLibrary) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
-            if (!unsupported.isEmpty() || spec.origins.size() != 1 || destination.isEmpty()) {
+            if (shuffle && destination != ZoneNames::DECK && !fromLibrary) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
-            fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
-            fromHand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand;
-            if ((!fromBattlefield && !fromExile && !fromHand &&
-                 spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
-                (playerTargeted && fromExile) || (fromExile && destination == ZoneNames::EXILE)) {
+            if (!unsupported.isEmpty()) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             if (spec.gainControl && (fromBattlefield || destination != ZoneNames::TABLE)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             gainControl = spec.gainControl;
-            // `Tapped$ True` only into the battlefield, from a graveyard, exile or hand.
+            // `Tapped$ True` only into the battlefield, from a graveyard, exile, hand or library.
             tapped = spec.tapped;
             if (tapped && (destination != ZoneNames::TABLE || fromBattlefield)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             valid = spec.changeType;
         }
-        const rules::ValidSelector selector =
-            rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid, true);
+        const QList<SelectorAlt> alts =
+            parseSelectorAlts(valid.isEmpty() ? QStringLiteral("Card") : valid, playerTargeted);
+        bool anyTargetedPlayerOwn = false;
+        bool usesX = false;
+        for (const SelectorAlt &alt : alts) {
+            anyTargetedPlayerOwn = anyTargetedPlayerOwn || alt.needsTargetedPlayerOwn;
+            usesX = usesX || alt.selector.usesX() || (alt.hasHostSelector && alt.hostSelector.usesX());
+        }
         // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
         std::optional<int> selectorX;
-        if (selector.usesX()) {
+        if (usesX) {
             int xv = 0;
             if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
                 return QStringLiteral("ChangeZoneAll can't work out X for %1; resolve it by hand").arg(valid);
@@ -515,6 +639,7 @@ public:
         const QString originZone = fromBattlefield ? QString(ZoneNames::TABLE)
                                    : fromExile     ? QString(ZoneNames::EXILE)
                                    : fromHand      ? QString(ZoneNames::HAND)
+                                   : fromLibrary   ? QString(ZoneNames::DECK)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);
         // `ExiledWithSource`: the cards the source's exiled-with records name.
@@ -544,7 +669,10 @@ public:
         QList<Move> moves;
         int omitted = 0;
         int auras = 0;
-        QList<Server_Player *> scanned = playerTargeted ? QList<Server_Player *>{ctx.targetPlayer} : ctx.players;
+        QList<Server_Player *> scanned =
+            playerTargeted ? (fromBattlefield && anyTargetedPlayerOwn ? ctx.players
+                                                                      : QList<Server_Player *>{ctx.targetPlayer})
+                           : ctx.players;
         // Defined$ You / Opponent / Player: only those players' zones are looked at.
         const QString definedWho =
             link.api == QLatin1String("ChangeZoneAll") ? link.param(QStringLiteral("Defined")).trimmed() : QString();
@@ -584,6 +712,9 @@ public:
             for (Server_Player *p : scanned) {
                 Server_CardZone *zone = p->getZones().value(originZone);
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (fromLibrary && ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
+                        continue;
+                    }
                     pool.append({p, card});
                 }
             }
@@ -609,6 +740,25 @@ public:
                 }
             }
         }
+        auto fillCardFacts = [&](Server_Player *holder, Server_Card *card, Server_Player *&cardOwner) {
+            rules::CardFacts facts = serverrules::factsOf(
+                *ctx.library, card, holder == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+            effectsupport::applySpellChosenType(facts, ctx.remembered);
+            facts.offBattlefield = !fromBattlefield;
+            cardOwner = fromBattlefield ? ownerOfCard(ctx.game, card, holder) : holder;
+            if (cardOwner) {
+                facts.ownerKnown = true;
+                facts.youOwn = cardOwner == ctx.caster;
+            }
+            facts.xValue = selectorX;
+            facts.exiledWithSourceKnown = readsExiledWithSource;
+            facts.exiledWithSource = exiledWithSource.contains(card);
+            // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
+            facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
+            facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
+            return facts;
+        };
         for (const auto &entry : pool) {
             Server_Player *p = entry.first;
             Server_Card *card = entry.second;
@@ -619,23 +769,58 @@ public:
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: it does not exist
                 }
-                rules::CardFacts facts = serverrules::factsOf(
-                    *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
-                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
-                effectsupport::applySpellChosenType(facts, ctx.remembered);
-                if (!fromBattlefield) {
-                    facts.ownerKnown = true; // a graveyard or exile is its owner's
-                    facts.youOwn = p == ctx.caster;
-                }
-                facts.xValue = selectorX;
-                facts.exiledWithSourceKnown = readsExiledWithSource;
-                facts.exiledWithSource = exiledWithSource.contains(card);
-                // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
-                facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
-                facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
-                const rules::Match m = useDefined ? rules::Match::Yes : selector.matches(facts);
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
+                Server_Player *cardOwner = nullptr;
+                const rules::CardFacts facts = fillCardFacts(p, card, cardOwner);
+                rules::Match m = useDefined ? rules::Match::Yes : rules::Match::No;
+                if (!useDefined) {
+                    for (const SelectorAlt &alt : alts) {
+                        const rules::Match selfMatch = alt.selector.matches(facts);
+                        if (selfMatch == rules::Match::Unknown) {
+                            return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                .arg(nameOf(card), valid);
+                        }
+                        if (selfMatch != rules::Match::Yes) {
+                            continue;
+                        }
+                        if (alt.hasHostSelector) {
+                            if (!fromBattlefield) {
+                                continue;
+                            }
+                            Server_Card *host = card->getParentCard();
+                            if (!host || !serverrules::exists(host)) {
+                                continue;
+                            }
+                            Server_Player *hostPlayer =
+                                host->getZone() ? qobject_cast<Server_Player *>(host->getZone()->getPlayer()) : nullptr;
+                            if (!hostPlayer) {
+                                continue;
+                            }
+                            Server_Player *hostOwner = nullptr;
+                            const rules::CardFacts hostFacts = fillCardFacts(hostPlayer, host, hostOwner);
+                            const rules::Match hostMatch = alt.hostSelector.matches(hostFacts);
+                            if (hostMatch == rules::Match::Unknown) {
+                                return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                                    .arg(nameOf(card), valid);
+                            }
+                            if (hostMatch != rules::Match::Yes) {
+                                continue;
+                            }
+                        }
+                        if (alt.needsTargetedPlayerOwn) {
+                            if (!cardOwner) {
+                                return QStringLiteral("can't find the owner of %1 named in its annotation")
+                                    .arg(nameOf(card));
+                            }
+                            if (cardOwner != ctx.targetPlayer) {
+                                continue;
+                            }
+                        } else if (fromBattlefield && playerTargeted && anyTargetedPlayerOwn &&
+                                   p != ctx.targetPlayer) {
+                            continue;
+                        }
+                        m = rules::Match::Yes;
+                        break;
+                    }
                 }
                 if (m != rules::Match::Yes) {
                     continue;
@@ -686,12 +871,76 @@ public:
         }
         if (bottomRandom) {
             std::shuffle(moves.begin(), moves.end(), *QRandomGenerator::global());
+        } else if (orderedLibrary) {
+            QList<Server_Player *> orderOwners;
+            QHash<Server_Player *, QList<int>> byOwner;
+            for (int i = 0; i < moves.size(); ++i) {
+                if (moves[i].card->getDestroyOnZoneChange()) {
+                    continue; // tokens vanish on leaving and take no slot in the library
+                }
+                if (!byOwner.contains(moves[i].owner)) {
+                    orderOwners.append(moves[i].owner);
+                }
+                byOwner[moves[i].owner].append(i);
+            }
+            for (Server_Player *owner : orderOwners) {
+                const QList<int> &indices = byOwner[owner];
+                if (indices.size() < 2) {
+                    continue;
+                }
+                if (!ctx.ask) {
+                    return QStringLiteral("ChangeZoneAll needs %1 to order cards for their library")
+                        .arg(owner->getPlayerName());
+                }
+                PromptSpec order;
+                order.kind = PromptSpec::OrderCards;
+                order.responderId = owner->getPlayerId();
+                order.min = order.max = int(indices.size());
+                order.text = QStringLiteral("Put the cards %1 your library in any order (first is %2)")
+                                 .arg(libraryX == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
+                                      libraryX == -1 ? QStringLiteral("highest") : QStringLiteral("on top"));
+                QHash<QString, Move> byKey;
+                for (const int idx : indices) {
+                    const Move &m = moves.at(idx);
+                    PromptOption opt;
+                    opt.key = QStringLiteral("c%1_%2").arg(m.holder->getPlayerId()).arg(m.card->getId());
+                    opt.label = nameOf(m.card);
+                    opt.playerId = m.holder->getPlayerId();
+                    opt.zoneName = originZone;
+                    opt.cardId = m.card->getId();
+                    order.options.append(opt);
+                    byKey.insert(opt.key, m);
+                }
+                QStringList keys;
+                if (!ctx.ask(order, keys)) {
+                    return {};
+                }
+                QList<Move> ordered;
+                for (const QString &key : keys) {
+                    if (byKey.contains(key)) {
+                        ordered.append(byKey.take(key));
+                    }
+                }
+                if (ordered.size() != indices.size()) {
+                    return QStringLiteral("the chosen order doesn't list every card");
+                }
+                // For top of library (libraryX == 0), moving in reverse order puts the first chosen card on top.
+                for (int k = 0; k < indices.size(); ++k) {
+                    moves[indices[k]] = libraryX == 0 ? ordered[indices.size() - 1 - k] : ordered[k];
+                }
+            }
+        }
+        if (fromLibrary && destination != ZoneNames::DECK && ctx.remembered) {
+            for (const Move &m : moves) {
+                ctx.remembered->movedFromLibrary.insert(m.card);
+            }
         }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
         out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
                                                            omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped));
-        if (destination == ZoneNames::DECK && !bottomRandom) {
+                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
+                                                           libraryX));
+        if ((destination == ZoneNames::DECK && !bottomRandom && shuffle) || (fromLibrary && shuffle)) {
             // Each owner of a moved card shuffles once, as do the targeted player and a caster moving their own.
             QList<Server_Player *> shuffled;
             if (playerTargeted) {

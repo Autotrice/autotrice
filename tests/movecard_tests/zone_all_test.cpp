@@ -258,13 +258,15 @@ TEST_F(ZoneAllTest, SupportCheck)
           "DB$ Sacrifice | SacValid$ Creature | ConditionPresent$ Card.cmcLE3 | ConditionCompare$ GE1"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
-    // Library origins, unshuffled library destinations and the other parameters stay manual.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand | Destination$ Exile")),
-              QStringList{});
-    for (const char *manual : {
+    // Library origins and ordered library destinations are now automated; remaining unsupported parameters stay manual.
+    for (const char *ok : {
+             "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand | Destination$ Exile",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Library | Destination$ Exile",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library",
+         }) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
+    }
+    for (const char *manual : {
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Tapped$ True",
              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | ChangeNum$ 2",
              "SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Hand",
