@@ -49,7 +49,9 @@ TEST(UnpromptedAfter, PlainLastPickByOnePlayerIsAccepted)
 TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
 {
     const QStringList afterFetch{"prompt:after-changezone"};
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose"), afterFetch);
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose").isEmpty());
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True"),
+              afterFetch);
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True"), afterFetch);
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True"), afterFetch);
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature | Optional$ True"),
@@ -68,5 +70,7 @@ TEST(UnpromptedAfter, SecondPickAfterAPickStaysRefused)
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Discard | Defined$ You | Mode$ Hand | SubAbility$ B"));
     face.svars.insert("B", "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose");
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
+    face.svars.insert("B", "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True");
     EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"prompt:after-discard"});
 }

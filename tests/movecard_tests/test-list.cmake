@@ -78,6 +78,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   dig_attacking_test
+  f1_7_pause_multi_test
   dig_defined_player_test
   host_identity_test
   changezone_facedown_test

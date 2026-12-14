@@ -148,8 +148,8 @@ TEST(ScriptSupport, KeywordLinesAreReportedAndNeverVeto)
 {
     CardFace face;
     face.name = "Kw";
-    face.keywords = {"Flying", "Enchant:Creature:creature", "Equip:2", "Cycling:2", "Flashback:Foo", "etbCounter:P1P1:2",
-                     "etbCounter:P1P1:X", "Protection from black"};
+    face.keywords = {"Flying",        "Enchant:Creature:creature", "Equip:2",           "Cycling:2",
+                     "Flashback:Foo", "etbCounter:P1P1:2",         "etbCounter:P1P1:X", "Protection from black"};
     const FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.anythingAutomated(face));
@@ -255,24 +255,33 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
         spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
                      "DB$ Discard | Defined$ You | Mode$ TgtChoose")
             .contains(QStringLiteral("prompt:after-changezone")));
+    EXPECT_TRUE(
+        spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
+                     "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose")
+            .isEmpty());
     EXPECT_EQ(spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
-                           "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose")
+                           "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True")
                   .last(),
               QStringLiteral("prompt:after-changezone"));
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB", "DB$ Draw | NumCards$ 1")
                     .isEmpty());
     EXPECT_FALSE(spellReasons("SP$ Token | TokenScript$ w_1_1 | SubAbility$ DB", "DB$ Sacrifice | SacValid$ Creature")
                      .contains(QStringLiteral("prompt:after-token")));
+    EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB",
+                             "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose")
+                    .isEmpty());
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | SubAbility$ DB",
-                           "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose"),
+                           "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True"),
               QStringList{"prompt:after-discard"});
 }
 
 TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
 {
     EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile").isSpellSelfExile());
-    EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
-    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Parent").isSpellSelfExile());
+    EXPECT_TRUE(
+        ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
+    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Parent")
+                     .isSpellSelfExile());
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBX"));
     face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
@@ -334,7 +343,8 @@ TEST(ScriptSupport, ScopedVetoesClassifyStaticsAndReplacementsConservatively)
     // Unsupported Moved -> Battlefield replacement vetoes both ETB and printed abilities.
     {
         CardFace face;
-        face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield"));
+        face.replacements.append(
+            ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield"));
         face.abilities.append(ScriptAbility::parse("AB$ Mana | Cost$ T | Produced$ G"));
         const FaceSupport s = checkSupport(face);
         EXPECT_TRUE(s.vetoed);
@@ -434,8 +444,8 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
 TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
 {
     const CardFace face;
-    const ReplacementSpec moved =
-        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard"));
+    const ReplacementSpec moved = ReplacementSpec::parse(
+        face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard"));
     EXPECT_EQ(moved.kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(moved.events, int(ReplacementSpec::MoveEvent));
     EXPECT_TRUE(moved.selfOnly);
@@ -444,12 +454,13 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
         ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DamageDone | ValidTarget$ Player | Prevent$ True"));
     EXPECT_EQ(damage.events, int(ReplacementSpec::DamageEvent));
     EXPECT_FALSE(damage.selfOnly);
-    EXPECT_EQ(damage.kind, ReplacementSpec::DamagePrevention); // REPL-UNTAP-PREVENT: a permanent's own shield is applied
+    EXPECT_EQ(damage.kind,
+              ReplacementSpec::DamagePrevention); // REPL-UNTAP-PREVENT: a permanent's own shield is applied
 
-    EXPECT_TRUE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+kicked"))
-                    .selfOnly);
-    EXPECT_FALSE(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.nonToken"))
-                     .selfOnly);
+    EXPECT_TRUE(
+        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+kicked")).selfOnly);
+    EXPECT_FALSE(
+        ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.nonToken")).selfOnly);
 
     const ReplacementSpec etb = ReplacementSpec::parse(
         face, ScriptAbility::parse("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield"));
@@ -519,9 +530,10 @@ TEST(ScriptSupport, SelfDiesTriggerIsSupportedAndSpecSaysWhichEvent)
 
 TEST(ScriptSupport, OriginMayBeAbsentAndOptionalDeciderYouIsSupported)
 {
-    EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw")
-                    .abilities[0]
-                    .supported);
+    EXPECT_TRUE(
+        supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw")
+            .abilities[0]
+            .supported);
     EXPECT_TRUE(supportForTrigger("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | "
                                   "Execute$ TrigDraw | OptionalDecider$ You | Secondary$ True")
                     .abilities[0]
@@ -547,9 +559,11 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"trigger-zone:Destination.(none)"});
     // Leaving the battlefield for Exile or any zone is supported; a zone no leaver can be judged against is not.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Exile | ValidCard$ Card.Self | "
-                        "Execute$ TrigDraw").isEmpty());
+                        "Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
-                        "Execute$ TrigDraw").isEmpty());
+                        "Execute$ TrigDraw")
+                    .isEmpty());
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Destination.Stack"});
@@ -617,8 +631,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
 TEST(ScriptSupport, DamageToTheActivatorAndManaValueAtMostX)
 {
     CardFace sting;
-    sting.triggers.append(ScriptAbility::parse(
-        "Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg"));
+    sting.triggers.append(ScriptAbility::parse("Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ "
+                                               "Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg"));
     sting.svars.insert("TrigDmg", "DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 1");
     EXPECT_TRUE(checkSupport(sting).abilities[0].supported);
 
@@ -642,8 +656,8 @@ TEST(ScriptSupport, DamageToTheActivatorAndManaValueAtMostX)
     EXPECT_TRUE(checkSupport(noX).abilities[0].reasons.contains("valid:cmcLEX"));
 
     CardFace hand;
-    hand.abilities.append(ScriptAbility::parse(
-        "SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Permanent.YouCtrl+cmcLEX | Hidden$ True"));
+    hand.abilities.append(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ "
+                                               "Permanent.YouCtrl+cmcLEX | Hidden$ True"));
     hand.svars.insert("X", "Count$xPaid");
     EXPECT_TRUE(checkSupport(hand).abilities[0].supported);
 }
@@ -664,8 +678,8 @@ TEST(ScriptSupport, TriggerScopeGatesTriggeredPlayersAndLifeAmount)
     EXPECT_TRUE(checkSupport(lifeLostMill).abilities[0].supported);
 
     CardFace ownerLose;
-    ownerLose.triggers.append(ScriptAbility::parse(
-        "Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | Execute$ TrigLose"));
+    ownerLose.triggers.append(ScriptAbility::parse("Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | "
+                                                   "ValidCard$ Card.!token+OppOwn | Execute$ TrigLose"));
     ownerLose.svars.insert("TrigLose", "DB$ LoseLife | Defined$ TriggeredCardOwner | LifeAmount$ 1");
     EXPECT_TRUE(checkSupport(ownerLose).abilities[0].supported);
 
@@ -730,21 +744,23 @@ TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
 
     CardFace counters;
     counters.svars.insert("X", "TriggeredCard$CardCounters.P1P1");
-    EXPECT_TRUE(CountExpr::parseAmount("X", counters.svars).isSupported()); // EXPR-AMOUNTS: read from the event card's counters
+    EXPECT_TRUE(
+        CountExpr::parseAmount("X", counters.svars).isSupported()); // EXPR-AMOUNTS: read from the event card's counters
     counters.svars.insert("Y", "TriggeredCard$Bogus");
     EXPECT_FALSE(CountExpr::parseAmount("Y", counters.svars).isSupported());
 
     // EXPR-AMOUNTS: TriggeredSpellAbility$CardManaCostLKI only where a spell set the trigger off (Bounteous Kirin).
     CardFace kirin;
-    kirin.triggers.append(ScriptAbility::parse(
-        "Mode$ SpellCast | ValidCard$ Spirit,Arcane | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain"));
+    kirin.triggers.append(ScriptAbility::parse("Mode$ SpellCast | ValidCard$ Spirit,Arcane | ValidActivatingPlayer$ "
+                                               "You | TriggerZones$ Battlefield | Execute$ TrigGain"));
     kirin.svars.insert("TrigGain", "DB$ GainLife | Defined$ You | LifeAmount$ X");
     kirin.svars.insert("X", "TriggeredSpellAbility$CardManaCostLKI");
     EXPECT_TRUE(checkSupport(kirin).abilities[0].supported);
     CardFace notSpell = kirin;
     notSpell.triggers.clear();
-    notSpell.triggers.append(ScriptAbility::parse(
-        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigGain"));
+    notSpell.triggers.append(
+        ScriptAbility::parse("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl "
+                             "| TriggerZones$ Battlefield | Execute$ TrigGain"));
     EXPECT_FALSE(checkSupport(notSpell).abilities[0].supported);
 
     const CountExpr power = CountExpr::parseAmount("X", {{"X", "TriggeredCard$CardPower"}});
@@ -781,14 +797,16 @@ TEST(ScriptSupport, TriggerCountDamageAmountNeedsADamageDoneTrigger)
                                                "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigToken"));
     dealt.svars.insert("TrigToken", "DB$ Token | TokenAmount$ X | TokenScript$ w_1_1_soldier | TokenOwner$ You");
     dealt.svars.insert("X", "TriggerCount$DamageAmount");
-    EXPECT_TRUE(checkSupport(dealt).abilities[0].supported) << checkSupport(dealt).abilities[0].reasons.join(",").toStdString();
+    EXPECT_TRUE(checkSupport(dealt).abilities[0].supported)
+        << checkSupport(dealt).abilities[0].reasons.join(",").toStdString();
 
     // DamageDoneOnce batches several sources and their total into one offer's DamageAmount.
     CardFace once;
     once.triggers.append(ScriptAbility::parse("Mode$ DamageDoneOnce | ValidSource$ Card.Self | ValidTarget$ Player | "
                                               "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigToken"));
     once.svars = dealt.svars;
-    EXPECT_TRUE(checkSupport(once).abilities[0].supported) << checkSupport(once).abilities[0].reasons.join(",").toStdString();
+    EXPECT_TRUE(checkSupport(once).abilities[0].supported)
+        << checkSupport(once).abilities[0].reasons.join(",").toStdString();
 
     // Outside a DamageDone trigger the amount is unknown.
     CardFace untap;
@@ -804,7 +822,8 @@ TEST(ScriptSupport, TriggerChainsMayHaveSeveralTargetedLinks)
     face.triggers.append(ScriptAbility::parse(kSelfEtb));
     face.svars.insert("TrigDraw", "DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBTwo");
     face.svars.insert("DBTwo", "DB$ Destroy | ValidTgts$ Artifact");
-    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{}) << "each targeted link gets its own arrows (TGT-LINKS)";
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{})
+        << "each targeted link gets its own arrows (TGT-LINKS)";
 }
 
 TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
@@ -823,7 +842,8 @@ TEST(ScriptSupport, VetoingStaticMakesTheTriggerUnsupported)
 TEST(ScriptSupport, CleanupNoRegenAndSingleTargetCountsAreSupported)
 {
     CardFace face;
-    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature | NoRegen$ True | SubAbility$ DBCleanup"));
+    face.abilities.append(
+        ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature | NoRegen$ True | SubAbility$ DBCleanup"));
     face.abilities.append(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1"));
     face.abilities.append(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ X"));
     face.svars.insert("DBCleanup", "DB$ Cleanup | ClearRemembered$ True");
@@ -1062,7 +1082,8 @@ TEST(TargetSpec, SplitsPlayersFromCards)
 
 namespace
 {
-const char *kSoldier = "Name:Test Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n";
+const char *kSoldier =
+    "Name:Test Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n";
 const char *kRainbow = "Name:Test Rainbow Token\nManaCost:no cost\nColors:red,green\nTypes:Creature Spirit\nPT:2/2\n"
                        "K:Flying\nK:Haste\nOracle:Quick and high.\n";
 const char *kRock = "Name:Test Rock\nManaCost:no cost\nTypes:Artifact Rock\nOracle:Just a rock.\n";
@@ -1071,7 +1092,8 @@ const char *kHamlet = "Name:Test Hamlet\nManaCost:no cost\nColors:green\nTypes:L
 
 TEST(TokenEffectParse, SingleScriptDefaultsToOneUntapped)
 {
-    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | Cost$ 1 W"));
+    const TokenEffect effect =
+        TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ w_1_1_test | Cost$ 1 W"));
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.scripts, QStringList{"w_1_1_test"});
     EXPECT_EQ(effect.amount, 1);
@@ -1080,8 +1102,8 @@ TEST(TokenEffectParse, SingleScriptDefaultsToOneUntapped)
 
 TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
 {
-    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(
-        "DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Targeted"));
+    const TokenEffect effect = TokenEffect::parse(
+        ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Targeted"));
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.owner.kind, PlayerSpec::Kind::TargetedPlayer);
     // ValidTgts alone, with the tokens made for the caster, is still not read.
@@ -1099,8 +1121,9 @@ TEST(TokenEffectParse, ConditionParamsAreLeftToTheResolveLoop)
 
 TEST(TokenEffectParse, ListAmountAndTapped)
 {
-    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(
-        "DB$ Token | TokenScript$ a_1_1_x, b_2_2_y | TokenAmount$ 3 | TokenOwner$ You | TokenTapped$ True | AILogic$ Z"));
+    const TokenEffect effect =
+        TokenEffect::parse(ScriptAbility::parse("DB$ Token | TokenScript$ a_1_1_x, b_2_2_y | TokenAmount$ 3 | "
+                                                "TokenOwner$ You | TokenTapped$ True | AILogic$ Z"));
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.scripts, (QStringList{"a_1_1_x", "b_2_2_y"}));
     EXPECT_EQ(effect.amount, 3);
@@ -1124,7 +1147,8 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
     const TokenEffect counted = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Counter");
     EXPECT_TRUE(counted.rememberTokens);
     EXPECT_TRUE(counted.unsupported.isEmpty());
-    // TOKEN-TAIL: a plain attach of the new token (either direction) is read; `Optional$` runs too, a card pick does not.
+    // TOKEN-TAIL: a plain attach of the new token (either direction) is read; `Optional$` runs too, a card pick does
+    // not.
     const TokenEffect attach = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach");
     EXPECT_TRUE(attach.unsupported.isEmpty());
     EXPECT_TRUE(attach.attachesRemembered);
@@ -1141,7 +1165,8 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
 TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 {
     auto reasons = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text)).unsupported; };
-    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"), QStringList{"token-param:RememberTokens"});
+    EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ X"),
+              QStringList{"token-param:RememberTokens"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | AtEOT$ Library"), QStringList{"token-param:AtEOT"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenOwner$ BogusOwner"), QStringList{"token-owner:BogusOwner"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ X"), QStringList{"expr:Token.TokenAmount"});
@@ -1157,7 +1182,8 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
 
 TEST(TokenEffectParse, ComputedPowerAndToughness)
 {
-    // Abzan Monument: "Create an X/X white Spirit creature token, where X is the greatest toughness among creatures you control."
+    // Abzan Monument: "Create an X/X white Spirit creature token, where X is the greatest toughness among creatures you
+    // control."
     const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl$GreatestCardToughness"},
                                        {"Y", "Count$UnknownThing"}};
     auto parse = [&](const char *text) { return TokenEffect::parse(ScriptAbility::parse(text), &svars); };
@@ -1178,10 +1204,10 @@ TEST(TokenEffectParse, TokenOwnerPlayerSpecFormsAndScope)
               PlayerSpec::Kind::Opponents);
     EXPECT_EQ(TokenEffect::parse(ScriptAbility::parse("SP$ Token | TokenScript$ a | TokenOwner$ Player")).owner.kind,
               PlayerSpec::Kind::Each);
-    EXPECT_EQ(TokenEffect::parse(
-                  ScriptAbility::parse("DB$ Token | TokenScript$ a | TokenOwner$ TriggeredCardController"))
-                  .owner.kind,
-              PlayerSpec::Kind::TriggeredCardController);
+    EXPECT_EQ(
+        TokenEffect::parse(ScriptAbility::parse("DB$ Token | TokenScript$ a | TokenOwner$ TriggeredCardController"))
+            .owner.kind,
+        PlayerSpec::Kind::TriggeredCardController);
 
     CardFace triggeredFace;
     triggeredFace.triggers.append(ScriptAbility::parse(
@@ -1216,7 +1242,9 @@ TEST(ScriptSupport, TokenSpellIsSupportedAloneAndAfterDraw)
 
 TEST(ScriptSupport, TokenAttackingFormsAreParsed)
 {
-    const auto parse = [](const char *text) { return TokenEffect::parse(ScriptAbility::parse(QString::fromLatin1(text))); };
+    const auto parse = [](const char *text) {
+        return TokenEffect::parse(ScriptAbility::parse(QString::fromLatin1(text)));
+    };
     using Attacking = TokenEffect::Attacking;
     EXPECT_EQ(parse("DB$ Token | TokenScript$ a | TokenAttacking$ True").attacking, Attacking::Source);
     EXPECT_EQ(parse("DB$ Token | TokenScript$ a | TokenAttacking$ TriggeredAttackedTarget").attacking,
@@ -1332,24 +1360,24 @@ TEST(PtStaticParse, AdditiveAnthem)
 
 TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
 {
-    for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | Bogus$ Foo",
-                             "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ TestNeverSupported",
-                             "Mode$ Continuous | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Bogus$ Foo"}) {
+    for (const char *line :
+         {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | Bogus$ Foo",
+          "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddPower$ 1",
+          "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
+          "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ TestNeverSupported",
+          "Mode$ Continuous | AddPower$ 1", "Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1",
+          "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Bogus$ Foo"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
     }
 }
 
 TEST(PtStaticParse, NoneWhenItDoesNotTouchBattlefieldPT)
 {
-    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Vigilance"))
-                  .kind,
-              PtStatic::None);
-    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(
-                                  "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Graveyard"))
+    EXPECT_EQ(
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddKeyword$ Vigilance")).kind,
+        PtStatic::None);
+    EXPECT_EQ(PtStatic::parse(
+                  ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Graveyard"))
                   .kind,
               PtStatic::None);
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ CantBlockBy | Affected$ Creature | AddPower$ 1")).kind,
@@ -1486,9 +1514,8 @@ TEST(CountExpr, ASuffixCanNameAnotherSvar)
 {
     BoardView board;
     board.battlefield = {known({"Land"}), known({"Land"}), known({"Creature"})};
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"},
-                                          {"Y", "SVar$X/Plus.1"},
-                                          {"Z", "Count$Valid Creature.YouCtrl"}};
+    const QMap<QString, QString> svars = {
+        {"X", "Count$Valid Land.YouCtrl"}, {"Y", "SVar$X/Plus.1"}, {"Z", "Count$Valid Creature.YouCtrl"}};
     EXPECT_EQ(count("SVar$Y/Twice", board, svars), 6);
     EXPECT_EQ(count("SVar$X/Plus.Z", board, svars), 3);
 }
@@ -1605,9 +1632,8 @@ TEST(ValidSelector, TypeWordsWorkAsPropertiesButColoursDoNot)
 
 TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"},
-                                          {"Y", "SVar$X/Plus.1"},
-                                          {"Z", "Count$ValidHand Card.YouOwn"}};
+    const QMap<QString, QString> svars = {
+        {"X", "Count$Valid Creature.YouCtrl"}, {"Y", "SVar$X/Plus.1"}, {"Z", "Count$ValidHand Card.YouOwn"}};
     const PtStatic both = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ Y"), svars);
     ASSERT_EQ(both.kind, PtStatic::Cda);
@@ -1626,10 +1652,10 @@ TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
     EXPECT_TRUE(powerOnly.setsPower);
     EXPECT_FALSE(powerOnly.setsToughness);
 
-    const PtStatic fixed = PtStatic::parse(
-        ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | "
-                             "SetPower$ 3 | SetToughness$ 4 | EffectZone$ Battlefield"),
-        svars);
+    const PtStatic fixed =
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | "
+                                             "SetPower$ 3 | SetToughness$ 4 | EffectZone$ Battlefield"),
+                        svars);
     ASSERT_EQ(fixed.kind, PtStatic::Cda);
     EXPECT_EQ(fixed.power.evaluate({}), 3);
 }
@@ -1658,8 +1684,8 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
 {
     const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$ChromaInGrave.Black"}};
-    const PtStatic grow = PtStatic::parse(
-        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
+    const PtStatic grow =
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
     ASSERT_EQ(grow.kind, PtStatic::Additive);
     BoardView board;
     board.battlefield = {known({"Land"}), known({"Land"}), known({"Creature"})};
@@ -1671,8 +1697,8 @@ TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
     ASSERT_EQ(shrink.kind, PtStatic::Additive);
     EXPECT_EQ(shrink.toughness.evaluate(board), -4);
 
-    const PtStatic counters = PtStatic::parse(
-        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
+    const PtStatic counters =
+        PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
     EXPECT_EQ(counters.kind, PtStatic::Unsupported);
     EXPECT_TRUE(counters.reasons.contains("count:ChromaInGrave"));
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
@@ -1716,17 +1742,20 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
-    EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
-                     .vetoed);
+    EXPECT_FALSE(
+        checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars)).vetoed);
     // none of these is a no-Affected static
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoReasons.contains("static:Continuous.no-Affected"));
 
     const auto reasons = [&](const QString &pt, const QString &line) {
         return checkSupport(cdaFace(pt, {line}, svars)).vetoReasons;
     };
-    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X").contains("cda:no-base.toughness"));
-    EXPECT_TRUE(reasons("*/1+*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X").contains("cda:no-base.toughness"));
-    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetToughness$ X").contains("cda:no-base.power"));
+    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X")
+                    .contains("cda:no-base.toughness"));
+    EXPECT_TRUE(reasons("*/1+*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X")
+                    .contains("cda:no-base.toughness"));
+    EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetToughness$ X")
+                    .contains("cda:no-base.power"));
     // CDA-CONDITION: a gated CDA reads the same Condition$ an additive static does.
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").isEmpty());
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ TestNeverSupported").contains("cda:param.Condition"));
@@ -1745,7 +1774,8 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 {
     const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
-    EXPECT_FALSE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
+    EXPECT_FALSE(
+        checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
     const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
     EXPECT_TRUE(bad.vetoReasons.contains("count:ChromaInGrave"));
     EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
@@ -1756,7 +1786,8 @@ TEST(ScriptSupport, ContinuousStaticReasons)
 {
     CardFace face;
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1"));
-    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
+    face.statics.append(
+        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | AddPower$ 1"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo"));
     const FaceSupport s = checkSupport(face);
@@ -1766,8 +1797,8 @@ TEST(ScriptSupport, ContinuousStaticReasons)
     EXPECT_TRUE(s.vetoReasons.contains("static-param:Continuous.SetPower"));
 
     CardFace fine;
-    fine.statics.append(
-        ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 2 | AffectedZone$ Battlefield"));
+    fine.statics.append(ScriptAbility::parse(
+        "Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 2 | AffectedZone$ Battlefield"));
     EXPECT_FALSE(checkSupport(fine).vetoed);
 }
 
@@ -1825,7 +1856,8 @@ TEST(ScriptSupport, TypeChangingStaticsAreRecognised)
 {
     EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Land | AddType$ Creature")));
     EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Land | RemoveCardTypes$ True")));
-    EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ True")));
+    EXPECT_TRUE(
+        changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddAllCreatureTypes$ True")));
     EXPECT_TRUE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetType$ Artifact")));
     EXPECT_FALSE(changesTypes(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1")));
 }
@@ -1836,15 +1868,17 @@ TEST(ScriptSupport, CdaThatAlsoAddsOrIsDuplicatedIsUnsupported)
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda + " | AddPower$ 1"}, svars)).vetoed);
     EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda + " | AddToughness$ 1"}, svars)).vetoed);
-    EXPECT_TRUE(checkSupport(cdaFace("*/*", {cda, "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
-                    .vetoed);
-    EXPECT_TRUE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
-                                              "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"},
+    EXPECT_TRUE(
+        checkSupport(cdaFace("*/*", {cda, "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
+            .vetoed);
+    EXPECT_TRUE(checkSupport(cdaFace("*/3",
+                                     {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
+                                      "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"},
                                      svars))
                     .vetoed);
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
-    EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
-                     .vetoed);
+    EXPECT_FALSE(
+        checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars)).vetoed);
 }
 
 TEST(CountExpr, ChainedMathSuffixesAreUnsupported)
@@ -1863,12 +1897,15 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
     source.isSource = true;
     EXPECT_EQ(self.affected.matches(source), Match::Yes);
     EXPECT_EQ(self.affected.matches(known({"Creature"})), Match::No);
-    EXPECT_FALSE(checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
+    EXPECT_FALSE(
+        checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
 
     // Self narrowed by Affected$ reads as that filter on the source itself (CONT-S1).
-    EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1"),
-                              svars).kind,
-              PtStatic::Additive);
+    EXPECT_EQ(
+        PtStatic::parse(
+            ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1"), svars)
+            .kind,
+        PtStatic::Additive);
     for (const char *line : {"Mode$ Continuous | AffectedDefined$ Remembered | AddPower$ 1"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line), svars).kind, PtStatic::Unsupported) << line;
         EXPECT_TRUE(checkSupport(cdaFace("1/1", {line}, svars)).vetoed) << line;
@@ -1899,17 +1936,18 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
                     .contains("expr:PutCounter.CounterNum"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterNum$ 1").contains("counter:PutCounter.type"));
     EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any").isEmpty());
-    EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
-    EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty()) << "no Defined$ and no arrow: Forge defaults to Self";
+    EXPECT_TRUE(
+        reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
+    EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty())
+        << "no Defined$ and no arrow: Forge defaults to Self";
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You")
                     .contains("param:PutCounter.Placer"));
 }
 
 TEST(EtbCounter, ReadsSVarCountsAndCheckSVarConditions)
 {
-    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"},
-                                       {"WasKicked", "Count$Kicked.1.0"},
-                                       {"Y", "Count$xPaid"}};
+    const QMap<QString, QString> svars{
+        {"X", "Count$Valid Creature.YouCtrl"}, {"WasKicked", "Count$Kicked.1.0"}, {"Y", "Count$xPaid"}};
     const rules::EtbCounter amount = rules::EtbCounter::parse("etbCounter:P1P1:X", svars);
     EXPECT_TRUE(amount.isValid());
     EXPECT_EQ(amount.countExpr, QString("X"));
@@ -1983,8 +2021,9 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
         }
         return f;
     };
-    const QString moved = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
-                          "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.";
+    const QString moved =
+        "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+        "ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.";
     CardFace tapped = face(moved, "DB$ Tap | Defined$ Self | ETB$ True");
     EXPECT_EQ(ReplacementSpec::parse(tapped, tapped.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_FALSE(checkSupport(tapped).vetoed);
@@ -1999,20 +2038,25 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace unless = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ PayLife<2> | UnlessPayer$ You");
     EXPECT_EQ(ReplacementSpec::parse(unless, unless.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_FALSE(checkSupport(unless).vetoed);
-    CardFace reveal = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You");
+    CardFace reveal =
+        face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You");
     EXPECT_EQ(ReplacementSpec::parse(reveal, reveal.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_FALSE(checkSupport(reveal).vetoed);
-    CardFace behold = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
+    CardFace behold =
+        face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
     EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::Unsupported);
     EXPECT_TRUE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
-    CardFace global = face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
-                           "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
+    CardFace global =
+        face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
+             "DB$ Tap | Defined$ ReplacedCard | ETB$ True");
     EXPECT_TRUE(checkSupport(global).vetoed);
-    CardFace untap = face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen", {});
+    CardFace untap =
+        face("Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen", {});
     EXPECT_EQ(ReplacementSpec::parse(untap, untap.replacements[0]).kind, ReplacementSpec::SelfDoesntUntap);
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
-                           "ValidStepTurnToController$ You | Layer$ CantHappen", {});
+                           "ValidStepTurnToController$ You | Layer$ CantHappen",
+                           {});
     EXPECT_FALSE(checkSupport(others).vetoed); // REPL-UNTAP-PREVENT: an aura's untap line is applied
     EXPECT_EQ(ReplacementSpec::parse(others, others.replacements[0]).kind, ReplacementSpec::UntapPrevention);
 }
@@ -2024,20 +2068,24 @@ TEST(PanharmoniconStaticTest, ReadsOnlyTheEnteringForm)
         "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ x"));
     EXPECT_TRUE(st.isSupported());
     // Dying, attacking, drawing and the no-ValidMode form are read too.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature",
-                             "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
-                             "Origin$ Battlefield | Destination$ Graveyard",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl",
-                             "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
+    for (const char *line :
+         {"Mode$ Panharmonicon | ValidMode$ Attacks,AttackersDeclared | ValidCard$ Permanent.YouCtrl | ValidCause$ "
+          "Creature",
+          "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | "
+          "Origin$ Battlefield | Destination$ Graveyard",
+          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl+powerLE2"}) {
         EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     // Other modes, conditions, Secondary$ and a stray ValidCause stay manual.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
-                             "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ True",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
-                             "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
-                             "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
-                             "Destination$ Battlefield | Condition$ EnduringStory"}) {
+    for (const char *line :
+         {"Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidMode$ Attacks | ValidCard$ Permanent.YouCtrl | ValidCause$ Creature | Secondary$ "
+          "True",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory",
+          "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
+          "Destination$ Battlefield | Condition$ EnduringStory"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -2055,46 +2103,46 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
     EXPECT_EQ(unlimited.kind, HandSizeStatic::SetUnlimited);
     EXPECT_EQ(unlimited.target, HandSizeStatic::You);
 
-    const HandSizeStatic global = HandSizeStatic::parse(
-        ScriptAbility::parse("Mode$ Continuous | EffectZone$ Battlefield | Affected$ Player | SetMaxHandSize$ Unlimited"));
+    const HandSizeStatic global = HandSizeStatic::parse(ScriptAbility::parse(
+        "Mode$ Continuous | EffectZone$ Battlefield | Affected$ Player | SetMaxHandSize$ Unlimited"));
     EXPECT_TRUE(global.isSupported());
     EXPECT_EQ(global.target, HandSizeStatic::Player);
 
-    const HandSizeStatic fixed = HandSizeStatic::parse(
-        ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ 10"));
+    const HandSizeStatic fixed =
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ 10"));
     EXPECT_TRUE(fixed.isSupported());
     EXPECT_EQ(fixed.kind, HandSizeStatic::SetFixed);
     EXPECT_EQ(fixed.value, 10);
 
-    const HandSizeStatic raise = HandSizeStatic::parse(
-        ScriptAbility::parse("Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3"));
+    const HandSizeStatic raise =
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Opponent | RaiseMaxHandSize$ -3"));
     EXPECT_TRUE(raise.isSupported());
     EXPECT_EQ(raise.kind, HandSizeStatic::Raise);
     EXPECT_EQ(raise.target, HandSizeStatic::Opponent);
     EXPECT_EQ(raise.value, -3);
 
     // Unsupported forms remain rejected.
-    EXPECT_FALSE(HandSizeStatic::parse(
-                     ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+    EXPECT_FALSE(
+        HandSizeStatic::parse(
+            ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+            .isSupported());
+    EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    EXPECT_FALSE(HandSizeStatic::parse(
-                     ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
-                     .isSupported());
-    EXPECT_FALSE(HandSizeStatic::parse(
-                     ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
-                     .isSupported());
+    EXPECT_FALSE(
+        HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
+            .isSupported());
 
     // Synthetic cards with SetMaxHandSize$ Unlimited or CantAttackUnless Target$ You are not vetoed.
-    const CardScript tower = CardScript::parse(
-        "Name:Test Tower\nManaCost:no cost\nTypes:Land\n"
-        "S:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x\n"
-        "A:AB$ Mana | Cost$ T | Produced$ C\n");
+    const CardScript tower =
+        CardScript::parse("Name:Test Tower\nManaCost:no cost\nTypes:Land\n"
+                          "S:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited | Description$ x\n"
+                          "A:AB$ Mana | Cost$ T | Produced$ C\n");
     ASSERT_EQ(tower.faces.size(), 1);
     EXPECT_FALSE(checkSupport(tower.faces[0]).vetoed);
 
-    const CardScript prison = CardScript::parse(
-        "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\n"
-        "S:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2 | Description$ x\n");
+    const CardScript prison =
+        CardScript::parse("Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\n"
+                          "S:Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You | Cost$ 2 | Description$ x\n");
     ASSERT_EQ(prison.faces.size(), 1);
     EXPECT_FALSE(checkSupport(prison.faces[0]).vetoed);
 }
@@ -2103,11 +2151,12 @@ TEST(ScriptSupport, CombinedCombatRestrictionKeepsItsOtherModesManual)
 {
     // COMBAT-RESTRICT-2 + CAST-RESTRICT: Arrest's CantBeActivated (Activated.!ManaAbility) is now supported,
     // so Test Arrest is no longer vetoed, while an unsupported combined mode still stays manual.
-    const CardScript arrest = CardScript::parse(
-        "Name:Test Arrest\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-        "A:SP$ Attach | Cost$ 2 W | ValidTgts$ Creature | AILogic$ Curse\n"
-        "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.EnchantedBy | ValidSA$ Activated.!ManaAbility | "
-        "Description$ x\n");
+    const CardScript arrest =
+        CardScript::parse("Name:Test Arrest\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                          "A:SP$ Attach | Cost$ 2 W | ValidTgts$ Creature | AILogic$ Curse\n"
+                          "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Card.EnchantedBy | ValidSA$ "
+                          "Activated.!ManaAbility | "
+                          "Description$ x\n");
     ASSERT_EQ(arrest.faces.size(), 1);
     const FaceSupport arrestSupport = checkSupport(arrest.faces[0]);
     EXPECT_FALSE(arrestSupport.vetoed) << arrestSupport.vetoReasons.join(", ").toStdString();
@@ -2120,7 +2169,8 @@ TEST(ScriptSupport, CombinedCombatRestrictionKeepsItsOtherModesManual)
     ASSERT_EQ(unsupported.faces.size(), 1);
     const FaceSupport s = checkSupport(unsupported.faces[0]);
     EXPECT_TRUE(s.vetoed);
-    EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:mode.CantBeActivated"))) << s.vetoReasons.join(", ").toStdString();
+    EXPECT_TRUE(s.vetoReasons.contains(QStringLiteral("static:mode.CantBeActivated")))
+        << s.vetoReasons.join(", ").toStdString();
 }
 
 TEST(ImmediateTriggerAndPlaySupport, ReflexiveSpellCastChainIsSupported)
@@ -2130,12 +2180,14 @@ TEST(ImmediateTriggerAndPlaySupport, ReflexiveSpellCastChainIsSupported)
         "ManaCost:2 W U B\n"
         "Types:Creature Wizard\n"
         "PT:4/5\n"
-        "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigMill\n"
+        "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+        "Execute$ TrigMill\n"
         "SVar:TrigMill:DB$ Mill | Defined$ Opponent | NumCards$ 2 | RememberMilled$ True | SubAbility$ DBImm\n"
         "SVar:DBImm:DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | "
         "RememberObjects$ TriggeredCardLKICopy | Execute$ TrigExile | SubAbility$ DBCleanup\n"
         "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | "
-        "ValidTgts$ Enchantment.OppOwn+cmcLEX,Instant.OppOwn+cmcLEX,Sorcery.OppOwn+cmcLEX | RememberChanged$ True | SubAbility$ DBPlay\n"
+        "ValidTgts$ Enchantment.OppOwn+cmcLEX,Instant.OppOwn+cmcLEX,Sorcery.OppOwn+cmcLEX | RememberChanged$ True | "
+        "SubAbility$ DBPlay\n"
         "SVar:DBPlay:DB$ Play | Valid$ Card.IsRemembered | ValidZone$ Exile | Controller$ You | CopyCard$ True | "
         "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | Amount$ All | SubAbility$ DBCleanup\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
@@ -2167,7 +2219,8 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(notSpellCast.faces.size(), 1);
     EXPECT_FALSE(checkSupport(notSpellCast.faces[0]).abilities[0].supported);
 
-    // TriggerRemembered$CardManaCost in a plain spell (without ImmediateTrigger carrying TriggeredCardLKICopy) is rejected.
+    // TriggerRemembered$CardManaCost in a plain spell (without ImmediateTrigger carrying TriggeredCardLKICopy) is
+    // rejected.
     const CardScript bareCmcX = CardScript::parse(
         "Name:Test Bare CmcX\nManaCost:U\nTypes:Sorcery\n"
         "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.OppOwn+cmcLEX\n"
@@ -2176,16 +2229,16 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     EXPECT_FALSE(checkSupport(bareCmcX.faces[0]).abilities[0].supported);
 
     // Play that keeps its mana cost (PLAY-PAY) is automated: the caster pays by hand.
-    const CardScript playNoFree = CardScript::parse(
-        "Name:Test Play Paid\nManaCost:U\nTypes:Sorcery\n"
-        "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | RememberChanged$ True | SubAbility$ DBPlay\n"
-        "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile\n");
+    const CardScript playNoFree =
+        CardScript::parse("Name:Test Play Paid\nManaCost:U\nTypes:Sorcery\n"
+                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
+                          "RememberChanged$ True | SubAbility$ DBPlay\n"
+                          "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile\n");
     ASSERT_EQ(playNoFree.faces.size(), 1);
     EXPECT_TRUE(checkSupport(playNoFree.faces[0]).abilities[0].supported);
 
-    const CardScript playNoRem = CardScript::parse(
-        "Name:Test Play NoRem\nManaCost:U\nTypes:Sorcery\n"
-        "A:SP$ Play | Defined$ Remembered | WithoutManaCost$ True\n");
+    const CardScript playNoRem = CardScript::parse("Name:Test Play NoRem\nManaCost:U\nTypes:Sorcery\n"
+                                                   "A:SP$ Play | Defined$ Remembered | WithoutManaCost$ True\n");
     ASSERT_EQ(playNoRem.faces.size(), 1);
     EXPECT_FALSE(checkSupport(playNoRem.faces[0]).abilities[0].supported);
 }
@@ -2202,7 +2255,8 @@ TEST(ScriptSupport, PutCounterAmountFromAnEarlierLinksTarget)
 
     // Alone, the link has no earlier target: its own arrow is not the parent's.
     CardFace alone;
-    alone.abilities.append(ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X"));
+    alone.abilities.append(
+        ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ X"));
     alone.svars.insert("X", "ParentTargeted$CardManaCost");
     EXPECT_TRUE(checkSupport(alone).abilities[0].reasons.contains("expr:PutCounter.CounterNum"));
 
@@ -2246,9 +2300,10 @@ TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
 
     // Counter target noncreature spell; its controller creates 2 tokens.
     CardFace offer;
-    offer.abilities.append(ScriptAbility::parse(
-        "SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken"));
-    offer.svars.insert("DBToken", "DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController");
+    offer.abilities.append(
+        ScriptAbility::parse("SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken"));
+    offer.svars.insert("DBToken",
+                       "DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController");
     EXPECT_TRUE(checkSupport(offer).abilities[0].supported);
 
     // Exile target creature; its controller may search for a basic land onto the battlefield tapped.
@@ -2270,14 +2325,14 @@ TEST(ScriptSupport, TargetedControllerChainedAndStandaloneGating)
     EXPECT_TRUE(gainSup.reasons.contains("expr:GainLife.LifeAmount"));
 
     CardFace noTargetToken;
-    noTargetToken.abilities.append(
-        ScriptAbility::parse("SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController"));
+    noTargetToken.abilities.append(ScriptAbility::parse(
+        "SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController"));
     EXPECT_TRUE(checkSupport(noTargetToken).abilities[0].reasons.contains("token-owner:TargetedController"));
 
     CardFace noTargetSearch;
-    noTargetSearch.abilities.append(ScriptAbility::parse(
-        "SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | "
-        "DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True"));
+    noTargetSearch.abilities.append(
+        ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | "
+                             "DefinedPlayer$ TargetedController | ShuffleNonMandatory$ True"));
     EXPECT_TRUE(checkSupport(noTargetSearch).abilities[0].reasons.contains("param:ChangeZone.DefinedPlayer"));
 
     // ChangeZoneAll GainControl$ True is supported for Graveyard -> Battlefield, not for non-Battlefield destinations.
@@ -2313,7 +2368,8 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
                     .vetoReasons.contains("type:ChosenType2"));
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ TestNeverSupported")
                     .vetoReasons.contains("static-param:Continuous.Condition"));
-    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ TestNeverSupported").vetoedByStatic);
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ TestNeverSupported")
+                    .vetoedByStatic);
     // A granted ability is not run: the reason names its kind when the SVar is there.
     CardFace face;
     face.svars.insert("Ping", "AB$ Damage | Cost$ T | NumDmg$ 1");
@@ -2325,8 +2381,9 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
 TEST(CardScriptLibrary, JoinedNameOfATwoFacedCardIsItsFrontFace)
 {
     CardScriptLibrary library;
-    library.addScript("adventure", "Name:Test Knight\nManaCost:1 G\nTypes:Creature Human Knight\nPT:2/2\n"
-                                   "AlternateMode:Adventure\nALTERNATE\nName:Test Errand\nManaCost:G\nTypes:Sorcery Adventure\n");
+    library.addScript("adventure",
+                      "Name:Test Knight\nManaCost:1 G\nTypes:Creature Human Knight\nPT:2/2\n"
+                      "AlternateMode:Adventure\nALTERNATE\nName:Test Errand\nManaCost:G\nTypes:Sorcery Adventure\n");
     library.addScript("omen", "Name:Test Dragon\nManaCost:4 U\nTypes:Creature Dragon\nPT:5/5\n"
                               "AlternateMode:Omen\nALTERNATE\nName:Test Coil\nManaCost:1 U\nTypes:Instant Omen\n");
     for (const char *name : {"Test Knight // Test Errand", "test dragon // test coil"}) {
@@ -2397,14 +2454,18 @@ TEST(ManualTokenTypes, ParseTypeLineNormalizesDashesTokenAndCase)
 TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallback)
 {
     CardScriptLibrary library;
-    library.addTokenScript("rg_a_heartwood", "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n");
+    library.addTokenScript("rg_a_heartwood",
+                           "Name:Heartwood\nManaCost:no cost\nColors:red,green\nTypes:Artifact Heartwood\n");
     library.addTokenScript("c_a_treasure", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n");
-    library.addTokenScript("r_1_1_goblin", "Name:Goblin\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\n");
+    library.addTokenScript("r_1_1_goblin",
+                           "Name:Goblin\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\n");
     library.addTokenScript("r_1_1_goblin_haste",
                            "Name:Goblin Token\nManaCost:no cost\nColors:red\nTypes:Creature Goblin\nPT:1/1\nK:Haste\n");
-    library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
-    library.addTokenScript("w_1_1_e_soldier",
-                           "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
+    library.addTokenScript("w_1_1_soldier",
+                           "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Creature Soldier\nPT:1/1\n");
+    library.addTokenScript(
+        "w_1_1_e_soldier",
+        "Name:Soldier Token\nManaCost:no cost\nColors:white\nTypes:Enchantment Creature Soldier\nPT:1/1\n");
 
     // Unique exact match
     const auto heartwood = library.matchManualToken("Heartwood", "m", "");
