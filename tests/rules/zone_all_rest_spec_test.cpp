@@ -52,8 +52,9 @@ TEST(ZoneAllRestSpecTest, LibraryOriginFormsAreSupported)
                           "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True"));
     EXPECT_TRUE(supported("ChangeZoneAll | Origin$ Library | Destination$ Graveyard | ChangeType$ Card.IsRemembered | "
                           "Shuffle$ True"));
-    EXPECT_TRUE(supported("ChangeZoneAll | Origin$ Library | Destination$ Battlefield | ChangeType$ Card.IsRemembered | "
-                          "Shuffle$ True | Tapped$ True"));
+    EXPECT_TRUE(
+        supported("ChangeZoneAll | Origin$ Library | Destination$ Battlefield | ChangeType$ Card.IsRemembered | "
+                  "Shuffle$ True | Tapped$ True"));
 
     // Library -> Library (rest-to-bottom random or ordered)
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Library | Destination$ Library | "
@@ -131,11 +132,13 @@ TEST(ZoneAllRestSpecTest, AttackingAndAttachedFiltersAreSupported)
                           "Origin$ Battlefield | Destination$ Hand"));
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Aura.AttachedTo Creature.YouCtrl | "
                           "Origin$ Battlefield | Destination$ Hand"));
-    EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Creature.IsRemembered,Aura.AttachedTo Creature.IsRemembered+YouCtrl | "
-                          "Origin$ Battlefield | Destination$ Hand"));
+    EXPECT_TRUE(
+        supported("ChangeZoneAll | ChangeType$ Creature.IsRemembered,Aura.AttachedTo Creature.IsRemembered+YouCtrl | "
+                  "Origin$ Battlefield | Destination$ Hand"));
 
     // Card target on ChangeZoneAll stays manual.
-    EXPECT_FALSE(reasonsOf("ChangeZoneAll | ValidTgts$ Creature | ChangeType$ TargetedCard.Self,Aura.AttachedTo Targeted | "
-                           "Origin$ Battlefield | Destination$ Hand")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("ChangeZoneAll | ValidTgts$ Creature | ChangeType$ TargetedCard.Self,Aura.AttachedTo Targeted | "
+                  "Origin$ Battlefield | Destination$ Hand")
+            .isEmpty());
 }

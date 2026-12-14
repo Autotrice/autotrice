@@ -27,8 +27,8 @@ bool selectorXReadable(const QMap<QString, QString> *svars)
 /// links that read no library card may follow.
 bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> safe = {"Draw",       "GainLife",   "LoseLife",   "Fog",          "Cleanup",
-                                       "Nothing",    "SetLife",    "Untap",      "Tap",          "Effect",
+    static const QSet<QString> safe = {"Draw",       "GainLife",      "LoseLife",   "Fog",        "Cleanup",
+                                       "Nothing",    "SetLife",       "Untap",      "Tap",        "Effect",
                                        "PutCounter", "RemoveCounter", "DealDamage", "Bookkeeping"};
     QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
     for (int depth = 0; !next.isEmpty(); ++depth) {
@@ -36,8 +36,9 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
             return false;
         }
         const ScriptAbility link = ScriptAbility::parse(svars->value(next));
-        const bool nonLibMove = (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-                                !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library"));
+        const bool nonLibMove =
+            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
+            !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library"));
         if (!safe.contains(link.api) && !nonLibMove) {
             return false;
         }
@@ -48,10 +49,7 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
 
 /// Validates one ChangeType$ alternative, supporting `TargetedPlayerOwn` (only when @p playerTargeted) and
 /// `AttachedTo <hostSelector>` forms beyond ValidSelector's plain-type host check.
-void checkChangeTypeAlternative(const QString &alt,
-                                bool playerTargeted,
-                                bool xReadable,
-                                QStringList &reasons)
+void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xReadable, QStringList &reasons)
 {
     QString prefix = alt;
     QString host;
@@ -166,8 +164,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     bool allDistinctShufflable = spec.origins.size() >= 2 && spec.origins.size() <= 3;
     QSet<ZoneMoveSpec::Zone> seenOrigins;
     for (const ZoneMoveSpec::Zone z : spec.origins) {
-        const bool okOrigin = z == ZoneMoveSpec::Zone::Hand || z == ZoneMoveSpec::Zone::Graveyard ||
-                              z == ZoneMoveSpec::Zone::Battlefield;
+        const bool okOrigin =
+            z == ZoneMoveSpec::Zone::Hand || z == ZoneMoveSpec::Zone::Graveyard || z == ZoneMoveSpec::Zone::Battlefield;
         if (!okOrigin || seenOrigins.contains(z)) {
             allDistinctShufflable = false;
             break;
@@ -177,10 +175,9 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     const QString shuffleVal = ability.param(QStringLiteral("Shuffle")).trimmed();
     const bool hasShuffle = ability.has(QStringLiteral("Shuffle"));
     const bool shuffleTrue = shuffleVal == QLatin1String("True");
-    const bool multiOrigin = useAll && allDistinctShufflable && spec.hasDestination &&
-                             spec.destination == ZoneMoveSpec::Zone::Library && shuffleTrue &&
-                             !ability.has(QStringLiteral("LibraryPosition")) &&
-                             !ability.has(QStringLiteral("RandomOrder"));
+    const bool multiOrigin =
+        useAll && allDistinctShufflable && spec.hasDestination && spec.destination == ZoneMoveSpec::Zone::Library &&
+        shuffleTrue && !ability.has(QStringLiteral("LibraryPosition")) && !ability.has(QStringLiteral("RandomOrder"));
     const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Library;
     const QString libPosVal = ability.param(QStringLiteral("LibraryPosition")).trimmed();
     const bool bottomRandom = !hasShuffle && libPosVal == QLatin1String("-1") &&
@@ -193,18 +190,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     } else if (spec.origins.size() != 1 ||
                (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&
-                spec.origins.first() != ZoneMoveSpec::Zone::Exile &&
-                spec.origins.first() != ZoneMoveSpec::Zone::Hand &&
+                spec.origins.first() != ZoneMoveSpec::Zone::Exile && spec.origins.first() != ZoneMoveSpec::Zone::Hand &&
                 spec.origins.first() != ZoneMoveSpec::Zone::Library)) {
         reasons.append(QStringLiteral("zone:ChangeZoneAll.Origin.") +
                        ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed());
     } else if (spec.hasDestination) {
         const ZoneMoveSpec::Zone to = spec.destination;
         const bool toBattlefield = to == ZoneMoveSpec::Zone::Battlefield;
-        const bool libDestOk =
-            to == ZoneMoveSpec::Zone::Library &&
-            ((shuffleTrue && !ability.has(QStringLiteral("RandomOrder"))) || bottomRandom ||
-             (!hasShuffle && orderedLibPos && shuffleChainSafe(ability, svars)));
+        const bool libDestOk = to == ZoneMoveSpec::Zone::Library &&
+                               ((shuffleTrue && !ability.has(QStringLiteral("RandomOrder"))) || bottomRandom ||
+                                (!hasShuffle && orderedLibPos && shuffleChainSafe(ability, svars)));
         const bool ok = to == ZoneMoveSpec::Zone::Graveyard || to == ZoneMoveSpec::Zone::Exile ||
                         to == ZoneMoveSpec::Zone::Hand || toBattlefield || libDestOk;
         const bool same = to == spec.origins.first() && to != ZoneMoveSpec::Zone::Library;
@@ -224,8 +219,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     if (hasShuffle) {
         const bool toLib = spec.hasDestination && spec.destination == ZoneMoveSpec::Zone::Library;
         const bool shuffleFalseNonLib = shuffleVal == QLatin1String("False") && spec.hasDestination && !toLib;
-        const bool shuffleTrueOk = shuffleTrue && spec.hasDestination && (toLib || fromLibrary) &&
-                                   shuffleChainSafe(ability, svars);
+        const bool shuffleTrueOk =
+            shuffleTrue && spec.hasDestination && (toLib || fromLibrary) && shuffleChainSafe(ability, svars);
         if (!shuffleFalseNonLib && !shuffleTrueOk) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Shuffle"));
         }
@@ -236,8 +231,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             spec.origins.size() == 1 &&
             (spec.origins.first() == ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == ZoneMoveSpec::Zone::Battlefield ||
-             spec.origins.first() == ZoneMoveSpec::Zone::Hand ||
-             spec.origins.first() == ZoneMoveSpec::Zone::Library);
+             spec.origins.first() == ZoneMoveSpec::Zone::Hand || spec.origins.first() == ZoneMoveSpec::Zone::Library);
         if (!playerTargeted || !fromTargetable) {
             reasons.append(QStringLiteral("targets:ChangeZoneAll"));
         }

@@ -438,11 +438,11 @@ public:
                     return p.first == QLatin1String("UseAllOriginZones");
                 });
             }
-            return recordRefusal(
-                effecthandlers::planRecordingExile(stripped, ctx, out, [&] { return planMoveAll(stripped, ctx, out); }));
+            return recordRefusal(effecthandlers::planRecordingExile(stripped, ctx, out,
+                                                                    [&] { return planMoveAll(stripped, ctx, out); }));
         }
-        // UseAllOriginZones$ True (hand + graveyard (+ battlefield) shuffled into the library): one move per origin zone,
-        // each with its own undo step, then each owner shuffles once.
+        // UseAllOriginZones$ True (hand + graveyard (+ battlefield) shuffled into the library): one move per origin
+        // zone, each with its own undo step, then each owner shuffles once.
         if (link.param(QStringLiteral("UseAllOriginZones")).trimmed() != QLatin1String("True") ||
             link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") ||
             link.has(QStringLiteral("LibraryPosition")) || link.has(QStringLiteral("RandomOrder"))) {
@@ -670,9 +670,9 @@ public:
         int omitted = 0;
         int auras = 0;
         QList<Server_Player *> scanned =
-            playerTargeted ? (fromBattlefield && anyTargetedPlayerOwn ? ctx.players
-                                                                      : QList<Server_Player *>{ctx.targetPlayer})
-                           : ctx.players;
+            playerTargeted
+                ? (fromBattlefield && anyTargetedPlayerOwn ? ctx.players : QList<Server_Player *>{ctx.targetPlayer})
+                : ctx.players;
         // Defined$ You / Opponent / Player: only those players' zones are looked at.
         const QString definedWho =
             link.api == QLatin1String("ChangeZoneAll") ? link.param(QStringLiteral("Defined")).trimmed() : QString();
@@ -814,8 +814,7 @@ public:
                             if (cardOwner != ctx.targetPlayer) {
                                 continue;
                             }
-                        } else if (fromBattlefield && playerTargeted && anyTargetedPlayerOwn &&
-                                   p != ctx.targetPlayer) {
+                        } else if (fromBattlefield && playerTargeted && anyTargetedPlayerOwn && p != ctx.targetPlayer) {
                             continue;
                         }
                         m = rules::Match::Yes;
@@ -936,10 +935,9 @@ public:
             }
         }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
-        out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
-                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped,
-                                                           libraryX));
+        out.effects.append(std::make_shared<ZoneAllEffect>(
+            moves, originZone, gainControl, isSacrifice, destination, omitted, auras, ctx.game, ctx.library, ctx.caster,
+            ctx.spell ? ctx.spell->getName() : QString(), tapped, libraryX));
         if ((destination == ZoneNames::DECK && !bottomRandom && shuffle) || (fromLibrary && shuffle)) {
             // Each owner of a moved card shuffles once, as do the targeted player and a caster moving their own.
             QList<Server_Player *> shuffled;

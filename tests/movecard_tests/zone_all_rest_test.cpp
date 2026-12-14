@@ -96,10 +96,9 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"mox", "Name:Test Mox\nManaCost:0\nTypes:Artifact\n"},
     {"aura", "Name:Test Aura\nManaCost:U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
-    {"hurkyl",
-     "Name:Test Hurkyl\nManaCost:1 U\nTypes:Instant\n"
-     "A:SP$ ChangeZoneAll | ValidTgts$ Player | ChangeType$ Artifact.TargetedPlayerOwn | "
-     "UseAllOriginZones$ True | Origin$ Battlefield | Destination$ Hand\n"},
+    {"hurkyl", "Name:Test Hurkyl\nManaCost:1 U\nTypes:Instant\n"
+               "A:SP$ ChangeZoneAll | ValidTgts$ Player | ChangeType$ Artifact.TargetedPlayerOwn | "
+               "UseAllOriginZones$ True | Origin$ Battlefield | Destination$ Hand\n"},
     {"jace_exile",
      "Name:Test Jace Exile\nManaCost:2 U\nTypes:Sorcery\n"
      "A:SP$ ChangeZoneAll | ValidTgts$ Player | Origin$ Library | Destination$ Exile | ChangeType$ Card\n"},
@@ -121,17 +120,16 @@ const char *kScripts[][2] = {
     {"harmonic",
      "Name:Test Harmonic\nManaCost:2 G\nTypes:Instant\n"
      "A:SP$ ChangeZoneAll | ChangeType$ Artifact | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 0\n"},
-    {"aetherize",
-     "Name:Test Aetherize\nManaCost:3 U\nTypes:Instant\n"
-     "A:SP$ ChangeZoneAll | ChangeType$ Creature.attacking | Origin$ Battlefield | Destination$ Hand\n"},
-    {"sway",
-     "Name:Test Sway\nManaCost:8 U U\nTypes:Sorcery\n"
-     "A:SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard,Battlefield | Destination$ Library | "
-     "Shuffle$ True | UseAllOriginZones$ True\n"},
+    {"aetherize", "Name:Test Aetherize\nManaCost:3 U\nTypes:Instant\n"
+                  "A:SP$ ChangeZoneAll | ChangeType$ Creature.attacking | Origin$ Battlefield | Destination$ Hand\n"},
+    {"sway", "Name:Test Sway\nManaCost:8 U U\nTypes:Sorcery\n"
+             "A:SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard,Battlefield | Destination$ Library | "
+             "Shuffle$ True | UseAllOriginZones$ True\n"},
     {"orzhov_bounce",
      "Name:Test Orzhov Bounce\nManaCost:W B\nTypes:Instant\n"
      "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | RememberObjects$ Targeted | SubAbility$ DBBounce\n"
-     "SVar:DBBounce:DB$ ChangeZoneAll | ChangeType$ Creature.IsRemembered,Aura.AttachedTo Creature.IsRemembered+YouCtrl | "
+     "SVar:DBBounce:DB$ ChangeZoneAll | ChangeType$ Creature.IsRemembered,Aura.AttachedTo "
+     "Creature.IsRemembered+YouCtrl | "
      "Origin$ Battlefield | Destination$ Hand | SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"},
     {"opp_only_exile",
@@ -148,9 +146,9 @@ std::string makeDeck()
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Mox", "main");
     }
-    for (const char *name : {"Test Aura", "Test Hurkyl", "Test Jace Exile", "Test Dig Lib Hand",
-                             "Test Dig Lib Bottom", "Test Hallowed", "Test Harmonic", "Test Aetherize", "Test Sway",
-                             "Test Orzhov Bounce", "Test Opp Only Exile", "Test Manual Own"}) {
+    for (const char *name : {"Test Aura", "Test Hurkyl", "Test Jace Exile", "Test Dig Lib Hand", "Test Dig Lib Bottom",
+                             "Test Hallowed", "Test Harmonic", "Test Aetherize", "Test Sway", "Test Orzhov Bounce",
+                             "Test Opp Only Exile", "Test Manual Own"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -300,10 +298,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -392,7 +388,8 @@ TEST_F(ZoneAllRestTest, LibraryOriginToExileMovesWholeLibraryAndUndoesInExactOrd
 TEST_F(ZoneAllRestTest, DigThenLibraryToHandWithShuffleAndLibraryToBottomUndo)
 {
     startGame();
-    // 1) PeekAndReveal RememberRevealed -> ChangeZoneAll Origin$ Library Destination$ Library LibraryPosition$ -1 RandomOrder$ True
+    // 1) PeekAndReveal RememberRevealed -> ChangeZoneAll Origin$ Library Destination$ Library LibraryPosition$ -1
+    // RandomOrder$ True
     Server_Card *bottomSpell = put(players[0], "Test Dig Lib Bottom", ZoneNames::STACK);
     const QList<int> beforeBottom = libraryIds(players[0]);
     {
@@ -541,10 +538,9 @@ TEST_F(ZoneAllRestTest, ThreeOriginUseAllOriginZonesShufflesAllAndRefusesUndo)
     put(players[1], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Bear", ZoneNames::GRAVE);
     put(players[1], "Test Bear", ZoneNames::HAND);
-    const int total1 = zone(players[1], ZoneNames::DECK)->getCards().size() +
-                       zone(players[1], ZoneNames::HAND)->getCards().size() +
-                       zone(players[1], ZoneNames::GRAVE)->getCards().size() +
-                       zone(players[1], ZoneNames::TABLE)->getCards().size();
+    const int total1 =
+        zone(players[1], ZoneNames::DECK)->getCards().size() + zone(players[1], ZoneNames::HAND)->getCards().size() +
+        zone(players[1], ZoneNames::GRAVE)->getCards().size() + zone(players[1], ZoneNames::TABLE)->getCards().size();
     Server_Card *sway = put(players[0], "Test Sway", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], sway, ges), Response::RespOk);
