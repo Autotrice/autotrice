@@ -5,6 +5,7 @@
 // lets the caster keep their own hidden. `ValidTgts$` names one target player and `ImprintRevealed$ True` keeps the
 // revealed cards on the source permanent. Imprinting from a spell (`SP$`) stays manual: `param:PeekAndReveal.<key>`.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -18,16 +19,24 @@ namespace
 /// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
 constexpr int kMaxPeek = 20;
 
-QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
+QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"PeekAmount",       "NoPeek",  "NoReveal",    "RememberPeeked",
                                           "RememberRevealed", "Defined", "RevealValid", "RevealOptional",
                                           "ValidTgts",        "ImprintRevealed"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("PeekAmount"))) {
         bool ok = false;
         const int n = ability.param(QStringLiteral("PeekAmount")).trimmed().toInt(&ok);
-        if (!ok || n < 1) {
+        // An amount the server counts when the effect resolves (`X`, `Count$...`) is checked against the cap then; a
+        // count it can't read (or one that reads a target or a trigger value this link has no way to fill) stays
+        // manual, as unknown is never 0.
+        const CountExpr computed = (!ok && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("PeekAmount")), *svars)
+                                                  : CountExpr();
+        if (!ok && computed.isSupported() && !computed.usesTarget() && !computed.usesTriggerLifeAmount() &&
+            !computed.usesTriggerDamageAmount() && !computed.usesTriggerAmount() && !computed.usesTriggeredCard()) {
+            // computed: the resolver judges it
+        } else if (!ok || n < 1) {
             reasons.append(QStringLiteral("expr:PeekAndReveal.PeekAmount"));
         } else if (n > kMaxPeek) {
             reasons.append(QStringLiteral("cap:PeekAndReveal.PeekAmount"));
@@ -79,7 +88,10 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
 void registerPeekAndRevealChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkPeekAndReveal;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkPeekAndReveal(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkPeekAndReveal;
     registry.add(QStringLiteral("PeekAndReveal"), check);
 }
 

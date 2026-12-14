@@ -90,15 +90,23 @@ TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsReadWhenTheStepRuns)
     EXPECT_EQ(alone(kApis[1][1], "Count$ValidGraveyard Card.YouOwn$CardTypes"), QStringList{});
 }
 
-TEST(RegisteredConditionSvar, APlainCounterLinkIsNotGuarded)
+TEST(RegisteredConditionSvar, APlainCounterLinkIsGuardedSinceF15)
 {
-    // The server resolves a plain PutCounter / RemoveCounter outside its handlers, so nothing re-reads the gate.
+    // F1-5 (#1069): the resolver wraps a plain PutCounter / RemoveCounter with a fixed counter type in a guard, so the
+    // gate is read when the step is reached. link_facts_resolve_test (PlainCounterBehindACounter...) resolves it.
     CardFace face;
     face.svars.insert("Gate", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
                               "ConditionPresent$ Creature.YouCtrl | PresentCompare$ GE3");
     const QStringList reasons = checkAbilityChain(face, ScriptAbility::parse("DB$ Token | TokenScript$ w_1_1_soldier | "
                                                                              "SubAbility$ Gate"));
-    EXPECT_TRUE(hasReason(reasons, "condition:after-"));
+    EXPECT_FALSE(hasReason(reasons, "condition:after-")) << reasons.join(' ').toStdString();
+    // Still manual: a counter of any kind is not a fixed subject the guard can re-read.
+    CardFace any;
+    any.svars.insert("Gate", "DB$ PutCounter | Defined$ Self | CounterType$ Any | CounterNum$ 1 | "
+                             "ConditionPresent$ Creature.YouCtrl | PresentCompare$ GE3");
+    EXPECT_TRUE(hasReason(checkAbilityChain(any, ScriptAbility::parse("DB$ Token | TokenScript$ w_1_1_soldier | "
+                                                                      "SubAbility$ Gate")),
+                          "condition:after-"));
 }
 
 TEST(RegisteredConditionSvar, ARememberedCountIsRefused)

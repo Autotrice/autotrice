@@ -42,6 +42,26 @@ struct TargetSpec
     }
 };
 
+/**
+ * `TargetType$` of a Counter link: which stack objects the effect may target, written as a comma list of `Spell`,
+ * `Activated` and `Triggered` (CR 701.6a). The dotted forms (`Spell.nonCreature`, `Activated.YouDontCtrl`) and any other
+ * word are listed in `unsupported`, so the link stays manual.
+ */
+struct CounterKinds
+{
+    bool spell = false;
+    bool activated = false;
+    bool triggered = false;
+    QStringList unsupported;
+
+    static CounterKinds parse(const QString &text);
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return unsupported.isEmpty() && (spell || activated || triggered);
+    }
+};
+
 } // namespace rules
 
 #endif
