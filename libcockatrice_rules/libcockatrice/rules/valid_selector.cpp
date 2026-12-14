@@ -656,6 +656,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "ChosenColor",
                                         "IsRemembered",
                                         "!IsRemembered",
+                                        "IsImprinted",
+                                        "!IsImprinted",
                                         "ExiledWithSource",
                                         "!ExiledWithSource",
                                         "StrictlyOther",
@@ -941,6 +943,10 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("IsImprinted")) {
+            m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("!IsImprinted")) {
+            m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("ExiledWithSource")) {
             m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!ExiledWithSource")) {
