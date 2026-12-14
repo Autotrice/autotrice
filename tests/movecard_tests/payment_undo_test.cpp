@@ -1,6 +1,7 @@
 /** @file payment_undo_test.cpp
  *  @brief Undoing a payment withdraws the triggers it caused: turning a morph face up, foretelling, and the life a
- *         prepared spell costs. Cycling and unearth payments cannot be undone, so their triggers stay. Made-up cards in Forge syntax.
+ *         prepared spell costs. Cycling and unearth payments cannot be undone, so their triggers stay. Made-up cards in
+ * Forge syntax.
  *  @ingroup Tests
  */
 

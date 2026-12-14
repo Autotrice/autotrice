@@ -2275,8 +2275,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
         }
         paidNow = true;
         recordManaAction(paid.record);
-        // What the payment itself set off (life paid) is offered now and kept with the payment: undoing only the payment
-        // withdraws it, and undoing the cast undoes the payment. The cast triggers below belong to the cast.
+        // What the payment itself set off (life paid) is offered now and kept with the payment: undoing only the
+        // payment withdraws it, and undoing the cast undoes the payment. The cast triggers below belong to the cast.
         QList<QPair<int, int>> paymentOffers;
         game->offerTriggers(ges, &paymentOffers);
         addOffersToLastMana(paymentOffers);
