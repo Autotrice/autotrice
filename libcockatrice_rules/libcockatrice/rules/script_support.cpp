@@ -8,6 +8,7 @@
 #include "combat_restriction.h"
 #include "copy_spec.h"
 #include "cost_modifier.h"
+#include "cost_payment.h"
 #include "count_expr.h"
 #include "defined_spec.h"
 #include "dice_spec.h"
@@ -1758,8 +1759,16 @@ void checkChain(const CardFace &face,
             int modeTargeted = 0;
             bool modeChosen = playerChosen;
             ChainFlow modeFlow = oneMode ? before : flow;
-            checkChain(face, ScriptAbility::parse(face.svars.value(name)), reasons, modeTargeted, modeChosen, modeFlow,
-                       depth + 1, triggerScope);
+            ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
+            if (ability.api == QLatin1String("Charm") && ability.kind == QLatin1String("SP") &&
+                modeLink.has(QStringLiteral("ModeCost"))) {
+                const ModeCostSpec modeCost = ModeCostSpec::parse(modeLink);
+                if (!modeCost.valid) {
+                    reasons.append(modeCost.reasons);
+                }
+                modeLink = stripModeCost(modeLink);
+            }
+            checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = modeFlow.hand;
             }
@@ -2894,6 +2903,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
+            // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
+            entry.recognised = true;
+            if (line.trimmed() != entry.family) {
+                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+            }
         }
         entry.parsed = entry.recognised && entry.reasons.isEmpty();
         out.append(entry);

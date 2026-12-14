@@ -155,6 +155,33 @@ struct BeholdExileCost
  */
 std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers);
 
+/// W22-15: Parsed `ModeCost$` on a `SP$ Charm` mode SVar (Spree / Tiered).
+struct ModeCostSpec
+{
+    bool present = false; ///< true when the mode link has `ModeCost$`
+    bool valid = true;    ///< false when present but empty, unpayable, tap/untap, loyalty, or unknown
+    Cost cost;
+    QString raw;
+    QStringList reasons;
+
+    /// Parses `ModeCost$` on @p modeLink. Absent `ModeCost$` gives `present = false, valid = true`.
+    static ModeCostSpec parse(const ScriptAbility &modeLink);
+};
+
+/// Returns a copy of @p ability with `ModeCost$` removed from its parameters.
+ScriptAbility stripModeCost(const ScriptAbility &ability);
+
+/// True when @p charm (`SP$ Charm`) references at least one `Choices$` SVar that carries `ModeCost$`.
+bool charmHasModeCosts(const CardFace &face, const ScriptAbility &charm);
+
+/// Folds the `ModeCost$` of each SVar named in @p chosenModes onto @p baseCost.
+/// Validates each chosen name against `Choices$`, `face.svars`, `CanRepeatModes$`, and `ModeCostSpec::parse`.
+Cost addModeCosts(const Cost &baseCost,
+                  const CardFace &face,
+                  const ScriptAbility &charm,
+                  const QStringList &chosenModes,
+                  QStringList *reasons = nullptr);
+
 } // namespace rules
 
 #endif

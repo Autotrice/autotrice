@@ -2679,7 +2679,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 charmModeChosen = charmModeChosen || !chosen.isEmpty();
                 for (const QString &key : chosen) {
-                    self(self, rules::ScriptAbility::parse(face.svars.value(key)), depth + 1);
+                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(key));
+                    self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                 }
                 return;
             }
@@ -2725,6 +2726,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (!readable) {
                     break;
                 }
+                if (modeLink.has(QStringLiteral("ModeCost")) &&
+                    (link.kind != QLatin1String("SP") || !rules::ModeCostSpec::parse(modeLink).valid)) {
+                    readable = false;
+                    break;
+                }
                 // A mode can't be chosen when one of its targeted effects has nothing legal to target (rule 700.2a).
                 bool legal = !effecthandlers::charmModeBarred(sourcePermanent, game, caster->getPlayerId(), link, key);
                 rules::ScriptAbility step = modeLink;
@@ -2748,7 +2754,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     step = rules::ScriptAbility::parse(face.svars.value(next));
                 }
                 if (legal) {
-                    spec.options.append({key, modeLink.param(QStringLiteral("SpellDescription"), key)});
+                    QString label = modeLink.param(QStringLiteral("SpellDescription"), key);
+                    const QString modeCost = modeLink.param(QStringLiteral("ModeCost")).trimmed();
+                    const QString precost = modeLink.param(QStringLiteral("PrecostDesc")).trimmed();
+                    if (!modeCost.isEmpty()) {
+                        label = precost.isEmpty() ? QStringLiteral("+%1 — %2").arg(modeCost, label)
+                                                  : QStringLiteral("%1 (+%2) — %3").arg(precost, modeCost, label);
+                    }
+                    spec.options.append({key, label});
                 }
             }
             if (!readable) {
@@ -2783,7 +2796,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             self(self, effecthandlers::charmMemoryLink(link, keys), depth + 1);
             if (spec.repeatable) {
                 for (const QString &picked : keys) { // each pick runs, in the order made
-                    self(self, rules::ScriptAbility::parse(face.svars.value(picked)), depth + 1);
+                    const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(picked));
+                    self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                     if (halted) {
                         return;
                     }
@@ -2791,7 +2805,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             } else {
                 for (const PromptOption &o : spec.options) {
                     if (keys.contains(o.key)) {
-                        self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
+                        const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(o.key));
+                        self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
                     }
                 }
             }
