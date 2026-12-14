@@ -1,8 +1,8 @@
 // Mode$ CounterAdded: one trigger for each counter put on a permanent on a battlefield (Mode$ CounterAddedOnce is the
 // batched form). The server notes one event per counter, so a permanent that gets three counters in one go is offered
 // the trigger three times. ValidCard$ is judged against the permanent, CounterType$ against the kind, and
-// CounterAmount$ (EQ4, GE3, ...) against how many counters of that kind the permanent has once this one is on. Counters
-// on players, ValidSource$ (who put them there), PlayerTurn$ and a CounterType$ list keep the trigger manual.
+// CounterAmount$ (EQ4, GE3, ...) against how many counters of that kind the permanent has once this one is on. ValidSource$
+// You / Opponent is who put the counter there. Counters on players, any other ValidSource$, PlayerTurn$ and a CounterType$ list keep the trigger manual.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -30,7 +30,10 @@ void parseCounterAdded(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::CounterAdded;
     eventparams::checkParams(
         trigger, spec, QStringLiteral("CounterAdded"),
-        {"ValidCard", "CounterType", "CounterAmount", "Execute", "TriggerZones", "OptionalDecider"});
+        {"ValidCard", "ValidSource", "CounterType", "CounterAmount", "Execute", "TriggerZones", "OptionalDecider"});
+    if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidSource")), spec.activator)) {
+        spec.unsupported.append(QStringLiteral("trigger-param:CounterAdded.ValidSource"));
+    }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
@@ -56,6 +59,10 @@ void parseCounterAdded(const ScriptAbility &trigger, TriggerSpec &spec)
 bool counterAddedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (!spec.counterType.isEmpty() && spec.counterType != context.counterType) {
+        return false;
+    }
+    if (spec.activator != TriggerSpec::PlayerFilter::Any &&
+        (!context.sourceKnown || (spec.activator == TriggerSpec::PlayerFilter::You) != context.sourceIsController)) {
         return false;
     }
     if (spec.hasCounterAmount && !spec.counterAmount.test(context.counterTotal, spec.counterAmount.value)) {
