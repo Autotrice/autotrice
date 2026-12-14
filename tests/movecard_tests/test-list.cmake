@@ -237,6 +237,7 @@ set(MOVECARD_STANDARD_TESTS
   fully_unlock_test
   deck_foil_test
   gain_control_test
+  gained_abilities_test
   gap_guard_test
   gap_log_test
   generic_choice_test
