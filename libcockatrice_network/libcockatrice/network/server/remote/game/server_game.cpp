@@ -1992,8 +1992,8 @@ void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 
 void Server_Game::pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey)
 {
-    // S5-1: the card is between zones: still the old object, with its old id and zone-change count. Where it ends up (on
-    // another player's battlefield it is the same object, CR 400.7) is looked up by followBuffTargets.
+    // S5-1: the card is between zones: still the old object, with its old id and zone-change count. Where it ends up
+    // (on another player's battlefield it is the same object, CR 400.7) is looked up by followBuffTargets.
     auto *card = reinterpret_cast<Server_Card *>(cardKey);
     const auto moves = [&](int onPlayer, int withId, const QPointer<QObject> &object, int zoneChanges) {
         return zoneChanges >= 0 // it already moved once in this command, so its place is out of date

@@ -119,8 +119,8 @@ void markTriggerRemembered(rules::CardFacts &facts,
                                  : subject && subject->getZone() ? subject->getZone()->getName()
                                                                  : QString();
             facts.isRemembered =
-                facts.isRemembered || (subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
-                                       object.zone == zone &&
+                facts.isRemembered || (subject && object.card == subject &&
+                                       !(object.recorded && object.object.isNull()) && object.zone == zone &&
                                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
         }
         return;

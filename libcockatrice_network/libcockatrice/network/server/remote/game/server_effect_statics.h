@@ -1,11 +1,12 @@
 #ifndef SERVER_EFFECT_STATICS_H
 #define SERVER_EFFECT_STATICS_H
 
+#include "effect_duration.h"
+
 #include <QList>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
-#include "effect_duration.h"
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
 

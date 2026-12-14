@@ -213,7 +213,7 @@ private:
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
     bool sagaLoreWatchOpen = false;            ///< see setSagaLoreWatchOpen
-    mutable QList<EndOfTurnBuff> eotBuffs; ///< read through getEotBuffs(), which follows what moved
+    mutable QList<EndOfTurnBuff> eotBuffs;     ///< read through getEotBuffs(), which follows what moved
     QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)

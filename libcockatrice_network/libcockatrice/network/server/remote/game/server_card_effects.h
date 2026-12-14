@@ -88,9 +88,9 @@ struct EndOfTurnBuff
     /// The battlefield the permanent is on and its id there (card id -1: the buff is on the player).
     int targetPlayerId = -1;
     int targetCardId = -1;
-    /// S5-1: the permanent itself (a Server_Card) and its zone-change count, recorded while it moves off that battlefield
-    /// (Server_Game::pruneEotBuffsOf; -1: not moving). followBuffTargets then points the buff at the battlefield the
-    /// same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
+    /// S5-1: the permanent itself (a Server_Card) and its zone-change count, recorded while it moves off that
+    /// battlefield (Server_Game::pruneEotBuffsOf; -1: not moving). followBuffTargets then points the buff at the
+    /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
     /// S5-1: where the permanent was before it first changed hands under this buff, which is how the undo step of the
@@ -201,10 +201,10 @@ struct EndOfTurnBuff
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords && goadedBy == o.goadedBy &&
                detainedBy == o.detainedBy && sameAttackerAs(o) && combatFog == o.combatFog &&
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
-               setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
-               duration == o.duration && addTriggers == o.addTriggers &&
-               addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT &&
+               setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
+               setToughness == o.setToughness && addTypes == o.addTypes && duration == o.duration &&
+               addTriggers == o.addTriggers && addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
                allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
