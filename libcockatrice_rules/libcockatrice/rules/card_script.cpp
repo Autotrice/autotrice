@@ -723,15 +723,20 @@ CardScript CardScript::parse(const QString &text)
                     .arg(cost)
                     .arg(time)
                     .arg(instantSpeed ? QString() : QStringLiteral(" | SorcerySpeed$ True"))));
-            face.triggers.append(ScriptAbility::parse(
-                QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Exile | "
-                               "CheckSVar$ SuspendTime | SVarCompare$ GE1 | Execute$ SuspendRemove | "
-                               "TriggerDescription$ Suspend (At the beginning of your upkeep, remove a time counter. "
-                               "When the last is removed, you may cast it without paying its mana cost.)")));
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Exile | "
+                "CheckSVar$ SuspendTime | SVarCompare$ GE1 | Execute$ SuspendRemove | "
+                "TriggerDescription$ Suspend (At the beginning of your upkeep, remove a time counter.)")));
+            // CR 702.62a: the cast is offered whenever the last time counter comes off, not only in the upkeep (a
+            // sacrifice ability, another player's effect, on any turn).
+            face.triggers.append(ScriptAbility::parse(QStringLiteral(
+                "Mode$ CounterRemoved | ValidCard$ Card.Self | TriggerZones$ Exile | CounterType$ TIME | "
+                "NewCounterAmount$ 0 | Execute$ SuspendCast | "
+                "TriggerDescription$ Suspend (When the last is removed, you may cast it without paying "
+                "its mana cost.)")));
             face.svars.insert(QStringLiteral("SuspendTime"), QStringLiteral("Count$CardCounters.TIME"));
             face.svars.insert(QStringLiteral("SuspendRemove"),
-                              QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | "
-                                             "SubAbility$ SuspendCast"));
+                              QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1"));
             face.svars.insert(QStringLiteral("SuspendCast"),
                               QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True | "
                                              "SuspendCast$ True | ConditionCheckSVar$ SuspendTime | "

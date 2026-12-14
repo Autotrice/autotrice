@@ -417,6 +417,7 @@ set(MOVECARD_STANDARD_TESTS
   storm_test
   suspend_prereq_test
   suspend_test
+  suspend_removed_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
