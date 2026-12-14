@@ -27,6 +27,7 @@
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
 #include "libcockatrice/protocol/pb/moderator_commands.pb.h"
+#include "libcockatrice/protocol/pb/response_playmat_art.pb.h"
 #include "libcockatrice/protocol/pb/response_proxy_art.pb.h"
 #include "libcockatrice/protocol/pb/response_server_icon.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_deck_share_item.pb.h"
@@ -39,6 +40,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "main.h"
 #include "metrics_registry.h"
+#include "playmat_art.h"
 #include "proxy_art.h"
 #include "resend_activation.h"
 #include "server_icon.h"
@@ -252,6 +254,7 @@ bool AbstractServerSocketInterface::initSession()
     identEvent.set_supports_card_effect_automation(servatrice->getCardScriptLibrary() != nullptr);
     identEvent.set_supports_resend_activation(resendActivationEnabled());
     identEvent.set_supports_proxy_art(!servatrice->getProxyArtPath().isEmpty());
+    identEvent.set_supports_playmat_art(servatrice->isPlaymatArtReady());
     identEvent.set_supports_server_icon(true);
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {
@@ -420,6 +423,14 @@ Response::ResponseCode AbstractServerSocketInterface::processExtendedSessionComm
             return cmdListMyProxyArt(cmd.GetExtension(Command_ListMyProxyArt::ext), rc);
         case SessionCommand::DELETE_PROXY_ART:
             return cmdDeleteProxyArt(cmd.GetExtension(Command_DeleteProxyArt::ext), rc);
+        case SessionCommand::UPLOAD_PLAYMAT_ART:
+            return cmdUploadPlaymatArt(cmd.GetExtension(Command_UploadPlaymatArt::ext), rc);
+        case SessionCommand::GET_PLAYMAT_ART:
+            return cmdGetPlaymatArt(cmd.GetExtension(Command_GetPlaymatArt::ext), rc);
+        case SessionCommand::LIST_MY_PLAYMAT_ART:
+            return cmdListMyPlaymatArt(cmd.GetExtension(Command_ListMyPlaymatArt::ext), rc);
+        case SessionCommand::DELETE_PLAYMAT_ART:
+            return cmdDeletePlaymatArt(cmd.GetExtension(Command_DeletePlaymatArt::ext), rc);
         case SessionCommand::GET_SERVER_ICON:
             return cmdGetServerIcon(cmd.GetExtension(Command_GetServerIcon::ext), rc);
         case SessionCommand::FETCH_EXTERNAL_DECK:
@@ -1544,6 +1555,123 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeleteProxyArt(const Co
         proxyart::Store(servatrice->getProxyArtPath()).remove(id);
     }
     return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdUploadPlaymatArt(const Command_UploadPlaymatArt &cmd,
+                                                                          ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    auto *re = new Response_UploadPlaymatArt;
+    rc.setResponseExtension(re);
+    const int limit = servatrice->getMaxPlaymatArtPerAccount();
+    re->set_limit(static_cast<quint32>(limit));
+    if (!servatrice->isPlaymatArtReady()) {
+        re->set_status(Response_UploadPlaymatArt::FAILED);
+        return Response::RespOk;
+    }
+
+    const QString name = QString::fromStdString(cmd.name()).trimmed();
+    if (!playmatart::isValidName(name)) {
+        re->set_status(Response_UploadPlaymatArt::BAD_NAME);
+        return Response::RespOk;
+    }
+    const auto &rawBytes = cmd.image();
+    const playmatart::Prepared prepared =
+        playmatart::prepare(QByteArray(rawBytes.data(), static_cast<int>(rawBytes.size())));
+    switch (prepared.rejection) {
+        case playmatart::Rejection::None:
+            break;
+        case playmatart::Rejection::NotAnImage:
+            re->set_status(Response_UploadPlaymatArt::NOT_AN_IMAGE);
+            return Response::RespOk;
+        case playmatart::Rejection::TooLarge:
+            re->set_status(Response_UploadPlaymatArt::TOO_LARGE);
+            return Response::RespOk;
+    }
+
+    const int ownerId = userInfo->id();
+    databaseInterface->checkSql();
+    const int count = databaseInterface->countPlaymatArt(ownerId);
+    if (count < 0) {
+        re->set_status(Response_UploadPlaymatArt::FAILED);
+        return Response::RespOk;
+    }
+    re->set_count(static_cast<quint32>(count));
+    re->set_id(prepared.id.toStdString());
+    if (databaseInterface->hasPlaymatArt(ownerId, prepared.id)) {
+        re->set_status(Response_UploadPlaymatArt::OK);
+        return Response::RespOk;
+    }
+    if (count >= limit) {
+        re->clear_id();
+        re->set_status(Response_UploadPlaymatArt::LIMIT_REACHED);
+        return Response::RespOk;
+    }
+    if (!databaseInterface->addPlaymatArt(ownerId, prepared.id, name, prepared.jpeg)) {
+        re->clear_id();
+        re->set_status(Response_UploadPlaymatArt::FAILED);
+        return Response::RespOk;
+    }
+    re->set_count(static_cast<quint32>(count + 1));
+    re->set_status(Response_UploadPlaymatArt::OK);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdGetPlaymatArt(const Command_GetPlaymatArt &cmd,
+                                                                       ResponseContainer &rc)
+{
+    if (authState == NotLoggedIn || !servatrice->isPlaymatArtReady()) {
+        return Response::RespNameNotFound;
+    }
+    const QString id = QString::fromStdString(cmd.id());
+    if (!playmatart::isValidId(id)) {
+        return Response::RespNameNotFound;
+    }
+    databaseInterface->checkSql();
+    QByteArray image;
+    if (!databaseInterface->getPlaymatArt(id, image) || image.isEmpty()) {
+        return Response::RespNameNotFound;
+    }
+    auto *re = new Response_GetPlaymatArt;
+    re->set_id(cmd.id());
+    re->set_image(image.constData(), static_cast<size_t>(image.size()));
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdListMyPlaymatArt(const Command_ListMyPlaymatArt & /*cmd*/,
+                                                                          ResponseContainer &rc)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    databaseInterface->checkSql();
+    auto *re = new Response_ListMyPlaymatArt;
+    re->set_limit(static_cast<quint32>(servatrice->getMaxPlaymatArtPerAccount()));
+    for (const auto &entry : databaseInterface->listPlaymatArt(userInfo->id())) {
+        auto *item = re->add_items();
+        item->set_id(entry.id.toStdString());
+        item->set_name(entry.name.toStdString());
+        item->set_created(static_cast<quint64>(qMax<qint64>(0, entry.createdSecs)));
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+Response::ResponseCode AbstractServerSocketInterface::cmdDeletePlaymatArt(const Command_DeletePlaymatArt &cmd,
+                                                                          ResponseContainer & /*rc*/)
+{
+    if (authState != PasswordRight) {
+        return Response::RespFunctionNotAllowed;
+    }
+    const QString id = QString::fromStdString(cmd.id());
+    if (!playmatart::isValidId(id)) {
+        return Response::RespNameNotFound;
+    }
+    databaseInterface->checkSql();
+    return databaseInterface->deletePlaymatArt(userInfo->id(), id) ? Response::RespOk : Response::RespNameNotFound;
 }
 
 Response::ResponseCode AbstractServerSocketInterface::cmdGetServerIcon(const Command_GetServerIcon & /*cmd*/,

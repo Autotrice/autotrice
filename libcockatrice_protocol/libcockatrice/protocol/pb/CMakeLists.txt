@@ -194,6 +194,7 @@ set(PROTO_FILES
     response_ack_submissions.proto
     response_fetch_external_deck.proto
     response_proxy_art.proto
+    response_playmat_art.proto
     response_server_icon.proto
     response_deck_list.proto
     response_deck_share_create.proto

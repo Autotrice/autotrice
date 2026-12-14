@@ -1,0 +1,41 @@
+syntax = "proto2";
+import "response.proto";
+
+message Response_UploadPlaymatArt {
+    extend Response {
+        optional Response_UploadPlaymatArt ext = 1126;
+    }
+    enum Status {
+        OK = 0;
+        NOT_AN_IMAGE = 1;
+        TOO_LARGE = 2;
+        LIMIT_REACHED = 3;
+        BAD_NAME = 4;
+        FAILED = 5;
+    }
+    optional Status status = 1;
+    optional string id = 2;
+    optional uint32 limit = 3;
+    optional uint32 count = 4;
+}
+
+message Response_GetPlaymatArt {
+    extend Response {
+        optional Response_GetPlaymatArt ext = 1127;
+    }
+    optional string id = 1;
+    optional bytes image = 2;
+}
+
+message Response_ListMyPlaymatArt {
+    extend Response {
+        optional Response_ListMyPlaymatArt ext = 1128;
+    }
+    message Item {
+        optional string id = 1;
+        optional string name = 2;
+        optional uint64 created = 3;
+    }
+    repeated Item items = 1;
+    optional uint32 limit = 2;
+}

@@ -31,4 +31,6 @@ message Event_ServerIdentification {
     optional bool supports_server_icon = 9;
     // SHA-256 hex digest of the active custom server icon, or empty when using the client built-in default.
     optional string server_icon_hash = 10;
+    // True when the server stores player-uploaded custom playmat images.
+    optional bool supports_playmat_art = 11;
 }

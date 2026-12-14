@@ -658,6 +658,9 @@ bool Servatrice::initServer()
 
     updateLoginMessage();
     loadServerIcon();
+    if (authenticationMethod == AuthenticationSql && servatriceDatabaseInterface->checkSql()) {
+        playmatArtReady = servatriceDatabaseInterface->ensurePlaymatArtSchema();
+    }
 
     try {
         if (getISLNetworkEnabled()) {
@@ -1487,6 +1490,11 @@ QString Servatrice::getProxyArtPath() const
 int Servatrice::getMaxProxyArtPerAccount() const
 {
     return qMax(0, settingsCache->value("proxyart/max_per_account", 500).toInt());
+}
+
+int Servatrice::getMaxPlaymatArtPerAccount() const
+{
+    return qMax(0, settingsCache->value("playmatart/max_per_account", 20).toInt());
 }
 
 int Servatrice::getMaxMessageSizePerInterval() const

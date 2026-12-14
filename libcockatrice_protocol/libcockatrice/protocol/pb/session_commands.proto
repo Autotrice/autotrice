@@ -55,6 +55,10 @@ message SessionCommand {
         DELETE_PROXY_ART = 1051;
         FETCH_EXTERNAL_DECK = 1050;
         GET_SERVER_ICON = 1052;
+        UPLOAD_PLAYMAT_ART = 1053;
+        GET_PLAYMAT_ART = 1054;
+        LIST_MY_PLAYMAT_ART = 1055;
+        DELETE_PLAYMAT_ART = 1056;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
         REPLAY_MODIFY_MATCH = 1102;
@@ -311,4 +315,37 @@ message Command_GetServerIcon {
     extend SessionCommand {
         optional Command_GetServerIcon ext = 1052;
     }
+}
+
+// Registered accounts may upload custom playmat images. Answered with Response_UploadPlaymatArt.
+message Command_UploadPlaymatArt {
+    extend SessionCommand {
+        optional Command_UploadPlaymatArt ext = 1053;
+    }
+    optional string name = 1;
+    // PNG or JPEG up to 2 MB (re-encoded to JPEG up to 1920x1080 by the server).
+    optional bytes image = 2;
+}
+
+// Any logged-in user may fetch an uploaded playmat image by id so everyone at the table sees it.
+message Command_GetPlaymatArt {
+    extend SessionCommand {
+        optional Command_GetPlaymatArt ext = 1054;
+    }
+    optional string id = 1;
+}
+
+// Lists the caller's uploaded playmat images. Answered with Response_ListMyPlaymatArt.
+message Command_ListMyPlaymatArt {
+    extend SessionCommand {
+        optional Command_ListMyPlaymatArt ext = 1055;
+    }
+}
+
+// Deletes one of the caller's playmat uploads.
+message Command_DeletePlaymatArt {
+    extend SessionCommand {
+        optional Command_DeletePlaymatArt ext = 1056;
+    }
+    optional string id = 1;
 }
