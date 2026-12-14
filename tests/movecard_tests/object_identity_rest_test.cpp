@@ -125,6 +125,8 @@ const char *kScripts[][2] = {
                "Creature.OppCtrl | Duration$ UntilHostLeavesPlay\n"},
     {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
               "Battlefield | ValidTgts$ Creature\n"},
+    {"steal", "Name:Test Steal\nManaCost:2 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature | "
+              "NewController$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -560,4 +562,23 @@ TEST_F(ObjectIdentityRestTest, AHostThatLeftAndCameBackAtOnceReturnsTheCardItExi
     shift(jailer, ZoneNames::TABLE);
     returnOrphaned();
     EXPECT_TRUE(cards(players[1], ZoneNames::TABLE).contains(bear)) << "the Jailer is a new object";
+}
+
+TEST_F(ObjectIdentityRestTest, UndoOfAControlChangeTakesBackTheCreatureAndNotOneThatCameBack)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    resolve(aim("Test Steal", {bear}));
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
+    undo();
+    EXPECT_TRUE(cards(players[1], ZoneNames::TABLE).contains(bear)) << "undo gives it back";
+    resolve(aim("Test Steal", {bear}));
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
+    shift(bear, ZoneNames::GRAVE);
+    shift(bear, ZoneNames::TABLE);
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    EXPECT_NE(send(command), Response::RespOk) << "a new object is not the one that was taken";
+    EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
+    EXPECT_FALSE(cards(players[1], ZoneNames::TABLE).contains(bear));
 }
