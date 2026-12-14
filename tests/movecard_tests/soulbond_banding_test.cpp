@@ -1,5 +1,5 @@
 /** @file soulbond_banding_test.cpp
- *  @brief W20-8 + W23-10: Soulbond and banding combat leftovers: W20-8 + W23-10: Soulbond and banding combat leftovers
+ *  @brief W20-8 + W23-10: Soulbond and banding combat leftovers
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -271,7 +271,7 @@ TEST_F(SoulbondBandingTest, BandingAttackerRefusesAutomaticDamage)
     Server_Card *banded = put(players[0], "Test Banded");
     Server_Card *spider = put(players[1], "Test Spider");
     SoulbondBandingTest_runBlock(game, players, banded, spider);
-    dealDamage(players[0]);
+    EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
     EXPECT_EQ(spider->getDamage(), 0);
     EXPECT_EQ(banded->getDamage(), 0);
     EXPECT_EQ(game->getCombat().getDamageStep(), 0);
@@ -283,7 +283,7 @@ TEST_F(SoulbondBandingTest, BandingBlockerRefusesAutomaticDamage)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *banded = put(players[1], "Test Banded");
     SoulbondBandingTest_runBlock(game, players, bear, banded);
-    dealDamage(players[0]);
+    EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_EQ(banded->getDamage(), 0);
 }

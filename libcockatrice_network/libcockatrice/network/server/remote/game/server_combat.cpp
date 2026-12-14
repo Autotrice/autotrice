@@ -1383,9 +1383,10 @@ QString describe(Server_Game *game, const Plan &plan)
     return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
 }
 
-/// BANDING (CR 702.22): `Banding` or `Bands with other` among the keywords. In a blocked attack the defending player,
-/// not the attacker's controller, assigns the combat damage when a creature with it is involved, so the default
-/// division is wrong and the damage stays manual.
+/// BANDING (CR 702.22): `Banding` or `Bands with other` among the keywords. In a blocked attack a banding creature
+/// moves the damage assignment away from the default: with a banding attacker the defending player divides the
+/// attacker's damage, with a banding blocker the attacking player divides the blocker's damage. Either way the default
+/// division is wrong, so the damage stays manual.
 bool hasBandingKeyword(const QStringList &keywords)
 {
     for (const QString &keyword : keywords) {
@@ -1602,7 +1603,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         const QStringList keywords = combatKeywordsOf(library, card);
 
-        // BANDING: the defending player divides the damage of a blocked band; that choice isn't automated.
+        // BANDING: the other player divides the damage of a blocked band; that choice isn't automated.
         if (attack.blocked) {
             bool banding = hasBandingKeyword(keywords);
             for (const auto &blocker : attack.blockers) {
@@ -1610,7 +1611,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 banding |= blockerCard && hasBandingKeyword(combatKeywordsOf(library, blockerCard));
             }
             if (banding) {
-                refuse(QStringLiteral("%1's combat involves banding, so the defending player assigns its damage; send "
+                refuse(QStringLiteral("%1's combat involves banding, so the other player assigns its damage; send "
                                       "the damage by hand")
                            .arg(nameOf(card)),
                        pid, cid);
