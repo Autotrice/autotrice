@@ -46,10 +46,16 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
         }
     }
     // GAINCONTROL-DURATION: a new controller named by an earlier link's player target or a ChoosePlayer is read at
-    // resolve; every other player form (Triggered*, TargetedController, ...) stays manual.
-    static const QStringList kControllers = {QStringLiteral("You"), QStringLiteral("ParentTarget"),
-                                             QStringLiteral("TargetedPlayer"), QStringLiteral("ChosenPlayer"),
-                                             QStringLiteral("Player.Chosen")};
+    // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
+    // event does not fill the player. Every other player form (TargetedController, ...) stays manual.
+    static const QStringList kControllers = {QStringLiteral("You"),
+                                             QStringLiteral("ParentTarget"),
+                                             QStringLiteral("TargetedPlayer"),
+                                             QStringLiteral("ChosenPlayer"),
+                                             QStringLiteral("Player.Chosen"),
+                                             QStringLiteral("TriggeredPlayer"),
+                                             QStringLiteral("TriggeredTarget"),
+                                             QStringLiteral("TriggeredSourceController")};
     if (!kControllers.contains(spec.newController)) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }

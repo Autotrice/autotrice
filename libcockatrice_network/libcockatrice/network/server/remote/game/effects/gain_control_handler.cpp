@@ -36,6 +36,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -89,6 +90,18 @@ Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanC
         }
     } else if (who == QLatin1String("ChosenPlayer") || who == QLatin1String("Player.Chosen")) {
         chosen = ctx.chosenPlayer;
+    } else if (who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget")) {
+        // GAINCONTROL-TRIGGERED: the player the offered trigger's record names (the event player, or the player the
+        // damage went to). Nobody named (no offer, or a permanent was hit) is a refusal.
+        QList<Server_Player *> named;
+        definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+        chosen = named.size() == 1 ? named.first() : nullptr;
+    } else if (who == QLatin1String("TriggeredSourceController")) {
+        // The controller of the object that dealt the damage; one that moved since is a new object (CR 400.7).
+        const Server_Card *source =
+            ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damageSourcePtr() : nullptr;
+        const Server_CardZone *zone = source ? source->getZone() : nullptr;
+        chosen = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
     }
     if (!chosen || chosen->getConceded()) {
         why = QStringLiteral("the player who takes control is not known here; change control by hand");
@@ -483,6 +496,8 @@ public:
             return QStringLiteral("this effect needs a player as its target");
         }
         if (!taker) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                              QStringLiteral("resolve"));
             return why;
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;

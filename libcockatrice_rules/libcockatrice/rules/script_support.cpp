@@ -2363,6 +2363,20 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("param:%1.TargetsWithDefinedController").arg(ability.api));
             }
         }
+        // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
+        // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
+        if (ability.api == QLatin1String("GainControl") || ability.api == QLatin1String("GainControlVariant")) {
+            const QString who = ability.param(QStringLiteral("NewController")).trimmed();
+            const bool filled =
+                who == QLatin1String("TriggeredSourceController")
+                    ? triggerScope.hasTriggeredSource
+                    : ((who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget")) &&
+                       definedPlayerSupported(who, triggerScope));
+            if (!filled && (who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget") ||
+                            who == QLatin1String("TriggeredSourceController"))) {
+                registeredReasons.append(QStringLiteral("newController:") + who);
+            }
+        }
         // W22-13 DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
         // definedChoosers when the trigger's event or an earlier targeted link supplies the named player(s).
         if ((ability.api == QLatin1String("DigUntil") || ability.api == QLatin1String("Dig")) &&
