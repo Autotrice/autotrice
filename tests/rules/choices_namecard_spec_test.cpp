@@ -1,5 +1,5 @@
-// W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms
-// Scripts are made-up cards.
+// W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand choices,
+// and non-proto choice forms Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -13,8 +13,8 @@ namespace
 {
 bool supported(const char *ability, const char *extra = "")
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
-                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
+                         QLatin1Char('\n') + QString::fromLatin1(extra);
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     return s.abilities.size() == 1 && s.abilities[0].supported;
 }
@@ -43,9 +43,9 @@ TEST(ChoicesNamecardSpecTest, ChooseNumberBoundsAreRead)
 
 TEST(ChoicesNamecardSpecTest, ChooseNumberStaysManualForOtherShapes)
 {
-    for (const char *line : {"SP$ ChooseNumber | Min$ 0 | Max$ X", "SP$ ChooseNumber | Min$ 0",
-                             "SP$ ChooseNumber | Min$ 5 | Max$ 2", "SP$ ChooseNumber | Min$ 0 | Max$ 500",
-                             "SP$ ChooseNumber | Min$ 0 | Max$ 3 | Defined$ Opponent"}) {
+    for (const char *line :
+         {"SP$ ChooseNumber | Min$ 0 | Max$ X", "SP$ ChooseNumber | Min$ 0", "SP$ ChooseNumber | Min$ 5 | Max$ 2",
+          "SP$ ChooseNumber | Min$ 0 | Max$ 500", "SP$ ChooseNumber | Min$ 0 | Max$ 3 | Defined$ Opponent"}) {
         EXPECT_FALSE(ChooseNumberSpec::parse(ScriptAbility::parse(line)).reasons.isEmpty()) << line;
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChooseNumber | Min$ 0 | Max$ 3 | Random$ True | "
@@ -74,5 +74,6 @@ TEST(ChoicesNamecardSpecTest, ChosenNumberCountIsUnknownUntilChosen)
 
 TEST(ChoicesNamecardSpecTest, NameCardStaysUnsupported)
 {
-    EXPECT_FALSE(supported("NameCard | Defined$ You | ValidCards$ Card | SubAbility$ DBA\nSVar:DBA:DB$ Draw | NumCards$ 1"));
+    EXPECT_FALSE(
+        supported("NameCard | Defined$ You | ValidCards$ Card | SubAbility$ DBA\nSVar:DBA:DB$ Draw | NumCards$ 1"));
 }

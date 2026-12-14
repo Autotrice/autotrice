@@ -63,10 +63,10 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
-        TriggerStormCount,    ///< TriggerCount$CurrentStormCount
-        TriggerAmount,        ///< TriggerCount$Amount
-        ResolvedThisTurn,     ///< Count$ResolvedThisTurn
-        TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
+        TriggerStormCount,             ///< TriggerCount$CurrentStormCount
+        TriggerAmount,                 ///< TriggerCount$Amount
+        ResolvedThisTurn,              ///< Count$ResolvedThisTurn
+        TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
         Compare,
         ListProp,

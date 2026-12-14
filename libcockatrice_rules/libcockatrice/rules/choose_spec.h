@@ -106,7 +106,8 @@ struct ChooseNumberSpec
     static constexpr int kMaxOptions = 50; ///< most numbers one prompt lists
     int min = 0;
     int max = 0;
-    QStringList reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
+    QStringList
+        reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
 
     static ChooseNumberSpec parse(const ScriptAbility &link);
 };

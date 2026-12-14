@@ -1,6 +1,6 @@
 /** @file choices_namecard_test.cpp
- *  @brief W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms
- *         Uses made-up scripts only.
+ *  @brief W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand
+ * choices, and non-proto choice forms Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,11 +18,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -256,7 +256,7 @@ TEST_F(ChoicesNamecardTest, ChooseNumberPromptsAndTheChosenNumberDrawsThatMany)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
-    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 4); // 0, 1, 2, 3
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 4);             // 0, 1, 2, 3
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library); // nothing happens until answered
     GameEventStorage done;
     ASSERT_EQ(answer(2, done), Response::RespOk) << noticeText(done).toStdString();
