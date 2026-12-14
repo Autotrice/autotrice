@@ -1,0 +1,112 @@
+#ifndef SERVER_ENTER_EVENT_H
+#define SERVER_ENTER_EVENT_H
+
+#include "server_prompt.h"
+#include "server_trigger_offers.h"
+
+#include <QMap>
+#include <QPointer>
+#include <QSet>
+#include <QString>
+#include <optional>
+
+class GameEventStorage;
+class Server_Card;
+class Server_Game;
+class Server_Player;
+
+namespace rules
+{
+struct CardFace;
+class CardScriptLibrary;
+} // namespace rules
+
+/**
+ * S4-3: The evaluated enter-the-battlefield replacement plan for one entering permanent or token (CR 614.12, 616.1).
+ * Persists across iterative CR 616.1c/d -> 616.1e -> 616.1f prompt steps inside EnterPromptQueue so used replacement
+ * lines apply at most once (CR 614.5) and re-evaluation runs against the updated copied or transformed profile.
+ */
+struct EnterPlan
+{
+    QPointer<QObject> card; ///< Server_Card *; checked against zoneChanges
+    int zoneChanges = -1;
+    bool token = false;
+    bool etbResetDone = false;
+
+    // Arrival state captured once before ETB replacements inspect or mutate the permanent.
+    bool effectTapped = false; ///< Tapped on arrival by effect (Tapped$, TokenTapped$, Attacking$) or IntoPlayTapped$
+    bool manualTapped = false; ///< Player dragged the card tapped in manual moveCard
+    QMap<QString, int> effectCounters; ///< Initial counters present on arrival (e.g. WithCounters$)
+
+    // CR 616.1c / 616.1d profile evolution
+    int copyCount = 0;       ///< Number of enters-as-a-copy applications completed on this entry
+    bool backFaceUp = false; ///< CR 616.1d: entered with back face up (!activeFace.isEmpty())
+
+    // CR 614.5: replacement abilities already applied or decided for this enter event
+    QSet<QString> usedLines;
+    QString pendingLineKey;      ///< Line key corresponding to the currently open prompt
+    bool manualFallback = false; ///< Mandatory copy/choice timed out or was cancelled and stays manual
+
+    // Tap/untap outcome decided via F2-6 orderReplacements
+    bool tapDecided = false;
+    bool finalTapped = false;
+    bool doesntUntap = false;
+    bool untappedGapRecorded = false;
+
+    static EnterPlan fromEvent(const Server_Game *game, const TriggerEvent &event);
+};
+
+/**
+ * S4-3: Evaluates and commits EnterPlan replacements for cards entering the battlefield in a batch
+ * (CR 616.1a-g, CR 614.12).
+ */
+class EnterBatch
+{
+public:
+    /// Key suffix identifying the permanent's current profile and copy generation for CR 614.5 usedLines tracking.
+    static QString profileKey(const rules::CardFace &face, const EnterPlan &plan);
+
+    /// CR 616.1c (Copy) -> CR 616.1d (back-face-up) -> CR 616.1e (ChooseColor/Type, Devour): returns the next
+    /// interactive copy/choice/devour prompt not yet in @p plan.usedLines against the current face, or nullopt.
+    static std::optional<PendingResolve> evaluateCopyOrChoiceOrDevour(Server_Game *game,
+                                                                      const rules::CardScriptLibrary &library,
+                                                                      Server_Player *controller,
+                                                                      Server_Card *card,
+                                                                      EnterPlan &plan,
+                                                                      GameEventStorage &ges);
+
+    /// F2-6 / CR 616.1e tap/untap ordering via effectsupport::orderReplacements over effectTapped, SelfEntersTapped,
+    /// SelfDoesntUntap, EntersTappedLine, and EntersUntappedLine. Returns an UnlessPayLife or UnlessReveal prompt if
+    /// a choice is needed, or nullopt with @p plan.finalTapped / tapDecided / doesntUntap settled.
+    static std::optional<PendingResolve> evaluateTapAndUntap(Server_Game *game,
+                                                             const rules::CardScriptLibrary &library,
+                                                             Server_Player *controller,
+                                                             Server_Card *card,
+                                                             const rules::CardFace &face,
+                                                             const QSet<const Server_Card *> &enteringSet,
+                                                             EnterPlan &plan,
+                                                             GameEventStorage &ges);
+
+    /// Executes the non-interactive CR 616.1e replacements (final tap/untap state, SelfDoesntUntap, PW-LOYALTY,
+    /// ETB counters, prepared, RememberedEntersWithCounters, vivid/depletion counters) not yet recorded in
+    /// @p plan.usedLines.
+    static void applyNonInteractive(Server_Game *game,
+                                    const rules::CardScriptLibrary &library,
+                                    Server_Player *controller,
+                                    Server_Card *card,
+                                    EnterPlan &plan,
+                                    const QSet<const Server_Card *> &enteringSet,
+                                    GameEventStorage &ges);
+
+    /// Refreshes last-known facts in TurnHistory for an entering token after Copy/transform settles.
+    static void
+    refreshTokenHistory(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *token);
+
+    /// Evaluates every unreplaced Entered event in the current command: holds any permanent needing a prompt into
+    /// @p game->getEnterPrompts(), and applies non-interactive replacements to the rest.
+    /// When @p copiesOnly is true (offerEnterCopies phase), holds cards needing Copy/Choose/Devour and leaves the
+    /// remaining cards for applyEnterReplacements.
+    static void run(Server_Game *game, GameEventStorage &ges, bool copiesOnly);
+};
+
+#endif

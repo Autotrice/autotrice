@@ -31,6 +31,7 @@
 #include "game/server_arrowtarget.h"
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_effect_statics.h"
+#include "game/server_enter_event.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
@@ -633,6 +634,7 @@ void Server_Game::sendGameStateToPlayers()
 void Server_Game::doStartGameIfReady(bool forceStartGame)
 {
     enterPrompts.clear(); // none carries over into a new game
+    manualTappedOnMove.clear();
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
@@ -1097,6 +1099,11 @@ void Server_Game::captureEventCardFacts(TriggerEvent &event) const
 
 void Server_Game::noteEntered(QObject *card)
 {
+    if (const auto *c = qobject_cast<const Server_Card *>(card)) {
+        if (!c->getDestroyOnZoneChange() && c->getTapped()) {
+            manualTappedOnMove.insert({card, c->getZoneChanges()});
+        }
+    }
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
     noteDoorUnlocked(card); // a Room cast as one half enters with that door unlocked
 }
@@ -1507,403 +1514,9 @@ std::optional<TriggerEvent> Server_Game::takeEnteredEvent(const QObject *card)
 /// EntersTappedLine: does a permanent on the battlefield carry an `X enter tapped` line whose selector matches @p card?
 /// MTG 614.12: a line covering a general set of permanents doesn't apply to its own card or to cards entering with it,
 /// so holders in @p entering are skipped.
-static bool entersTappedByLine(const rules::CardScriptLibrary &library,
-                               const QList<Server_Player *> &live,
-                               const Server_Card *card,
-                               const Server_Player *controller,
-                               const QSet<const Server_Card *> &entering)
-{
-    for (Server_Player *holderPlayer : live) {
-        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
-            if (holder == card || entering.contains(holder)) {
-                continue;
-            }
-            const rules::CardFace *holderFace =
-                holder->getFaceDown() || holder->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, holder);
-            for (const rules::ScriptAbility &r :
-                 holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
-                if (spec.kind != rules::ReplacementSpec::EntersTappedLine) {
-                    continue;
-                }
-                // The line's `OppCtrl` / `YouCtrl` is its holder's controller, not the entering card's.
-                if (spec.entersTappedValid.matches(serverrules::factsOf(library, card, controller == holderPlayer,
-                                                                        card == holder)) == rules::Match::Yes) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
-/// F2-6: does a permanent on the battlefield carry an `X enter untapped` line that covers @p card? Read like
-/// entersTappedByLine, so the same MTG 614.12 exclusions hold. An untapped line wins over every tapped one: the
-/// entering permanent's controller orders the lines (MTG 616.1) and applies "tapped" first. `unreadable` is set when a
-/// holder carries an untapped line whose condition or selector can't be judged against @p card.
-static bool entersUntappedByLine(const rules::CardScriptLibrary &library,
-                                 const QList<Server_Player *> &live,
-                                 const Server_Card *card,
-                                 const Server_Player *controller,
-                                 const QSet<const Server_Card *> &entering,
-                                 bool &unreadable)
-{
-    bool found = false;
-    for (Server_Player *holderPlayer : live) {
-        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
-            if (holder == card || entering.contains(holder)) {
-                continue;
-            }
-            const rules::CardFace *holderFace =
-                holder->getFaceDown() || holder->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, holder);
-            for (const rules::ScriptAbility &r :
-                 holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
-                if (spec.kind != rules::ReplacementSpec::EntersUntappedLine) {
-                    if (spec.kind == rules::ReplacementSpec::Unsupported &&
-                        rules::ReplacementSpec::isEntersUntappedShape(*holderFace, r)) {
-                        unreadable = true; // an untapped line the parser can't read (IsPresent$, ValidCause$, ...)
-                    }
-                    continue;
-                }
-                const rules::Match m = spec.entersTappedValid.matches(
-                    serverrules::factsOf(library, card, controller == holderPlayer, card == holder));
-                if (m == rules::Match::Yes) {
-                    found = true;
-                } else if (m == rules::Match::Unknown) {
-                    unreadable = true;
-                }
-            }
-        }
-    }
-    return found;
-}
-
-/// A created token is noted in the turn history before its script and manual types are set (createTokenCard): fills in
-/// what @p token really was as it entered.
-static void
-refreshTokenMove(rules::TurnHistory &history, const rules::CardScriptLibrary &library, const Server_Card *token)
-{
-    const QPair<quintptr, int> identity{reinterpret_cast<quintptr>(token), token->getZoneChanges()};
-    for (int i = history.moves.size() - 1; i >= 0; --i) { // the newest: an address can be used again
-        if (history.moves[i].token == identity) {
-            rules::CardFacts facts = serverrules::factsOf(library, token, true);
-            facts.tokenKnown = true;
-            facts.isToken = true;
-            history.moves[i].facts = facts;
-            return;
-        }
-    }
-}
-
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
-    const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!library) {
-        return;
-    }
-    // MTG 614.12: ETB replacements evaluate the battlefield before the move, excluding simultaneously entering cards.
-    // enteringWith gives each card's batch.
-    QList<QPair<QPointer<Server_Card>, PendingResolve>> questions; // pay life or reveal a card, or enter tapped
-    QList<QPointer<QObject>> entered; // those whose replacements have not been applied yet in this command
-    for (TriggerEvent &event : pendingTriggerEvents) {
-        if (event.kind != rules::TriggerSpec::Event::Entered) {
-            continue;
-        }
-        if (!event.enterReplaced) {
-            event.enterReplaced = true;
-            entered.append(event.subject);
-            const auto *token = event.token ? qobject_cast<const Server_Card *>(event.subject.data()) : nullptr;
-            if (token && !token->getFaceDown()) {
-                refreshTokenMove(editTurnHistory(), *library, token);
-            }
-        }
-    }
-    const QList<Server_Player *> live = serverrules::livePlayers(this);
-
-    bool untappedByLine = false; // F2-6: set per entering card below; tapCard then does nothing
-    bool untappedManual = false; // F2-6: an untapped line can't be read, so the tap is left to the players
-    bool untappedGapDone = false;
-    auto recordUntappedGap = [&](const Server_Card *card) {
-        if (!untappedGapDone) {
-            untappedGapDone = true;
-            gaplog::recordGap(this, QStringLiteral("refused:enters-untapped"), card->getName(), {},
-                              QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
-        }
-    };
-    auto tapCard = [&](Server_Player *controller, Server_CardZone *table, Server_Card *card) {
-        if (untappedByLine) {
-            if (untappedManual) {
-                recordUntappedGap(card);
-            }
-            return;
-        }
-        const int playerId = controller->getPlayerId();
-        mutators::setCardTapped(controller, ges, card, true, false);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
-        notice.set_card_id(card->getId());
-        notice.set_card_name(card->getName().toStdString());
-        notice.set_zone_name(ZoneNames::TABLE);
-        ges.enqueueGameEvent(notice, playerId);
-    };
-
-    for (const QPointer<QObject> &enteredCard : entered) {
-        auto *card = qobject_cast<Server_Card *>(enteredCard.data());
-        Server_CardZone *table = card ? card->getZone() : nullptr;
-        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
-        if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
-            card->getFaceDown() || card->isOfferedTrigger()) {
-            continue;
-        }
-        const rules::CardFace *face = serverrules::faceOf(*library, card);
-        if (!face) {
-            continue;
-        }
-        const QSet<const Server_Card *> enteringSet = enteringWith(this, card);
-        card->resetOnEnterBattlefield(); // a new permanent: no loyalty ability used, no activations counted
-        // Another permanent's "X enter tapped" line (Kismet, Orb of Dreams, Thalia), read against that permanent's
-        // controller.
-        // F2-6: an "enters untapped" line beats every "enters tapped" one (the controller orders them, MTG 616.1).
-        // One that can't be read leaves the tapping to the players, so nothing is tapped or asked.
-        bool untappedUnreadable = false;
-        untappedByLine = !card->getTapped() &&
-                         entersUntappedByLine(*library, live, card, controller, enteringSet, untappedUnreadable);
-        untappedManual = untappedUnreadable && !untappedByLine;
-        untappedGapDone = false;
-        untappedByLine = untappedByLine || untappedManual; // unreadable: no automatic tap either
-        if (!card->getTapped() && entersTappedByLine(*library, live, card, controller, enteringSet)) {
-            tapCard(controller, table, card);
-        }
-        // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
-        if (!face->loyalty.isEmpty() &&
-            face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
-            bool loyaltyOk = false;
-            const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
-            if (loyaltyOk && startLoyalty > 0 &&
-                card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
-                // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
-                const int landing = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card,
-                                                                        controller, QStringLiteral("loyalty"),
-                                                                        startLoyalty, controller, enteringSet);
-                mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
-                                               landing);
-            }
-        }
-        if (rules::checkSupport(*face).etbVetoed) {
-            continue; // an unsupported static or replacement that may affect ETB keeps the face manual
-        }
-        applyEtbCounters(this, *library, controller, card, *face, ges, enteringSet); // ETB-COUNTERS
-        // EFFECT-REMEMBERED: an Effect that remembered this card grants it extra counters as it enters (the "boon"
-        // idiom: `RememberObjects$` plus a `ReplacementEffects$` line putting counters on the remembered card).
-        for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(this, *library)) {
-            if (!source.remembered.contains(card)) {
-                continue;
-            }
-            for (const rules::ScriptAbility &r : source.lines) {
-                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
-                if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters) {
-                    continue;
-                }
-                rules::CardFacts facts = serverrules::factsOf(*library, card, source.controller == controller, false);
-                facts.rememberedKnown = true;
-                facts.isRemembered = true;
-                if (spec.rememberedCounters.validCard.matches(facts) != rules::Match::Yes) {
-                    continue;
-                }
-                for (const QString &counterType : spec.rememberedCounters.counterTypes) {
-                    if (card->getCounters().value(card->counterIdForType(counterType), 0) == 0) {
-                        mutators::setCardCounterByType(
-                            ges, controller->getPlayerId(), table, card, counterType,
-                            effectsupport::replacedCounterCount(*library, live, card, controller, counterType,
-                                                                spec.rememberedCounters.counterNum, controller,
-                                                                enteringSet));
-                    }
-                }
-            }
-        }
-        bool tap = false;
-        bool noUntap = false;
-        int tapUnlessLife = 0;
-        const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr; // SNARL
-        for (const rules::ScriptAbility &r : face->replacements) {
-            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
-            if (spec.kind == rules::ReplacementSpec::SelfDoesntUntap) {
-                noUntap = true;
-                continue;
-            }
-            if (spec.kind != rules::ReplacementSpec::SelfEntersTapped) {
-                continue;
-            }
-            const rules::ReplacementSpec::EnterTapped &et = spec.enterTapped;
-            switch (et.mode) {
-                case rules::ReplacementSpec::EnterTapped::Unconditional:
-                    tap = true;
-                    // The counters it enters with (vivid and depletion lands); never added twice.
-                    if (et.counterCount > 0 &&
-                        card->getCounters().value(card->counterIdForType(et.counterType), 0) == 0) {
-                        mutators::setCardCounterByType(
-                            ges, controller->getPlayerId(), table, card, et.counterType,
-                            effectsupport::replacedCounterCount(*library, live, card, controller, et.counterType,
-                                                                et.counterCount, controller, enteringSet));
-                    }
-                    break;
-                case rules::ReplacementSpec::EnterTapped::ConditionPresent: {
-                    int count = 0;
-                    bool unsure = false;
-                    for (Server_Player *otherPlayer : live) {
-                        Server_CardZone *otherTable = otherPlayer->getZones().value(ZoneNames::TABLE);
-                        for (Server_Card *other : otherTable ? otherTable->getCards() : QList<Server_Card *>()) {
-                            if (enteringSet.contains(other) || other->isOfferedTrigger()) {
-                                continue;
-                            }
-                            const rules::CardFacts facts =
-                                serverrules::factsOf(*library, other, otherPlayer == controller, other == card);
-                            const rules::Match m = et.selector.matches(facts);
-                            if (m == rules::Match::Unknown) {
-                                unsure = true;
-                                break;
-                            }
-                            if (m == rules::Match::Yes) {
-                                ++count;
-                            }
-                        }
-                        if (unsure) {
-                            break;
-                        }
-                    }
-                    if (!unsure && et.compare.test(count, et.compare.value)) {
-                        tap = true;
-                    }
-                    break;
-                }
-                case rules::ReplacementSpec::EnterTapped::ConditionOpponents: {
-                    int opponents = 0;
-                    for (Server_Player *p : live) {
-                        if (p != controller) {
-                            ++opponents;
-                        }
-                    }
-                    if (et.compare.test(opponents, et.compare.value)) {
-                        tap = true;
-                    }
-                    break;
-                }
-                case rules::ReplacementSpec::EnterTapped::ConditionLowestLife: {
-                    bool allHaveLife = !live.isEmpty();
-                    int lowest = 0;
-                    bool first = true;
-                    for (Server_Player *p : live) {
-                        if (!p->hasLifeCounter()) {
-                            allHaveLife = false;
-                            break;
-                        }
-                        const int life = p->getLifeTotal();
-                        lowest = first ? life : qMin(lowest, life);
-                        first = false;
-                    }
-                    if (allHaveLife && et.compare.test(lowest, et.compare.value)) {
-                        tap = true;
-                    }
-                    break;
-                }
-                case rules::ReplacementSpec::EnterTapped::UnlessPayLife:
-                    if (et.payLife > tapUnlessLife) {
-                        tapUnlessLife = et.payLife;
-                    }
-                    break;
-                case rules::ReplacementSpec::EnterTapped::UnlessReveal:
-                    if (!tapUnlessReveal) {
-                        tapUnlessReveal = &et;
-                    }
-                    break;
-            }
-        }
-        const int playerId = controller->getPlayerId();
-        if (untappedByLine) {
-            if (untappedManual && (tap || tapUnlessLife > 0 || tapUnlessReveal)) {
-                recordUntappedGap(card);
-            }
-            // Entering untapped: nothing to tap and no question about paying life or revealing.
-            tap = false;
-            tapUnlessLife = 0;
-            tapUnlessReveal = nullptr;
-        }
-        if (tap && !card->getTapped()) {
-            tapCard(controller, table, card);
-        } else if (tapUnlessLife > 0 && !card->getTapped()) {
-            if (!controller->hasLifeCounter() || serverrules::payableLife(controller) < tapUnlessLife) {
-                tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
-            } else {
-                PendingResolve pending;
-                pending.casterId = playerId;
-                pending.responderId = playerId;
-                pending.cardId = card->getId();
-                pending.cardName = card->getName();
-                pending.enterTapUnlessLife = tapUnlessLife;
-                pending.spec.kind = PromptSpec::UnlessPay;
-                pending.spec.responderId = playerId;
-                pending.spec.min = 1;
-                pending.spec.max = 1;
-                pending.spec.text =
-                    QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName());
-                pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
-                                        {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
-                questions.append({card, pending});
-            }
-        }
-        if (tapUnlessReveal && tapUnlessLife == 0 && !card->getTapped()) {
-            // SNARL: the controller may reveal a matching hand card; with none (or by declining) it enters tapped.
-            QList<std::pair<QString, QString>> choices;
-            Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
-            for (Server_Card *handCard : hand ? hand->getCards() : QList<Server_Card *>()) {
-                const rules::CardFacts facts = serverrules::factsOf(*library, handCard, true);
-                const rules::Match m = tapUnlessReveal->selector.matches(facts);
-                // A card with no script can't be judged and is not offered; one whose types a static may change is.
-                if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
-                    choices.append({QStringLiteral("reveal:%1").arg(handCard->getId()),
-                                    QStringLiteral("Reveal %1").arg(handCard->getName())});
-                }
-            }
-            if (choices.isEmpty()) {
-                tapCard(controller, table, card); // nothing to reveal
-            } else {
-                PendingResolve pending;
-                pending.casterId = playerId;
-                pending.responderId = playerId;
-                pending.cardId = card->getId();
-                pending.cardName = card->getName();
-                pending.enterTapUnlessReveal = true;
-                pending.spec.kind = PromptSpec::UnlessPay;
-                pending.spec.responderId = playerId;
-                pending.spec.min = 1;
-                pending.spec.max = 1;
-                pending.spec.text =
-                    QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(card->getName());
-                for (const auto &choice : choices) {
-                    pending.spec.options.append({choice.first, choice.second});
-                }
-                pending.spec.options.append({QStringLiteral("decline"), QStringLiteral("Enter tapped")});
-                questions.append({card, pending});
-            }
-        }
-        if (noUntap && !card->getDoesntUntap()) {
-            controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
-                                          QStringLiteral("1"));
-        }
-    }
-    if (!entered.isEmpty()) {
-        refreshEnteredFacts(ges);
-    }
-    // Their enters triggers wait until it is known whether they entered tapped.
-    for (const auto &question : questions) {
-        if (question.first) {
-            enterPrompts.hold(this, question.first, question.second);
-        }
-    }
-    openDeferredEnterPrompt(ges);
+    EnterBatch::run(this, ges, false);
 }
 
 void Server_Game::refreshEnteredFacts(GameEventStorage &ges)
@@ -1943,7 +1556,6 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
         return Response::RespContextError;
     }
-    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     const int playerId = controller->getPlayerId();
     if (pending.enterTapUnlessReveal) {
         // SNARL: reveal the chosen hand card if it is still there; otherwise (declined or gone) enter tapped.
@@ -1954,17 +1566,20 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
             const int handId = keys.first().mid(7).toInt(&ok);
             shown = ok ? hand->getCard(handId) : nullptr;
         }
+        enterPrompts.onTapUnlessAnswered(pending.promptId, shown != nullptr);
+        closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
         if (shown) {
             controller->revealCards(hand, {shown}, {shown->getId()}, false, -1, false, ges);
-        } else {
-            enterTapped(controller, card, ges);
         }
         openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
-    if (wantsPay && controller->hasLifeCounter() &&
-        serverrules::payableLife(controller) >= pending.enterTapUnlessLife) {
+    const bool paid =
+        wantsPay && controller->hasLifeCounter() && serverrules::payableLife(controller) >= pending.enterTapUnlessLife;
+    enterPrompts.onTapUnlessAnswered(pending.promptId, paid);
+    closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (paid) {
         ResolveRecord record;
         record.noSpell = true;
         record.spellName = card->getName();
@@ -1973,8 +1588,6 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &lifeStep);
         record.steps.append(lifeStep);
         pushResolveRecord(record);
-    } else {
-        enterTapped(controller, card, ges);
     }
     openDeferredEnterPrompt(ges);
     return Response::RespOk;
@@ -2000,6 +1613,7 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
 {
     const QList<TriggerEvent> events = pendingTriggerEvents;
     pendingTriggerEvents.clear();
+    manualTappedOnMove.clear();
     ::offerTriggers(this, events, ges, created);
     departedTriggerBuffs.clear();
 }
@@ -2025,6 +1639,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
         }
     }
     pendingTriggerEvents.clear();
+    manualTappedOnMove.clear();
     ::offerTriggers(this, events, ges, createdOut);
     departedTriggerBuffs.clear();
 }
