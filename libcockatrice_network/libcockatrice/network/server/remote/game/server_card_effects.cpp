@@ -7908,11 +7908,27 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {
                     beforeIds.insert(c->getId());
                 }
+                Server_Card *controlMovedCard = nullptr;
+                if (step.handler == QLatin1String("GainControl") && step.data.value(QStringLiteral("moved")).toBool()) {
+                    Server_Player *taker = findLivePlayer(game, step.playerId);
+                    Server_CardZone *takerTable = taker ? taker->getZones().value(ZoneNames::TABLE) : nullptr;
+                    controlMovedCard = takerTable ? takerTable->getCard(step.cardId) : nullptr;
+                }
                 EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
                 for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {
                     if (!beforeIds.contains(c->getId())) {
                         restoredIds.insert(restoredKeyOf(step), c->getId());
                         break;
+                    }
+                }
+                if (controlMovedCard && step.data.contains(QStringLiteral("fromCardId"))) {
+                    const int fromId = step.data.value(QStringLiteral("from")).toInt();
+                    const int fromCardId = step.data.value(QStringLiteral("fromCardId")).toInt();
+                    if (controlMovedCard->getZone() && controlMovedCard->getZone()->getPlayer() &&
+                        controlMovedCard->getZone()->getPlayer()->getPlayerId() == fromId) {
+                        leftIds.insert({fromId, fromCardId}, controlMovedCard->getId());
+                        restoredIds.insert(cardKey(fromId, QString::fromLatin1(ZoneNames::TABLE), fromCardId),
+                                           controlMovedCard->getId());
                     }
                 }
                 break;
@@ -7981,7 +7997,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         }
     }
 
-    undoslots::restore(game, record.tableSlots, ges);
+    QList<ResolveTableSlot> tableSlots = record.tableSlots;
+    if (!leftIds.isEmpty()) {
+        for (ResolveTableSlot &slot : tableSlots) {
+            slot.cardId = leftIds.value({slot.playerId, slot.cardId}, slot.cardId);
+        }
+    }
+    undoslots::restore(game, tableSlots, ges);
 
     // KW-SUSPEND: an offer whose source sat outside the battlefield and was moved by this resolve (the suspend cast
     // takes the card from exile) came back before its source did; point it at the card it is again.
