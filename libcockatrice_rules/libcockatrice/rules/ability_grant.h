@@ -83,6 +83,37 @@ constexpr bool kActivatedGrantsRun = true;
 /// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read.
 bool grantedCostPayable(const QString &costText);
 
+/// GRANTED-ABILITIES-REST: the line the grantor face's SVar @p svar holds, without a `Secondary$ True` marker (it only
+/// says the text is printed elsewhere). `#<n>` names the face's n-th printed ability instead: a gained one.
+ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
+
+/// Whether the activate path runs @p line (an `AB$`, not mana) for a permanent it isn't printed on: no zone, loyalty or
+/// per-turn limit, every activation gate readable and a cost the payer reads. The chain is checkAbilityChain's to judge.
+bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line);
+
+/**
+ * GRANTED-ABILITIES-REST: `GainsAbilitiesOf$ <selector> | GainsAbilitiesOfZones$ <zones>`: the affected permanent has
+ * the activated abilities of every card the selector matches (Necrotic Ooze). Only the battlefield, graveyards and
+ * exile are read, and only selectors that need no link between the source and the card. Each ability that is gained is
+ * judged when it is asked for: one no path runs is not offered and stays with the player.
+ */
+struct GainedAbilities
+{
+    bool present = false;
+    ValidSelector affected;
+    ValidSelector from; ///< whose abilities; judged with the static's source as the source
+    QStringList zones;  ///< Battlefield, Graveyard, Exile
+    StaticCondition condition;
+    QStringList unsupported;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty();
+    }
+
+    static GainedAbilities parse(const ScriptAbility &ability, const CardFace &face);
+};
+
 /// The `Server_Card::offeredAbility` number of an ability token that stands for a granted ability. The token's
 /// `offeredTriggerSvar` is `<grantor face name><SVar>`, which names the line on the grantor's face.
 constexpr int kGrantedAbilityOffer = 92002;

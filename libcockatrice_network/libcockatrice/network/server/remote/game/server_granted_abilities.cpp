@@ -10,6 +10,8 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -22,6 +24,22 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
         .arg(line.player ? line.player->getPlayerId() : -1)
         .arg(line.source->getId())
         .arg(svar);
+}
+
+/// Whether the activation gate of @p line (`IsPresent$`, `CheckSVar$`, `PlayerTurn$` ...) holds for the permanent that
+/// has it: "you" is its controller and "this" the permanent, while the SVars are those of the face holding the line.
+bool activationGateHolds(ContinuousWalk &walk,
+                         const Server_Card *card,
+                         const rules::CardFace &face,
+                         const rules::ScriptAbility &line)
+{
+    const rules::StaticCondition gate = rules::StaticCondition::parseParams(line);
+    if (!gate.conditional) {
+        return true;
+    }
+    const Server_Player *controller =
+        card->getZone() ? qobject_cast<const Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+    return controller && walk.gate({controller, card, &face, &line}, gate) == rules::Match::Yes;
 }
 } // namespace
 
@@ -266,11 +284,21 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         for (const QString &name : grant.manaAbilities) {
             rules::GrantedManaLine granted;
             granted.key = grantKey(line, name);
-            granted.line = rules::ScriptAbility::parse(line.face->svars.value(name));
+            granted.line = rules::grantedAbilityLine(*line.face, name);
             granted.grantor = line.face;
             result.lines.append(granted);
         }
     });
+    for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
+        if (gained.line.api != QLatin1String("Mana") && gained.line.api != QLatin1String("ManaReflected")) {
+            continue;
+        }
+        if (rules::parseGrantedMana(*gained.face, gained.line, gained.key).unsupported.isEmpty()) {
+            result.lines.append({gained.key, gained.line, gained.face});
+        } else {
+            result.unknown = true;
+        }
+    }
     return result;
 }
 
@@ -300,6 +328,88 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     return result;
 }
 
+QList<GainedAbility>
+gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QList<GainedAbility> result;
+    const Server_CardZone *own = card ? card->getZone() : nullptr;
+    if (!game || !own || own->getName() != ZoneNames::TABLE || card->getFaceDown() || !serverrules::exists(card)) {
+        return result;
+    }
+    static const QList<QPair<QString, QString>> basics = {{QStringLiteral("Plains"), QStringLiteral("W")},
+                                                          {QStringLiteral("Island"), QStringLiteral("U")},
+                                                          {QStringLiteral("Swamp"), QStringLiteral("B")},
+                                                          {QStringLiteral("Mountain"), QStringLiteral("R")},
+                                                          {QStringLiteral("Forest"), QStringLiteral("G")}};
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (line.effect || line.uncertain || !line.ability->has(QStringLiteral("GainsAbilitiesOf"))) {
+            return; // cheap test first: most statics grant nothing
+        }
+        const rules::GainedAbilities gains = rules::GainedAbilities::parse(*line.ability, *line.face);
+        if (!gains.supported() || walk.affects(line, gains.affected) != rules::Match::Yes ||
+            (gains.condition.conditional && walk.gate(line, gains.condition) != rules::Match::Yes)) {
+            return;
+        }
+        QSet<QString> seen;
+        const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability) {
+            const QString name = face->name + svar;
+            if (!seen.contains(name)) {
+                seen.insert(name);
+                result.append({line.source, face, svar, grantKey(line, name), ability});
+            }
+        };
+        for (const Server_Player *player : serverrules::livePlayers(game)) {
+            for (const QString &zoneWord : gains.zones) {
+                const bool table = zoneWord == QLatin1String("Battlefield");
+                const Server_CardZone *zone = player->getZones().value(
+                    table ? ZoneNames::TABLE
+                          : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                if (!zone) {
+                    continue;
+                }
+                for (const Server_Card *from : zone->getCards()) {
+                    const rules::CardFace *face = (from == card || from->getFaceDown() || !serverrules::exists(from))
+                                                      ? nullptr
+                                                      : serverrules::faceOf(library, from);
+                    if (!face) {
+                        continue;
+                    }
+                    rules::CardFacts facts =
+                        serverrules::factsOf(library, from, player == line.player, from == line.source,
+                                             line.source->getParentCard() == from, line.source);
+                    if (!table) {
+                        facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
+                        facts.youOwn = player == line.player;
+                    }
+                    if (gains.from.matches(facts) != rules::Match::Yes) {
+                        continue;
+                    }
+                    if (!table || !serverrules::losesIntrinsicAbilities(library, from)) {
+                        for (int i = 0; i < face->abilities.size(); ++i) {
+                            const QString svar = QStringLiteral("#%1").arg(i);
+                            const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, svar);
+                            if (ability.kind == QLatin1String("AB")) {
+                                add(face, svar, ability);
+                            }
+                        }
+                    }
+                    if (facts.types.contains(QLatin1String("Land"))) {
+                        for (const auto &[type, letter] : basics) {
+                            if (facts.types.contains(type)) {
+                                add(face, QLatin1Char('#') + letter,
+                                    rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") +
+                                                                letter));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    return result;
+}
+
 QList<GrantedActivatedAbility>
 grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -323,10 +433,24 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             return;
         }
         for (const QString &name : grant.activatedAbilities) {
-            result.append({line.source, line.face, name, grantKey(line, name),
-                           rules::ScriptAbility::parse(line.face->svars.value(name))});
+            const rules::ScriptAbility ability = rules::grantedAbilityLine(*line.face, name);
+            if (activationGateHolds(walk, card, *line.face, ability)) {
+                result.append({line.source, line.face, name, grantKey(line, name), ability});
+            }
         }
     });
+    for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
+        // The token finds the line again by the face's name: a face no card name leads to (a token's) is not offered.
+        const auto lookup = library.find(gained.face->name);
+        const int index = lookup ? lookup.script->faceIndex(gained.face->name) : -1;
+        if (index < 0 || &lookup.script->faces[index] != gained.face ||
+            !rules::grantedActivationRuns(*gained.face, gained.line) ||
+            !rules::checkAbilityChain(*gained.face, gained.line).isEmpty() ||
+            !activationGateHolds(walk, card, *gained.face, gained.line)) {
+            continue;
+        }
+        result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line});
+    }
     // CONT-GRANTS-5: an Animate's `Abilities$`. The buff is the grant: it ends with the turn (or its duration), when
     // the permanent leaves, or when the resolve is undone, and it is game state, so a reconnecting client sees it too.
     // The grantor face is the animating card's, found by the name the buff keeps.
@@ -355,8 +479,9 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                 for (const GrantedActivatedAbility &have : result) {
                     seen |= have.key == key;
                 }
-                if (!seen) {
-                    result.append({card, &face, name, key, rules::ScriptAbility::parse(face.svars.value(name))});
+                const rules::ScriptAbility ability = rules::ScriptAbility::parse(face.svars.value(name));
+                if (!seen && activationGateHolds(walk, card, face, ability)) {
+                    result.append({card, &face, name, key, ability});
                 }
             }
         }
@@ -383,11 +508,12 @@ GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library,
     const rules::CardFace &face =
         lookup.script
             ->faces[lookup.script->faceIndex(parts[0]) >= 0 ? lookup.script->faceIndex(parts[0]) : lookup.face];
-    if (!face.svars.contains(parts[1])) {
+    const rules::ScriptAbility line = rules::grantedAbilityLine(face, parts[1]);
+    if (!line.isValid()) {
         return result;
     }
     result.face = &face;
     result.svar = parts[1];
-    result.line = rules::ScriptAbility::parse(face.svars.value(parts[1]));
+    result.line = line;
     return result;
 }
