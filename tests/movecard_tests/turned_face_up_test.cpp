@@ -443,17 +443,6 @@ static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bo
     return p->processGameCommand(command, rc, ges);
 }
 
-/// Finds the card called @p name in the hand or library of @p p, moves it to hand and returns it.
-static Server_Card *inHand(Server_Player *p, const QString &name)
-{
-    for (Server_Card *card : p->getZones().value(ZoneNames::HAND)->getCards()) {
-        if (card->getName() == name) {
-            return card;
-        }
-    }
-    return nullptr;
-}
-
 static QList<Server_Card *> offers(Server_Player *player)
 {
     QList<Server_Card *> result;
