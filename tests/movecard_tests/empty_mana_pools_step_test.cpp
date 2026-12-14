@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
