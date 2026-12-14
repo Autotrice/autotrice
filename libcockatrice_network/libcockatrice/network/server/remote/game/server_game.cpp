@@ -2684,8 +2684,10 @@ void emptyManaPools(Server_Game *game)
     const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
                                                   ? game->getRoom()->getServer()->getCardScriptLibrary()
                                                   : nullptr;
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    std::optional<bool> loseManaBlocked;
     GameEventStorage ges;
-    for (Server_Player *player : serverrules::livePlayers(game)) {
+    for (Server_Player *player : live) {
         const UnspentManaSummary retention = library ? unspentManaFor(game, *library, player) : UnspentManaSummary{};
         if (!player->hasManaToEmpty(retention.retainedMask)) {
             continue;
@@ -2695,6 +2697,17 @@ void emptyManaPools(Server_Game *game)
                               QStringLiteral("UnspentMana"), retention.unreadableDetail,
                               QStringLiteral("emptyManaPools"));
             continue;
+        }
+        if (library) {
+            if (!loseManaBlocked.has_value()) {
+                loseManaBlocked = !effectsupport::eventGate(
+                                       game, *library, live, rules::ReplacementSpec::LoseManaEvent, nullptr, {}, {},
+                                       false, false, {}, QStringLiteral("LoseMana"), QStringLiteral("emptyManaPools"))
+                                       .allowed();
+            }
+            if (*loseManaBlocked) {
+                continue;
+            }
         }
         player->emptyManaPool(retention.retainedMask, ges);
     }
@@ -3167,7 +3180,20 @@ void Server_Game::setActivePhase(int newPhase)
 {
     QMutexLocker locker(&gameMutex);
 
-    newPhase = redirectPhase(newPhase);
+    bool beginPhaseAllowed = true;
+    if (automateCardEffects && gameStarted && newPhase != activePhase) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            beginPhaseAllowed =
+                effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
+                                         rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {}, false, false, {},
+                                         QStringLiteral("BeginPhase"), QStringLiteral("setActivePhase"))
+                    .allowed();
+        }
+    }
+    if (beginPhaseAllowed) {
+        newPhase = redirectPhase(newPhase);
+    }
 
     removeArrows(newPhase);
     // CR 511: what is due at the end of combat is done at the beginning of that step. A jump out of combat past the
@@ -3236,9 +3262,19 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     };
     // The command's own events (the draw, the confirm, the damage) go out before the step changes.
     const auto advance = [this, &ges](int phase) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            if (!effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
+                                          rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {}, false, false, {},
+                                          QStringLiteral("BeginPhase"), QStringLiteral("autoPassSteps"))
+                     .allowed()) {
+                return false;
+            }
+        }
         ges.flushToGame(this);
         beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
         setActivePhase(phase);
+        return true;
     };
     struct AdvanceEnd
     {
@@ -3300,7 +3336,9 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         return;
     }
     if (activePhase == combatDamagePhase && state.getDamageStep() >= 2) {
-        advance(endOfCombatPhase);
+        if (!advance(endOfCombatPhase)) {
+            return;
+        }
     }
     // End of combat passes to the second main phase once it offered nothing, unless someone stops there.
     if (activePhase == endOfCombatPhase && state.isActive() && state.getDamageStep() >= 2 &&
@@ -3769,9 +3807,20 @@ void Server_Game::nextTurn()
             keys.append(id);
         }
     }
+    bool beginTurnAllowed = true;
+    if (automateCardEffects && gameStarted) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            beginTurnAllowed =
+                effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
+                                         rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false, false, {},
+                                         QStringLiteral("BeginTurn"), QStringLiteral("nextTurn"))
+                    .allowed();
+        }
+    }
     // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
     // (500.11) is not taken, and the next one in the queue is.
-    while (!rules->extraTurnQueue.isEmpty()) {
+    while (beginTurnAllowed && !rules->extraTurnQueue.isEmpty()) {
         const int extraPlayer = rules->extraTurnQueue.takeLast();
         Server_AbstractPlayer *extra = players.value(extraPlayer);
         if (!extra || extra->getConceded() || takeSkippedTurn(extraPlayer)) {
@@ -3804,7 +3853,7 @@ void Server_Game::nextTurn()
                 listPos = 0;
             }
         }
-    } while (players.value(keys[listPos])->getConceded() || takeSkippedTurn(keys[listPos]));
+    } while (players.value(keys[listPos])->getConceded() || (beginTurnAllowed && takeSkippedTurn(keys[listPos])));
 
     // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
     // their turns would have begun: effects waiting for them end there, in turn order.

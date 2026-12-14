@@ -10,6 +10,7 @@
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_gap_recorder.h"
@@ -28,7 +29,9 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -129,6 +132,20 @@ const char *kScripts[][2] = {
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | PreventionEffect$ True | "
               "AlwaysReplace$ True | ReplaceWith$ LoseCtr\n"
               "SVar:LoseCtr:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"
+                     "A:SP$ Counter | ValidTgts$ Card | TargetType$ Spell\n"},
+    {"add_phase", "Name:Test Add Phase\nManaCost:3 R\nTypes:Sorcery\n"
+                  "A:SP$ AddPhase | ExtraPhase$ Combat\n"},
+    {"skip_phase", "Name:Test Skip Phase\nManaCost:2 W\nTypes:Instant\n"
+                   "A:SP$ SkipPhase | Defined$ You | Step$ Draw\n"},
+    {"add_turn", "Name:Test Add Turn\nManaCost:3 U U\nTypes:Sorcery\n"
+                 "A:SP$ AddTurn | Defined$ You | NumTurns$ 1\n"},
+    {"skip_turn", "Name:Test Skip Turn\nManaCost:2 B\nTypes:Instant\n"
+                  "A:SP$ SkipTurn | Defined$ You | NumTurns$ 1\n"},
+    {"draw_one", "Name:Test Draw One\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Draw | NumCards$ 1\n"},
+    {"put_counter", "Name:Test Put Counter\nManaCost:G\nTypes:Instant\n"
+                    "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
 };
 
 std::string makeDeck()
@@ -257,6 +274,56 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode aim(Server_Player *player, Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode incCounter(Server_Player *player, const QString &name, int delta)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                Command_IncCounter cmd;
+                cmd.set_counter_id(c->getId());
+                cmd.set_delta(delta);
+                ResponseContainer rc(0);
+                GameEventStorage ges;
+                return player->cmdIncCounter(cmd, rc, ges);
+            }
+        }
+        ADD_FAILURE() << "no counter " << name.toStdString();
+        return Response::RespNameNotFound;
+    }
+
+    static int pool(const Server_Player *player, const QString &name)
+    {
+        for (const Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                return c->getCount();
+            }
+        }
+        return -1;
+    }
+
+    bool hasReplacementGap(const QString &api) const
+    {
+        for (const gaplog::GapRecord &g : game->gapRecorder().snapshot().gaps) {
+            if (g.code == QLatin1String("refused:replacement") && g.api == api) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static QString repoRoot()
     {
 #ifdef COCKATRICE_SOURCE_DIR
@@ -339,12 +406,16 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     startGame();
     const QList<Server_Player *> live = serverrules::livePlayers(game);
 
-    // Resolving a supported Effect with DamageDone prevention does not block in blockingReplacer
-    // (effectPreventsDamage applies it), and undoing removes the Effect cleanly.
+    // Resolving a supported Effect with DamageDone prevention does not block when appliesPrevention is true
+    // (effectPreventsDamage applies it), blocks when appliesPrevention is false, and undoing removes the Effect
+    // cleanly.
     Server_Card *fxPrevent = put(players[0], QStringLiteral("Test Fx Prevent"), ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], fxPrevent, ges), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::DamageEvent, nullptr, {},
+                                              {}, false),
+              fxPrevent);
     EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::DamageEvent, nullptr, {},
                                               {}, true),
               nullptr);
@@ -353,7 +424,10 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 
     // An Effect carrying CounterAmountLine or DrawAmountLine is never applied from an Effect, so
-    // blockingReplacer and eventGate must block it instead of silently ignoring it.
+    // real automated PutCounter / Draw resolves must refuse and record a gap instead of silently ignoring it.
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+
     Server_Card *ctrSource = put(players[0], QStringLiteral("Test Fx Counter"), ZoneNames::GRAVE);
     EffectStatic ctrEffect;
     ctrEffect.controllerId = players[0]->getPlayerId();
@@ -361,14 +435,25 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     ctrEffect.sourceCardId = ctrSource->getId();
     ctrEffect.sourceCard = ctrSource;
     ctrEffect.replacements = {QStringLiteral("PlusCtr")};
-    game->addEffectStatic(ctrEffect);
+    const int ctrEffectId = game->addEffectStatic(ctrEffect);
 
     const int before = game->gapRecorder().total();
-    const effectsupport::EventGateResult ctrGate =
-        effectsupport::eventGate(game, server.library, live, rules::ReplacementSpec::AddCounterEvent);
-    EXPECT_FALSE(ctrGate.allowed());
-    EXPECT_EQ(ctrGate.blockedBy, ctrSource);
+    Server_Card *putCtrSpell = put(players[0], QStringLiteral("Test Put Counter"), ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], putCtrSpell, bear), Response::RespOk);
+    GameEventStorage ctrGes;
+    EXPECT_EQ(resolve(players[0], putCtrSpell, ctrGes), Response::RespContextError);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
     EXPECT_EQ(game->gapRecorder().total(), before + 1);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("PutCounter")));
+    game->removeEffectStaticById(ctrEffectId);
+
+    // Once the unapplied Effect is removed, automated PutCounter resolves and undoes cleanly.
+    GameEventStorage ctrOkGes;
+    ASSERT_EQ(resolve(players[0], putCtrSpell, ctrOkGes), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 1);
+    GameEventStorage ctrUndoGes;
+    ASSERT_EQ(undo(players[0], ctrUndoGes), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))), 0);
 
     Server_Card *drawSource = put(players[0], QStringLiteral("Test Fx Draw"), ZoneNames::GRAVE);
     EffectStatic drawEffect;
@@ -377,12 +462,23 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     drawEffect.sourceCardId = drawSource->getId();
     drawEffect.sourceCard = drawSource;
     drawEffect.replacements = {QStringLiteral("TwiceDraw")};
-    game->addEffectStatic(drawEffect);
+    const int drawEffectId = game->addEffectStatic(drawEffect);
 
-    const effectsupport::EventGateResult drawGate =
-        effectsupport::eventGate(game, server.library, live, rules::ReplacementSpec::DrawEvent);
-    EXPECT_FALSE(drawGate.allowed());
-    EXPECT_EQ(drawGate.blockedBy, drawSource);
+    const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    Server_Card *drawSpell = put(players[0], QStringLiteral("Test Draw One"), ZoneNames::STACK);
+    GameEventStorage drawGes;
+    EXPECT_EQ(resolve(players[0], drawSpell, drawGes), Response::RespContextError);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(game->gapRecorder().total(), before + 2);
+    game->removeEffectStaticById(drawEffectId);
+
+    // Once removed, automated Draw resolves and undoes cleanly.
+    GameEventStorage drawOkGes;
+    ASSERT_EQ(resolve(players[0], drawSpell, drawOkGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    GameEventStorage drawUndoGes;
+    ASSERT_EQ(undo(players[0], drawUndoGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 TEST_F(ReplacementGateRetireTest, DamageCounterRemovalBlocksWhenCallerDoesNotApplyDamageAmount)
@@ -399,11 +495,148 @@ TEST_F(ReplacementGateRetireTest, DamageCounterRemovalBlocksWhenCallerDoesNotApp
               nullptr);
 }
 
+TEST_F(ReplacementGateRetireTest, AutomatedCounterspellRefusesOnCounterReplacerAndAllowsSelfOnly)
+{
+    startGame();
+    Server_Card *blocker = put(players[1], QStringLiteral("Test Counter Blocker"), ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::STACK);
+    Server_Card *counter = put(players[0], QStringLiteral("Test Counterspell"), ZoneNames::STACK);
+    ASSERT_NE(blocker, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(counter, nullptr);
+    ASSERT_EQ(aim(players[0], counter, bear), Response::RespOk);
+
+    const int gapsBefore = game->gapRecorder().total();
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], counter, ges), Response::RespContextError);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::STACK));
+    EXPECT_EQ(game->gapRecorder().total(), gapsBefore + 1);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("Counter")));
+
+    // Move blocker away and place a self-only Counter replacer: countering Test Bear succeeds and undoes cleanly.
+    CardToMove move;
+    move.set_card_id(blocker->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[1]->moveCard(moveGes, players[1]->getZones().value(ZoneNames::TABLE), {&move},
+                                   players[1]->getZones().value(ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    put(players[1], QStringLiteral("Test Self Counter"), ZoneNames::TABLE);
+
+    GameEventStorage okGes;
+    ASSERT_EQ(resolve(players[0], counter, okGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::GRAVE));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QLatin1String(ZoneNames::STACK));
+}
+
+TEST_F(ReplacementGateRetireTest, AutomatedManaEmptyingRefusesAndRecordsGapOnLoseManaReplacer)
+{
+    startGame();
+    game->setActivePhase(3);
+    put(players[0], QStringLiteral("Test Lose Mana"), ZoneNames::TABLE);
+
+    // Empty pools do not fire a LoseMana replacement or record a refused:replacement gap on phase transition.
+    game->setActivePhase(4);
+    EXPECT_FALSE(hasReplacementGap(QStringLiteral("LoseMana")));
+
+    // With mana in pool, emptying is refused and a refused:replacement gap is recorded for LoseMana.
+    game->setActivePhase(3);
+    ASSERT_EQ(incCounter(players[0], QStringLiteral("g"), 2), Response::RespOk);
+    ASSERT_EQ(pool(players[0], QStringLiteral("g")), 2);
+
+    const int beforeNonEmpty = game->gapRecorder().total();
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 2);
+    EXPECT_GT(game->gapRecorder().total(), beforeNonEmpty);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("LoseMana")));
+}
+
+TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGapOnRetiredReplacers)
+{
+    startGame();
+
+    // BeginPhase replacer blocks AddPhase, SkipPhase, autoPassSteps, and queued phase skips.
+    Server_Card *beginPhase = put(players[0], QStringLiteral("Test Begin Phase"), ZoneNames::TABLE);
+    ASSERT_NE(beginPhase, nullptr);
+
+    const int beforePhase = game->gapRecorder().total();
+    Server_Card *addPhase = put(players[0], QStringLiteral("Test Add Phase"), ZoneNames::STACK);
+    GameEventStorage apGes;
+    EXPECT_EQ(resolve(players[0], addPhase, apGes), Response::RespContextError);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
+    EXPECT_EQ(game->gapRecorder().total(), beforePhase + 1);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("AddPhase")));
+
+    Server_Card *skipPhase = put(players[0], QStringLiteral("Test Skip Phase"), ZoneNames::STACK);
+    GameEventStorage spGes;
+    EXPECT_EQ(resolve(players[0], skipPhase, spGes), Response::RespContextError);
+    EXPECT_EQ(game->getPhaseSkipCount(players[0]->getPlayerId()), 0);
+    EXPECT_EQ(game->gapRecorder().total(), beforePhase + 2);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("SkipPhase")));
+
+    game->addPhaseSkip(players[0]->getPlayerId(), 2, 2, Server_Game::PhaseSkipSpan::NextOne);
+    game->setActivePhase(2);
+    EXPECT_EQ(game->getActivePhase(), 2) << "queued phase skip must not skip when BeginPhase replacer blocks";
+    EXPECT_EQ(game->getPhaseSkipCount(players[0]->getPlayerId()), 1);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginPhase")));
+
+    // Clear the refused spells off the stack and flush pending trigger events so autoPassSteps runs.
+    for (Server_Card *leftOnStack : {addPhase, skipPhase}) {
+        CardToMove clearMove;
+        clearMove.set_card_id(leftOnStack->getId());
+        GameEventStorage clearGes;
+        ASSERT_EQ(players[0]->moveCard(clearGes, players[0]->getZones().value(ZoneNames::STACK), {&clearMove},
+                                       players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage triggerGes;
+    game->offerTriggers(triggerGes);
+    const int beforeAutoPass = game->gapRecorder().total();
+    GameEventStorage passGes;
+    game->autoPassSteps(passGes, true);
+    EXPECT_EQ(game->getActivePhase(), 2) << "autoPassSteps must not auto-advance past BeginPhase replacer";
+    EXPECT_EQ(game->gapRecorder().total(), beforeAutoPass + 1);
+
+    CardToMove movePhase;
+    movePhase.set_card_id(beginPhase->getId());
+    GameEventStorage rmPhaseGes;
+    ASSERT_EQ(players[0]->moveCard(rmPhaseGes, players[0]->getZones().value(ZoneNames::TABLE), {&movePhase},
+                                   players[0]->getZones().value(ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+
+    // BeginTurn replacer blocks AddTurn, SkipTurn, and queued extra turns in nextTurn().
+    Server_Card *beginTurn = put(players[0], QStringLiteral("Test Begin Turn"), ZoneNames::TABLE);
+    ASSERT_NE(beginTurn, nullptr);
+
+    const int beforeTurn = game->gapRecorder().total();
+    Server_Card *addTurn = put(players[0], QStringLiteral("Test Add Turn"), ZoneNames::STACK);
+    GameEventStorage atGes;
+    EXPECT_EQ(resolve(players[0], addTurn, atGes), Response::RespContextError);
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    EXPECT_EQ(game->gapRecorder().total(), beforeTurn + 1);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("AddTurn")));
+
+    Server_Card *skipTurn = put(players[0], QStringLiteral("Test Skip Turn"), ZoneNames::STACK);
+    GameEventStorage stGes;
+    EXPECT_EQ(resolve(players[0], skipTurn, stGes), Response::RespContextError);
+    EXPECT_EQ(game->getTurnsToSkip(players[0]->getPlayerId()), 0);
+    EXPECT_EQ(game->gapRecorder().total(), beforeTurn + 2);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("SkipTurn")));
+
+    const int first = game->getActivePlayer();
+    game->addExtraTurns(first, 1);
+    game->nextTurn();
+    EXPECT_NE(game->getActivePlayer(), first) << "queued extra turn must not automate past BeginTurn replacer";
+    EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
+    EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
+}
+
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
 {
     // S1-I source guard: any handler under effects/ that applies replacedCounterCount or
     // replacedPlayerCounterCount must also consult the replacement gate (blockingReplacer / eventGate)
-    // for AddCounterEvent, and mana_handler.cpp must consult manaReplacementBlockingCard.
+    // for AddCounterEvent, and mana_handler.cpp must consult producingReplacer.
     const QDir effectsDir(
         QDir(repoRoot())
             .filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects")));

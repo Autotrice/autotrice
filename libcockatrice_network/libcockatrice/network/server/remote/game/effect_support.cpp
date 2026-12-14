@@ -1066,12 +1066,13 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                // FX-PREVENT: only DamagePrevention (when supported), GraveyardRedirect (for moveVerdict),
-                // RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
-                // other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never applied
-                // from an Effect and must refuse rather than being silently ignored.
+                // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
+                // moveVerdict), RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
+                // other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never applied from an
+                // Effect and must refuse rather than being silently ignored.
                 const bool effectApplied =
-                    ((spec.kind == rules::ReplacementSpec::Unsupported ||
+                    (appliesPrevention &&
+                     (spec.kind == rules::ReplacementSpec::Unsupported ||
                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
                      spec.prevention.supported()) ||
                     (!redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect) ||
