@@ -1,5 +1,5 @@
 /** @file imprint_effect_test.cpp
- *  @brief W22-8: Imprinted cards and effect owner on statics: W22-8: Imprinted cards and effect owner on statics
+ *  @brief W22-8: Imprinted cards and effect owner on statics
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
