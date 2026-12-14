@@ -425,7 +425,7 @@ bool isCounterApi(const QString &api)
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",  "UntapAll",
-                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent"};
+                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
 }
@@ -1577,6 +1577,7 @@ void checkChain(const CardFace &face,
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
                        text.startsWith(QLatin1String("Count$PromisedGift")) ||
+                       text.startsWith(QLatin1String("Count$TimesKicked")) ||
                        text.startsWith(QLatin1String("TriggerCount$")) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));
             };
