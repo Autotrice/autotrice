@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <optional>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -108,6 +109,11 @@ bool amountOf(const rules::ScriptAbility &link,
 
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
 bool evalAmount(const QString &text, const EffectPlanContext &ctx, int *out);
+
+/// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of
+/// this one stores only when the chain runs, so it can't be worked out at plan time. Returns a function that gives the
+/// amount for one colour letter (WUBRG) from the board as it is now; empty when @p text is no such amount.
+std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx);
 
 /// VALID-TAIL: gives @p selector the value of SVar X when it has a `cmcLEX` style test. Returns the reason X can't be
 /// worked out (empty when it can, or when the selector has no X test).
