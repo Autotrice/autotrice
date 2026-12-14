@@ -10,8 +10,7 @@ namespace rules
 
 const QSet<QString> &ReplacementSpec::inertEvents()
 {
-    static const QSet<QString> events = {"Counter",  "LoseMana",   "GameLoss",
-                                         "GameWin",  "BeginPhase", "BeginTurn"};
+    static const QSet<QString> events = {"GameLoss", "GameWin"};
     return events;
 }
 
@@ -1135,10 +1134,22 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     static const QHash<QString, int> eventBits = {
-        {"Moved", MoveEvent},        {"Destroy", MoveEvent},         {"Discard", MoveEvent},
-        {"DamageDone", DamageEvent}, {"GainLife", LifeGainEvent},    {"LifeReduced", LifeLossEvent},
-        {"LoseLife", LifeLossEvent}, {"Draw", DrawEvent},            {"DrawCards", DrawEvent},
-        {"AddCounter", AddCounterEvent}, {"CreateToken", CreateTokenEvent}, {"ProduceMana", ManaEvent},
+        {"Moved", MoveEvent},
+        {"Destroy", MoveEvent},
+        {"Discard", MoveEvent},
+        {"DamageDone", DamageEvent},
+        {"GainLife", LifeGainEvent},
+        {"LifeReduced", LifeLossEvent},
+        {"LoseLife", LifeLossEvent},
+        {"Draw", DrawEvent},
+        {"DrawCards", DrawEvent},
+        {"AddCounter", AddCounterEvent},
+        {"CreateToken", CreateTokenEvent},
+        {"ProduceMana", ManaEvent},
+        {"Counter", CounterEvent},
+        {"LoseMana", LoseManaEvent},
+        {"BeginPhase", BeginPhaseEvent},
+        {"BeginTurn", BeginTurnEvent},
     };
     spec.events = eventBits.value(line.api, 0);
 

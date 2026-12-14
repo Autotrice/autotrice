@@ -426,19 +426,22 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
 {
     CardFace face;
-    face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
-    face.replacements.append(ScriptAbility::parse("Event$ LoseMana | ValidCard$ Card.Self | ReplaceWith$ Other"));
+    face.replacements.append(
+        ScriptAbility::parse("Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen"));
+    face.replacements.append(
+        ScriptAbility::parse("Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"));
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);
     EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isInert());
+    EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[1]).isInert());
 
-    face.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self | ReplaceWith$ Elsewhere"));
+    face.replacements.append(ScriptAbility::parse("Event$ Counter | ValidSA$ Spell | ReplaceWith$ Nothing"));
     s = checkSupport(face);
     EXPECT_TRUE(s.vetoed);
     EXPECT_TRUE(s.vetoedByReplacement);
     EXPECT_FALSE(s.vetoedByStatic);
-    EXPECT_EQ(s.vetoReasons, QStringList{"replacement:Moved.Elsewhere"});
+    EXPECT_EQ(s.vetoReasons, QStringList{"replacement:Counter.Nothing"});
 }
 
 TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)

@@ -193,6 +193,34 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     bool appliesPrevention = false,
                                     bool appliesDamageAmount = false);
 
+/// S1-I: outcome of checking whether an automated event can proceed against face-up permanents
+/// and active Effects carrying replacement lines.
+struct EventGateResult
+{
+    const Server_Card *blockedBy = nullptr;
+    QString reason;
+    [[nodiscard]] bool allowed() const
+    {
+        return blockedBy == nullptr;
+    }
+};
+
+/// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
+/// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
+/// is non-null (unless gaplog::QuietProbe::active()).
+EventGateResult eventGate(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const QList<Server_Player *> &players,
+                          int events,
+                          const Server_Card *affected = nullptr,
+                          const QString &origin = {},
+                          const QString &destination = {},
+                          bool appliesPrevention = false,
+                          bool appliesDamageAmount = false,
+                          const QString &gapSource = {},
+                          const QString &gapApi = {},
+                          const QString &gapSite = QStringLiteral("resolve"));
+
 /// COUNTER-REPLACE: how many counters of @p counterType really land when @p count are put on @p target (a permanent
 /// @p targetController controls) by an effect the server automates, after every face-up battlefield line the layer
 /// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller

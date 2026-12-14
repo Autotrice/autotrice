@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/add_phase.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
 namespace
@@ -183,6 +184,16 @@ public:
         }
         if (count <= 0) {
             return {};
+        }
+        if (ctx.library) {
+            const QString sourceName =
+                ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
+            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                    ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {},
+                    false, false, sourceName, link.api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
         }
         std::function<void()> onStart;
         if (link.has(QStringLiteral("ExtraPhaseDelayedTrigger"))) {
