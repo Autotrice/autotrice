@@ -337,7 +337,7 @@ TEST(CombatRestriction, HiddenKeywordOtherStaticsStayNone)
               CombatRestriction::None);
     EXPECT_EQ(parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddHiddenKeyword$ CARDNAME can't block.").kind,
               CombatRestriction::None);
-    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't block. | IsPresent$ Gate")
+    EXPECT_FALSE(parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't block. | IsPresent3$ Gate")
                      .isSupported());
 }
 
