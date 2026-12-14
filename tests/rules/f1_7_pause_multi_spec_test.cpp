@@ -117,4 +117,40 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                           "SVar:DB:DB$ Scry | ScryNum$ 2 | ConditionDefined$ Targeted | ConditionPresent$ "
                           "Card.tapped\n")
                     .contains(QStringLiteral("condition:after-changezone")));
+    // F1-7b: ConditionDefined$ Targeted on a pausing link after non-board effects (Draw/GainLife/LoseLife/Mill)
+    // must match runtime measureNow and stay manual with condition:after-<earlier>.
+    for (const auto &[earlier, expected] :
+         {std::pair{"Draw | Defined$ You | NumCards$ 1", "condition:after-draw"},
+          std::pair{"GainLife | Defined$ You | LifeAmount$ 1", "condition:after-gainlife"},
+          std::pair{"LoseLife | Defined$ You | LifeAmount$ 1", "condition:after-loselife"},
+          std::pair{"Mill | Defined$ You | NumCards$ 1", "condition:after-mill"}}) {
+        const QString first = QStringLiteral("TargetOnly | ValidTgts$ Creature | SubAbility$ DBMid");
+        const QString extra = QStringLiteral("SVar:DBMid:DB$ %1 | SubAbility$ DBScry\n"
+                                             "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
+                                             "ConditionPresent$ Card.tapped\n")
+                                  .arg(QString::fromLatin1(earlier));
+        const QByteArray firstUtf8 = first.toUtf8();
+        const QByteArray extraUtf8 = extra.toUtf8();
+        EXPECT_TRUE(reasonsOf(firstUtf8.constData(), extraUtf8.constData()).contains(QString::fromLatin1(expected)))
+            << earlier;
+    }
+}
+
+TEST(F17PauseMultiSpecTest, PumpAndPutCounterBeforePausedTargetedConditionAreSupported)
+{
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | SubAbility$ DBScry",
+                          "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
+                          "ConditionPresent$ Card.tapped\n"));
+    EXPECT_TRUE(supported("PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBScry",
+                          "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
+                          "ConditionPresent$ Card.tapped\n"));
+}
+
+TEST(F17PauseMultiSpecTest, PrePauseRememberChangedWithTrailingRememberedIsSupported)
+{
+    EXPECT_TRUE(
+        supported("ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | "
+                  "SubAbility$ DBScry",
+                  "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBRet\n"
+                  "SVar:DBRet:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"));
 }
