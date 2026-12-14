@@ -866,7 +866,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 : (card.dealtDamage == (prop == QLatin1String("isDamaged"))) ? Match::Yes
                                                                              : Match::No;
         } else if (QString cmpOp; parsePowerVsToughness(prop, cmpOp)) {
-            if (!card.powerKnown) {
+            if (!card.powerKnown) { // powerKnown covers both power and toughness
                 m = Match::Unknown;
             } else {
                 const bool holds = cmpOp == QLatin1String("GE")   ? card.power >= card.toughness

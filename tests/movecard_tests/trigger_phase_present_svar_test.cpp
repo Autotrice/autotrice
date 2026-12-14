@@ -1,6 +1,6 @@
 /** @file trigger_phase_present_svar_test.cpp
- *  @brief Phase triggers: remaining IsPresent and CheckSVar gate forms: Phase triggers: remaining IsPresent and
- * CheckSVar gate forms Uses made-up scripts only.
+ *  @brief Phase triggers: remaining IsPresent gate forms (mixed-case counter kinds, isDamaged, power vs
+ * toughness). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -37,6 +37,8 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
+constexpr int UPKEEP_PHASE = 1;    ///< phase index the upkeep triggers fire on
+constexpr int LIFE_COUNTER_ID = 0; ///< the life counter's id
 
 class QuietRng : public RNG_Abstract
 {
@@ -243,7 +245,7 @@ static int offersAtUpkeep(Server_Game *game, Server_Player *p0, const std::funct
         beforeUpkeep(); // damage wears off as turns end, so it is marked once the turn has begun
     }
     const int before = count();
-    game->setActivePhase(1);
+    game->setActivePhase(UPKEEP_PHASE);
     return count() - before;
 }
 
@@ -273,7 +275,7 @@ TEST_F(TriggerPhasePresentSvarTest, ResolvedOfferUndoesAsOneUnit)
     ASSERT_NE(card, nullptr);
     ASSERT_TRUE(card->setCounterByType(QStringLiteral("Flying"), 1));
     ASSERT_EQ(offersAtUpkeep(game, players[0]), 1);
-    const int life = players[0]->getCounters().value(0)->getCount();
+    const int life = players[0]->getCounters().value(LIFE_COUNTER_ID)->getCount();
     Server_Card *offer = nullptr;
     for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
         if (c->isOfferedTrigger()) {
@@ -283,10 +285,10 @@ TEST_F(TriggerPhasePresentSvarTest, ResolvedOfferUndoesAsOneUnit)
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
-    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1);
+    EXPECT_EQ(players[0]->getCounters().value(LIFE_COUNTER_ID)->getCount(), life + 1);
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
+    EXPECT_EQ(players[0]->getCounters().value(LIFE_COUNTER_ID)->getCount(), life);
 }
 
 TEST_F(TriggerPhasePresentSvarTest, AutomationOffOffersNothing)
