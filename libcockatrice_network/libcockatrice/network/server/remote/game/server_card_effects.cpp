@@ -4619,7 +4619,7 @@ QString runResolveSegment(SegmentContext &seg,
         if (!link.has(QStringLiteral("ValidTgts"))) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
         }
-        if (link.has(QStringLiteral("ValidTgts")) && !wardOffer) {
+        if (link.has(QStringLiteral("ValidTgts"))) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
             allTargets = linkTargets.value(linkIndex);
             parentTargets = latestTargets;
