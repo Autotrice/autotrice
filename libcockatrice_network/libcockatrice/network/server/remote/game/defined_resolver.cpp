@@ -348,6 +348,16 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::RememberedPlayer:
             byId(spec.rememberedId);
             return {};
+        case Kind::RememberedPlayers:
+            // W23-6: the players an earlier RememberDiscardingPlayers$ Discard of this resolve saw discard.
+            if (!ctx.remembered || !ctx.remembered->playersProduced) {
+                return QStringLiteral("Defined$ Remembered needs the players an earlier discard remembered, and this "
+                                      "resolve has none; resolve it by hand");
+            }
+            for (Server_Player *p : ctx.remembered->players) {
+                one(p);
+            }
+            return {};
         case Kind::TargetedController:
             one(ctx.targetedController);
             return {};

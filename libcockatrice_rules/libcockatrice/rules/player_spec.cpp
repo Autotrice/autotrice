@@ -14,6 +14,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     if (isRememberedPlayer(f)) {
         spec.kind = K::RememberedPlayer;
         spec.rememberedId = rememberedPlayerId(f);
+    } else if (f == QLatin1String("Remembered")) {
+        spec.kind = K::RememberedPlayers;
     } else if (f == QLatin1String("You")) {
         spec.kind = K::You;
     } else if (f == QLatin1String("Player")) {
