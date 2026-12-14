@@ -243,9 +243,10 @@ public:
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
         if (!recruit) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(*ctx.library, ctx.players,
-                                                                              rules::ReplacementSpec::AddCounterEvent)) {
-                const QString reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                const QString reason =
+                    QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                   QStringLiteral("resolve"));
                 return reason;
@@ -271,8 +272,8 @@ public:
                 QStringLiteral("a draw replacement makes %1 draw %2 cards before discarding; resolve it by hand")
                     .arg(controller->getPlayerName())
                     .arg(drawPlan.draws);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, QStringLiteral("Draw"),
-                              reason, QStringLiteral("resolve"));
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                              QStringLiteral("Draw"), reason, QStringLiteral("resolve"));
             return reason;
         }
         // Recruit's token side, planned the way Endure plans its Spirit. The count is a doubler's, fixed now; whether
@@ -350,7 +351,7 @@ public:
             }
         }
         out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardId, counters,
-                                                          drawPlan.draws, drawPlan.loseLife, tokens, look));
+                                                           drawPlan.draws, drawPlan.loseLife, tokens, look));
         return {};
     }
 

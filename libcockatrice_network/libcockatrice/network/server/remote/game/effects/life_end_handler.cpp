@@ -16,13 +16,13 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_life_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
-#include "../server_effect_statics.h"
 #include "../server_rules_support.h"
 
 #include <QMutexLocker>

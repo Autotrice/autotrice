@@ -50,8 +50,8 @@ TEST(DrawReplaceSpecTest, TeferisInsightAndBardShapeAreApplied)
 {
     const QMap<QString, QString> svars = {
         {QStringLiteral("DrawTwo"), QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 2")}};
-    const char *line =
-        "Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | NotFirstCardInDrawStep$ True | ReplaceWith$ DrawTwo";
+    const char *line = "Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | NotFirstCardInDrawStep$ True | "
+                       "ReplaceWith$ DrawTwo";
     const ReplacementSpec spec = parseDrawSpec(line, svars);
     EXPECT_EQ(spec.kind, ReplacementSpec::DrawAmountLine);
     EXPECT_TRUE(spec.isApplied());
@@ -90,31 +90,40 @@ TEST(DrawReplaceSpecTest, UnsupportedDrawVariantsStayUnsupported)
 {
     const QMap<QString, QString> drawTwo = {
         {QStringLiteral("DrawTwo"), QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 2")}};
-    // Opponent-scoped, optional, DrawCards, dynamic NumCards, FirstExtraCardDrawnThisTurn, or non-Draw body stay manual.
-    EXPECT_EQ(parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ DrawTwo", drawTwo)
+    // Opponent-scoped, optional, DrawCards, dynamic NumCards, FirstExtraCardDrawnThisTurn, or non-Draw body stay
+    // manual.
+    EXPECT_EQ(
+        parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ DrawTwo", drawTwo)
+            .kind,
+        ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseDrawSpec(
+                  "Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ DrawTwo",
+                  drawTwo)
                   .kind,
               ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ DrawTwo",
-                            drawTwo)
-                  .kind,
-              ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseDrawSpec("Event$ Draw | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ DrawTwo", drawTwo).kind,
-              ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | FirstExtraCardDrawnThisTurn$ True | "
-                            "ReplaceWith$ DrawTwo",
-                            drawTwo)
-                  .kind,
-              ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseDrawSpec("Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo", drawTwo)
-                  .kind,
-              ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseDrawSpec("Event$ Draw | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ DrawTwo", drawTwo).kind,
+        ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | FirstExtraCardDrawnThisTurn$ True | "
+                      "ReplaceWith$ DrawTwo",
+                      drawTwo)
+            .kind,
+        ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseDrawSpec("Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo", drawTwo)
+            .kind,
+        ReplacementSpec::Unsupported);
 
     const QMap<QString, QString> dynamic = {{QStringLiteral("DrawX"), QStringLiteral("DB$ Draw | NumCards$ X")}};
-    EXPECT_EQ(parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawX", dynamic).kind,
-              ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawX", dynamic).kind,
+        ReplacementSpec::Unsupported);
 
     const QMap<QString, QString> gainLife = {
         {QStringLiteral("RepGain"), QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1")}};
-    EXPECT_EQ(parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ RepGain", gainLife).kind,
-              ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ RepGain", gainLife)
+            .kind,
+        ReplacementSpec::Unsupported);
 }

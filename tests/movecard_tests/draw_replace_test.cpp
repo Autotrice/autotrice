@@ -159,9 +159,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight",
-                             "Test Scrivener", "Test Dredger", "Test Maniac", "Test Learn", "Test Cycler",
-                             "Test Connive", "Test Remember Draw"}) {
+    for (const char *name :
+         {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight", "Test Scrivener",
+          "Test Dredger", "Test Maniac", "Test Learn", "Test Cycler", "Test Connive", "Test Remember Draw"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Reflection", "main");
@@ -302,8 +302,9 @@ protected:
         for (Server_Card *c : zone(player, ZoneNames::HAND)->getCards()) {
             CardToMove move;
             move.set_card_id(c->getId());
-            ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::EXILE), 0, 0),
-                      Response::RespOk);
+            ASSERT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::EXILE), 0, 0),
+                Response::RespOk);
         }
         ASSERT_EQ(size(player, ZoneNames::HAND), 0);
     }
@@ -683,7 +684,8 @@ TEST_F(DrawReplaceTest, BloodScrivenerAppliesOnlyWhenHellbentAndUndoes)
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int deckBefore = size(players[0], ZoneNames::DECK);
 
-    // Blood Scrivener first (lose 1, draw 2) then Reflection (draw 4 total, 1 life lost) dominates Reflection first (3 draws).
+    // Blood Scrivener first (lose 1, draw 2) then Reflection (draw 4 total, 1 life lost) dominates Reflection first (3
+    // draws).
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), 4);

@@ -2531,7 +2531,7 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
         out.failure = result.kind == OrderResult<SingleStepState>::Kind::Choice
                           ? DrawOrderFailure::Choice
                           : (result.kind == OrderResult<SingleStepState>::Kind::TooMany ? DrawOrderFailure::TooMany
-                                                                                       : DrawOrderFailure::Unknown);
+                                                                                        : DrawOrderFailure::Unknown);
         out.failedCard = result.unknownLine >= 0 ? lines.value(result.unknownLine).holder
                                                  : (lines.isEmpty() ? nullptr : lines.first().holder);
         return out;
@@ -2663,9 +2663,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (lines.size() > 60) {
             out.refusedBy = lines.first().holder;
             out.gapApi = QStringLiteral("Draw");
-            out.refusalReason =
-                QStringLiteral("%1 and too many other draw replacements apply; draw by hand")
-                    .arg(lines.first().holder->getName());
+            out.refusalReason = QStringLiteral("%1 and too many other draw replacements apply; draw by hand")
+                                    .arg(lines.first().holder->getName());
             return out;
         }
         const bool inDrawStep = game->getActivePlayer() == drawer->getPlayerId() && game->getActivePhase() == 2;

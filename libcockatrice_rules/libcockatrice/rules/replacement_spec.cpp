@@ -798,13 +798,8 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
 /// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
 static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
 {
-    static const QSet<QString> lineKeys = {"Event",
-                                           "ActiveZones",
-                                           "ValidPlayer",
-                                           "ReplaceWith",
-                                           "NotFirstCardInDrawStep",
-                                           "Hellbent",
-                                           "Description"};
+    static const QSet<QString> lineKeys = {
+        "Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "NotFirstCardInDrawStep", "Hellbent", "Description"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") || !onlyKeys(r, lineKeys) ||
         r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
         r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
