@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
