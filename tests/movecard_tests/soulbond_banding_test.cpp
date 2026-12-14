@@ -1,5 +1,5 @@
 /** @file soulbond_banding_test.cpp
- *  @brief W20-8 + W23-10: Soulbond and banding combat leftovers
+ *  @brief W20-8 + W23-10: banding combat damage stays manual (soulbond is deferred: Paired selectors stay unsupported)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -223,10 +223,7 @@ static Response::ResponseCode dealDamage(Server_Player *player)
 }
 
 /// Player 0 attacks player 1 with @p attacker and player 1 blocks it with @p blocker.
-void SoulbondBandingTest_runBlock(Server_Game *game,
-                                  Server_Player *const *players,
-                                  Server_Card *attacker,
-                                  Server_Card *blocker)
+static void runBlock(Server_Game *game, Server_Player *const *players, Server_Card *attacker, Server_Card *blocker)
 {
     game->setActivePhase(5);
     {
@@ -259,7 +256,7 @@ TEST_F(SoulbondBandingTest, BlockedWithoutBandingDealsDamageAutomatically)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *spider = put(players[1], "Test Spider");
-    SoulbondBandingTest_runBlock(game, players, bear, spider);
+    runBlock(game, players, bear, spider);
     ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
     EXPECT_EQ(spider->getDamage(), 2);
     EXPECT_EQ(bear->getDamage(), 1);
@@ -270,7 +267,7 @@ TEST_F(SoulbondBandingTest, BandingAttackerRefusesAutomaticDamage)
     startGame();
     Server_Card *banded = put(players[0], "Test Banded");
     Server_Card *spider = put(players[1], "Test Spider");
-    SoulbondBandingTest_runBlock(game, players, banded, spider);
+    runBlock(game, players, banded, spider);
     EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
     EXPECT_EQ(spider->getDamage(), 0);
     EXPECT_EQ(banded->getDamage(), 0);
@@ -282,7 +279,7 @@ TEST_F(SoulbondBandingTest, BandingBlockerRefusesAutomaticDamage)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *banded = put(players[1], "Test Banded");
-    SoulbondBandingTest_runBlock(game, players, bear, banded);
+    runBlock(game, players, bear, banded);
     EXPECT_EQ(dealDamage(players[0]), Response::RespContextError);
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_EQ(banded->getDamage(), 0);

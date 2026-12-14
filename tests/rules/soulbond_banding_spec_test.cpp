@@ -1,4 +1,4 @@
-// W20-8 + W23-10: Soulbond and banding combat leftovers.
+// W20-8 + W23-10: banding combat damage stays manual. Soulbond is deferred to a later slice (not implemented here).
 // Soulbond pairing and banding damage assignment are not automated by the parser; the checks must keep saying so.
 // Scripts are made-up cards.
 
