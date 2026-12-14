@@ -109,8 +109,8 @@ bool gateReadsTableOnly(const ScriptAbility &ability,
     }
     static const QRegularExpression needsMore(
         QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|CardCounters|EffectSource|\\bCount\\$Card"));
-    static const QSet<QString> keys = {"CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
-                                       "IsPresent", "PresentCompare"};
+    static const QSet<QString> keys = {"CheckSVar",         "SVarCompare", "CheckSecondSVar",
+                                       "SecondSVarCompare", "IsPresent",   "PresentCompare"};
     for (const auto &[key, value] : ability.params) {
         if (!keys.contains(key)) {
             continue;
@@ -482,7 +482,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }
-    static const QSet<QString> rememberForms = {"Targeted",        "Self",         "Remembered", "RememberedCard",
+    static const QSet<QString> rememberForms = {"Targeted",        "Self",          "Remembered", "RememberedCard",
                                                 "TriggeredPlayer", "TriggeredCard", "ChosenCard", "Imprinted"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};

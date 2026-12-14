@@ -1,6 +1,7 @@
 // FLASHBACK-GRANT: Pump and PumpAll that give cards in a graveyard Flashback until end of turn (`PumpZone$ Graveyard |
-// KW$ Flashback`): the support side. The resolve side is FlashbackGrantHandler in game/effects/effect_static_handler.cpp:
-// the cards become castable from their graveyard, like the play permissions of an Effect, and the spell is exiled.
+// KW$ Flashback`): the support side. The resolve side is FlashbackGrantHandler in
+// game/effects/effect_static_handler.cpp: the cards become castable from their graveyard, like the play permissions of
+// an Effect, and the spell is exiled.
 //
 // The family covers only that form (see EffectCheck::applies); the built-in table has every other pump. A
 // `Flashback:<cost>` stays there too, with its old reasons: its price is not the card's mana cost.

@@ -69,9 +69,9 @@ struct PlayPermissionStatic
     static PlayPermissionStatic parse(const ScriptAbility &ability);
 };
 
-/// FLASHBACK-GRANT: true for the Pump / PumpAll form that gives cards in a graveyard Flashback for their mana cost until
-/// end of turn: `PumpZone$ Graveyard | KW$ Flashback` and no other pump. A `Flashback:<cost>` is a different price, which
-/// the server can't charge, so it is not this form.
+/// FLASHBACK-GRANT: true for the Pump / PumpAll form that gives cards in a graveyard Flashback for their mana cost
+/// until end of turn: `PumpZone$ Graveyard | KW$ Flashback` and no other pump. A `Flashback:<cost>` is a different
+/// price, which the server can't charge, so it is not this form.
 [[nodiscard]] bool isFlashbackPump(const ScriptAbility &ability);
 
 /// FLASHBACK-GRANT: whether @p manaCost (a face's ManaCost line) is a cost that can be paid: false for `no cost` and

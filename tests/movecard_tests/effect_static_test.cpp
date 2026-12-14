@@ -867,11 +867,15 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     EXPECT_TRUE(parse("Escape to the Wilds", "DBEffect2").supported());
     // An unremembered selector stays manual with its own reason; price words no longer do.
     const QMap<QString, QString> svars = {
-        {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
-        {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
+        {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | "
+                 "AffectedZone$ Exile"},
+        {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | "
+                "AffectedZone$ Exile"},
         {"All", "Mode$ Continuous | MayPlay$ True | Affected$ Card.YouOwn | AffectedZone$ Graveyard"},
-        {"Gated", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ Creature.YouCtrl"},
-        {"GatedByCard", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ Card.IsRemembered"},
+        {"Gated", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ "
+                  "Creature.YouCtrl"},
+        {"GatedByCard", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
+                        "IsPresent$ Card.IsRemembered"},
     };
     auto link = [&](const char *name) {
         return EffectStaticSpec::parse(

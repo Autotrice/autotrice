@@ -2,7 +2,6 @@
 #define COCKATRICE_SERVER_PLAY_PERMISSIONS_H
 
 #include <QByteArray>
-#include <memory>
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -10,6 +9,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <memory>
 
 class Server_Game;
 class Server_Card;
@@ -76,7 +76,8 @@ struct PlayPermission
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
     /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
     bool exileAfter = false;
-    int cardZoneChanges = -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
+    int cardZoneChanges =
+        -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
     QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them
     int sourceZoneChanges = -1;
     std::shared_ptr<const PlayGate> gate; ///< null: not gated

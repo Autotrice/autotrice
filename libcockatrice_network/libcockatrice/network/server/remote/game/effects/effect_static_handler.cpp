@@ -305,7 +305,8 @@ public:
         // "For as long as you control this creature": already over when the source isn't there (CR 611.2b).
         if (spec.whileControlled) {
             if (!fromAbility) {
-                return QStringLiteral("a spell isn't something you control once it resolved; apply this effect by hand");
+                return QStringLiteral(
+                    "a spell isn't something you control once it resolved; apply this effect by hand");
             }
             const Server_CardZone *where = ctx.sourcePermanent ? ctx.sourcePermanent->getZone() : nullptr;
             if (!where || where->getName() != QLatin1String(ZoneNames::TABLE) || where->getPlayer() != ctx.caster) {
@@ -377,10 +378,9 @@ public:
             grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
-                             : spec.untilNextTurn ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled
-                                 ? serverrules::PlayDuration::WhileSource
-                                                  : serverrules::PlayDuration::ThisTurn;
+                             : spec.untilNextTurn                     ? serverrules::PlayDuration::UntilYourNextTurn
+                             : spec.permanent || spec.whileControlled ? serverrules::PlayDuration::WhileSource
+                                                                      : serverrules::PlayDuration::ThisTurn;
             if (grant.spec.condition.conditional) {
                 auto gate = std::make_shared<serverrules::PlayGate>();
                 gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);

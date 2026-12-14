@@ -110,8 +110,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             } else {
                 result.reasons.append(QStringLiteral("mayplay:param.") + key);
             }
-        } else if (key == QLatin1String("ReplaceGraveyard") &&
-                   ability.param(key).trimmed() == QLatin1String("Exile")) {
+        } else if (key == QLatin1String("ReplaceGraveyard") && ability.param(key).trimmed() == QLatin1String("Exile")) {
             result.exileAfter = true; // "if that spell would be put into your graveyard, exile it instead"
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
             result.ignoreType = true; // spend mana as though of any type

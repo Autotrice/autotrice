@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -22,46 +23,44 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include "game/server_play_permissions.h"
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include <libcockatrice/rules/play_permission_static.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 namespace
 {
@@ -141,20 +140,22 @@ const char *kScripts[][2] = {
                "AffectedZone$ Graveyard\n"},
     {"pass", "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
-    {"gated", "Name:Gated Impulse\nManaCost:R\nTypes:Sorcery\n"
-              "A:SP$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
-              "SubAbility$ DBEffect\n"
-              "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile\n"
-              "SVar:STPlay:Mode$ Continuous | MayPlay$ True | EffectZone$ Command | Affected$ Card.IsRemembered | "
-              "AffectedZone$ Exile | IsPresent$ Creature.YouCtrl\n"},
-    {"chosen", "Name:Chosen Impulse\nManaCost:R\nTypes:Sorcery\n"
-               "A:SP$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
-               "SubAbility$ DBChoose\n"
-               "SVar:DBChoose:DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Exile | Mandatory$ True | "
-               "SubAbility$ DBEffect\n"
-               "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ ChosenCard | "
-               "ForgetOnMoved$ Exile\n"
-               "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"},
+    {"gated",
+     "Name:Gated Impulse\nManaCost:R\nTypes:Sorcery\n"
+     "A:SP$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
+     "SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile\n"
+     "SVar:STPlay:Mode$ Continuous | MayPlay$ True | EffectZone$ Command | Affected$ Card.IsRemembered | "
+     "AffectedZone$ Exile | IsPresent$ Creature.YouCtrl\n"},
+    {"chosen",
+     "Name:Chosen Impulse\nManaCost:R\nTypes:Sorcery\n"
+     "A:SP$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
+     "SubAbility$ DBChoose\n"
+     "SVar:DBChoose:DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Exile | Mandatory$ True | "
+     "SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ ChosenCard | "
+     "ForgetOnMoved$ Exile\n"
+     "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"},
     {"tinker", "Name:Yard Tinker\nManaCost:1\nTypes:Creature Human\nPT:1/2\n"
                "A:AB$ Effect | Cost$ T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | RememberObjects$ Targeted | "
                "StaticAbilities$ STPlay | ExileOnMoved$ Graveyard\n"
@@ -285,7 +286,8 @@ protected:
     }
 
     /// A manual Command_MoveCard through the command path, as a client sends it.
-    Response::ResponseCode play(Server_Player *player, const char *fromZone, Server_Card *card, const char *toZone = "table")
+    Response::ResponseCode
+    play(Server_Player *player, const char *fromZone, Server_Card *card, const char *toZone = "table")
     {
         GameCommand command;
         auto *move = command.MutableExtension(Command_MoveCard::ext);
@@ -445,7 +447,8 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:R").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback & Trample").isEmpty());
-    EXPECT_TRUE(card(yard + "MayPlay$ True | ReplaceGraveyard$ Library").contains("static:MayPlay:mayplay:param.ReplaceGraveyard"));
+    EXPECT_TRUE(card(yard + "MayPlay$ True | ReplaceGraveyard$ Library")
+                    .contains("static:MayPlay:mayplay:param.ReplaceGraveyard"));
 
     auto effect = [&](const QString &link, const QString &gate) {
         return card("A:AB$ Effect | Cost$ T | StaticAbilities$ STPlay | " + link +
@@ -618,8 +621,8 @@ TEST_F(PlayPermissionGrantsTest, AGatedEffectPermissionFollowsTheTable)
     Server_Card *exiled = zone(me, ZoneNames::EXILE)->getCards().first();
     place(opponent(), "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     EXPECT_FALSE(maySee(me, exiled));
-    Server_Card *mine = place(me, exiled->getName() == "Test Bear" ? "Yard Sage" : "Test Bear", ZoneNames::DECK,
-                              ZoneNames::TABLE);
+    Server_Card *mine =
+        place(me, exiled->getName() == "Test Bear" ? "Yard Sage" : "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     EXPECT_TRUE(maySee(me, exiled));
     EXPECT_FALSE(maySee(opponent(), exiled));
     place(me, mine->getName(), ZoneNames::TABLE, ZoneNames::HAND);
@@ -708,6 +711,5 @@ TEST_F(PlayPermissionGrantsTest, AnEffectRemembersTheImprintedCards)
 }
 
 } // namespace
-
 
 RNG_Abstract *rng = nullptr;

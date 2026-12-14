@@ -107,7 +107,8 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
     return z ? z->getCard(cardId) : nullptr;
 }
 
-/// FLASHBACK-GRANT: a granted Flashback costs the card's mana cost; a card without one can't be cast with it (CR 118.6).
+/// FLASHBACK-GRANT: a granted Flashback costs the card's mana cost; a card without one can't be cast with it (CR
+/// 118.6).
 bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const rules::CardFace *face = faceOf(library, card);
@@ -119,7 +120,8 @@ bool hasPrintedEscape(Server_Game *game, const Server_Card *card)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
     const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
-    return face && rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
+    return face &&
+           rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
 }
 
 /// Whether the gate of a stored grant holds right now; a gate that can't be told offers nothing.
