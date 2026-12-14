@@ -103,6 +103,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_damage_undo_test
   combat_no_damage_test
   combat_restrictions_test
+  combat_rules_rest_test
   combat_selector_props_test
   combat_test
   combat_triggers_test
@@ -221,6 +222,7 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   filter_mana_test
   noted_play_test
+  object_identity_test
   overload_test
   exploit_test
   explore_test
@@ -238,6 +240,7 @@ set(MOVECARD_STANDARD_TESTS
   fully_unlock_test
   deck_foil_test
   gain_control_test
+  gained_abilities_test
   gap_guard_test
   gap_log_test
   generic_choice_test
@@ -278,6 +281,7 @@ set(MOVECARD_STANDARD_TESTS
   madness_more_test
   madness_test
   mana_activation_limit_test
+  mana_any_color_test
   mana_eachcolor_test
   mana_defined_player_test
   mana_effect_test

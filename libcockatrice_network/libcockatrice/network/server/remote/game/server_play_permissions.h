@@ -19,6 +19,7 @@ class ServerInfo_PlayerProperties;
 namespace rules
 {
 class CardScriptLibrary;
+struct ManaConversion;
 }
 
 /**
@@ -59,6 +60,8 @@ struct PlayPermission
     int limitGroup = 0;           ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
     QPointer<QObject> card;       ///< the granted Server_Card, set with limitGroup to see where it went
     bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
+    bool ignoreColor = false;     ///< MayPlayIgnoreColor$ True: mana is spent on it as though it were of any color
+    bool ignoreType = false;      ///< MayPlayIgnoreType$ True: ... of any type
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
 };
 
@@ -73,6 +76,18 @@ struct CastKeyword
     int zoneChanges = 0; ///< the card's count while it sat in @ref zone; the spell is exactly one change later
     int epoch = 0;       ///< Server_Game::getTurnHistoryEpoch() when granted
     QString keyword;
+};
+
+/// MANA-CONVERT: how mana may be spent on a card a player may play (MayPlayIgnoreColor$/MayPlayIgnoreType$). Noted
+/// while the permission is in force, because the permission ends when the card leaves its zone, and kept for the spell
+/// cast with it: what its source does after the cast no longer matters.
+struct SpendAllowance
+{
+    int playerId = -1;
+    QString zone; ///< where the card may be played from
+    QPointer<QObject> card;
+    int zoneChanges = 0;  ///< the card's count while it sat in @ref zone; the spell is exactly one change later
+    bool anyType = false; ///< else any color
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -129,6 +144,9 @@ public:
     /// static's permissions are never stored past the moment they are computed, so every call that still offers
     /// them replaces what the previous call put there.
     void setLiveLimitGrants(int group, const QList<PlayPermission> &fresh);
+    /// MANA-CONVERT: what the permission @p spell was cast with lets @p playerId do with mana for it. Call after
+    /// pruneExpired().
+    [[nodiscard]] rules::ManaConversion castSpendOf(int playerId, const Server_Card *spell) const;
 
 private:
     friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);
@@ -136,6 +154,12 @@ private:
     QList<PlayPermission> grants;
     int lastEpoch = 0;
     int lastLimitGroup = 0;
+    /// Replaces what @p playerId may play now with mana of any color or type (the list just computed).
+    void setSpendOffers(Server_Game *game, int playerId, const QList<PlayPermission> &permissions);
+    /// Moves the offers whose card has just been cast to castSpends and drops the spells that are gone.
+    void noteSpendCasts();
+    QList<SpendAllowance> spendOffers; ///< cards still in the zone they may be played from
+    QList<SpendAllowance> castSpends;  ///< spells cast with such a permission
     QList<CastKeyword> castKeywords;
     int lastCastKeyword = 0;
     QHash<int, QByteArray> sent;    ///< last state broadcast per player; delivery dedupe only
@@ -180,6 +204,10 @@ CastPrice castPriceThroughStatic(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
                                  int casterId,
                                  const Server_Card *spell);
+
+/// MANA-CONVERT: how @p casterId may spend mana on @p spell because of the permission it was cast with. Nothing with
+/// automation off.
+rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const Server_Card *spell);
 
 /// Fills ServerInfo_PlayerProperties.play_state for @p playerId (nothing with automation off).
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props);
