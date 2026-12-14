@@ -13,6 +13,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -22,7 +23,8 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced", "RestrictValid", "PersistentMana", "Defined"};
+    static const QSet<QString> allowed = {"Produced",  "RestrictValid", "PersistentMana", "Defined",
+                                          "ValidTgts", "TargetMin",     "TargetMax"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
@@ -32,6 +34,21 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("PersistentMana")) &&
         ability.param(QStringLiteral("PersistentMana")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Mana.PersistentMana"));
+    }
+    // W23-3 Mana.ValidTgts: "target player adds ...": the one target player gets the mana. Only a player target
+    // (no card terms), and not together with Defined$, which would name a second receiver.
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("valid:Mana.%1").arg(ability.param(QStringLiteral("ValidTgts"))));
+        }
+        for (const char *key : {"TargetMin", "TargetMax"}) {
+            const QString n = ability.param(QString::fromLatin1(key)).trimmed();
+            if (!n.isEmpty() && n != QLatin1String("1")) {
+                reasons.append(QStringLiteral("targets:many"));
+                break;
+            }
+        }
     }
     const QStringList tokens =
         ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);

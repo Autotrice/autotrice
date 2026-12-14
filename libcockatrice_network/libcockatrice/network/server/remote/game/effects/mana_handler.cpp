@@ -12,13 +12,12 @@
 #include "../server_mana.h"
 #include "../server_player.h"
 
+#include <QVariantMap>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/restricted_mana.h>
-
-#include <QVariantMap>
 
 using effecthandlers::findLivePlayer;
 
@@ -221,8 +220,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted) {
-            return QStringLiteral("Mana with a target is not resolved by the server yet");
+        if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() > 1)) {
+            return QStringLiteral("Mana needs exactly one target player; add the mana by hand");
         }
         const QString produced = link.param(QStringLiteral("Produced")).trimmed();
         const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -327,8 +326,10 @@ public:
             }
         }
         QList<Server_Player *> receivers;
-        if (link.has(QStringLiteral("Defined")) &&
-            link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+        if (ctx.targeted) {
+            receivers.append(ctx.targetPlayer); // W23-3: "target player adds {mana}"
+        } else if (link.has(QStringLiteral("Defined")) &&
+                   link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("who gets this mana can't be worked out here; add it by hand");
             }
