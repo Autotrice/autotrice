@@ -2388,6 +2388,125 @@ bool Server_Game::kickParticipant(int playerId)
     return true;
 }
 
+namespace
+{
+struct UnspentManaSummary
+{
+    int retainedMask = 0;
+    const Server_Card *unreadableSource = nullptr;
+    QString unreadableDetail;
+};
+
+UnspentManaSummary
+unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Player *target)
+{
+    UnspentManaSummary out;
+    const auto consider = [&](const rules::ScriptAbility &ability, const Server_Player *controller,
+                              const Server_Card *card) {
+        if (ability.api != QLatin1String("UnspentMana")) {
+            return;
+        }
+        static const QHash<QString, int> kColorIndices = {
+            {QStringLiteral("White"), 0},     {QStringLiteral("Blue"), 1},  {QStringLiteral("Black"), 2},
+            {QStringLiteral("Red"), 3},       {QStringLiteral("Green"), 4}, {QStringLiteral("Colorless"), 5},
+        };
+        enum class Scope
+        {
+            Everyone,
+            You,
+            Opponent,
+        } scope = Scope::Everyone;
+        bool supported = true;
+        int typeMask = 0x3F;
+        QStringList unsupportedReasons;
+        for (const auto &[key, value] : ability.params) {
+            if (key == QLatin1String("ValidPlayer")) {
+                if (value == QLatin1String("You")) {
+                    scope = Scope::You;
+                } else if (value == QLatin1String("Opponent")) {
+                    scope = Scope::Opponent;
+                    supported = false;
+                    unsupportedReasons << QStringLiteral("ValidPlayer$ Opponent");
+                } else if (value != QLatin1String("Player")) {
+                    supported = false;
+                    unsupportedReasons << QStringLiteral("ValidPlayer$ ") + value;
+                }
+            } else if (key == QLatin1String("ManaType")) {
+                const auto it = kColorIndices.constFind(value);
+                if (it != kColorIndices.constEnd()) {
+                    typeMask = (1 << it.value());
+                } else {
+                    supported = false;
+                    unsupportedReasons << QStringLiteral("ManaType$ ") + value;
+                }
+            } else if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                       !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
+                supported = false;
+                unsupportedReasons << key;
+            }
+        }
+        const bool applies = scope == Scope::Everyone || (scope == Scope::You && target == controller) ||
+                             (scope == Scope::Opponent && target != controller);
+        if (!applies) {
+            return;
+        }
+        if (supported) {
+            out.retainedMask |= typeMask;
+        } else if (!out.unreadableSource) {
+            out.unreadableSource = card;
+            out.unreadableDetail = unsupportedReasons.join(QStringLiteral(", "));
+        }
+    };
+    for (const Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || card->isOfferedTrigger() || !serverrules::exists(card)) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, card);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                consider(ability, controller, card);
+            }
+        }
+    }
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        consider(effect.ability, effect.controller, effect.card);
+    }
+    return out;
+}
+
+void emptyManaPools(Server_Game *game)
+{
+    if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() && game->getRoom()->getServer() ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                        : nullptr;
+    GameEventStorage ges;
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const UnspentManaSummary retention = library ? unspentManaFor(game, *library, player) : UnspentManaSummary{};
+        if (!player->hasManaToEmpty(retention.retainedMask)) {
+            continue;
+        }
+        if (retention.unreadableSource) {
+            gaplog::recordGap(game, QStringLiteral("manual:unspent-mana"), retention.unreadableSource->getName(), {},
+                              QStringLiteral("UnspentMana"), retention.unreadableDetail,
+                              QStringLiteral("emptyManaPools"));
+            continue;
+        }
+        player->emptyManaPool(retention.retainedMask, ges);
+    }
+    ges.sendToGame(game);
+}
+} // namespace
+
 void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
@@ -2400,6 +2519,13 @@ void Server_Game::registerTurnHooks()
         game.sweepDurations(
             {serverrules::DurationMoment::TurnEnd, game.turnChange.outgoingPlayer, game.turnChange.outgoingTurn}, ges);
         game.sweepDurations({serverrules::DurationMoment::TurnStart, game.activePlayer}, ges);
+    });
+    // CR 500.4 / 514.2: PersistentMana$ True ("until end of turn") expires as the turn ends, then unspent pools empty.
+    turnHooks.addTurnEnded([](Server_Game &game) {
+        for (Server_Player *player : serverrules::livePlayers(&game)) {
+            player->clearPersistentMana();
+        }
+        emptyManaPools(&game);
     });
     turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
         game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
@@ -2860,6 +2986,9 @@ void Server_Game::setActivePhase(int newPhase)
     }
     serverrules::expireEndOfCombatEffects(this, activePhase, newPhase);
     const int previousPhase = activePhase;
+    if (newPhase != previousPhase) {
+        emptyManaPools(this);
+    }
     activePhase = newPhase;
     if (previousPhase == 0 && newPhase != 0) {
         releaseUntapHolds(); // REPL-UNTAP: the untap step is over

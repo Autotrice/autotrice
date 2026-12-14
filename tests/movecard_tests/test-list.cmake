@@ -79,6 +79,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   dig_attacking_test
   doubled_triggers_mutate_test
+  empty_mana_pools_step_test
   f1_7_pause_multi_test
   dig_defined_player_test
   host_identity_test
