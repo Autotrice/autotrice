@@ -55,6 +55,9 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so the
+    /// amount stays manual.
+    std::optional<int> chosenNumber;
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;

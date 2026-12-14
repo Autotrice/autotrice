@@ -86,6 +86,8 @@ struct RememberedCards
     QList<int> pendingTokenGroups;
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
+    /// W19-14: the number a ChooseNumber link of this resolve picked (`Count$ChosenNumber`); empty when none ran.
+    std::optional<int> chosenNumber;
     /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
     /// (no permanent keeps it); the later links read it as `ChosenType`. Empty when none ran. Dies with the plan.
     std::optional<QString> spellChosenType;

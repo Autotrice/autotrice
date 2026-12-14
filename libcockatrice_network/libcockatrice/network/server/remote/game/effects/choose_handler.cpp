@@ -90,11 +90,14 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("ChooseType"), QStringLiteral("ChooseColor")};
+        return {QStringLiteral("ChooseType"), QStringLiteral("ChooseColor"), QStringLiteral("ChooseNumber")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ChooseNumber")) {
+            return planNumber(link, ctx, out);
+        }
         const QStringList creatureTypes = ctx.library ? ctx.library->creatureTypes() : QStringList();
         // The face's SVars: a colour choice stored for an Animate to read (OrColors, Random) is judged on them.
         const rules::CardFace *spellFace =
@@ -176,6 +179,49 @@ public:
             return {};
         }
         out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value));
+        return {};
+    }
+
+    /// W19-14: ChooseNumber. The caster picks a whole number from the script's range (one option is taken without
+    /// asking) and it is kept for the later links of this resolve, which read it as `Count$ChosenNumber`. Nothing on
+    /// the board changes, so there is nothing to undo.
+    QString planNumber(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("ChooseNumber"));
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, svars).isEmpty() || !ctx.caster ||
+            !ctx.remembered) {
+            return QStringLiteral("choose a number by hand");
+        }
+        const rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link);
+        int value = spec.min;
+        if (spec.max > spec.min) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.min = 1;
+            prompt.max = 1;
+            const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
+            prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
+            for (int n = spec.min; n <= spec.max; ++n) {
+                PromptOption o;
+                o.key = QString::number(n);
+                o.label = o.key;
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            bool ok = false;
+            value = keys.value(0).toInt(&ok);
+            if (!ok || value < spec.min || value > spec.max) {
+                return QStringLiteral("the number chosen is not on offer; choose by hand");
+            }
+        }
+        ctx.remembered->chosenNumber = value;
+        out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
 

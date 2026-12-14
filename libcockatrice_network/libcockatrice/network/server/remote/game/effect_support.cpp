@@ -494,6 +494,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
             }
         }
     }
+    if (ctx.remembered && ctx.remembered->chosenNumber) {
+        board.chosenNumber = ctx.remembered->chosenNumber;
+    }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
