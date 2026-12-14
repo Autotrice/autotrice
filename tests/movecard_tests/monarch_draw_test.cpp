@@ -62,6 +62,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Grouped in movecard_suite (movecard_rng.cpp defines RNG_Abstract *rng).
 
 namespace
 {
