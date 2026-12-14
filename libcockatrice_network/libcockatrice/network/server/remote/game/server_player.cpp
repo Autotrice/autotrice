@@ -2415,6 +2415,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         const CostPayResult paid = CostPayer(game, this, library).pay(result.token, payRequest, manaHistory, &ges);
         if (paid.outcome == CostPayResult::Paid) {
             manaHistory.append(paid.record);
+            ++manaActionsRecorded; // triggers this payment caused are withdrawn with it on undo
             while (manaHistory.size() > MAX_MANA_HISTORY) {
                 manaHistory.removeFirst();
             }
