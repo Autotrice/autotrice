@@ -54,7 +54,6 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

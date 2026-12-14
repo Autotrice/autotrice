@@ -204,6 +204,7 @@ set(MOVECARD_STANDARD_TESTS
   disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
+  enter_batch_test
   enter_counters_replacement_test
   enters_tapped_counters_test
   enters_untapped_test
@@ -213,6 +214,7 @@ set(MOVECARD_STANDARD_TESTS
   etb_counters_test
   event_triggers_test
   exchange_life_test
+  facts_pumped_pt_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test
@@ -418,6 +420,7 @@ set(MOVECARD_STANDARD_TESTS
   storm_test
   suspend_prereq_test
   suspend_test
+  suspend_removed_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test

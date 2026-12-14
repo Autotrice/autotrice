@@ -19,7 +19,6 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/player_spec.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

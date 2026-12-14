@@ -42,7 +42,6 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <vector>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

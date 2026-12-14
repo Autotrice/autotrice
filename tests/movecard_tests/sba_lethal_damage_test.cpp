@@ -49,7 +49,6 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <memory>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

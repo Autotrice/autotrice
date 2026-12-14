@@ -220,7 +220,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
         const bool mine = player == ctx.caster;
         if (const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE)) {
             for (const Server_Card *card : table->getCards()) {
-                if (card == ctx.excludeFromBoard) {
+                if (ctx.excludeFromBoard.contains(card)) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
@@ -1182,7 +1182,8 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const Server_Player *targetController,
                          const QString &counterType,
                          int count,
-                         const Server_Player *sourceController)
+                         const Server_Player *sourceController,
+                         const QSet<const Server_Card *> &entering)
 {
     if (count <= 0 || !target) {
         return count;
@@ -1194,6 +1195,9 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
         [&](const Server_Player *p, const Server_Card *holder, const rules::ReplacementSpec::CounterAmount &line) {
             if (!line.cards || (line.sourceYou && sourceController != p)) {
                 return;
+            }
+            if (holder != target && entering.contains(holder)) {
+                return; // CR 614.12: it is not on the battlefield yet
             }
             if (!line.counterType.isEmpty() && Server_Card::normalizeCounterType(line.counterType) != wanted) {
                 return;
