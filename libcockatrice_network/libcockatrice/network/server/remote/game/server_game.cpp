@@ -2830,6 +2830,27 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         case DurationMoment::TurnEnd: {
             const QList<DurationMoment> ends = turnEndMoments();
             const int buffsEnded = dropBuffs(ends);
+            // A Clone `Duration$ UntilEndOfTurn` ends with the turn: each such permanent goes back to what it was.
+            bool copiesEnded = false;
+            for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
+                auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+                const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (!card->isTempCopy()) {
+                        continue;
+                    }
+                    card->clearTempCopy();
+                    card->setCopyOf(card->getTempBeforeCopyOf());
+                    card->setCopyMods(card->getTempBeforeMods());
+                    player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(),
+                                              AttrAnnotation, card->getTempBeforeNote());
+                    copiesEnded = true;
+                }
+            }
+            if (copiesEnded) {
+                recomputeStatics(ges);
+                ges.flushToGame(this);
+            }
             if (automateCardEffects) {
                 announce(Event_GameLogNotice::EOT_BUFFS_CLEARED, buffsEnded);
             }

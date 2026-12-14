@@ -24,10 +24,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -91,9 +91,12 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"duplicate", "Name:Test Duplicate\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ 2 | TokenTapped$ True\n"},
-    {"fancy", "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste\n"},
-    {"mirror", "Name:Test Mirror\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | AddTypes$ Artifact | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6\n"},
+    {"duplicate", "Name:Test Duplicate\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+                  "NumCopies$ 2 | TokenTapped$ True\n"},
+    {"fancy",
+     "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | "
+               "NonLegendary$ True | AddTypes$ Artifact | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6\n"},
     {"king", "Name:Test King\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"shell", "Name:Test Shell\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"},
@@ -102,7 +105,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
+    for (const char *name :
+         {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -280,11 +284,14 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ TriggeredCard").isEmpty());
     // A Clone's exceptions are applied as copy mods.
-    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | SetToughness$ 4")
+    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | "
+                        "SetToughness$ 4")
                     .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | AddKeywords$ Ward:2").isEmpty());
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True | SetColor$ Black").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn")
+                    .isEmpty()); // W22-12: reverts at cleanup
+    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay").isEmpty());
 }
 
 TEST_F(CopyTest, MakesTokenCopiesOfATargetAndUndoRemovesThem)
@@ -327,7 +334,6 @@ TEST_F(CopyTest, ExceptionsAndTokenSourcesStayManual)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[1], fancy, ges), Response::RespOk);
     EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
-
 }
 
 TEST_F(CopyTest, TokenCopyAppliesItsExceptionsAndIsNotCheckedByTheLegendRule)
@@ -433,8 +439,9 @@ TEST_F(CopyTest, CloneAbilityAppliesItsExceptionsAndUndoRestoresThem)
     Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
     ASSERT_NE(handler, nullptr);
-    const rules::ScriptAbility link = rules::ScriptAbility::parse(
-        "DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6");
+    const rules::ScriptAbility link =
+        rules::ScriptAbility::parse("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | "
+                                    "SetPower$ 7 | SetToughness$ 6");
     QList<Server_Player *> live = {players[0], players[1]};
     EffectPlanContext ctx;
     ctx.game = game;
