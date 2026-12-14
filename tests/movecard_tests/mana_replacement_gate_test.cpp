@@ -43,6 +43,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp when grouped in MOVECARD_GROUPED_TESTS.
+
 namespace
 {
 
