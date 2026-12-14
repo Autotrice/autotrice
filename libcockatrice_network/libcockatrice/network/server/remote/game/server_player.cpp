@@ -1,14 +1,13 @@
 #include "server_player.h"
 
-#include "server_prerelease_deck_validation.h"
-#include "server_gap_recorder.h"
-
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_room.h"
+#include "effect_support.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/deck_list/tree/inner_deck_list_node.h"
+#include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
 #include "libcockatrice/protocol/pb/move_card_to_zone.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_card.pb.h"
@@ -17,21 +16,22 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
+#include "resolve_pause.h"
 #include "server_abilities.h"
 #include "server_card.h"
-#include "server_cast_restrictions.h"
-#include "server_cardzone.h"
-#include "server_counter.h"
-#include "effect_support.h"
-#include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_cast_restrictions.h"
 #include "server_combat.h"
+#include "server_counter.h"
 #include "server_enter_copy.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_move_card_struct.h"
+#include "server_mutators.h"
+#include "server_prerelease_deck_validation.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
-#include "server_mutators.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -44,43 +44,36 @@
 #include <QtGlobal>
 #include <algorithm>
 #include <google/protobuf/stubs/port.h>
+#include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/deck_list/tree/deck_list_card_node.h>
 #include <libcockatrice/deck_list/tree/inner_deck_list_node.h>
-#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/rules/alt_cast_spec.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/commander_pairing.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/context_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/context_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/context_set_sideboard_lock.pb.h>
@@ -89,13 +82,20 @@
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_download.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1485,6 +1485,17 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
 
     if (const PendingResolve *pending = game->getPendingResolve()) {
+        if (pending->paused) {
+            // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
+            gaplog::recordGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {},
+                              QStringLiteral("resolve"));
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("the spell that is resolving is waiting for an answer");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         if (pending->crewNeeded >= 0) {
             // KW-CREW-COST: a Crew ability whose cost is not paid yet is not on the stack to resolve; answer or cancel it.
             Event_GameLogNotice event;
@@ -1579,6 +1590,10 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
 
 void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
 {
+    if (pending.paused) { // F1-6: the first part has run already; there is nothing to plan again
+        resolvepause::finishPausedResolve(game, pending, Event_PromptClosed::CANCELLED, why, ges);
+        return;
+    }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
@@ -1619,6 +1634,9 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
     ResolveRecord record;
     PromptCursor cursor(answers);
+    cursor.canPause = true;
+    const auto historyBefore = game->getTurnHistory(); // F1-6: a paused record is pushed by a later command
+    const int historyEpoch = game->getTurnHistoryEpoch();
     QString partialWarning;
     const int gapsBefore = game->gapRecorder().total();
     const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
@@ -1649,6 +1667,22 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         if (!cursor.needed.valid) {
             askNextMadness(ges);
         }
+    }
+    if (cursor.paused) {
+        cursor.paused->record = record;
+        cursor.paused->record.turnHistoryBefore = historyBefore;
+        cursor.paused->record.turnHistoryEpoch = historyEpoch;
+        PendingResolve pending;
+        pending.promptId = game->newPromptId();
+        pending.casterId = playerId;
+        pending.cardId = card->getId();
+        pending.cardName = cardName;
+        pending.faceName = faceName;
+        pending.answers = answers;
+        pending.paused = cursor.paused;
+        pending.deadline = game->promptDeadline();
+        resolvepause::askPausedPick(game, pending, ges);
+        return Response::RespOk;
     }
     if (cursor.needed.valid) {
         PendingResolve pending;
@@ -1785,6 +1819,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     }
 
+    if (pending.paused) {
+        return resolvepause::answerPausedPick(game, pending, keys, ges);
+    }
     if (pending.altCostRequest) {
         return answerAltCostPay(pending, keys, ges);
     }
@@ -1827,7 +1864,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
     if (conceded) {
         return Response::RespContextError;
     }
-    if (!game->hasResolveHistory()) {
+    // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
+    const bool paused = resolvepause::isPaused(game);
+    if (!paused && !game->hasResolveHistory()) {
         Event_GameLogNotice event;
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
         event.set_reason("there is no resolved spell to undo");
@@ -1835,7 +1874,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         return Response::RespContextError;
     }
 
-    const ResolveRecord &record = game->lastResolveRecord();
+    const ResolveRecord &record = paused ? game->getPendingResolve()->paused->record : game->lastResolveRecord();
     if (record.casterPlayerId != playerId && !isJudge()) {
         Event_GameLogNotice event;
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
@@ -1847,8 +1886,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
 
     const QString spellName = record.spellName;
     const bool combatDamage = record.kind == ResolveRecord::CombatDamage;
-    const QString reason = combatDamage ? CombatResolver::undo(game, record, ges)
-                                        : CardEffectResolver::undo(game, record, ges);
+    const QString reason = paused         ? resolvepause::undoPausedResolve(game, ges)
+                           : combatDamage ? CombatResolver::undo(game, record, ges)
+                                          : CardEffectResolver::undo(game, record, ges);
     Event_GameLogNotice event;
     event.set_card_name(spellName.toStdString());
     if (!reason.isEmpty()) {
@@ -1859,7 +1899,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         return Response::RespContextError;
     }
 
-    game->popResolveRecord();
+    if (!paused) {
+        game->popResolveRecord();
+    }
     event.set_notice_type(combatDamage ? Event_GameLogNotice::COMBAT_DAMAGE_UNDONE : Event_GameLogNotice::RESOLVE_UNDONE);
     ges.enqueueGameEvent(event, playerId);
     return Response::RespOk;
