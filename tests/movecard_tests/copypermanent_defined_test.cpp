@@ -1,5 +1,5 @@
 /** @file copypermanent_defined_test.cpp
- *  @brief CopyPermanent: Defined Targeted and TriggeredCards: CopyPermanent: Defined Targeted and TriggeredCards
+ *  @brief CopyPermanent: Defined Targeted copies the permanents an earlier link targeted.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -94,6 +94,11 @@ const char *kScripts[][2] = {
                "Execute$ TrigTap | TriggerDescription$ Tap and copy it.\n"
                "SVar:TrigTap:DB$ Tap | ValidTgts$ Creature.Other | SubAbility$ DBCopy\n"
                "SVar:DBCopy:DB$ CopyPermanent | Defined$ Targeted\n"},
+    {"cloner2", "Name:Test Cloner Two\nManaCost:2 U\nTypes:Creature Wizard\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                "Execute$ TrigTap | TriggerDescription$ Tap two and copy them.\n"
+                "SVar:TrigTap:DB$ Tap | ValidTgts$ Creature.Other | TargetMin$ 0 | TargetMax$ 2 | SubAbility$ DBCopy\n"
+                "SVar:DBCopy:DB$ CopyPermanent | Defined$ Targeted\n"},
 };
 
 std::string makeDeck()
@@ -102,6 +107,7 @@ std::string makeDeck()
     for (int i = 0; i < 15; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Cloner", "main");
+        deck.addCard("Test Cloner Two", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -273,6 +279,94 @@ TEST_F(CopypermanentDefinedTest, CopiesTheCardAnEarlierLinkTargetedAndUndoRemove
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(tokensOf(players[0], "Test Bear"), 0);
     EXPECT_FALSE(bear->getTapped());
+}
+
+
+// Arrows the trigger on top of @p player's stack to each of @p cards.
+static void aim(Server_Player *player, Server_Card *trigger, const QList<Server_Card *> &cards,
+                const QList<Server_Player *> &owners)
+{
+    for (int i = 0; i < cards.size(); ++i) {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(player->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(trigger->getId());
+        arrow.set_target_player_id(owners[i]->getPlayerId());
+        arrow.set_target_zone(ZoneNames::TABLE);
+        arrow.set_target_card_id(cards[i]->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+}
+
+TEST_F(CopypermanentDefinedTest, CopiesEveryCardAnEarlierLinkTargetedAndUndoRemovesAll)
+{
+    startGame();
+    Server_Card *bearA = put(players[1], "Test Bear");
+    Server_Card *bearB = put(players[2], "Test Bear");
+    ASSERT_NE(bearA, nullptr);
+    ASSERT_NE(bearB, nullptr);
+    put(players[0], "Test Cloner Two");
+    const auto stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *trigger = stack.last();
+    aim(players[0], trigger, {bearA, bearB}, {players[1], players[2]});
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(tokensOf(players[0], "Test Bear"), 2);
+    EXPECT_TRUE(bearA->getTapped());
+    EXPECT_TRUE(bearB->getTapped());
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(tokensOf(players[0], "Test Bear"), 0);
+    EXPECT_FALSE(bearA->getTapped());
+    EXPECT_FALSE(bearB->getTapped());
+}
+
+// No earlier target was chosen: the copy has nothing to copy, so nothing is made and nothing else changes.
+TEST_F(CopypermanentDefinedTest, RefusesWhenTheEarlierLinkChoseNoTarget)
+{
+    startGame();
+    put(players[1], "Test Bear");
+    put(players[0], "Test Cloner Two");
+    const auto stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *trigger = stack.last();
+
+    GameEventStorage ges;
+    resolve(players[0], trigger, ges);
+    EXPECT_EQ(tokensOf(players[0], "Test Bear"), 0);
+    EXPECT_EQ(tokensOf(players[1], "Test Bear"), 0);
+}
+
+// A target that left the battlefield loses its arrow (CR 608.2b): only the remaining target is copied.
+TEST_F(CopypermanentDefinedTest, SkipsATargetThatHasLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *bearA = put(players[1], "Test Bear");
+    Server_Card *bearB = put(players[2], "Test Bear");
+    ASSERT_NE(bearA, nullptr);
+    ASSERT_NE(bearB, nullptr);
+    put(players[0], "Test Cloner Two");
+    const auto stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    Server_Card *trigger = stack.last();
+    aim(players[0], trigger, {bearA, bearB}, {players[1], players[2]});
+    {
+        CardToMove move;
+        move.set_card_id(bearB->getId());
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[2]->moveCard(moveGes, zone(players[2], ZoneNames::TABLE), {&move},
+                                       zone(players[2], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(tokensOf(players[0], "Test Bear"), 1);
 }
 
 } // namespace

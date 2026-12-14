@@ -1,4 +1,4 @@
-// CopyPermanent: Defined Targeted and TriggeredCards: CopyPermanent: Defined Targeted and TriggeredCards
+// CopyPermanent: Defined Targeted copies an earlier link's target; Defined TriggeredCards copies a batch.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -40,6 +40,17 @@ TEST(CopypermanentDefinedSpecTest, TargetedFromParentStillRefusesAttackingAndCon
                            "SVar:DBCopy:DB$ CopyPermanent | Defined$ Targeted | TokenAttacking$ True"));
     EXPECT_FALSE(supported("Tap | ValidTgts$ Creature | SubAbility$ DBCopy",
                            "SVar:DBCopy:DB$ CopyPermanent | Defined$ Targeted | Controller$ TargetedPlayer"));
+}
+
+// TokenAttacking$ is refused only for the copy-from-parent form; with its own ValidTgts$ it is still supported.
+TEST(CopypermanentDefinedSpecTest, AttackingOnlyRefusedForTargetedFromParent)
+{
+    EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Creature | TokenAttacking$ True"));
+    EXPECT_TRUE(supported("CopyPermanent | Defined$ Self | TokenAttacking$ True"));
+    EXPECT_FALSE(supported("CopyPermanent | Defined$ Targeted | TokenAttacking$ True"));
+    EXPECT_FALSE(supported("Tap | ValidTgts$ Creature | SubAbility$ DBCopy",
+                           "SVar:DBCopy:DB$ CopyPermanent | Defined$ Targeted | TokenAttacking$ True | "
+                           "TokenTapped$ True"));
 }
 
 TEST(CopypermanentDefinedSpecTest, OwnTargetStillSupported)

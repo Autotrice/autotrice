@@ -1353,8 +1353,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
-    bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
+    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
