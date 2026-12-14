@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -3399,6 +3400,22 @@ TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
     }
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
+}
+
+TEST_F(TokenEffectsTest, FixedSizeScriptTokenKeepsScriptPtAfterRecompute)
+{
+    addTokens();
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Muster", ges), Response::RespOk);
+    const auto tokens = tokensOn(players[0], "Test Soldier Token");
+    ASSERT_EQ(tokens.size(), 3);
+    GameEventStorage recompute;
+    recomputePtStatics(game, server.library, recompute);
+    for (const Server_Card *token : tokens) {
+        EXPECT_TRUE(token->getDestroyOnZoneChange());
+        EXPECT_EQ(token->getPT(), "1/1");
+    }
 }
 
 TEST_F(TokenEffectsTest, TargetedControllerGainsPowerLifeAndCreatesTokensWithUndo)
