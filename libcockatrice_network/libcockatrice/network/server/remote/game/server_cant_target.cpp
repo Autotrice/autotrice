@@ -2,16 +2,16 @@
 
 #include "server_card.h"
 #include "server_card_effects.h"
-#include "server_effect_statics.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -242,8 +242,7 @@ rules::Match playerProtectedFrom(Server_Game *game,
             if (spec.everything) {
                 continue;
             }
-            const rules::Match m =
-                source ? spec.matches(factsOf(library, source, false)) : rules::Match::Unknown;
+            const rules::Match m = source ? spec.matches(factsOf(library, source, false)) : rules::Match::Unknown;
             if (m == rules::Match::Yes) {
                 return m;
             }

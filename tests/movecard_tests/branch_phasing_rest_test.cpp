@@ -30,13 +30,13 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -49,7 +49,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -241,24 +240,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Rancid Earth",
-                             "Thought-Stalker Warlock",
-                             "Andúril, Flame of the West",
-                             "Time and Tide",
-                             "Galadriel's Dismissal",
-                             "Dream Fighter",
-                             "Seht's Tiger",
-                             "Éowyn, Fearless Knight",
-                             "Samite Elder",
-                             "Test Giant",
-                             "Test Golem",
-                             "Test Hero",
-                             "Test Phaser",
-                             "Test Cloak",
-                             "Test Red Quake",
-                             "Test Black Quake",
-                             "Test Red Bolt",
-                             "Test Black Bolt"}) {
+    for (const char *name : {"Rancid Earth", "Thought-Stalker Warlock", "Andúril, Flame of the West", "Time and Tide",
+                             "Galadriel's Dismissal", "Dream Fighter", "Seht's Tiger", "Éowyn, Fearless Knight",
+                             "Samite Elder", "Test Giant", "Test Golem", "Test Hero", "Test Phaser", "Test Cloak",
+                             "Test Red Quake", "Test Black Quake", "Test Red Bolt", "Test Black Bolt"}) {
         deck.addCard(QString::fromUtf8(name), "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -362,7 +347,8 @@ protected:
                 CardToMove move;
                 move.set_card_id(index); // hidden zones address a card by position
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk) << refusal;
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk)
+                    << refusal;
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -381,7 +367,8 @@ protected:
         CardToMove item;
         item.set_card_id(card->getId());
         GameEventStorage ges;
-        ASSERT_EQ(from->moveCard(ges, zone(from, fromZone), {&item}, zone(to, toZone), 0, 0), Response::RespOk) << refusal;
+        ASSERT_EQ(from->moveCard(ges, zone(from, fromZone), {&item}, zone(to, toZone), 0, 0), Response::RespOk)
+            << refusal;
         ASSERT_TRUE(zone(to, toZone)->getCards().contains(card));
     }
 
@@ -781,7 +768,8 @@ TEST_F(BranchPhasingRestTest, UndoOfTheSwapIsRefusedWhenACreaturePhasedOutAgain)
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *phaser = place(players[2], "Test Phaser", ZoneNames::TABLE);
     bear->setPhasedOut(true);
-    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Time and Tide", ZoneNames::STACK)), Response::RespOk) << refusal;
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Time and Tide", ZoneNames::STACK)), Response::RespOk)
+        << refusal;
     ASSERT_FALSE(bear->getPhasedOut());
     bear->setPhasedOut(true);
     EXPECT_NE(undoCmd(players[0]), Response::RespOk) << refusal;
@@ -852,11 +840,13 @@ TEST_F(BranchPhasingRestTest, APlayerGainsProtectionFromTheChosenColor)
     EXPECT_EQ(life(players[0]), 37);
 
     // CR 702.16e: damage from a red source is prevented, for that player only.
-    ASSERT_EQ(resolveCmd(players[1], place(players[1], "Test Red Quake", ZoneNames::STACK)), Response::RespOk) << refusal;
+    ASSERT_EQ(resolveCmd(players[1], place(players[1], "Test Red Quake", ZoneNames::STACK)), Response::RespOk)
+        << refusal;
     EXPECT_EQ(life(players[0]), 37);
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(life(players[2]), 38);
-    ASSERT_EQ(resolveCmd(players[1], place(players[1], "Test Black Quake", ZoneNames::STACK)), Response::RespOk) << refusal;
+    ASSERT_EQ(resolveCmd(players[1], place(players[1], "Test Black Quake", ZoneNames::STACK)), Response::RespOk)
+        << refusal;
     EXPECT_EQ(life(players[0]), 35);
 
     GameCommand next;
@@ -928,4 +918,3 @@ TEST_F(BranchPhasingRestTest, ProtectionFromTheColorsOfTheAbilitysTarget)
 }
 
 } // namespace
-

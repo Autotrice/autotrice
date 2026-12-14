@@ -2,8 +2,8 @@
 //
 // "Creatures you control gain protection from the colour of your choice until end of turn": every permanent matching
 // ValidCards$ gets the keyword until end of turn. Gains$ is a fixed colour list, `Choice` with `Choices$ AnyColor`, or
-// `ChosenColor` (the colour the ability's permanent chose), or `TargetedCardColor` (each colour of the target, which this
-// link or an earlier one chose). `ValidPlayers$ You` gives the same protection to the controller.
+// `ChosenColor` (the colour the ability's permanent chose), or `TargetedCardColor` (each colour of the target, which
+// this link or an earlier one chose). `ValidPlayers$ You` gives the same protection to the controller.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"

@@ -3,11 +3,12 @@
 // Every permanent matching ValidCards$ gets protection from a colour until end of turn, as the same buff the single
 // Protection effect uses (EndOfTurnBuff::addKeywords "Protection:Card.<Color>"). The matching permanents are read when
 // the link is planned. `Gains$ Choice` asks the controller for one colour (PICK_MODE), `Gains$ ChosenColor` reads the
-// colour the ability's permanent chose when the effect runs (none chosen leaves it to the player, with a notice), `Gains$ TargetedCardColor` reads the colours
-// of the target while it is still where it was targeted, fixed colours grant each. `ValidPlayers$ You` puts the buff on
-// the controller (card id -1), where damage prevention and player targeting read it. This handler does not enforce protection (combat and targeting already read the keyword). Permanents an earlier link of the same
-// resolve makes are not seen (a resolve that plans tokens first stays manual). At most 200 permanents are changed; the
-// rest stay manual. Undo removes the buffs.
+// colour the ability's permanent chose when the effect runs (none chosen leaves it to the player, with a notice),
+// `Gains$ TargetedCardColor` reads the colours of the target while it is still where it was targeted, fixed colours
+// grant each. `ValidPlayers$ You` puts the buff on the controller (card id -1), where damage prevention and player
+// targeting read it. This handler does not enforce protection (combat and targeting already read the keyword).
+// Permanents an earlier link of the same resolve makes are not seen (a resolve that plans tokens first stays manual).
+// At most 200 permanents are changed; the rest stay manual. Undo removes the buffs.
 
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -46,7 +47,11 @@ public:
         int cardId;
     };
 
-    ProtectionAllEffect(Server_Game *_game, QList<Entry> _entries, QStringList _colors, QString _sourceName, Server_Card *_chooser)
+    ProtectionAllEffect(Server_Game *_game,
+                        QList<Entry> _entries,
+                        QStringList _colors,
+                        QString _sourceName,
+                        Server_Card *_chooser)
         : game(_game), entries(std::move(_entries)), colors(std::move(_colors)), sourceName(std::move(_sourceName)),
           chooser(_chooser)
     {

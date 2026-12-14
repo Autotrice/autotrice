@@ -43,8 +43,8 @@ struct BranchPlan
     /// "GE1" -> "LT1", "EQ2" -> "NE2", "GTY" -> "LEY". Empty when @p compare has no known operator.
     static QString inverted(const QString &compare);
 
-    /// The parameter each side's links carry: "true <count>" or "false <count>". Only one side of a Branch ever runs, so
-    /// the other one's links are no earlier effects to it. (Parameters ending in Description are ignored as text.)
+    /// The parameter each side's links carry: "true <count>" or "false <count>". Only one side of a Branch ever runs,
+    /// so the other one's links are no earlier effects to it. (Parameters ending in Description are ignored as text.)
     static QString sideKey()
     {
         return QStringLiteral("BranchSideDescription");

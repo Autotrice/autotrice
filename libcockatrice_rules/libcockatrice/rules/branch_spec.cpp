@@ -117,8 +117,12 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         r << QStringLiteral("api:Branch");
         return plan;
     }
-    static const QSet<QString> allowed = {"BranchConditionSVar", "BranchConditionSVarCompare", "TrueSubAbility",
-                                          "FalseSubAbility",     "SubAbility",                 "Cost",
+    static const QSet<QString> allowed = {"BranchConditionSVar",
+                                          "BranchConditionSVarCompare",
+                                          "TrueSubAbility",
+                                          "FalseSubAbility",
+                                          "SubAbility",
+                                          "Cost",
                                           "ValidTgts"};
     for (const auto &[key, value] : branch.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI")) ||
@@ -173,9 +177,10 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         }
         plan.links.append(carrier);
     }
-    addSide(branch.param(QStringLiteral("TrueSubAbility")), svars, check, compare, QStringLiteral("true ") + check, plan);
-    addSide(branch.param(QStringLiteral("FalseSubAbility")), svars, check, inverted(compare), QStringLiteral("false ") + check,
+    addSide(branch.param(QStringLiteral("TrueSubAbility")), svars, check, compare, QStringLiteral("true ") + check,
             plan);
+    addSide(branch.param(QStringLiteral("FalseSubAbility")), svars, check, inverted(compare),
+            QStringLiteral("false ") + check, plan);
     r.removeDuplicates();
     return plan;
 }

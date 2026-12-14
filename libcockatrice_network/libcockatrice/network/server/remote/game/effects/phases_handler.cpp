@@ -8,8 +8,8 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
-#include "../server_combat.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
@@ -93,8 +93,8 @@ public:
             const bool indirectly = each.card->getPhasedOutIndirectly();
             for (Server_Card *card : phasing::phaseIn(ges, each.card)) {
                 const Server_CardZone *zone = card->getZone();
-                const int holderId = zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId()
-                                                               : each.controller->getPlayerId();
+                const int holderId =
+                    zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : each.controller->getPlayerId();
                 returnedEntries.append(QStringLiteral("%1:%2:%3")
                                            .arg(holderId)
                                            .arg(card->getId())
@@ -179,8 +179,7 @@ QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QLi
     for (Server_Player *player : ctx.players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::Match match =
-                creature.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
+            const rules::Match match = creature.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand").arg(nameOf(card));
             }
@@ -229,7 +228,7 @@ public:
         QList<EffectTarget> returning;
         if (link.has(QStringLiteral("AllValid"))) {
             const QString reason = link.has(QStringLiteral("PhaseInOrOut")) ? planSwap(ctx, subjects, returning)
-                                                                          : planTargetPlayer(ctx, subjects);
+                                                                            : planTargetPlayer(ctx, subjects);
             if (!reason.isEmpty()) {
                 return reason;
             }
