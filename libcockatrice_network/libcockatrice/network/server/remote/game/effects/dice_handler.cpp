@@ -11,10 +11,9 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "../server_rules_support.h"
 #include "../server_game.h"
 #include "../server_player.h"
-
+#include "../server_rules_support.h"
 #include "server_response_containers.h"
 
 #include <QRegularExpression>
@@ -144,7 +143,8 @@ public:
                 return QStringLiteral("this stored number is not a plain integer; resolve it by hand");
             }
         } else if (type == QLatin1String("CountSVar")) {
-            static const QRegularExpression opRe(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
+            static const QRegularExpression opRe(
+                QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
             const QRegularExpressionMatch m = opRe.match(expr);
             int base = 0;
             if (!m.hasMatch() || !effectsupport::evalAmount(m.captured(1), ctx, &base)) {

@@ -18,8 +18,8 @@ namespace
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
 {
     QStringList reasons;
-    static const QSet<QString> allowed = {"SVar",      "Type",      "Expression",       "SubAbility",
-                                          "SpellDescription", "StackDescription", "Cost", "AILogic"};
+    static const QSet<QString> allowed = {
+        "SVar", "Type", "Expression", "SubAbility", "SpellDescription", "StackDescription", "Cost", "AILogic"};
     for (const auto &pair : ability.params) {
         if (!allowed.contains(pair.first)) {
             reasons.append(QStringLiteral("param:StoreSVar.%1").arg(pair.first));

@@ -29,7 +29,6 @@ TEST(StoreSvar, OtherShapesStayManual)
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Calculate | Expression$ Y/Plus.1").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ CountSVar | Expression$ Y").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ Y").isEmpty());
-    EXPECT_FALSE(
-        reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ 0 | UnlessCost$ Y | UnlessPayer$ You")
-            .isEmpty());
+    EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ 0 | UnlessCost$ Y | UnlessPayer$ You")
+                     .isEmpty());
 }
