@@ -192,4 +192,36 @@ target_link_libraries(
                                              libcockatrice_deck_list ${COCKATRICE_QT_MODULES}
 )
 
-target_precompile_headers(libcockatrice_network_server_remote REUSE_FROM cockatrice_pch_qtcore)
+# Dedicated stable PCH for libcockatrice_network_server_remote: extends qtcore_pch.h with the
+# heavily-included generated Protobuf headers while linking libcockatrice_protocol and
+# ${COCKATRICE_QT_MODULES} as a STATIC library so defines (-DABSL_CONSUME_DLL, -DPROTOBUF_USE_DLLS,
+# Qt modules) and PIC/PIE flags match libcockatrice_network_server_remote on MSVC and GCC/Linux CI.
+# Keep internal mutable server_*.h headers out of this PCH.
+add_library(cockatrice_pch_server_remote STATIC ${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp)
+add_dependencies(cockatrice_pch_server_remote libcockatrice_protocol)
+target_link_libraries(cockatrice_pch_server_remote PRIVATE libcockatrice_protocol ${COCKATRICE_QT_MODULES})
+target_precompile_headers(
+  cockatrice_pch_server_remote
+  PRIVATE
+    "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h"
+    <libcockatrice/protocol/pb/card_attributes.pb.h>
+    <libcockatrice/protocol/pb/color.pb.h>
+    <libcockatrice/protocol/pb/command_move_card.pb.h>
+    <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+    <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+    <libcockatrice/protocol/pb/event_leave.pb.h>
+    <libcockatrice/protocol/pb/game_commands.pb.h>
+    <libcockatrice/protocol/pb/game_event.pb.h>
+    <libcockatrice/protocol/pb/game_event_container.pb.h>
+    <libcockatrice/protocol/pb/game_event_context.pb.h>
+    <libcockatrice/protocol/pb/response.pb.h>
+    <libcockatrice/protocol/pb/server_message.pb.h>
+    <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+    <libcockatrice/protocol/pb/serverinfo_chat_message.pb.h>
+    <libcockatrice/protocol/pb/serverinfo_game.pb.h>
+    <libcockatrice/protocol/pb/serverinfo_room_channel.pb.h>
+    <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+    <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
+)
+
+target_precompile_headers(libcockatrice_network_server_remote REUSE_FROM cockatrice_pch_server_remote)
