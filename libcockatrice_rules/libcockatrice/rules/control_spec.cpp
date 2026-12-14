@@ -205,6 +205,47 @@ ControlSpec parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec
     return s;
 }
 
+/// W21-8 GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
+/// matching permanent on the battlefield now, for good or `LoseControl$ EOT`, optionally untapped and with
+/// `AddKWs$` (Insurrection, Mob Rule). `NewController$` is You (the default) only; a remembered result, a condition
+/// or any other duration keeps the line manual. Which permanents match is decided at resolve; an unknown test refuses.
+ControlSpec parseGainControlMassTake(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::GainControl;
+    s.kind = line.kind;
+    flagUnknownParams(line,
+                      {QStringLiteral("AllValid"), QStringLiteral("NewController"), QStringLiteral("LoseControl"),
+                       QStringLiteral("Untap"), QStringLiteral("AddKWs")},
+                      s);
+    s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
+    s.allSelector = ValidSelector::parse(s.allValid);
+    for (const QString &u : s.allSelector.unsupported) {
+        addReason(s, QStringLiteral("valid:") + u);
+    }
+    if (s.allValid.contains(QStringLiteral("Targeted")) || s.allValid.contains(QStringLiteral("Triggered"))) {
+        addReason(s, QStringLiteral("valid:") + s.allValid); // names a player no one has chosen here
+    }
+    s.newController = line.param(QStringLiteral("NewController"), QStringLiteral("You")).trimmed();
+    if (s.newController != QLatin1String("You")) {
+        addReason(s, QStringLiteral("newController:") + s.newController);
+    }
+    const QString lose = line.param(QStringLiteral("LoseControl")).trimmed();
+    if (lose == QLatin1String("EOT")) {
+        s.loseControl.append(lose);
+        s.endOfTurn = true;
+        s.duration = ControlSpec::Duration::UntilEndOfTurn;
+    } else if (!lose.isEmpty()) {
+        addReason(s, QStringLiteral("loseControl:") + lose);
+    }
+    s.untap = isTrue(line, "Untap");
+    readKeywords(line, s);
+    if (!s.addKeywords.isEmpty() && s.duration != ControlSpec::Duration::UntilEndOfTurn) {
+        addReason(s, QStringLiteral("param:GainControl.AddKWs")); // keywords only apply until end of turn
+    }
+    return s;
+}
+
 /// GAINCONTROL-DIRECTION, GAINCONTROL-OWNER: the mass form. It names no target or Defined$ card and the change is for
 /// good, so every other param keeps the line manual.
 ControlSpec parseGainControlAll(const ScriptAbility &line)
@@ -338,6 +379,10 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
         return {};
     }
     if (line.api == QLatin1String("GainControl")) {
+        if (line.has(QStringLiteral("AllValid")) && !line.has(QStringLiteral("ValidTgts")) &&
+            !line.has(QStringLiteral("Defined"))) {
+            return parseGainControlMassTake(line);
+        }
         return parseGainControl(line, allowX);
     }
     if (line.api == QLatin1String("GainControlVariant")) {
