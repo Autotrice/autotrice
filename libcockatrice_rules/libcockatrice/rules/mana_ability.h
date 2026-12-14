@@ -65,6 +65,9 @@ struct ManaAbility
     QString tapValid;
     ValidSelector tapSelector;
     QString tapDescription; ///< the cost's own words (`untapped legendary creature`), empty when it has none
+    /// MANA-EXERT: `Exert<1/CARDNAME>` in the cost (with `T`): the permanent is exerted, so it skips its controller's
+    /// next untap step. Server_Card::exerted is the mark; undo clears it again.
+    bool exerts = false;
     bool exhaust = false;   ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.

@@ -75,15 +75,43 @@ public:
                   QString _restrictedBy = QString(),
                   QString _restriction = QString(),
                   QString _chosenType = QString(),
-                  QString _chosenColor = QString())
+                  QString _chosenColor = QString(),
+                  Server_Card *_chooser = nullptr,
+                  int _chosenAmount = 0)
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
           restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
-          chosenColor(std::move(_chosenColor))
+          chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (chooser) {
+            // MANA-CHOSEN: `Produced$ Chosen`, read as the mana is added (a ChooseColor link ahead of this one has run
+            // by now). One colour only; nothing chosen, or several, adds nothing and says so.
+            static const QHash<QString, QChar> byName = {
+                {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+            const QString stored = chooser->getChosenColor().trimmed();
+            const QString name = stored.left(1).toUpper() + stored.mid(1).toLower();
+            const QChar letter = byName.value(name, QChar());
+            if (letter.isNull()) {
+                if (chosenAmount > 0) {
+                    rules::reportGap(QStringLiteral("manual:mana-chosen"), stored);
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                    notice.set_card_name(effecthandlers::nameOf(chooser).toStdString());
+                    notice.set_value(1);
+                    notice.set_reason(QStringLiteral("no single colour is chosen, so no mana was added; add it by hand")
+                                          .toStdString());
+                    ges.enqueueGameEvent(notice, player->getPlayerId());
+                }
+                return;
+            }
+            letters = QString(chosenAmount, letter);
+            if (!restrictedBy.isNull()) {
+                chosenColor = stored;
+            }
+        }
         QMap<int, int> deltas;
         for (const QChar letter : letters) {
             const int id = ManaTapper::counterIdFor(player, letter);
@@ -155,6 +183,8 @@ private:
     QString restrictedBy; ///< null: unrestricted mana; otherwise the source's name for the restriction notice
     QString restriction;  ///< the raw `RestrictValid$`; empty when the source is face down
     QString chosenType, chosenColor; ///< the source's choices, copied when the effect runs
+    Server_Card *chooser = nullptr;  ///< `Produced$ Chosen`: the permanent whose chosen colour is the mana's colour
+    int chosenAmount = 0;
 };
 
 class ManaHandler : public EffectHandler
@@ -182,7 +212,14 @@ public:
             return QStringLiteral("how much mana this adds can't be counted; add it by hand");
         }
         QString letters;
-        if (tokens == QStringList{QStringLiteral("Any")}) {
+        Server_Card *chooser = nullptr;
+        if (tokens == QStringList{QStringLiteral("Chosen")}) {
+            // MANA-CHOSEN: the letters are worked out when the effect runs (see AddManaEffect::execute).
+            chooser = ctx.sourcePermanent;
+            if (!chooser) {
+                return QStringLiteral("whose chosen colour this uses can't be told here; add it by hand");
+            }
+        } else if (tokens == QStringList{QStringLiteral("Any")}) {
             // One colour for all of it: the caster picks it (not asked when no mana is added).
             QString colour;
             if (amount > 0) {
@@ -295,7 +332,7 @@ public:
         }
         for (Server_Player *receiver : receivers) {
             out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
-                                                           chosenColor));
+                                                               chosenColor, chooser, qMax(0, amount)));
         }
         return {};
     }

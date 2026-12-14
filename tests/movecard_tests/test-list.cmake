@@ -93,6 +93,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_any_color_test
   choose_controlledby_test
   choose_direction_test
+  gain_control_mass_test
   choose_test
   class_test
   block_count_test
@@ -284,6 +285,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_subability_test
   mana_subcounter_test
   mana_tapxtype_test
+  mana_exert_chosen_test
   mana_triggered_player_test
   mana_test
   manifest_test
