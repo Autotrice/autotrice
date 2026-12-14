@@ -56,6 +56,10 @@ struct ManaRecord
     /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
     QString exhaustKey;
     int exhaustZoneChanges = 0;
+    /// TapForMana (MANA-EXERT): this activation exerted the permanent (it was not exerted before); undo clears the mark
+    /// while the permanent is still the same object.
+    bool exertSet = false;
+    int exertZoneChanges = 0;
     /// TapForMana (MANA-ACTIVATION-LIMIT): the permanent's `ActivationLimit$` count this used (the `A:` index; -1:
     /// none), the turn epoch it was counted in, and the permanent's zoneChanges then. Undo gives the use back.
     int limitIndex = -1;
