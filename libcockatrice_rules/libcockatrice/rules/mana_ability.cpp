@@ -155,6 +155,7 @@ struct CostShape
     bool tap = false;
     int life = 0;
     bool sacSelf = false;
+    bool exert = false; ///< MANA-EXERT: `Exert<1/CARDNAME>` with `T`: the permanent skips its controller's next untap
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
@@ -205,6 +206,9 @@ CostShape costShape(const ScriptAbility &ability)
                    part.amountText.trimmed() == QString::number(part.amount)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
+        } else if (part.kind == QLatin1String("Exert") && !shape.exert && !part.amountIsX && part.amount == 1 &&
+                   part.targetsSelf() && cost.tap) {
+            shape.exert = true;
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
@@ -245,6 +249,10 @@ CostShape costShape(const ScriptAbility &ability)
     if (!shape.tapValid.isEmpty() &&
         (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
         shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
+    }
+    if (shape.exert && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.tapValid.isEmpty() ||
+                        !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
+        shape.blocker = QStringLiteral("Exert<1/CARDNAME>"); // no printed card combines them; one cost shape at a time
     }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
         shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty()) {
@@ -455,6 +463,12 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.lifeCost = shape.life;
     mana.taps = shape.tap;
     mana.sacrificesSelf = shape.sacSelf;
+    mana.exerts = shape.exert;
+    if (shape.exert && ability.has(QStringLiteral("AddsKeywords"))) {
+        // The keyword rider on the spell the mana pays for is not read: the mana would be added without it. (Lines
+        // without an exert cost that carry one are not touched here.)
+        mana.unsupported << QStringLiteral("param:Mana.AddsKeywords");
+    }
     if (!shape.sacValid.isEmpty()) {
         mana.sacValid = shape.sacValid;
         mana.sacSelector = ValidSelector::parse(shape.sacValid);

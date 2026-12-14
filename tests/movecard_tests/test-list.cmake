@@ -284,6 +284,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_subability_test
   mana_subcounter_test
   mana_tapxtype_test
+  mana_exert_chosen_test
   mana_triggered_player_test
   mana_test
   manifest_test
@@ -461,6 +462,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_player_poison_test
   triggered_source_counter_test
   turn_face_down_test
+  turned_face_up_test
   turn_history_test
   descend_spent_gate_resolve_test
   turn_hooks_test
