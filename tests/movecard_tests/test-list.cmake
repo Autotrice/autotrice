@@ -427,6 +427,7 @@ set(MOVECARD_STANDARD_TESTS
   seek_make_card_test
   seek_to_zone_test
   selector_named_test
+  server_game_pimpl_test
   set_pt_test
   set_state_gate_test
   set_state_test
