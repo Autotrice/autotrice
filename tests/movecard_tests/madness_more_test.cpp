@@ -577,7 +577,10 @@ TEST_F(MadnessMoreTest, CyclingAMadnessCardCanBeCast)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, QStringLiteral("Test Cycle Madman")), 1);
 }
 
-TEST_F(MadnessMoreTest, AnotherPermanentsReplacementKeepsTheOldResult)
+// F2-5 (was: the other permanent's line silently won). Madness's exile and the other permanent's exile are both
+// replacement lines for the same discard (CR 614.12, 616.1): the card's owner chooses, so the owner is asked per card
+// before anything moves, and choosing the other permanent's line gives the old result (exiled, no madness).
+TEST_F(MadnessMoreTest, AnotherPermanentsReplacementIsAChoiceAndItsLineGivesTheOldResult)
 {
     startGame();
     give(players[0], QStringLiteral("Test Voidstone"), ZoneNames::TABLE);
@@ -586,6 +589,21 @@ TEST_F(MadnessMoreTest, AnotherPermanentsReplacementKeepsTheOldResult)
     give(players[0], QStringLiteral("Test Madman"), ZoneNames::HAND);
     give(players[0], QStringLiteral("Test Madman Two"), ZoneNames::HAND);
     resolveSpell(spell);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 2) << "asked before anything moves";
+    for (int card = 0; card < 2; ++card) {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+        ASSERT_EQ(pending->spec.options.size(), 2);
+        int plain = -1;
+        for (int i = 0; i < pending->spec.options.size(); ++i) {
+            if (!pending->spec.options.at(i).label.contains(QLatin1String("madness"))) {
+                plain = i;
+            }
+        }
+        ASSERT_GE(plain, 0);
+        ASSERT_EQ(answer(plain), Response::RespOk);
+    }
     EXPECT_EQ(pendingCards(), 0);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 0);

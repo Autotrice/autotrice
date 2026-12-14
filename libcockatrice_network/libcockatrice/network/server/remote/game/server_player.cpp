@@ -1645,6 +1645,10 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const PendingResolve *opened = game->getPendingResolve();
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
+        if (!cursor.needed.valid) {
+            askNextMadness(ges);
+        }
     }
     if (cursor.needed.valid) {
         PendingResolve pending;
@@ -2080,6 +2084,13 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         return Response::RespContextError;
     }
     card->setUnearthed(true);
+    EndStepDuty exileDuty; // CR 702.84a: "exile it at the beginning of the next end step"
+    exileDuty.playerId = playerId;
+    exileDuty.cardId = card->getId();
+    exileDuty.card = card;
+    exileDuty.action = static_cast<int>(rules::TokenEffect::EndStep::Exile);
+    exileDuty.source = QString::fromLatin1(Server_Game::UNEARTH_DUTY);
+    game->addEndStepDuty(exileDuty);
     game->applyEnterReplacements(ges);
     EndOfTurnBuff haste;
     haste.targetPlayerId = playerId;

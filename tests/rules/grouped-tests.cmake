@@ -116,7 +116,6 @@ set(RULES_GROUPED_TESTS
     changezone_mandatory_test
     defined_spec_test
     deal_damage_defined_support_test
-    deck_audit_driver
     player_spec_test
     player_target_forms_test
     dig_targeted_owner_test
@@ -158,4 +157,5 @@ set(RULES_GROUPED_TESTS
     skip_phase_spec_test
     triggered_player_defined_test
     static_trigger_support_test
+    cast_restriction_forms_test
 )

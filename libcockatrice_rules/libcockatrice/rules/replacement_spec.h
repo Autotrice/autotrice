@@ -62,6 +62,8 @@ struct ReplacementSpec
         /// enter tapped"). The server taps every matching permanent as it enters, read against the line's controller
         /// (`OppCtrl`, `YouCtrl`).
         EntersTappedLine,
+        /// `Event$ Moved` ... `DB$ Untap | ETB$ True | Defined$ ReplacedCard` (Gond Gate, Warp Speed): wins over any tapped line.
+        EntersUntappedLine,
         /// `Event$ Moved | [Origin$ Stack |] Destination$ Battlefield | ValidCard$ <selector>.IsRemembered |
         /// ReplaceWith$ <SVar: DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType[s]$ T[,T...] |
         /// CounterNum$ N>` held by an Effect that remembers a cast spell (`RememberObjects$ TriggeredCard`), applied
@@ -283,7 +285,7 @@ struct ReplacementSpec
     } lifeGain;
 
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
-    ValidSelector entersTappedValid;
+    ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
 
     /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
     /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).
@@ -349,7 +351,7 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
                kind == RememberedEntersWithCounters || kind == LifeGainAmountLine;
     }
     [[nodiscard]] QString reason() const
@@ -363,6 +365,9 @@ struct ReplacementSpec
     static const QSet<QString> &inertEvents();
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
+    /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
+    /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
+    static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);
 };
 
 } // namespace rules

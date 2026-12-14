@@ -33,3 +33,4 @@ cockatrice_add_test(NAME guarded_branch_spec_test SOURCES guarded_branch_spec_te
 cockatrice_add_test(NAME token_timed_duty_spec_test SOURCES token_timed_duty_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changezone_computed_test SOURCES changezone_computed_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_event_phase_test SOURCES trigger_event_phase_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)

@@ -504,7 +504,9 @@ TEST_F(DamageOrderTest, TwoExileRedirectsExile)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
 }
 
-TEST_F(DamageOrderTest, ExileAndHandStillRefuse)
+// F2-5: the controller now picks between the lines (CR 616.1) instead of the server refusing; until they answer,
+// nothing has moved.
+TEST_F(DamageOrderTest, ExileAndHandAskTheControllerAndMoveNothingYet)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -513,7 +515,9 @@ TEST_F(DamageOrderTest, ExileAndHandStillRefuse)
     Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], doom, ges), Response::RespOk);
+    EXPECT_EQ(resolve(players[0], doom, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), 0);

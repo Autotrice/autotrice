@@ -123,7 +123,7 @@ QString planPumpArm(PlanArmContext &arm,
     bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
         // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
-        // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
+        // controller's next turn begins (Server_Game::sweepDurations).
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
         if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
             proto.duration = duration == QLatin1String("Perpetual") ? serverrules::Duration{.kind = serverrules::Duration::Kind::Perpetual}
