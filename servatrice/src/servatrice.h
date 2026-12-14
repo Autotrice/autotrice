@@ -198,6 +198,7 @@ private:
     QByteArray serverIconPng;
     QString serverIconUrl;
     QString serverIconHash;
+    bool playmatArtReady = false;
     mutable QMutex shutdownStateMutex;
     QString dbPrefix;
     QMap<QString, bool> serverRequiredFeatureList;
@@ -368,6 +369,12 @@ public:
     QString getProxyArtPath() const;
     /** @brief Uploads allowed per account ([proxyart] max_per_account, default 500). */
     int getMaxProxyArtPerAccount() const;
+    bool isPlaymatArtReady() const
+    {
+        return playmatArtReady;
+    }
+    /** @brief Custom playmat uploads allowed per account ([playmatart] max_per_account, default 20). */
+    int getMaxPlaymatArtPerAccount() const;
     int getMaxGamesPerUser() const override;
     int getCommandCountingInterval() const override;
     int getMaxCommandCountPerInterval() const override;

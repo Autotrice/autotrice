@@ -499,6 +499,135 @@ bool Servatrice_DatabaseInterface::isProxyArtInUse(const QString &id)
     return query->next();
 }
 
+bool Servatrice_DatabaseInterface::ensurePlaymatArtSchema()
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *blobs = prepareQuery(
+        "create table if not exists {prefix}_playmat_art_blobs ("
+        "`id` varchar(48) not null, "
+        "`image_jpeg` mediumblob not null, "
+        "`created_at` datetime not null, "
+        "primary key (`id`)"
+        ") engine=InnoDB default charset=utf8mb4 default collate utf8mb4_unicode_ci");
+    if (!execSqlQuery(blobs)) {
+        return false;
+    }
+    QSqlQuery *refs = prepareQuery(
+        "create table if not exists {prefix}_playmat_art ("
+        "`id` varchar(48) not null, "
+        "`owner_id` int(7) unsigned zerofill not null, "
+        "`name` varchar(200) not null, "
+        "`created_at` datetime not null, "
+        "primary key (`id`, `owner_id`), "
+        "key `owner_id` (`owner_id`)"
+        ") engine=InnoDB default charset=utf8mb4 default collate utf8mb4_unicode_ci");
+    return execSqlQuery(refs);
+}
+
+int Servatrice_DatabaseInterface::countPlaymatArt(int ownerId)
+{
+    if (!checkSql()) {
+        return -1;
+    }
+    QSqlQuery *query = prepareQuery("select count(*) from {prefix}_playmat_art where owner_id = :owner");
+    query->bindValue(":owner", ownerId);
+    if (!execSqlQuery(query) || !query->next()) {
+        return -1;
+    }
+    return query->value(0).toInt();
+}
+
+bool Servatrice_DatabaseInterface::hasPlaymatArt(int ownerId, const QString &id)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("select 1 from {prefix}_playmat_art where owner_id = :owner and id = :id");
+    query->bindValue(":owner", ownerId);
+    query->bindValue(":id", id);
+    return execSqlQuery(query) && query->next();
+}
+
+bool Servatrice_DatabaseInterface::addPlaymatArt(int ownerId, const QString &id, const QString &name, const QByteArray &jpeg)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *blobQuery = prepareQuery(
+        "insert ignore into {prefix}_playmat_art_blobs (id, image_jpeg, created_at) values (:id, :jpeg, NOW())");
+    blobQuery->bindValue(":id", id);
+    blobQuery->bindValue(":jpeg", jpeg);
+    if (!execSqlQuery(blobQuery)) {
+        return false;
+    }
+    QSqlQuery *ownerQuery = prepareQuery(
+        "insert ignore into {prefix}_playmat_art (id, owner_id, name, created_at) values (:id, :owner, :name, NOW())");
+    ownerQuery->bindValue(":id", id);
+    ownerQuery->bindValue(":owner", ownerId);
+    ownerQuery->bindValue(":name", name);
+    return execSqlQuery(ownerQuery);
+}
+
+bool Servatrice_DatabaseInterface::getPlaymatArt(const QString &id, QByteArray &jpegOut)
+{
+    jpegOut.clear();
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("select image_jpeg from {prefix}_playmat_art_blobs where id = :id");
+    query->bindValue(":id", id);
+    if (!execSqlQuery(query) || !query->next()) {
+        return false;
+    }
+    jpegOut = query->value(0).toByteArray();
+    return !jpegOut.isEmpty();
+}
+
+QList<Server_DatabaseInterface::PlaymatArtEntry> Servatrice_DatabaseInterface::listPlaymatArt(int ownerId)
+{
+    QList<PlaymatArtEntry> entries;
+    if (!checkSql()) {
+        return entries;
+    }
+    QSqlQuery *query = prepareQuery("select id, name, created_at from {prefix}_playmat_art "
+                                    "where owner_id = :owner order by created_at desc, id");
+    query->bindValue(":owner", ownerId);
+    if (!execSqlQuery(query)) {
+        return entries;
+    }
+    while (query->next()) {
+        PlaymatArtEntry entry;
+        entry.id = query->value(0).toString();
+        entry.name = query->value(1).toString();
+        entry.createdSecs = query->value(2).toDateTime().toSecsSinceEpoch();
+        entries.append(entry);
+    }
+    return entries;
+}
+
+bool Servatrice_DatabaseInterface::deletePlaymatArt(int ownerId, const QString &id)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *delQuery = prepareQuery("delete from {prefix}_playmat_art where owner_id = :owner and id = :id");
+    delQuery->bindValue(":owner", ownerId);
+    delQuery->bindValue(":id", id);
+    if (!execSqlQuery(delQuery) || delQuery->numRowsAffected() <= 0) {
+        return false;
+    }
+    QSqlQuery *inUseQuery = prepareQuery("select 1 from {prefix}_playmat_art where id = :id limit 1");
+    inUseQuery->bindValue(":id", id);
+    if (execSqlQuery(inUseQuery) && !inUseQuery->next()) {
+        QSqlQuery *cleanupQuery = prepareQuery("delete from {prefix}_playmat_art_blobs where id = :id");
+        cleanupQuery->bindValue(":id", id);
+        execSqlQuery(cleanupQuery);
+    }
+    return true;
+}
+
 bool Servatrice_DatabaseInterface::activateUser(const QString &userName, const QString &token)
 {
     if (!checkSql()) {

@@ -101,6 +101,9 @@ message Response {
         LIST_MY_PROXY_ART = 1123;        // Response listing the caller's proxy art
         GET_SERVER_ICON = 1124;          // Response with the server's custom default icon
         SET_SERVER_ICON = 1125;          // Response to updating the server's custom default icon
+        UPLOAD_PLAYMAT_ART = 1126;       // Response to a playmat image upload
+        GET_PLAYMAT_ART = 1127;          // Response with a playmat image
+        LIST_MY_PLAYMAT_ART = 1128;      // Response listing the caller's playmat images
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
         CARD_ART_RULE_LIST = 1200;      // Response containing a list of card art rules

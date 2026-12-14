@@ -1251,6 +1251,41 @@ public:
     {
         return false;
     }
+    struct PlaymatArtEntry
+    {
+        QString id;
+        QString name;
+        qint64 createdSecs = 0;
+    };
+    virtual bool ensurePlaymatArtSchema()
+    {
+        return false;
+    }
+    virtual int countPlaymatArt(int /* ownerId */)
+    {
+        return -1;
+    }
+    virtual bool hasPlaymatArt(int /* ownerId */, const QString & /* id */)
+    {
+        return false;
+    }
+    virtual bool
+    addPlaymatArt(int /* ownerId */, const QString & /* id */, const QString & /* name */, const QByteArray & /* jpeg */)
+    {
+        return false;
+    }
+    virtual bool getPlaymatArt(const QString & /* id */, QByteArray & /* jpegOut */)
+    {
+        return false;
+    }
+    virtual QList<PlaymatArtEntry> listPlaymatArt(int /* ownerId */)
+    {
+        return {};
+    }
+    virtual bool deletePlaymatArt(int /* ownerId */, const QString & /* id */)
+    {
+        return false;
+    }
 };
 
 #endif

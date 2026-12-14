@@ -473,3 +473,19 @@ CREATE TABLE IF NOT EXISTS `cockatrice_server_icon` (
   `updated_by` varchar(35) NOT NULL DEFAULT '',
   PRIMARY KEY (`id_server`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cockatrice_playmat_art_blobs` (
+  `id` varchar(48) NOT NULL,
+  `image_jpeg` mediumblob NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cockatrice_playmat_art` (
+  `id` varchar(48) NOT NULL,
+  `owner_id` int(7) unsigned zerofill NOT NULL,
+  `name` varchar(200) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`, `owner_id`),
+  KEY `owner_id` (`owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
