@@ -4959,9 +4959,9 @@ void Server_Game::syncStaticControlEffects(const QList<ControlEffect> &activeAur
         aura.kind = ControlEffect::Kind::StaticAura;
         int matchedId = 0;
         for (const ControlEffect &existing : rules->controlEffects) {
-            if (existing.kind == ControlEffect::Kind::StaticAura &&
-                existing.staticSourceKey == aura.staticSourceKey && existing.staticSourceZc == aura.staticSourceZc &&
-                existing.subject == aura.subject && existing.subjectZoneChanges == aura.subjectZoneChanges) {
+            if (existing.kind == ControlEffect::Kind::StaticAura && existing.staticSourceKey == aura.staticSourceKey &&
+                existing.staticSourceZc == aura.staticSourceZc && existing.subject == aura.subject &&
+                existing.subjectZoneChanges == aura.subjectZoneChanges) {
                 matchedId = existing.effectId;
                 break;
             }
@@ -4980,9 +4980,10 @@ bool Server_Game::expireControlEffects(const QList<serverrules::DurationMoment> 
     bool removed = false;
     for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
         const ControlEffect &entry = rules->controlEffects[i];
-        const bool expired = std::any_of(moments.begin(), moments.end(), [&entry](const serverrules::DurationMoment &m) {
-            return serverrules::expiredAt(entry.duration, m);
-        });
+        const bool expired =
+            std::any_of(moments.begin(), moments.end(), [&entry](const serverrules::DurationMoment &m) {
+                return serverrules::expiredAt(entry.duration, m);
+            });
         if (expired) {
             rules->controlEffects.removeAt(i);
             removed = true;

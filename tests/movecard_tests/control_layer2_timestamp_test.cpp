@@ -103,9 +103,8 @@ const char *kScripts[][2] = {
                 "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ LeavesPlay,LoseControl\n"},
     {"lord", "Name:Test Lord\nManaCost:1 W\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 2\n"},
-    {"unsupported_control",
-     "Name:Test Unsupported Control\nManaCost:3 U\nTypes:Sorcery\n"
-     "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached\n"},
+    {"unsupported_control", "Name:Test Unsupported Control\nManaCost:3 U\nTypes:Sorcery\n"
+                            "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached\n"},
 };
 
 std::string makeDeck()
@@ -223,12 +222,8 @@ protected:
         return nullptr;
     }
 
-    static Response::ResponseCode moveCmd(Server_Player *actor,
-                                          Server_Card *card,
-                                          Server_Player *toPlayer,
-                                          const char *toZone,
-                                          int x = 0,
-                                          int y = 0)
+    static Response::ResponseCode
+    moveCmd(Server_Player *actor, Server_Card *card, Server_Player *toPlayer, const char *toZone, int x = 0, int y = 0)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -244,8 +239,7 @@ protected:
         return actor->processGameCommand(command, rc, ges);
     }
 
-    static Response::ResponseCode
-    attachCmd(Server_Player *owner, const Server_Card *child, const Server_Card *host)
+    static Response::ResponseCode attachCmd(Server_Player *owner, const Server_Card *child, const Server_Card *host)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_AttachCard::ext);
