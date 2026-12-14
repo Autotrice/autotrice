@@ -85,6 +85,10 @@ struct TurnHistory
     QHash<int, int> landPlays; ///< lands each player has played this turn (PLAY-PERMISSION); advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
+    /// TokenCreatedOnce (OnlyFirst$): each player's first token-creation batch id this turn (absent if none yet).
+    QHash<int, int> firstTokenBatch;
+    /// ManaExpend (CR 700.14): total mana each player has spent this turn to cast spells.
+    QHash<int, int> manaSpentCastingSpells;
     /// The previous turn's lifeLost and drawn, carried over when a turn begins.
     QHash<int, int> lifeLostLastTurn;
     QHash<int, int> drawnLastTurn;

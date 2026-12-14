@@ -330,7 +330,20 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Surveil:
         case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::RolledDie:
+        case TriggerSpec::Event::ManaExpend:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
+            scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::TokenCreated:
+            scope.hasTriggeredCardFacts = true;
+            scope.hasTriggeredCard = true;
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
+            scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::TokenCreatedOnce:
+            scope.hasTriggeredCardController = true;
+            scope.hasTriggeredCardOwner = true;
             scope.hasTriggeredPlayer = true;
             break;
         case TriggerSpec::Event::LandPlayed:

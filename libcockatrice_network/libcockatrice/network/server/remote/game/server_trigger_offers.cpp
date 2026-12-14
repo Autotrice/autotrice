@@ -197,11 +197,11 @@ TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
 } // namespace
 
 void offerTriggers(Server_Game *game,
-                   const QList<TriggerEvent> &events,
+                   const QList<TriggerEvent> &rawEvents,
                    GameEventStorage &ges,
                    QList<QPair<int, int>> *createdOut)
 {
-    if (events.isEmpty() || !game->getAutomateCardEffects()) {
+    if (rawEvents.isEmpty() || !game->getAutomateCardEffects()) {
         return;
     }
     Server_Room *room = game->getRoom();
@@ -209,6 +209,36 @@ void offerTriggers(Server_Game *game,
     if (!library) {
         return;
     }
+
+    QList<TriggerEvent> expandedEvents;
+    const QList<TriggerEvent> *eventsPtr = &rawEvents;
+    const bool hasCreatedToken = std::any_of(rawEvents.cbegin(), rawEvents.cend(), [](const TriggerEvent &e) {
+        return e.kind == rules::TriggerSpec::Event::Entered && e.token && !e.faceDown;
+    });
+    if (hasCreatedToken) {
+        expandedEvents.reserve(rawEvents.size() * 3);
+        for (const TriggerEvent &e : rawEvents) {
+            expandedEvents.append(e);
+            if (e.kind == rules::TriggerSpec::Event::Entered && e.token && !e.faceDown) {
+                TriggerEvent created = e;
+                created.kind = rules::TriggerSpec::Event::TokenCreated;
+                if (created.ownerId < 0) {
+                    created.ownerId = created.controllerId;
+                }
+                if (const auto *card = qobject_cast<const Server_Card *>(created.subject.data());
+                    card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE &&
+                    card->getZoneChanges() == created.subjectZoneChanges) {
+                    created.facts = serverrules::factsOf(*library, card, true);
+                }
+                expandedEvents.append(created);
+                TriggerEvent createdOnce = created;
+                createdOnce.kind = rules::TriggerSpec::Event::TokenCreatedOnce;
+                expandedEvents.append(createdOnce);
+            }
+        }
+        eventsPtr = &expandedEvents;
+    }
+    const QList<TriggerEvent> &events = *eventsPtr;
 
     gaplog::GapScope gapScope(game, QString(), QStringLiteral("trigger-offers")); // GAP-LOG
     // The state check runs after every command, so it records no gaps of its own.
@@ -836,6 +866,9 @@ void offerTriggers(Server_Game *game,
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
                 context.rolledResult = event.kind == rules::TriggerSpec::Event::RolledDie ? event.eventAmount : -1;
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
+                context.expendBefore = event.expendBefore;
+                context.expendAfter =
+                    event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
@@ -878,6 +911,11 @@ void offerTriggers(Server_Game *game,
                 } else if (rule->subjectOwnedByController) {
                     context.facts.ownerKnown = true; // it was in its controller's hand
                     context.facts.youOwn = context.facts.youControl;
+                }
+                if (event.kind == rules::TriggerSpec::Event::TokenCreated ||
+                    event.kind == rules::TriggerSpec::Event::TokenCreatedOnce) {
+                    context.subjectIsController = subjectController == watcher.controller->getPlayerId();
+                    context.firstTokenBatch = event.firstTokenBatch;
                 }
                 if (event.kind == rules::TriggerSpec::Event::AbilityActivated) {
                     context.originZone = event.originZone; // the zone the ability was activated from
@@ -1092,21 +1130,22 @@ void offerTriggers(Server_Game *game,
                         opponentsAttacked = defenders.size();
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
-                        const QString key =
-                            QStringLiteral("once/%1/%2/%3/%4")
-                                .arg(int(event.kind))
-                                .arg(w)
-                                .arg(i)
-                                .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
-                                         ? quintptr(event.subject.data())
-                                         : quintptr(0))
-                                .append(rule->once == rules::TriggerEventRule::Once::PerDefender
-                                            // One offer per attacking player and attacked player or planeswalker.
-                                            ? QStringLiteral("/%1/%2/%3")
-                                                  .arg(event.controllerId)
-                                                  .arg(event.defenderPlayerId)
-                                                  .arg(event.defenderCardId)
-                                            : QString());
+                        QString key = QStringLiteral("once/%1/%2/%3/%4")
+                                          .arg(int(event.kind))
+                                          .arg(w)
+                                          .arg(i)
+                                          .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
+                                                   ? quintptr(event.subject.data())
+                                                   : quintptr(0));
+                        if (rule->once == rules::TriggerEventRule::Once::PerDefender) {
+                            // One offer per attacking player and attacked player or planeswalker.
+                            key.append(QStringLiteral("/%1/%2/%3")
+                                           .arg(event.controllerId)
+                                           .arg(event.defenderPlayerId)
+                                           .arg(event.defenderCardId));
+                        } else if (rule->once == rules::TriggerEventRule::Once::PerTokenBatch) {
+                            key.append(QStringLiteral("/%1/%2").arg(event.tokenBatch).arg(event.controllerId));
+                        }
                         if (offeredOnce.contains(key)) {
                             continue;
                         }
@@ -1511,6 +1550,10 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::ExhaustActivated, Event::AbilityActivated,
         // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
         Event::Clashed, Event::RolledDie,
+        // ManaExpend: mana spent to pay a spell's cost via PAY_COST / PROMPT_RESPONSE.
+        Event::ManaExpend,
+        // TokenCreated / TokenCreatedOnce: automated or manual token creation (also expanded from Entered tokens).
+        Event::TokenCreated, Event::TokenCreatedOnce,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
     return kinds.contains(event.kind);
