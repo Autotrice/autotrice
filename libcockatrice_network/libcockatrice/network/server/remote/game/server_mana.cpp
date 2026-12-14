@@ -692,7 +692,7 @@ ManaTapper::ManaTapper(Server_Game *_game, Server_Player *_player, const rules::
 {
 }
 
-int ManaTapper::counterIdFor(Server_Player *player, QChar letter)
+int ManaTapper::counterIdFor(const Server_Player *player, QChar letter)
 {
     const QString name = counterNameFor(letter);
     if (name.isEmpty()) {
@@ -728,6 +728,21 @@ ManaTapResult ManaTapper::tap(Server_Card *card,
 
 void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
 {
+    for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
+        if (it.value() >= 0) {
+            continue;
+        }
+        const int type = player->manaTypeForCounter(it.key());
+        if (type >= 0) {
+            const Server_Counter *counter = player->getCounters().value(it.key(), nullptr);
+            const int before = counter ? counter->getCount() : 0;
+            const int spent = player->takePersistentMana(type, -it.value(), before);
+            if (spent > 0) {
+                checked.record.persistentSpent.at(type) += spent;
+                checked.record.persistentEpoch = game->getTurnEpoch();
+            }
+        }
+    }
     if (!checked.record.sacrificed) {
         apply(checked, ges);
         runRider(checked, ges);
@@ -1824,7 +1839,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 return QStringLiteral("%1's counters changed since").arg(record.cardName);
             }
         }
-    } else {
+    } else if (record.kind == ManaRecord::PayCost) {
         // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
         // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -1874,6 +1889,13 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) !=
                     record.loyaltyBefore + record.loyaltyDelta) {
                 return QStringLiteral("%1's loyalty changed since").arg(record.loyaltySourceName);
+            }
+        }
+    } else {
+        // PoolEmptied: check that every drained mana counter still exists before restoring anything.
+        for (auto it = record.counterDeltas.cbegin(); it != record.counterDeltas.cend(); ++it) {
+            if (!player->getCounters().contains(it.key())) {
+                return QStringLiteral("a mana counter is no longer there");
             }
         }
     }
@@ -2022,6 +2044,14 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
     }
     player->restrictedMana().remove(record.lotsAdded); // checked above
     player->syncRestrictedMana();
+    if (record.persistentEpoch == game->getTurnEpoch()) {
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            if (record.persistentSpent.at(i) > 0) {
+                player->addPersistentMana(i, record.persistentSpent.at(i));
+            }
+        }
+    }
+    player->syncPersistentMana();
     if (record.lifePaid != 0) {
         player->changeLife(record.lifePaid, ges);
     }
@@ -4089,6 +4119,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             continue;
         }
         const int id = ManaTapper::counterIdFor(player, rules::ManaPool::letter(i));
+        const Server_Counter *counter = player->getCounters().value(id, nullptr);
+        const int before = counter ? counter->getCount() : 0;
+        const int persistent = player->takePersistentMana(i, amount, before);
+        if (persistent > 0) {
+            record.persistentSpent.at(i) += persistent;
+            record.persistentEpoch = game->getTurnEpoch();
+        }
         addToCounter(player, id, -amount, *ges);
         record.counterDeltas[id] -= amount;
     }

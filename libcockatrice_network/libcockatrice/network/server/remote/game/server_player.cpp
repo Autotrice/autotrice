@@ -96,6 +96,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/commander_pairing.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -488,6 +489,118 @@ void Server_Player::syncRestrictedMana()
     }
 }
 
+int Server_Player::manaTypeForCounter(int counterId) const
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void Server_Player::addPersistentMana(int type, int delta)
+{
+    if (type < 0 || type >= rules::ManaPool::TypeCount) {
+        return;
+    }
+    persistentMana.at(type) = qMax(0, persistentMana.at(type) + delta);
+}
+
+int Server_Player::takePersistentMana(int type, int spent, int counterBefore)
+{
+    if (type < 0 || type >= rules::ManaPool::TypeCount || spent <= 0) {
+        return 0;
+    }
+    const int keep = qMax(0, persistentMana.at(type));
+    const int nonPersistent = qMax(0, counterBefore - keep);
+    const int fromPersistent = qMin(keep, qMax(0, spent - nonPersistent));
+    persistentMana.at(type) = keep - fromPersistent;
+    return fromPersistent;
+}
+
+void Server_Player::syncPersistentMana()
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        const Server_Counter *counter = counters.value(ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)));
+        persistentMana.at(i) = qMin(persistentMana.at(i), counter ? qMax(0, counter->getCount()) : 0);
+    }
+}
+
+void Server_Player::clearPersistentMana()
+{
+    persistentMana = rules::ManaPool{};
+}
+
+bool Server_Player::hasManaToEmpty(int retainedMask) const
+{
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        const int counterId = ManaTapper::counterIdFor(this, rules::ManaPool::letter(i));
+        const Server_Counter *counter = counters.value(counterId, nullptr);
+        if (!counter) {
+            continue;
+        }
+        const int current = counter->getCount();
+        if (current <= 0) {
+            continue;
+        }
+        const int keep = (retainedMask & (1 << i)) ? current : qMin(current, qMax(0, persistentMana.at(i)));
+        if (current > keep) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges)
+{
+    syncRestrictedMana();
+    syncPersistentMana();
+    ManaRecord record;
+    record.kind = ManaRecord::PoolEmptied;
+    record.cardName = QStringLiteral("mana pool");
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        const int counterId = ManaTapper::counterIdFor(this, rules::ManaPool::letter(i));
+        Server_Counter *counter = counters.value(counterId, nullptr);
+        if (!counter) {
+            continue;
+        }
+        const int current = counter->getCount();
+        const int keep = (retainedMask & (1 << i)) ? current : qMin(current, qMax(0, persistentMana.at(i)));
+        const int drop = current - keep;
+        if (drop <= 0) {
+            continue;
+        }
+        int excess = restrictedLots.total(i) - qMax(0, keep);
+        if (excess > 0) {
+            const QList<rules::ManaLot> &held = restrictedLots.lots();
+            QList<rules::ManaLot> droppedForType;
+            for (int idx = held.size() - 1; idx >= 0 && excess > 0; --idx) {
+                if (held[idx].type != i) {
+                    continue;
+                }
+                const int cut = qMin(excess, held[idx].count);
+                rules::ManaLot part = held[idx];
+                part.count = cut;
+                droppedForType.prepend(part);
+                excess -= cut;
+            }
+            record.lotsSpent.append(droppedForType);
+        }
+        counter->setCount(keep);
+        Event_SetCounter event;
+        event.set_counter_id(counterId);
+        event.set_value(counter->getCount());
+        ges.enqueueGameEvent(event, playerId);
+        restrictedLots.clamp(i, keep);
+        persistentMana.at(i) = qMin(persistentMana.at(i), keep);
+        record.counterDeltas[counterId] = -drop;
+    }
+    if (!record.counterDeltas.isEmpty()) {
+        recordManaAction(record);
+    }
+}
+
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)
 {
     // F4-S3: a hand edit of a pool counter. Raising adds free mana; lowering takes free mana first (the lots that no
@@ -495,6 +608,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         if (ManaTapper::counterIdFor(this, rules::ManaPool::letter(i)) == counterId) {
             restrictedLots.clamp(i, newValue);
+            persistentMana.at(i) = qMin(persistentMana.at(i), qMax(0, newValue));
         }
     }
     if (!game->getCommanderRules()) {
@@ -1295,6 +1409,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     counters.remove(counterId);
     delete counter;
     syncRestrictedMana(); // F4-S3: a deleted pool counter holds no mana, so its lots go
+    syncPersistentMana();
     // Counter ids get reused, so forget commander links to a deleted counter.
     for (auto *links : {&commanderTaxCounters, &commanderDamageCounters}) {
         for (auto it = links->begin(); it != links->end();) {
@@ -1584,6 +1699,117 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
     return Response::RespOk;
 }
 
+namespace
+{
+enum class ChainManaPersistence
+{
+    None,
+    All,
+    Mixed,
+};
+
+ChainManaPersistence
+resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
+{
+    if (!card || card->getFaceDown()) {
+        return ChainManaPersistence::None;
+    }
+    const serverrules::FaceChoice choice = serverrules::chooseFace(library, card, faceName);
+    if (!choice) {
+        return ChainManaPersistence::None;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    QList<rules::ScriptAbility> queue;
+    if (card->isOfferedTrigger()) {
+        const int idx = card->getOfferedTrigger();
+        if (idx == rules::kImmediateTriggerOffer) {
+            const QString svar = card->getOfferedTriggerSvar().trimmed();
+            if (face.svars.contains(svar)) {
+                queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
+            }
+        } else if (idx >= 0 && idx < face.triggers.size()) {
+            const QString exec = face.triggers[idx].param(QStringLiteral("Execute")).trimmed();
+            if (face.svars.contains(exec)) {
+                queue.append(rules::ScriptAbility::parse(face.svars.value(exec)));
+            }
+        }
+    } else if (card->isOfferedAbility()) {
+        const int idx = card->getOfferedAbility();
+        if (idx >= 0 && idx < face.abilities.size()) {
+            queue.append(face.abilities[idx]);
+        }
+    } else {
+        for (const rules::ScriptAbility &ab : face.abilities) {
+            if (ab.kind == QLatin1String("SP")) {
+                queue.append(ab);
+                break;
+            }
+        }
+    }
+    bool anyPersistent = false;
+    bool anyNonPersistent = false;
+    QSet<QString> visited;
+    constexpr int kMaxLinks = 64;
+    for (int i = 0; i < queue.size() && i < kMaxLinks; ++i) {
+        const rules::ScriptAbility link = queue[i];
+        if (!link.isValid()) {
+            continue;
+        }
+        if (link.api == QLatin1String("Mana")) {
+            if (link.param(QStringLiteral("PersistentMana")).trimmed() == QLatin1String("True")) {
+                anyPersistent = true;
+            } else {
+                anyNonPersistent = true;
+            }
+        }
+        for (const char *key : {"SubAbility", "TrueSubAbility", "FalseSubAbility", "Execute"}) {
+            const QString svar = link.param(QLatin1String(key)).trimmed();
+            if (!svar.isEmpty() && !visited.contains(svar) && face.svars.contains(svar)) {
+                visited.insert(svar);
+                queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
+            }
+        }
+        for (const QString &choiceSvar :
+             link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString trimmed = choiceSvar.trimmed();
+            if (!trimmed.isEmpty() && !visited.contains(trimmed) && face.svars.contains(trimmed)) {
+                visited.insert(trimmed);
+                queue.append(rules::ScriptAbility::parse(face.svars.value(trimmed)));
+            }
+        }
+    }
+    if (!anyPersistent) {
+        return ChainManaPersistence::None;
+    }
+    return anyNonPersistent ? ChainManaPersistence::Mixed : ChainManaPersistence::All;
+}
+
+void recordPersistentManaFromResolve(Server_Game *game, ResolveRecord &record, ChainManaPersistence persistence)
+{
+    if (persistence != ChainManaPersistence::All) {
+        return;
+    }
+    for (ResolveUndoStep &step : record.steps) {
+        if (step.kind != ResolveUndoStep::Handler || step.handler != QLatin1String("Mana")) {
+            continue;
+        }
+        step.data.insert(QStringLiteral("persistent"), true);
+        auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
+        if (!receiver) {
+            continue;
+        }
+        const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+        for (int i = 0; i + 1 < flat.size(); i += 2) {
+            const int type = receiver->manaTypeForCounter(flat[i].toInt());
+            if (type >= 0) {
+                receiver->addPersistentMana(type, flat[i + 1].toInt());
+            }
+        }
+        receiver->syncPersistentMana();
+    }
+}
+} // namespace
+
 void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
 {
     if (pending.paused) { // F1-6: the first part has run already; there is nothing to plan again
@@ -1596,6 +1822,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     if (!library || !card || conceded || game->getPendingResolve()) {
         return;
     }
+    const ChainManaPersistence persistence = resolveManaPersistence(*library, card, pending.faceName);
     ResolveRecord record;
     PromptCursor cursor(pending.answers);
     cursor.truncateAtReveal = true;
@@ -1605,6 +1832,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     if (!reason.isEmpty() || !cursor.truncated) {
         return; // nothing was drawn: the spell waits on the stack as it did
     }
+    recordPersistentManaFromResolve(game, record, persistence);
     game->pushResolveRecord(record);
     gaplog::recordGap(game, QStringLiteral("pick:unanswered"), pending.cardName, {}, {}, why, QStringLiteral("resolve")); // GAP-LOG-2
     Event_GameLogNotice event;
@@ -1628,6 +1856,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         return Response::RespFunctionNotAllowed;
     }
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const ChainManaPersistence persistence = resolveManaPersistence(*library, card, faceName);
     ResolveRecord record;
     PromptCursor cursor(answers);
     cursor.canPause = true;
@@ -1654,6 +1883,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
+    recordPersistentManaFromResolve(game, record, persistence);
     // Only the answered prompt is closed: a question the resolve itself opened (madness, a shock land that entered)
     // stays open.
     const PendingResolve *opened = game->getPendingResolve();
@@ -1893,6 +2123,22 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         event.set_reason(reason.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
+    }
+
+    for (const ResolveUndoStep &step : record.steps) {
+        if (step.kind == ResolveUndoStep::Handler && step.handler == QLatin1String("Mana") &&
+            step.data.value(QStringLiteral("persistent")).toBool()) {
+            if (auto *receiver = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr))) {
+                const QVariantList flat = step.data.value(QStringLiteral("pool")).toList();
+                for (int i = 0; i + 1 < flat.size(); i += 2) {
+                    const int type = receiver->manaTypeForCounter(flat[i].toInt());
+                    if (type >= 0) {
+                        receiver->addPersistentMana(type, -flat[i + 1].toInt());
+                    }
+                }
+                receiver->syncPersistentMana();
+            }
+        }
     }
 
     if (!paused) {

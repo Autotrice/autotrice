@@ -32,6 +32,8 @@ private:
     int manaActionsRecorded = 0;
     /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
     rules::RestrictedMana restrictedLots;
+    /// PersistentMana$ True: floating mana that stays across step/phase transitions until end of turn.
+    rules::ManaPool persistentMana;
     static constexpr int MAX_MANA_HISTORY = 20;
     /// The only way to add to manaHistory: records a mana action for undo and counts it, so that the trigger offers of
     /// the command that made it are kept with it and withdrawn when it is undone.
@@ -94,6 +96,22 @@ public:
     }
     /// Drops lots the counters no longer hold (the ledger never holds more than the counters do).
     void syncRestrictedMana();
+    /// Returns the ManaPool index (0..5, WUBRGC) for @p counterId, or -1 if it is not a mana pool counter.
+    int manaTypeForCounter(int counterId) const;
+    /// Adds (or subtracts when negative, clamped to >= 0) @p delta of PersistentMana$ True mana for @p type.
+    void addPersistentMana(int type, int delta);
+    /// Deducts up to @p spent from persistentMana (spending non-persistent mana first from @p counterBefore).
+    int takePersistentMana(int type, int spent, int counterBefore);
+    void syncPersistentMana();
+    void clearPersistentMana();
+    const rules::ManaPool &getPersistentMana() const
+    {
+        return persistentMana;
+    }
+    /// True if any mana pool counter exceeds what @p retainedMask and persistentMana retain.
+    bool hasManaToEmpty(int retainedMask) const;
+    /// Empties unspent mana not covered by @p retainedMask or persistentMana and records a PoolEmptied undo entry.
+    void emptyManaPool(int retainedMask, GameEventStorage &ges);
     const QMap<int, Server_Counter *> &getCounters() const
     {
         return counters;
