@@ -4,6 +4,7 @@
 #include "../control_static.h"
 #include "../goad_static.h"
 #include "../keyword_grant.h"
+#include "../lose_abilities.h"
 #include "../mana_ability.h"
 #include "../pt_static.h"
 #include "../script_support.h"
@@ -153,6 +154,17 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // LOSE-ABILITIES: `RemoveAllAbilities$ True` removes abilities in layer 6.
+    const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, face.svars);
+    if (loseAbilities.present && !loseAbilities.supported()) {
+        for (const QString &why : loseAbilities.unsupported) {
+            if (!why.startsWith(QLatin1String("valid:")) &&
+                why != QLatin1String("static-param:Continuous.EffectZone") &&
+                !reasons.contains(why)) { // Affected$ and EffectZone loops report those
+                reasons.append(why);
+            }
+        }
+    }
     // CanBlockAmount$ / CanBlockAny$: the server reads these when blockers are declared.
     const BlockCountGrant block = BlockCountGrant::parse(ability, face.svars);
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
@@ -241,6 +253,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (goad.supported() && !pt.defining &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // GoadStatic has read the affected set and the zone
+        } else if (key == QLatin1String("RemoveAllAbilities")) {
+            continue; // judged above
+        } else if (loseAbilities.supported() && !pt.defining &&
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
+                    key == QLatin1String("Secondary"))) {
+            continue; // LoseAbilitiesStatic has read the affected set and the zone
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (zoneGrant.supported() &&
@@ -315,9 +333,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
                    ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) || addColorOk ||
-                    (!pt.defining &&
-                     (grantOk || abilityGrantRuns || goad.supported() || (ptOnOthers && pt.condition.isSupported()) ||
-                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
+                    (!pt.defining && (grantOk || abilityGrantRuns || goad.supported() || loseAbilities.supported() ||
+                                      (ptOnOthers && pt.condition.isSupported()) ||
+                                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (TypeRemoval::isKey(key) && typeGrant.present) {
             // REMOVE-TYPES: TypeGrant reads the removals with the rest of the line, all or nothing.

@@ -26,6 +26,7 @@ set(HEADERS
     game/server_mana.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
+    game/server_lost_abilities.h
     game/server_play_permissions.h
     game/server_top_card_statics.h
     game/server_match_game_factory.h
@@ -152,6 +153,7 @@ add_library(
   game/server_granted_abilities.cpp
   game/server_control_statics.cpp
   game/server_keyword_statics.cpp
+  game/server_lost_abilities.cpp
   game/server_play_permissions.cpp
   game/server_top_card_statics.cpp
   game/server_player.cpp

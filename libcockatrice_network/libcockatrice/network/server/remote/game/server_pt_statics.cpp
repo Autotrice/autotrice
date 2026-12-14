@@ -7,6 +7,7 @@
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -163,6 +164,7 @@ void recomputePtStatics(Server_Game *game,
         const rules::CardFace *face;
         const rules::ScriptAbility *line;
         rules::AbilityGrant grant;
+        bool uncertain = false;
     };
     QList<Holder> holders;
     QList<Grantor> grantors;
@@ -175,14 +177,16 @@ void recomputePtStatics(Server_Game *game,
             const rules::CardFace *face =
                 (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
-                holders.append({player, card, face, liveStaticsOf(card, *face), nullptr, false, card->getTimestamp()});
+                const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
+                holders.append(
+                    {player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp()});
                 for (const rules::ScriptAbility &line : face->statics) {
                     if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
                         continue;
                     }
                     rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
                     if (grant.otherStatics) {
-                        grantors.append({player, card, face, &line, std::move(grant)});
+                        grantors.append({player, card, face, &line, std::move(grant), lossUnknown});
                     }
                 }
             }
@@ -200,25 +204,30 @@ void recomputePtStatics(Server_Game *game,
                 if (card->getFaceDown() || !serverrules::exists(card)) {
                     continue;
                 }
+                const AbilityLoss receiverLoss = abilityLossOf(game, library, card);
                 ContinuousWalk walk(game, library, card);
                 for (const Grantor &grantor : grantors) {
+                    const quint64 stamp = (card->getTimestamp() && grantor.source->getTimestamp())
+                                              ? qMax(card->getTimestamp(), grantor.source->getTimestamp())
+                                              : 0;
+                    const GrantedSurvival survival = grantedSurvives(receiverLoss, stamp);
+                    if (survival == GrantedSurvival::Lost) {
+                        continue;
+                    }
                     const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
-                    bool uncertainGrant = false;
+                    bool uncertainGrant = grantor.uncertain || survival == GrantedSurvival::Unknown;
                     if (grantor.grant.condition.conditional) {
                         const rules::Match gate = walk.gate(outer, grantor.grant.condition);
                         if (gate == rules::Match::No) {
                             continue;
                         }
-                        uncertainGrant = gate == rules::Match::Unknown;
+                        uncertainGrant = uncertainGrant || gate == rules::Match::Unknown;
                     }
                     const rules::Match match = walk.affects(outer, grantor.grant.affected);
                     if (match == rules::Match::No) {
                         continue;
                     }
                     uncertainGrant = uncertainGrant || match == rules::Match::Unknown;
-                    const quint64 stamp = (card->getTimestamp() && grantor.source->getTimestamp())
-                                              ? qMax(card->getTimestamp(), grantor.source->getTimestamp())
-                                              : 0;
                     for (const QString &name : grantor.grant.statics) {
                         holders.append({player,
                                         card,
@@ -313,7 +322,29 @@ void recomputePtStatics(Server_Game *game,
             // KW-MORPH (CR 708.2a): a face-down permanent is a 2/2 with no text, whatever its front says; statics,
             // counters and buffs still apply on top of that base. Its face is not read.
             const bool faceDown = card->getFaceDown();
+            const rules::CardFace *printed = faceDown ? nullptr : serverrules::printedFaceOf(library, card);
             const rules::CardFace *face = faceDown ? nullptr : serverrules::faceOf(library, card);
+            const AbilityLoss loss = faceDown ? AbilityLoss{} : abilityLossOf(game, library, card);
+            bool unknownCdaRemoval = false;
+            if (loss.kind == AbilityLossKind::Unknown && printed) {
+                for (const rules::ScriptAbility &ability : printed->statics) {
+                    const rules::PtStatic ptStatic = rules::PtStatic::parse(ability, printed->svars);
+                    if (ptStatic.defining || ptStatic.kind == rules::PtStatic::Cda) {
+                        unknownCdaRemoval = true;
+                        break;
+                    }
+                }
+            }
+            if (unknownCdaRemoval) {
+                if (uncertain) {
+                    uncertain->insert(card);
+                }
+                const QString restore = printedPtToRestore(card, *printed);
+                if (!restore.isEmpty()) {
+                    updates.append({player, card, restore});
+                }
+                continue;
+            }
             bool hasCda = false;
             if (face) {
                 // Layer 7a: a characteristic-defining static sets the card's own base P/T.

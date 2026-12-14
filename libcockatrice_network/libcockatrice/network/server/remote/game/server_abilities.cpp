@@ -1,13 +1,14 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
+#include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
-#include "server_gap_recorder.h"
-#include "server_game.h"
-#include "server_cardzone.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -15,9 +16,9 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -320,6 +321,18 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (!serverrules::exists(source)) {
         return refused(result, QStringLiteral("%1 is phased out").arg(source->getName()), false); // PHASING
     }
+    const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
+    if (sourceZone == QLatin1String(ZoneNames::TABLE) && player->getGame()->getAutomateCardEffects()) {
+        const AbilityLoss loss = abilityLossOf(player->getGame(), library, source);
+        if (loss.kind == AbilityLossKind::Lost) {
+            return refused(result, QStringLiteral("%1 has lost all abilities").arg(source->getName()), false);
+        }
+        if (loss.kind == AbilityLossKind::Unknown) {
+            return refused(result,
+                           QStringLiteral("%1 may have lost its abilities; resolve it by hand").arg(source->getName()),
+                           true);
+        }
+    }
     const serverrules::FaceChoice choice = serverrules::chooseFace(library, source);
     if (!choice.script) {
         return refused(result, QStringLiteral("no card script for this card"), true);
@@ -334,7 +347,6 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
-    const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
     if (!activationZoneAllows(ability, sourceZone)) {
         // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
         return refused(result,

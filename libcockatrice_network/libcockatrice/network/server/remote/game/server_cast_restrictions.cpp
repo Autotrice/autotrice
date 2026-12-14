@@ -297,7 +297,7 @@ QString castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &lib
     if (!game->getAutomateCardEffects() || spell->getFaceDown()) {
         return {};
     }
-    const rules::CardFace *face = faceOf(library, spell);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, spell);
     if (!face) {
         return {};
     }

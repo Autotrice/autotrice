@@ -3,28 +3,29 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "server_card.h"
-#include "server_gap_recorder.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
 #include <QHash>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -62,6 +63,8 @@ struct Watcher
     QString grantProviderId;
     /// The zone the card sits in. A printed trigger names the zones it watches from (`TriggerZones$`); battlefield by default.
     QString zone = ZoneNames::TABLE;
+    bool printedLost = false;
+    bool lossUnknown = false;
 };
 
 struct Candidate
@@ -382,7 +385,11 @@ void offerTriggers(Server_Game *game,
         }
         for (Server_Card *card : table->getCards()) {
             if (!card->getFaceDown() && !card->isOfferedTrigger() && serverrules::exists(card)) {
-                watchers.append(watcherOf(card, player));
+                Watcher w = watcherOf(card, player);
+                const AbilityLoss loss = abilityLossOf(game, *library, card);
+                w.printedLost = (loss.kind == AbilityLossKind::Lost);
+                w.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                watchers.append(w);
             }
         }
     }
@@ -394,7 +401,8 @@ void offerTriggers(Server_Game *game,
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
         Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
-        if (!card || card->isOfferedTrigger()) {
+        if (!card || card->isOfferedTrigger() ||
+            grantedSurvives(abilityLossOf(game, *library, card), buff.timestamp) != GrantedSurvival::Survives) {
             continue;
         }
         const Prepared &granter = prepare(buff.sourceName, QString());
@@ -519,6 +527,7 @@ void offerTriggers(Server_Game *game,
         Server_Card *card;
         Server_Player *controller;
         rules::PanharmoniconStatic spec;
+        bool lossUnknown = false;
     };
     QList<Doubler> doublers;
     // DisableTriggers statics (the inverse): a trigger they cover is not offered at all. Same source rules as a
@@ -526,14 +535,15 @@ void offerTriggers(Server_Game *game,
     QList<Doubler> disablers;
     for (int w = 0; w < tableWatchers; ++w) {
         const Watcher &watcher = watchers[w];
-        if (watcher.granted || watcher.zone != QLatin1String(ZoneNames::TABLE)) {
+        if (watcher.granted || watcher.zone != QLatin1String(ZoneNames::TABLE) || watcher.printedLost) {
             continue; // a granted trigger's host is already a watcher of its own; statics only work on the battlefield
         }
         const Prepared &prep = prepare(watcher.name, watcher.activeFace);
         for (const rules::ScriptAbility &ability : prep.face ? prep.face->statics : QList<rules::ScriptAbility>()) {
             const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(ability);
             if (st.isSupported() && watcher.card) {
-                (st.disable ? disablers : doublers).append({watcher.card.data(), watcher.controller, st});
+                (st.disable ? disablers : doublers)
+                    .append({watcher.card.data(), watcher.controller, st, watcher.lossUnknown});
             }
         }
     }
@@ -562,7 +572,12 @@ void offerTriggers(Server_Game *game,
                 const ZoneBatchCard &entry = event.batch[b];
                 auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId));
                 if (entry.leftBattlefield && player && !player->getConceded()) {
-                    watchers.append({nullptr, e, entry.name, entry.providerId, entry.activeFace, player, b});
+                    Watcher leaver{nullptr, e, entry.name, entry.providerId, entry.activeFace, player, b};
+                    leaver.printedLost = entry.abilitiesLost;
+                    leaver.lossUnknown = entry.abilitiesLossUnknown;
+                    if (!leaver.printedLost) {
+                        watchers.append(leaver);
+                    }
                 }
             }
             continue;
@@ -577,6 +592,8 @@ void offerTriggers(Server_Game *game,
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
             Watcher leaver{nullptr, e, event.name, event.providerId, event.activeFace, player};
+            leaver.printedLost = event.abilitiesLost;
+            leaver.lossUnknown = event.abilitiesLossUnknown;
             // AU1-LKI: a copy that left is judged as the copy it was, as the battlefield copy is.
             if (const auto *left = qobject_cast<const Server_Card *>(event.subject.data())) {
                 const QString copied = left->departedCopyOf(event.subjectZoneChanges);
@@ -586,7 +603,9 @@ void offerTriggers(Server_Game *game,
                     leaver.activeFace.clear();
                 }
             }
-            watchers.append(leaver);
+            if (!leaver.printedLost) {
+                watchers.append(leaver);
+            }
             // A trigger an Animate granted to the card that left ("when this dies"): the buff ended as the card moved,
             // so the game kept it for this command (Server_Game::departedTriggerBuffs). Only Self-judged leaver events.
             if (event.kind != rules::TriggerSpec::Event::Dies && event.kind != rules::TriggerSpec::Event::ZoneChanged) {
@@ -678,6 +697,36 @@ void offerTriggers(Server_Game *game,
     QHash<QString, QList<int>>
         onceCandidate; // DamageDoneOnce: candidates (and doubled copies) of a watcher, trigger, batch and target
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
+    QSet<QPair<quintptr, int>> reportedUnknownLoss;
+    auto unknownLossKey = [&](int w, const Watcher &watcher) -> QPair<quintptr, int> {
+        if (watcher.card) {
+            return {quintptr(watcher.card.data()), -1};
+        }
+        if (watcher.leaverEvent >= 0) {
+            const TriggerEvent &ev = events[watcher.leaverEvent];
+            const quintptr key =
+                watcher.leaverCard >= 0 ? ev.batch.value(watcher.leaverCard).cardKey : ev.subjectKey;
+            if (key != 0) {
+                return {key, -1};
+            }
+        }
+        return {0, w};
+    };
+    auto reportUnknownLoss = [&](QPair<quintptr, int> key, const QString &cardName, const QString &source,
+                                 const QString &mode, int playerId) {
+        if (stateCheck || reportedUnknownLoss.contains(key)) {
+            return;
+        }
+        reportedUnknownLoss.insert(key);
+        gaplog::recordGap(game, QStringLiteral("trigger:lose-abilities-unknown"), cardName, source, {}, {},
+                          QStringLiteral("trigger"), mode);
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        notice.set_card_name(cardName.toStdString());
+        notice.set_reason(
+            QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName).toStdString());
+        ges.enqueueGameEvent(notice, playerId);
+    };
     auto watcherFactsOf = [&](const Watcher &watcher) {
         if (watcher.card) {
             return serverrules::factsOf(*library, watcher.card.data(), true);
@@ -977,6 +1026,9 @@ void offerTriggers(Server_Game *game,
                 }
             }
             for (int i = 0; i < prep.specs.size(); ++i) {
+                if (!watcher.granted && watcher.effectId < 0 && watcher.printedLost) {
+                    continue; // printed triggers removed in layer 6
+                }
                 const rules::TriggerSpec &spec = prep.specs[i];
                 // A printed trigger fires only from the zones it names (TriggerZones$, the battlefield by default; a
                 // card that left it was a battlefield watcher); an effect's or a granted trigger has no zone of its own.
@@ -992,6 +1044,11 @@ void offerTriggers(Server_Game *game,
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
+                        reportUnknownLoss(unknownLossKey(w, watcher), watcher.name, QStringLiteral("T:%1").arg(i),
+                                          spec.mode, watcher.controller->getPlayerId());
+                        continue;
+                    }
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
                     // the trigger is never offered. Unknown still offers it.
                     if ((spec.werewolf == rules::TriggerSpec::WerewolfCondition::NoSpellsLastTurn &&
@@ -1048,11 +1105,23 @@ void offerTriggers(Server_Game *game,
                                     const ZoneBatchCard &entry = event.batch[b];
                                     if (causeMatchesStatic(disabler, entry.facts, entry.controllerId,
                                                            entry.card.data())) {
-                                        disabledBatch.insert(b);
+                                        if (disabler.lossUnknown) {
+                                            reportUnknownLoss({quintptr(disabler.card), -1}, disabler.card->getName(),
+                                                              QStringLiteral("S:DisableTriggers"), {},
+                                                              disabler.controller->getPlayerId());
+                                        } else {
+                                            disabledBatch.insert(b);
+                                        }
                                     }
                                 }
                             } else if (causeMatchesStatic(disabler, subjectFacts, subjectController, subject)) {
-                                disabledBatch.insert(-1); // the single cause
+                                if (disabler.lossUnknown) {
+                                    reportUnknownLoss({quintptr(disabler.card), -1}, disabler.card->getName(),
+                                                      QStringLiteral("S:DisableTriggers"), {},
+                                                      disabler.controller->getPlayerId());
+                                } else {
+                                    disabledBatch.insert(-1); // the single cause
+                                }
                             }
                         }
                         if (disabledBatch.contains(-1)) {
@@ -1243,9 +1312,15 @@ void offerTriggers(Server_Game *game,
                                     }
                                 }
                                 if (causeOk && watcherMatchesStatic(doubler, watcher, watcherFacts)) {
-                                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1,
-                                                       dealtAmount, matchedBatch, opponentsAttacked});
-                                    recordOnceIndex(int(candidates.size()) - 1);
+                                    if (doubler.lossUnknown) {
+                                        reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                                          QStringLiteral("S:Panharmonicon"), {},
+                                                          doubler.controller->getPlayerId());
+                                    } else {
+                                        candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1,
+                                                           dealtAmount, matchedBatch, opponentsAttacked});
+                                        recordOnceIndex(int(candidates.size()) - 1);
+                                    }
                                 }
                             }
                         }
@@ -1331,7 +1406,13 @@ void offerTriggers(Server_Game *game,
                     for (const Doubler &doubler : doublers) {
                         if (doubler.spec.mode == rules::PanharmoniconStatic::Mode::Any &&
                             watcherMatchesStatic(doubler, watchers[watcherIdx], subjectFacts)) {
-                            candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
+                            if (doubler.lossUnknown) {
+                                reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                                  QStringLiteral("S:Panharmonicon"), {},
+                                                  doubler.controller->getPlayerId());
+                            } else {
+                                candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
+                            }
                         }
                     }
                 }

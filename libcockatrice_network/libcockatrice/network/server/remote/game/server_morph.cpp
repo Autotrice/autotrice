@@ -59,7 +59,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     QString refusal;
     bool unsupported = false;
     rules::AltCastSpec spec;
-    const rules::CardFace *face = serverrules::faceOf(*library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(*library, card);
     if (!face) {
         refusal = QStringLiteral("no card script for this card: turn it face up by hand");
     } else {

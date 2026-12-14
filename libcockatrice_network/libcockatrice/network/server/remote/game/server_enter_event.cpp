@@ -1357,7 +1357,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 }
                                 return false;
                             }
-                            const rules::CardFace *chosenFace = serverrules::faceOf(library, chosen);
+                            const rules::CardFace *chosenFace = serverrules::printedFaceOf(library, chosen);
                             plan.copySourceCard = !plan.chosenCopyName.isEmpty()
                                                       ? plan.chosenCopyName
                                                       : (item.card ? item.card->getName() : plan.tokenScript);

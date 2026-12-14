@@ -715,19 +715,27 @@ TEST_F(ParamGrantTest, LoseAllAbilitiesAndAGrantAreNeverAConfidentNo)
 {
     for (const bool blankFirst : {true, false}) {
         startGame();
-        Server_Card *bear = nullptr;
+        Server_Card *blank = nullptr;
+        Server_Card *guard = nullptr;
         if (blankFirst) {
-            put(players[1], "Test Blank");
-            put(players[1], "Test Red Guard");
+            blank = put(players[1], "Test Blank");
+            guard = put(players[1], "Test Red Guard");
         } else {
-            put(players[1], "Test Red Guard");
-            put(players[1], "Test Blank");
+            guard = put(players[1], "Test Red Guard");
+            blank = put(players[1], "Test Blank");
         }
-        bear = put(players[1], "Test White Bear");
+        Server_Card *bear = put(players[1], "Test White Bear");
         Server_Card *redBolt = put(players[0], "Test Red Bolt", ZoneNames::STACK);
         Server_Card *whiteBolt = put(players[0], "Test White Bolt", ZoneNames::STACK);
-        EXPECT_EQ(protectedFrom(LIB, bear, redBolt), rules::Match::Unknown)
-            << "timestamps unknown: blankFirst=" << blankFirst;
+        // PR 5: Layer 6 grants strictly later than RemoveAllAbilities$ True survive; earlier ones are lost.
+        EXPECT_EQ(protectedFrom(LIB, bear, redBolt), blankFirst ? rules::Match::Yes : rules::Match::No)
+            << "blankFirst=" << blankFirst;
+        EXPECT_EQ(protectedFrom(LIB, bear, whiteBolt), rules::Match::No);
+
+        // When their timestamps tie, whether Protection survives is undecidable (Unknown).
+        blank->setTimestamp(500);
+        guard->setTimestamp(500);
+        EXPECT_EQ(protectedFrom(LIB, bear, redBolt), rules::Match::Unknown);
         EXPECT_EQ(protectedFrom(LIB, bear, whiteBolt), rules::Match::Unknown);
         delete game;
         game = nullptr;

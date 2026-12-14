@@ -4,6 +4,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -131,7 +132,8 @@ StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_
                 }
                 rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
                 if (grant.otherStatics) {
-                    grantors.append({player, source, face, &line, std::move(grant)});
+                    const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
+                    grantors.append({player, source, face, &line, std::move(grant), uncertain});
                 }
             }
         }
@@ -150,21 +152,25 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
     for (const Grantor &grantor : grantors) {
         // The outer line is the grantor's: its "You" is the grantor's controller, its "Self" the grantor.
         const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
-        bool uncertain = false;
+        bool uncertain = grantor.uncertain;
         if (grantor.grant.condition.conditional) {
             const rules::Match gate = walk.gate(outer, grantor.grant.condition);
             if (gate == rules::Match::No) {
                 continue;
             }
-            uncertain = gate == rules::Match::Unknown;
+            uncertain = uncertain || gate == rules::Match::Unknown;
         }
         const rules::Match match = walk.affects(outer, grantor.grant.affected);
         if (match == rules::Match::No) {
             continue;
         }
         uncertain = uncertain || match == rules::Match::Unknown;
+        const quint64 stamp = (receiver->getTimestamp() && grantor.source->getTimestamp())
+                                  ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
+                                  : 0;
         for (const QString &name : grantor.grant.statics) {
-            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, uncertain});
+            result.append(
+                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, uncertain, stamp});
         }
     }
     return result;
@@ -185,9 +191,10 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             if (!face) {
                 continue;
             }
+            const bool lossUncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
             for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
                 if (rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
-                    visit({player, source, face, &ability, nullptr});
+                    visit({player, source, face, &ability, nullptr, lossUncertain, source->getTimestamp()});
                 }
             }
         }
@@ -206,7 +213,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                 for (const Server_Card *receiver : table->getCards()) {
                     const QList<GrantedStatic> granted = grants.of(receiver);
                     for (const GrantedStatic &entry : granted) {
-                        visit({player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain});
+                        visit(
+                            {player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain, entry.timestamp});
                     }
                 }
             }
@@ -226,7 +234,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                 }
                 for (const Server_Card *source : zone->getCards()) {
                     const rules::CardFace *face =
-                        source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+                        source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
                     if (!face) {
                         continue;
                     }
@@ -241,7 +249,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     }
     const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
     for (const serverrules::EffectStaticSource &effect : effectSources) {
-        visit({effect.controller, effect.card, effect.face, &effect.ability, &effect});
+        visit({effect.controller, effect.card, effect.face, &effect.ability, &effect, false, effect.timestamp});
     }
 }
 
@@ -251,6 +259,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         if (line.effect) {
@@ -262,6 +271,10 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         }
         if (!grant.supported() || !(grant.manaOnly || grant.runs)) {
             result.unknown = true;
+            return;
+        }
+        const GrantedSurvival survival = grantedSurvives(loss, line.timestamp);
+        if (survival == GrantedSurvival::Lost) {
             return;
         }
         if (grant.condition.conditional) {
@@ -281,6 +294,10 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         if (match != rules::Match::Yes) {
             return;
         }
+        if (survival == GrantedSurvival::Unknown || line.uncertain) {
+            result.unknown = true;
+            return;
+        }
         for (const QString &name : grant.manaAbilities) {
             rules::GrantedManaLine granted;
             granted.key = grantKey(line, name);
@@ -291,6 +308,10 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     });
     for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
         if (gained.line.api != QLatin1String("Mana") && gained.line.api != QLatin1String("ManaReflected")) {
+            continue;
+        }
+        if (loss.kind != AbilityLossKind::None) {
+            result.unknown = true;
             continue;
         }
         if (rules::parseGrantedMana(*gained.face, gained.line, gained.key).unsupported.isEmpty()) {
@@ -308,9 +329,11 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (!line.ability->has(QStringLiteral("AddTrigger"))) {
+        if (line.uncertain || !line.ability->has(QStringLiteral("AddTrigger")) ||
+            grantedSurvives(loss, line.timestamp) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
@@ -417,9 +440,11 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     if (!game || !card || card->getFaceDown() || !serverrules::exists(card)) {
         return result;
     }
+    const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.effect || !line.ability->has(QStringLiteral("AddAbility"))) {
+        if (line.effect || line.uncertain || !line.ability->has(QStringLiteral("AddAbility")) ||
+            grantedSurvives(loss, line.timestamp) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
@@ -439,17 +464,20 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             }
         }
     });
-    for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
-        // The token finds the line again by the face's name: a face no card name leads to (a token's) is not offered.
-        const auto lookup = library.find(gained.face->name);
-        const int index = lookup ? lookup.script->faceIndex(gained.face->name) : -1;
-        if (index < 0 || &lookup.script->faces[index] != gained.face ||
-            !rules::grantedActivationRuns(*gained.face, gained.line) ||
-            !rules::checkAbilityChain(*gained.face, gained.line).isEmpty() ||
-            !activationGateHolds(walk, card, *gained.face, gained.line)) {
-            continue;
+    if (loss.kind == AbilityLossKind::None) {
+        for (const GainedAbility &gained : gainedAbilitiesOf(game, library, card)) {
+            // The token finds the line again by the face's name: a face no card name leads to (a token's) is not
+            // offered.
+            const auto lookup = library.find(gained.face->name);
+            const int index = lookup ? lookup.script->faceIndex(gained.face->name) : -1;
+            if (index < 0 || &lookup.script->faces[index] != gained.face ||
+                !rules::grantedActivationRuns(*gained.face, gained.line) ||
+                !rules::checkAbilityChain(*gained.face, gained.line).isEmpty() ||
+                !activationGateHolds(walk, card, *gained.face, gained.line)) {
+                continue;
+            }
+            result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line});
         }
-        result.append({gained.grantor, gained.face, gained.svar, gained.key, gained.line});
     }
     // CONT-GRANTS-5: an Animate's `Abilities$`. The buff is the grant: it ends with the turn (or its duration), when
     // the permanent leaves, or when the resolve is undone, and it is game state, so a reconnecting client sees it too.
@@ -458,7 +486,8 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     if (zone && zone->getPlayer()) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
-                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty() ||
+                grantedSurvives(loss, buff.timestamp) != GrantedSurvival::Survives) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);

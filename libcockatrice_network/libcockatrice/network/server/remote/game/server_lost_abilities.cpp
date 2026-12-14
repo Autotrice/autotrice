@@ -1,0 +1,303 @@
+#include "server_lost_abilities.h"
+
+#include "server_card.h"
+#include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_effect_statics.h"
+#include "server_game.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <QSet>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/lose_abilities.h>
+#include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+thread_local int abilityLossWalkDepth = 0;
+
+struct AbilityLossWalkGuard
+{
+    AbilityLossWalkGuard()
+    {
+        ++abilityLossWalkDepth;
+    }
+    ~AbilityLossWalkGuard()
+    {
+        --abilityLossWalkDepth;
+    }
+    AbilityLossWalkGuard(const AbilityLossWalkGuard &) = delete;
+    AbilityLossWalkGuard &operator=(const AbilityLossWalkGuard &) = delete;
+};
+
+struct Remover
+{
+    const Server_Player *player = nullptr;
+    const Server_Card *source = nullptr;
+    const rules::CardFace *face = nullptr;
+    const rules::ScriptAbility *ability = nullptr;
+    const serverrules::EffectStaticSource *effect = nullptr;
+    quint64 timestamp = 0;
+    rules::LoseAbilitiesStatic spec;
+    bool removerUncertain = false;
+};
+
+bool conditionReadsKeywords(const rules::StaticCondition &condition)
+{
+    if (condition.conditional && condition.hasPresence && !condition.presentSelector.keywordsRead().isEmpty()) {
+        return true;
+    }
+    return condition.secondPresence && conditionReadsKeywords(*condition.secondPresence);
+}
+
+bool isKeywordCounterName(const QString &name)
+{
+    static const QSet<QString> names = {
+        QStringLiteral("flying"),     QStringLiteral("first strike"), QStringLiteral("double strike"),
+        QStringLiteral("deathtouch"), QStringLiteral("decayed"),      QStringLiteral("exalted"),
+        QStringLiteral("haste"),      QStringLiteral("hexproof"),     QStringLiteral("indestructible"),
+        QStringLiteral("lifelink"),   QStringLiteral("menace"),       QStringLiteral("reach"),
+        QStringLiteral("shadow"),     QStringLiteral("trample"),      QStringLiteral("vigilance"),
+    };
+    return names.contains(name);
+}
+
+bool anyKeywordModifiersOnBoard(Server_Game *game,
+                                const QList<Server_Player *> &players,
+                                const rules::CardScriptLibrary &library)
+{
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
+            return true;
+        }
+    }
+    if (!serverrules::effectStaticSources(game, library).isEmpty()) {
+        return true;
+    }
+    for (const Server_Player *player : players) {
+        for (const Server_Card *perm : serverrules::permanentsOf(player)) {
+            if (!perm->getCopyMods().addKeywords.isEmpty() || perm->isSuspected() || perm->getSuspendCastBy() >= 0) {
+                return true;
+            }
+            for (const QString &type : perm->getCounterTypes()) {
+                if (isKeywordCounterName(type)) {
+                    return true;
+                }
+            }
+            if (!perm->getFaceDown()) {
+                if (const rules::CardFace *face = serverrules::printedFaceOf(library, perm)) {
+                    for (const rules::ScriptAbility &line : face->statics) {
+                        if (line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"))) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+rules::Match evalRemoverOn(const Remover &r,
+                           const QList<Server_Player *> &players,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *target,
+                           bool typesMutable,
+                           bool keywordModifiersPresent)
+{
+    const Server_CardZone *targetZone = target ? target->getZone() : nullptr;
+    const Server_AbstractPlayer *targetController = targetZone ? targetZone->getPlayer() : nullptr;
+    if (!targetController) {
+        return rules::Match::No;
+    }
+    auto targetFacts = [&] {
+        rules::CardFacts facts = serverrules::factsOf(library, target, targetController == r.player, target == r.source,
+                                                      r.source && r.source->getParentCard() == target, r.source);
+        if (r.effect) {
+            serverrules::markRemembered(facts, *r.effect, target);
+        }
+        facts.typesMutable = typesMutable;
+        return facts;
+    };
+
+    if (!r.spec.supported()) {
+        QStringList why;
+        const QString selector = rules::continuousAffectedSelector(*r.ability, why);
+        if (!why.isEmpty() || selector.isEmpty()) {
+            return rules::Match::Unknown;
+        }
+        const rules::ValidSelector parsed = rules::ValidSelector::parse(selector);
+        if (!parsed.isSupported()) {
+            return rules::Match::Unknown;
+        }
+        if (parsed.matches(targetFacts()) == rules::Match::No) {
+            return rules::Match::No;
+        }
+        return rules::Match::Unknown;
+    }
+
+    if (keywordModifiersPresent &&
+        (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec.condition))) {
+        return rules::Match::Unknown;
+    }
+
+    rules::Match gate = rules::Match::Yes;
+    if (r.spec.condition.conditional) {
+        const rules::BoardView board = serverrules::buildBoard(players, library, r.player, r.source, typesMutable);
+        gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
+        if (gate == rules::Match::No) {
+            return rules::Match::No;
+        }
+    }
+
+    const rules::Match match = r.spec.affected.matches(targetFacts());
+    if (match == rules::Match::No) {
+        return rules::Match::No;
+    }
+    if (gate == rules::Match::Unknown || match == rules::Match::Unknown) {
+        return rules::Match::Unknown;
+    }
+    return rules::Match::Yes;
+}
+
+} // namespace
+
+bool abilityLossWalkActive()
+{
+    return abilityLossWalkDepth > 0;
+}
+
+AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    AbilityLoss result;
+    if (!game || !card || !game->getAutomateCardEffects() || card->isOfferedTrigger() || abilityLossWalkActive()) {
+        return result;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(card)) {
+        return result;
+    }
+
+    const AbilityLossWalkGuard guard;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    QList<Remover> removers;
+
+    for (const Server_Player *player : players) {
+        for (const Server_Card *source : serverrules::permanentsOf(player)) {
+            if (source->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (!ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                    continue;
+                }
+                rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(ability, face->svars);
+                if (spec.present) {
+                    removers.append(
+                        {player, source, face, &ability, nullptr, source->getTimestamp(), std::move(spec), false});
+                }
+            }
+        }
+    }
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
+        if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
+            continue;
+        }
+        rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
+        if (spec.present) {
+            removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect, effect.timestamp,
+                             std::move(spec), false});
+        }
+    }
+
+    if (removers.isEmpty()) {
+        return result;
+    }
+
+    const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
+    bool anyKeywordReader = false;
+    for (const Remover &r : removers) {
+        if (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec.condition)) {
+            anyKeywordReader = true;
+            break;
+        }
+    }
+    const bool keywordModifiersPresent = anyKeywordReader && anyKeywordModifiersOnBoard(game, players, library);
+
+    // Check if any permanent remover could itself lose its abilities.
+    for (Remover &r : removers) {
+        if (r.effect || !r.source) {
+            continue;
+        }
+        for (const Remover &other : removers) {
+            if (evalRemoverOn(other, players, library, r.source, typesMutable, keywordModifiersPresent) !=
+                rules::Match::No) {
+                r.removerUncertain = true;
+                break;
+            }
+        }
+    }
+
+    bool anyDefinite = false;
+    bool anyUnknown = false;
+    for (const Remover &r : removers) {
+        const rules::Match m = evalRemoverOn(r, players, library, card, typesMutable, keywordModifiersPresent);
+        if (m == rules::Match::No) {
+            continue;
+        }
+        if (m == rules::Match::Yes && r.spec.supported() && !r.removerUncertain) {
+            anyDefinite = true;
+            if (r.timestamp == 0) {
+                result.missingStamp = true;
+            } else if (r.timestamp > result.maxRemovalStamp) {
+                result.maxRemovalStamp = r.timestamp;
+            }
+        } else {
+            anyUnknown = true;
+            if (r.timestamp == 0) {
+                result.missingStamp = true;
+            } else if (r.timestamp > result.maxUnknownStamp) {
+                result.maxUnknownStamp = r.timestamp;
+            }
+        }
+    }
+
+    if (anyDefinite) {
+        result.kind = AbilityLossKind::Lost;
+    } else if (anyUnknown) {
+        result.kind = AbilityLossKind::Unknown;
+    }
+    return result;
+}
+
+GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp)
+{
+    if (loss.kind == AbilityLossKind::None) {
+        return GrantedSurvival::Survives;
+    }
+    if (grantStamp == 0 || loss.missingStamp) {
+        return GrantedSurvival::Unknown;
+    }
+    if (loss.kind == AbilityLossKind::Lost) {
+        if (grantStamp < loss.maxRemovalStamp) {
+            return GrantedSurvival::Lost;
+        }
+        if (grantStamp == loss.maxRemovalStamp || loss.maxUnknownStamp >= grantStamp) {
+            return GrantedSurvival::Unknown;
+        }
+        return GrantedSurvival::Survives;
+    }
+    // loss.kind == AbilityLossKind::Unknown
+    return grantStamp > loss.maxUnknownStamp ? GrantedSurvival::Survives : GrantedSurvival::Unknown;
+}

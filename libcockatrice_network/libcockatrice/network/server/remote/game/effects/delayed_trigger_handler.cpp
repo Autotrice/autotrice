@@ -107,7 +107,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::CardFace *spellFace = ctx.spell ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const rules::CardFace *spellFace = ctx.spell ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         if (!svars) {
             return QStringLiteral("this delayed trigger's script is not known; do it by hand");
@@ -125,7 +125,7 @@ public:
         if (!source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster) {
             return QStringLiteral("the source of this delayed trigger has left; do it by hand");
         }
-        const rules::CardFace *sourceFace = serverrules::faceOf(*ctx.library, source);
+        const rules::CardFace *sourceFace = serverrules::printedFaceOf(*ctx.library, source);
         if (!sourceFace || sourceFace->svars.value(spec.svar) != svars->value(spec.svar)) {
             return QStringLiteral("the face this delayed trigger comes from is not known; do it by hand");
         }

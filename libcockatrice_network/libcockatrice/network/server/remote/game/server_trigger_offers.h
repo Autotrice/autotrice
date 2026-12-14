@@ -17,10 +17,13 @@ class Server_Game;
 struct ZoneBatchCard
 {
     QPointer<QObject> card; ///< a Server_Card; null once a token is destroyed
+    quintptr cardKey = 0;   ///< stable per-card identity within one command even after a token is destroyed
     QString name;
     QString activeFace;
     QString providerId;
     bool leftBattlefield = false; ///< face-up and moved off a battlefield: a watcher of its own, like a dies leaver
+    bool abilitiesLost = false;
+    bool abilitiesLossUnknown = false;
     rules::CardFacts facts;       ///< blank when the move hid the card (see Server_AbstractPlayer::noteZoneBatch)
     int controllerId = -1;        ///< the battlefield it was on or went to; else its owner; -1 unknown
     int ownerId = -1;             ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
@@ -47,6 +50,8 @@ struct TriggerEvent
     QString activeFace; ///< the face the card was showing, empty for the default
     QString providerId;
     bool faceDown = false;
+    bool abilitiesLost = false;
+    bool abilitiesLossUnknown = false;
     bool token = false;      ///< destroyed instead of moved (a created token)
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =

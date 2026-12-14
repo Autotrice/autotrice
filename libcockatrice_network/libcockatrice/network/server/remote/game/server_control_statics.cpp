@@ -25,7 +25,8 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
         QList<ControlEffect> activeAuras;
         for (Server_Player *player : serverrules::livePlayers(game)) {
             for (Server_Card *source : serverrules::permanentsOf(player)) {
-                const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+                const rules::CardFace *face =
+                    source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
                 if (!face) {
                     continue;
                 }

@@ -526,7 +526,7 @@ public:
             if (offered && !host && ctx.spell->isOfferedTrigger()) {
                 host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
             }
-            if (host && exilesUnrecorded(serverrules::faceOf(*ctx.library, host))) {
+            if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
                 return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");
             }
             QList<EffectTarget> named;

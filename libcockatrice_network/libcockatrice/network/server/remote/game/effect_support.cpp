@@ -550,7 +550,7 @@ static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx)
 {
     const QMap<QString, QString> *svars = ctx.svars;
     if (!svars && ctx.library && ctx.spell) {
-        if (const rules::CardFace *face = serverrules::faceOf(*ctx.library, ctx.spell)) {
+        if (const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, ctx.spell)) {
             svars = &face->svars;
         }
     }
@@ -964,7 +964,7 @@ const rules::ScriptAbility *ownPreventionStopper(const rules::CardScriptLibrary 
     if (!zone || zone->getName() != QLatin1String(ZoneNames::STACK) || card->isOfferedTrigger()) {
         return nullptr;
     }
-    const rules::CardFace *face = faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     return face ? rules::preventionStopper(*face) : nullptr;
 }
 

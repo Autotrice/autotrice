@@ -201,7 +201,7 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
     if (!card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() || !card->getActiveFace().isEmpty()) {
         return QStringLiteral("%1 is a token, a copy or in another face; copy it by hand").arg(nameOf(card));
     }
-    const rules::CardFace *face = serverrules::faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
@@ -231,7 +231,7 @@ QString tokenCopyBlock(const rules::CardScriptLibrary &library, const Server_Car
     if (!card->getCopyMods().isEmpty()) {
         return QStringLiteral("%1 is a copy with exceptions; copy it by hand").arg(nameOf(card));
     }
-    const rules::CardFace *face = serverrules::faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || (card->getTokenScript().isEmpty() && (card->getCopyOf().isEmpty() || !face->copyFaceFrom.isEmpty()))) {
         return QStringLiteral("the server has no script for the token %1; copy it by hand").arg(nameOf(card));
     }
@@ -257,7 +257,7 @@ QString lkiSource(const rules::CardScriptLibrary &library, const EffectPlanConte
         (event.cardLki->tokenKnown && event.cardLki->isToken)) {
         return manual;
     }
-    const rules::CardFace *face = serverrules::faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty() ||
         face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) != event.cardLki->types ||
         rules::ManaCost::parse(face->manaCost).manaValue() != event.cardLki->cmc) {
@@ -539,7 +539,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         if (card->getFaceDown() || !card->getActiveFace().isEmpty()) {
             return QStringLiteral("%1 is face down or in another face; populate by hand").arg(nameOf(card));
         }
-        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+        const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, card);
         if (!face || (card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty())) {
             return QStringLiteral("the server has no script for the token %1; populate by hand").arg(nameOf(card));
         }
@@ -599,7 +599,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     if (ctx.tokensPlanned) {
         *ctx.tokensPlanned = already + numCopies;
     }
-    const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
+    const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, copied);
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
         appendTokens(spec, ctx, out,
@@ -635,7 +635,7 @@ QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Ca
         !card->getActiveFace().isEmpty()) {
         return QStringLiteral("%1 is a token, a copy or face down; copy it by hand").arg(nameOf(card));
     }
-    const rules::CardFace *face = serverrules::faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
@@ -708,7 +708,7 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         copyFacts.tokenKnown = true;
         copyFacts.isToken = true;
         copyFacts.tapped = spec.tapped;
-        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+        const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, card);
         int p = 0;
         int t = 0;
         const bool printedPt = face && rules::parsePT(face->pt, p, t);
@@ -851,7 +851,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace =
-            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+            ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         rules::CopySpec spec;
@@ -981,7 +981,7 @@ public:
                 lastKnown ? *ctx.spell->getOfferedEvent().cardLki : serverrules::factsOf(*ctx.library, copied, true);
             const CardRulesState::CopyMods mods = modsOf(spec);
             applyMods(copiedFacts, mods);
-            const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
+            const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, copied);
             int p = 0;
             int t = 0;
             const bool printedPt = face && rules::parsePT(face->pt, p, t);

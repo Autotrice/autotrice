@@ -875,7 +875,7 @@ public:
         if (!ctx.targeted || (!ctx.targetCard && !ctx.targetPlayer)) {
             return QStringLiteral("this Aura needs a target");
         }
-        const rules::CardFace *face = serverrules::faceOf(*ctx.library, aura);
+        const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, aura);
         if (!face) {
             return QStringLiteral("no card script for this Aura");
         }
@@ -1040,7 +1040,7 @@ public:
         // 303.7 only applies once the new Role is on the host too; a new Role left unattached changes nothing.
         bool newerRole = false;
         for (Server_Card *attached : host->getAttachedCards()) {
-            const rules::CardFace *face = attached != role ? serverrules::faceOf(*library, attached) : nullptr;
+            const rules::CardFace *face = attached != role ? serverrules::printedFaceOf(*library, attached) : nullptr;
             if (face && face->types.contains(QLatin1String("Role")) && attached->getZone() == table) {
                 newerRole = true;
             }
@@ -1225,7 +1225,7 @@ public:
                     return QStringLiteral("more than one Role for one permanent is made by hand");
                 }
                 for (Server_Card *attached : host->getAttachedCards()) {
-                    const rules::CardFace *other = serverrules::faceOf(*ctx.library, attached);
+                    const rules::CardFace *other = serverrules::printedFaceOf(*ctx.library, attached);
                     auto *zone = attached->getZone();
                     const bool isRole = other && other->types.contains(QLatin1String("Role"));
                     if (!other && attached->getTokenScript().isEmpty()) {

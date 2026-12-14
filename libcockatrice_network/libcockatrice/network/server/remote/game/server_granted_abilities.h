@@ -43,6 +43,8 @@ struct ContinuousStatic
     const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
     /// GRANT-STATIC: the grantor's own gate or selector could not be decided, so a match is only Unknown.
     bool uncertain = false;
+    /// TIMESTAMPS (CR 613.7): permanent stamp, max(receiver, grantor) for granted static, or effect stamp.
+    quint64 timestamp = 0;
 };
 
 /// GRANT-STATIC: a static another permanent grants to a receiver (`AddStaticAbility$`, keywords and P/T). The name and
@@ -52,6 +54,7 @@ struct GrantedStatic
     rules::ScriptAbility ability;
     const rules::CardFace *face = nullptr; ///< the grantor's face
     bool uncertain = false;                ///< the grantor's gate or selector can't be decided for this receiver
+    quint64 timestamp = 0;                 ///< CR 613.7a: max(receiver, grantor)
 };
 
 /// The statics other permanents grant, worked out from the live board. Built once per walk; it keeps only the outer
@@ -77,6 +80,7 @@ private:
         const rules::CardFace *face;
         const rules::ScriptAbility *line;
         rules::AbilityGrant grant;
+        bool uncertain = false;
     };
     Server_Game *game;
     const rules::CardScriptLibrary &library;

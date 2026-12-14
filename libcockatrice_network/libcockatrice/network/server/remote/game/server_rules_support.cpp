@@ -8,6 +8,7 @@
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 
 #include <QHash>
@@ -20,11 +21,13 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <unordered_map>
 
 namespace serverrules
 {
@@ -94,9 +97,9 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     return {lookup.script, lookup.face};
 }
 
-const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (card->isOfferedTrigger()) {
+    if (!card || card->isOfferedTrigger()) {
         return nullptr; // an offer is a prompt, not a permanent: statics and selectors never count it
     }
     if (!card->getTokenScript().isEmpty()) {
@@ -114,6 +117,76 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     }
     const FaceChoice choice = chooseFace(library, card);
     return choice ? &choice.script->faces[choice.face] : nullptr;
+}
+
+namespace
+{
+
+const rules::CardFace *strippedFaceFor(const rules::CardFace *printed)
+{
+    static thread_local std::unordered_map<const rules::CardFace *, rules::CardFace> cache;
+    auto it = cache.find(printed);
+    if (it == cache.end()) {
+        rules::CardFace stripped = *printed;
+        stripped.keywords.clear();
+        stripped.abilities.clear();
+        stripped.triggers.clear();
+        stripped.statics.clear();
+        stripped.replacements.clear();
+        it = cache.emplace(printed, std::move(stripped)).first;
+    } else {
+        rules::CardFace &cached = it->second;
+        if (cached.name != printed->name || cached.manaCost != printed->manaCost || cached.types != printed->types ||
+            cached.pt != printed->pt || cached.loyalty != printed->loyalty || cached.colors != printed->colors ||
+            cached.oracle != printed->oracle || cached.copyFaceFrom != printed->copyFaceFrom ||
+            cached.svars != printed->svars || cached.unknownKeys != printed->unknownKeys ||
+            cached.prepareSpell != printed->prepareSpell) {
+            cached = *printed;
+            cached.keywords.clear();
+            cached.abilities.clear();
+            cached.triggers.clear();
+            cached.statics.clear();
+            cached.replacements.clear();
+            cached.specCache.parsed.reset();
+        }
+    }
+    return &it->second;
+}
+
+bool hasReadableStrippedCda(const rules::CardFace &printed)
+{
+    bool anyReadable = false;
+    for (const rules::ScriptAbility &ability : printed.statics) {
+        const rules::PtStatic pt = rules::PtStatic::parse(ability, printed.svars);
+        if (pt.kind == rules::PtStatic::Cda) {
+            anyReadable = true;
+        } else if (pt.kind != rules::PtStatic::None && pt.defining) {
+            return false; // an unreadable defining static keeps the card manual
+        }
+    }
+    return anyReadable;
+}
+
+} // namespace
+
+const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *printed = printedFaceOf(library, card);
+    if (!printed || card->getFaceDown()) {
+        return printed;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() || !exists(card)) {
+        return printed;
+    }
+    Server_Game *game = zone->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return printed;
+    }
+    if (abilityLossOf(game, library, card).kind == AbilityLossKind::Lost) {
+        return strippedFaceFor(printed);
+    }
+    return printed;
 }
 
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
@@ -246,7 +319,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
         for (const Server_Card *source : table->getCards()) {
             const rules::CardFace *face =
-                (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
+                (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
             if (!face) {
                 continue;
             }
@@ -474,7 +547,7 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
     };
 
     // Layer 5a (CR 613.3a): card's own characteristic-defining SetColor$ abilities apply before other layer 5 effects.
-    if (const rules::CardFace *ownFace = faceOf(library, card)) {
+    if (const rules::CardFace *ownFace = printedFaceOf(library, card)) {
         std::optional<rules::BoardView> ownBoard;
         bool hasCda = false;
         bool cdaConflict = false;
@@ -610,7 +683,7 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
         }
         for (const Server_Card *source : table->getCards()) {
             const rules::CardFace *face =
-                (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
+                (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
             if (!face) {
                 continue;
             }
@@ -792,7 +865,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
     if (grantingTypes || card->getFaceDown() || (zone && zone->getName() == ZoneNames::TABLE)) {
         return;
     }
-    const rules::CardFace *face = faceOf(library, card);
+    const rules::CardFace *face = printedFaceOf(library, card);
     if (!face) {
         return;
     }
@@ -936,7 +1009,7 @@ bool isRoomPermanent(const rules::CardScriptLibrary &library, const Server_Card 
     if (!perm->getManualTypes().isEmpty() && perm->getTokenScript().isEmpty() && perm->getCopyOf().isEmpty()) {
         return perm->getManualTypes().contains(QStringLiteral("Room"));
     }
-    if (const rules::CardFace *face = faceOf(library, perm)) {
+    if (const rules::CardFace *face = printedFaceOf(library, perm)) {
         return face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Room"));
     }
     const QString lookupName = perm->getCopyOf().isEmpty() ? perm->getName() : perm->getCopyOf();
@@ -960,7 +1033,7 @@ bool isNonTokenPermanent(const rules::CardScriptLibrary &library, const Server_C
         tokenKnown = true;
         return false;
     }
-    if (faceOf(library, perm) || splitAwayFromStack(library, perm)) {
+    if (printedFaceOf(library, perm) || splitAwayFromStack(library, perm)) {
         tokenKnown = true;
         return true;
     }
@@ -1107,7 +1180,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     }
     bool attachmentsKnown = true;
     for (const Server_Card *attachment : card->getAttachedCards()) {
-        const rules::CardFace *attachedFace = faceOf(library, attachment);
+        const rules::CardFace *attachedFace = printedFaceOf(library, attachment);
         if (!attachedFace) {
             attachmentsKnown = false;
         } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
@@ -1133,7 +1206,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         const Server_CardZone *zone = card->getZone();
         const Server_AbstractPlayer *controller = zone ? zone->getPlayer() : nullptr;
         for (const Server_Card *attachment : card->getAttachedCards()) {
-            const rules::CardFace *attachedFace = faceOf(library, attachment);
+            const rules::CardFace *attachedFace = printedFaceOf(library, attachment);
             const Server_CardZone *attachedZone = attachment->getZone();
             if (!attachedFace || !controller || !attachedZone) {
                 attachmentsOk = false;
@@ -1209,7 +1282,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.colorsKnown = true;
             facts.colors = {QStringLiteral("Green")};
         }
-    } else if (const rules::CardFace *face = faceOf(library, card)) {
+    } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
         facts.typesKnown = true;
         // CHOSEN-STATE: printed colours, for `ChosenColor`.
         facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
@@ -1235,8 +1308,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
         // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
         if (const Server_CardZone *zone = card->getZone();
-            !card->getFaceDown() && !grantingTypes && !keywordWalkActive() && zone && zone->getPlayer() &&
-            zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
+            !card->getFaceDown() && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive() && zone &&
+            zone->getPlayer() && zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
             bool unknown = false;
             facts.keywords = combatKeywordsOf(library, card, &unknown);
             facts.keywordsIncomplete = unknown;
@@ -1244,8 +1317,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         if (!facts.powerKnown && card->getPT().isEmpty()) {
             int p = 0;
             int t = 0;
-            if (face->basePowerToughness(p, t)) {
-                applyCopyPt(card, p, t);
+            if (basePtOf(library, card, p, t)) {
                 applyCurrentPtChanges(card, p, t);
                 facts.powerKnown = true;
                 facts.power = p;
@@ -1474,7 +1546,7 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
     if (!face) {
         return spell;
     }
@@ -1529,9 +1601,14 @@ void applyCopyPt(const Server_Card *card, int &power, int &toughness)
 
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness)
 {
-    if (const rules::CardFace *face = faceOf(library, card)) {
-        if (!face->basePowerToughness(power, toughness)) { // the script wins over the client's value
-            return false;
+    if (const rules::CardFace *printed = printedFaceOf(library, card)) {
+        if (!printed->basePowerToughness(power, toughness)) {
+            const rules::CardFace *effective = faceOf(library, card);
+            // CR 208.5: a layer 7a `*/*` CDA stripped in layer 6 falls back to 0 per `*`.
+            if (effective == printed || !hasReadableStrippedCda(*printed) ||
+                !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
+                return false;
+            }
         }
         applyCopyPt(card, power, toughness);
         return true;
@@ -1756,8 +1833,9 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             continue;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face =
-                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
+            const rules::CardFace *face = (card->getFaceDown() || !serverrules::exists(card))
+                                              ? nullptr
+                                              : serverrules::printedFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -1811,7 +1889,8 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
                 continue;
             }
             const rules::CardFace *face = faceOf(library, card);
-            if (face && face->keywords.contains(QStringLiteral("Ascend"))) {
+            if (face && face->keywords.contains(QStringLiteral("Ascend")) &&
+                abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
                 game->setCitysBlessing(pid, true, ges);
                 break;
             }

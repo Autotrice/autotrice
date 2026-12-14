@@ -226,7 +226,7 @@ bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *car
         return true;
     }
     int power = 0;
-    const rules::CardFace *face = faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->basePowerToughness(power, toughness)) {
         return false;
     }
@@ -327,14 +327,14 @@ bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card
     if (card->getFaceDown()) {
         return true;
     }
-    const rules::CardFace *face = faceOf(library, card);
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
 }
 
 /// The one counter a planeswalker or battle carries, or false when it has none or several kinds.
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
 {
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
     if (!face || hasType(face, QStringLiteral("Creature")) ||
         !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
         return false;
@@ -501,7 +501,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
 /// (Abrupt Decay). Effects that grant this to other spells (Cavern of Souls, Dovin's Veto) are not seen.
 bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
     if (!face) {
         return false;
     }
@@ -4327,7 +4327,8 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(step);
             return QString();
         }
-        const rules::CardFace *permanentFace = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+        const rules::CardFace *permanentFace =
+            permanent->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, permanent);
         if (permanentFace && (hasType(permanentFace, QStringLiteral("Planeswalker")) ||
                               hasType(permanentFace, QStringLiteral("Battle")))) {
             return QStringLiteral("%1 needs exactly one kind of counter to take damage; resolve it by hand")
