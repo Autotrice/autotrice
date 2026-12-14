@@ -21,9 +21,11 @@
 #define SERVERGAME_H
 
 #include "../server_response_containers.h"
+#include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 // Transitional exports for downstream callers in libcockatrice_network that use CombatState / PlayCheck / TriggerEvent
 // without direct includes; Server_Game itself stores these behind RulesState PIMPL / forward declarations.
+#include "server_card.h"
 #include "server_combat.h"
 #include "server_play_permissions.h"
 #include "server_trigger_offers.h"
@@ -151,6 +153,33 @@ struct EndStepDuty
         YourUpkeep
     };
     When when() const;
+};
+
+/// LAYER-2-CONTROL (CR 613.1b, 613.7): one control-changing effect on a battlefield permanent.
+/// Unified across resolved GainControl spells/abilities (Resolution), Control Magic / Steal Enchantment-style
+/// continuous statics (StaticAura), and manual TABLE -> TABLE drags (ManualOverride).
+struct ControlEffect
+{
+    enum class Kind
+    {
+        Resolution,
+        StaticAura,
+        ManualOverride,
+    };
+
+    int effectId = 0; ///< unique id assigned by Server_Game::addControlEffect (for GainControl undo push/pop)
+    QPointer<Server_Card> subject;
+    int subjectZoneChanges = 0;
+    quint64 timestamp = 0;
+    int controllerId = -1;
+    Kind kind = Kind::Resolution;
+    serverrules::Duration duration = serverrules::Duration::permanent();
+    quintptr staticSourceKey = 0;
+    int staticSourceZc = 0;
+    bool whileSource = false;
+    QString sourceName;
+    bool untapOnApply = false;
+    int baselineControllerId = -1;
 };
 
 class Server_Game : public QObject
@@ -627,8 +656,37 @@ public:
     Server_Card *endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr) const;
     const QList<EndOfTurnBuff> &getEotBuffs() const;
     /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
-    /// EffectStatics, and EndOfTurnBuffs (1+; 0 means unstamped).
+    /// EffectStatics, ControlEffects, and EndOfTurnBuffs (1+; 0 means unstamped).
     quint64 nextTimestamp();
+    /// LAYER-2-CONTROL (CR 613.1b, 613.7): unified control-changing effects ordered by timestamp and Duration.
+    const QList<ControlEffect> &getControlEffects() const;
+    /// Adds @p entry under a fresh unique effectId (stamping nextTimestamp() if timestamp == 0) and returns it.
+    int addControlEffect(ControlEffect entry);
+    /// Removes the ControlEffect with @p effectId (undo); returns true if found and removed.
+    bool removeControlEffect(int effectId);
+    /// Syncs StaticAura ControlEffects from current board statics, preserving timestamps and effectIds.
+    void syncStaticControlEffects(const QList<ControlEffect> &activeAuras);
+    /// Removes all ControlEffects whose duration expired at any moment in @p moments; returns true if any removed.
+    bool expireControlEffects(const QList<serverrules::DurationMoment> &moments);
+    /// Records a ManualOverride at nextTimestamp() when a permanent is dragged by hand between battlefields.
+    void noteManualControlOverride(Server_Card *card, int controllerId);
+    /// True while an automated Layer 2 / GainControl move is in progress (not a manual drag).
+    bool isAutomatedControlChange() const;
+    /// True while evaluateLayer2 is running on this game.
+    bool isEvaluatingLayer2() const;
+    /// RAII guard marking automated changeController calls so Server_Card::setZone does not record ManualOverride.
+    struct ScopedAutomatedControlChange
+    {
+        Server_Game *game;
+        explicit ScopedAutomatedControlChange(Server_Game *_game);
+        ~ScopedAutomatedControlChange();
+        ScopedAutomatedControlChange(const ScopedAutomatedControlChange &) = delete;
+        ScopedAutomatedControlChange &operator=(const ScopedAutomatedControlChange &) = delete;
+    };
+    /// Evaluates Layer 2 across all live battlefields under a per-game re-entrancy guard: prunes departed objects
+    /// and ended whileSource effects, picks the highest-timestamp live ControlEffect (or defaultControllerId), and
+    /// calls changeController when currentController != effectiveController. Returns true if any card moved.
+    bool evaluateLayer2(GameEventStorage &ges, const char *noticeReason = nullptr);
     void addEotBuffs(const QList<EndOfTurnBuff> &buffs);
     /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);

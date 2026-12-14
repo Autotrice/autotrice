@@ -60,6 +60,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_control_statics.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
@@ -76,6 +77,15 @@
 #include "server_sba.h"
 #include "server_spectator.h"
 #include "server_turn_hooks.h"
+
+namespace serverrules
+{
+bool changeController(Server_Game *game,
+                      Server_Card *card,
+                      Server_Player *to,
+                      GameEventStorage &ges,
+                      bool allowAttached = true);
+} // namespace serverrules
 
 #include <QDebug>
 #include <QElapsedTimer>
@@ -206,6 +216,10 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    QList<ControlEffect> controlEffects;
+    int nextControlEffectId = 1;
+    bool evaluatingLayer2 = false;
+    int automatedControlChangeDepth = 0;
     TurnChange turnChange;
     QList<int> pendingSkippedSeats;
     SbaState sbaState;
@@ -2180,7 +2194,13 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
             rules->eotBuffs.removeAt(i);
         }
     }
-    effecthandlers::endGainedControlWhileSource(*this, ges);
+    // Layer 2 (control) runs BEFORE EndOfTurnBuff whileSource checks, EffectStatic pruning, Ascend, Layer 6/7 P/T,
+    // and Haste so YouCtrl/OpponentCtrl queries see updated controllers in the same recompute pass.
+    if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        syncControlStatics(this, *library, ges);
+    } else {
+        evaluateLayer2(ges);
+    }
     // PUMP-DURATIONS: buffs that last only while their source stays (tapped, under the same controller).
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
         if (rules->eotBuffs[i].duration.tiedToSource() && !buffSourceHolds(rules->eotBuffs[i])) {
@@ -4479,6 +4499,7 @@ void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPl
                 continue;
             }
 
+            ScopedAutomatedControlChange automatedMove(this);
             mutators::moveCard(player, ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0, 0,
                                false);
             break;
@@ -4898,6 +4919,230 @@ const QList<EndOfTurnBuff> &Server_Game::getEotBuffs() const
 quint64 Server_Game::nextTimestamp()
 {
     return ++rules->nextTimestamp;
+}
+
+const QList<ControlEffect> &Server_Game::getControlEffects() const
+{
+    return rules->controlEffects;
+}
+
+int Server_Game::addControlEffect(ControlEffect entry)
+{
+    entry.effectId = rules->nextControlEffectId++;
+    if (entry.timestamp == 0) {
+        entry.timestamp = nextTimestamp();
+    }
+    rules->controlEffects.append(entry);
+    return entry.effectId;
+}
+
+bool Server_Game::removeControlEffect(int effectId)
+{
+    for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+        if (rules->controlEffects[i].effectId == effectId) {
+            rules->controlEffects.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+void Server_Game::syncStaticControlEffects(const QList<ControlEffect> &activeAuras)
+{
+    QList<ControlEffect> next;
+    for (const ControlEffect &entry : rules->controlEffects) {
+        if (entry.kind != ControlEffect::Kind::StaticAura) {
+            next.append(entry);
+        }
+    }
+    for (ControlEffect aura : activeAuras) {
+        aura.kind = ControlEffect::Kind::StaticAura;
+        int matchedId = 0;
+        for (const ControlEffect &existing : rules->controlEffects) {
+            if (existing.kind == ControlEffect::Kind::StaticAura && existing.staticSourceKey == aura.staticSourceKey &&
+                existing.staticSourceZc == aura.staticSourceZc && existing.subject == aura.subject &&
+                existing.subjectZoneChanges == aura.subjectZoneChanges) {
+                matchedId = existing.effectId;
+                break;
+            }
+        }
+        aura.effectId = matchedId > 0 ? matchedId : rules->nextControlEffectId++;
+        if (aura.timestamp == 0) {
+            aura.timestamp = nextTimestamp();
+        }
+        next.append(aura);
+    }
+    rules->controlEffects = next;
+}
+
+bool Server_Game::expireControlEffects(const QList<serverrules::DurationMoment> &moments)
+{
+    bool removed = false;
+    for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+        const ControlEffect &entry = rules->controlEffects[i];
+        const bool expired =
+            std::any_of(moments.begin(), moments.end(), [&entry](const serverrules::DurationMoment &m) {
+                return serverrules::expiredAt(entry.duration, m);
+            });
+        if (expired) {
+            rules->controlEffects.removeAt(i);
+            removed = true;
+        }
+    }
+    return removed;
+}
+
+void Server_Game::noteManualControlOverride(Server_Card *card, int controllerId)
+{
+    if (!card || controllerId < 0) {
+        return;
+    }
+    const int zc = card->getZoneChanges();
+    for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+        const ControlEffect &existing = rules->controlEffects[i];
+        if (existing.kind == ControlEffect::Kind::ManualOverride && existing.subject == card &&
+            existing.subjectZoneChanges == zc) {
+            rules->controlEffects.removeAt(i);
+        }
+    }
+    ControlEffect entry;
+    entry.effectId = rules->nextControlEffectId++;
+    entry.subject = card;
+    entry.subjectZoneChanges = zc;
+    entry.timestamp = nextTimestamp();
+    entry.controllerId = controllerId;
+    entry.kind = ControlEffect::Kind::ManualOverride;
+    entry.duration = serverrules::Duration::permanent();
+    rules->controlEffects.append(entry);
+}
+
+bool Server_Game::isAutomatedControlChange() const
+{
+    return rules->automatedControlChangeDepth > 0;
+}
+
+bool Server_Game::isEvaluatingLayer2() const
+{
+    return rules->evaluatingLayer2;
+}
+
+Server_Game::ScopedAutomatedControlChange::ScopedAutomatedControlChange(Server_Game *_game) : game(_game)
+{
+    if (game && game->rules) {
+        ++game->rules->automatedControlChangeDepth;
+    }
+}
+
+Server_Game::ScopedAutomatedControlChange::~ScopedAutomatedControlChange()
+{
+    if (game && game->rules && game->rules->automatedControlChangeDepth > 0) {
+        --game->rules->automatedControlChangeDepth;
+    }
+}
+
+bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason)
+{
+    if (!automateCardEffects || !gameStarted) {
+        return false;
+    }
+    if (rules->evaluatingLayer2) {
+        return false;
+    }
+    rules->evaluatingLayer2 = true;
+    struct GuardReset
+    {
+        Server_Game *game;
+        ~GuardReset()
+        {
+            game->rules->evaluatingLayer2 = false;
+        }
+    } guardReset{this};
+
+    const QList<Server_Player *> players = serverrules::livePlayers(this);
+    QHash<int, Server_Player *> liveById;
+    QList<Server_Card *> permanents;
+    for (Server_Player *player : players) {
+        liveById.insert(player->getPlayerId(), player);
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            permanents.append(card);
+        }
+    }
+
+    auto whileSourceEnded = [&players](const ControlEffect &entry) {
+        const Server_Card *source = nullptr;
+        Server_Player *sourceController = nullptr;
+        for (Server_Player *player : players) {
+            Server_CardZone *zone = player->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *candidate : zone ? zone->getCards() : QList<Server_Card *>()) {
+                if (reinterpret_cast<quintptr>(candidate) == entry.duration.sourceKey) {
+                    source = candidate;
+                    sourceController = player;
+                }
+            }
+        }
+        const bool sameObject = source && source->getZoneChanges() == entry.duration.sourceZoneChanges &&
+                                source->getName() == entry.sourceName && sourceController &&
+                                !sourceController->getConceded();
+        return !sameObject ||
+               (entry.duration.sourceController >= 0 &&
+                sourceController->getPlayerId() != entry.duration.sourceController) ||
+               (entry.duration.sourceTapped && !source->getTapped());
+    };
+
+    QSet<const Server_Card *> whileSourceEndedSubjects;
+    for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+        const ControlEffect &entry = rules->controlEffects[i];
+        Server_Card *card = entry.subject.data();
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!card || !zone || zone->getName() != ZoneNames::TABLE || !holder || holder->getConceded() ||
+            card->getZoneChanges() != entry.subjectZoneChanges || !liveById.contains(entry.controllerId)) {
+            rules->controlEffects.removeAt(i);
+            continue;
+        }
+        if (entry.whileSource && whileSourceEnded(entry)) {
+            whileSourceEndedSubjects.insert(card);
+            rules->controlEffects.removeAt(i);
+        }
+    }
+
+    bool moved = false;
+    for (Server_Card *card : permanents) {
+        Server_CardZone *zone = card->getZone();
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        if (!zone || zone->getName() != ZoneNames::TABLE || !holder || holder->getConceded()) {
+            continue;
+        }
+        const ControlEffect *winner = nullptr;
+        for (const ControlEffect &entry : rules->controlEffects) {
+            if (entry.subject == card && entry.subjectZoneChanges == card->getZoneChanges()) {
+                if (!winner || entry.timestamp >= winner->timestamp) {
+                    winner = &entry;
+                }
+            }
+        }
+        const int effectiveId = winner ? winner->controllerId : card->getDefaultControllerId();
+        Server_Player *targetPlayer = liveById.value(effectiveId, nullptr);
+        if (!targetPlayer || targetPlayer == holder) {
+            continue;
+        }
+        ScopedAutomatedControlChange autoGuard(this);
+        if (serverrules::changeController(this, card, targetPlayer, ges)) {
+            moved = true;
+            if (noticeReason != nullptr || whileSourceEndedSubjects.contains(card)) {
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::CONTROL_CHANGED);
+                notice.set_card_id(card->getId());
+                const QString displayName = card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+                notice.set_card_name(displayName.toStdString());
+                notice.set_value(effectiveId);
+                notice.set_reason(noticeReason ? noticeReason : "returned");
+                ges.enqueueGameEvent(notice, effectiveId);
+            }
+        }
+    }
+    return moved;
 }
 
 void Server_Game::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
