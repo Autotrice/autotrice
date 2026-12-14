@@ -347,6 +347,13 @@ public:
     QList<ProxyArtEntry> listProxyArt(int ownerId) override;
     bool deleteProxyArt(int ownerId, const QString &id) override;
     bool isProxyArtInUse(const QString &id) override;
+    bool ensurePlaymatArtSchema() override;
+    int countPlaymatArt(int ownerId) override;
+    bool hasPlaymatArt(int ownerId, const QString &id) override;
+    bool addPlaymatArt(int ownerId, const QString &id, const QString &name, const QByteArray &jpeg) override;
+    bool getPlaymatArt(const QString &id, QByteArray &jpegOut) override;
+    QList<PlaymatArtEntry> listPlaymatArt(int ownerId) override;
+    bool deletePlaymatArt(int ownerId, const QString &id) override;
     bool validateTableColumnStringData(const QString &table,
                                        const QString &column,
                                        const QString &_user,

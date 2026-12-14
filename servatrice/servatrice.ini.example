@@ -409,6 +409,11 @@ forge_cardsfolder=
 ; How many images one account may upload. Default 500.
 ;max_per_account=500
 
+[playmatart]
+; Player-uploaded custom playmat images stored in SQL (needs SQL authentication).
+; How many playmat images one account may upload. Default 20.
+;max_per_account=20
+
 [submissions]
 ; max_pending_gaps of them. If gaps_dir is set, a JSON file per game is also written there. Without a SQL
 ; database, files go to a "gaps" folder beside this file
