@@ -19,6 +19,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -234,6 +235,8 @@ void addStaticPermissions(Server_Game *game,
                         p.sourceCardId = source->getId();
                         p.sourceZone = hostZoneName;
                         p.withoutManaCost = spec.withoutManaCost;
+                        p.ignoreColor = spec.ignoreColor;
+                        p.ignoreType = spec.ignoreType;
                         if (group > 0) {
                             // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                             // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -315,6 +318,7 @@ void PlayPermissionBook::add(const PlayPermission &grant)
 
 void PlayPermissionBook::pruneExpired(Server_Game *game)
 {
+    noteSpendCasts();
     const int epoch = game->getTurnHistoryEpoch();
     const bool turnBegan = epoch != lastEpoch;
     lastEpoch = epoch;
@@ -385,6 +389,47 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
         kept.append(g);
     }
     grants = kept;
+}
+
+void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const QList<PlayPermission> &permissions)
+{
+    spendOffers.removeIf([playerId](const SpendAllowance &a) { return a.playerId == playerId; });
+    for (const PlayPermission &p : permissions) {
+        const Server_Card *card =
+            p.ignoreColor || p.ignoreType ? findCard(game, p.cardPlayerId, p.zone, p.cardId) : nullptr;
+        if (card) {
+            spendOffers.append(
+                {p.playerId, p.zone, const_cast<Server_Card *>(card), card->getZoneChanges(), p.ignoreType});
+        }
+    }
+}
+
+void PlayPermissionBook::noteSpendCasts()
+{
+    auto isItsSpell = [](const SpendAllowance &a) {
+        const auto *card = qobject_cast<const Server_Card *>(a.card.data());
+        return card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+               card->getCastFromZone() == a.zone && card->getZoneChanges() == a.zoneChanges + 1;
+    };
+    castSpends.removeIf([&](const SpendAllowance &a) { return !isItsSpell(a); });
+    spendOffers.removeIf([&](const SpendAllowance &a) {
+        if (isItsSpell(a)) {
+            castSpends.append(a);
+            return true;
+        }
+        return a.card.isNull();
+    });
+}
+
+rules::ManaConversion PlayPermissionBook::castSpendOf(int playerId, const Server_Card *spell) const
+{
+    rules::ManaConversion conversion;
+    for (const SpendAllowance &a : castSpends) {
+        if (a.playerId == playerId && a.card == spell) {
+            a.anyType ? conversion.allowAnyType() : conversion.allowAnyColor();
+        }
+    }
+    return conversion;
 }
 
 int PlayPermissionBook::liveLimitGroup(const QString &key)
@@ -473,7 +518,18 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
     if (result.size() > kMaxPermissionsPerPlayer) {
         result = result.mid(0, kMaxPermissionsPerPlayer);
     }
+    book.setSpendOffers(game, playerId, result);
     return result;
+}
+
+rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects()) {
+        return {};
+    }
+    PlayPermissionBook &book = game->getPlayBook();
+    book.pruneExpired(game);
+    return book.castSpendOf(casterId, spell);
 }
 
 bool castFreeThroughStatic(Server_Game *game,

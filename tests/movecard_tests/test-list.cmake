@@ -279,6 +279,7 @@ set(MOVECARD_STANDARD_TESTS
   madness_more_test
   madness_test
   mana_activation_limit_test
+  mana_any_color_test
   mana_eachcolor_test
   mana_defined_player_test
   mana_effect_test
