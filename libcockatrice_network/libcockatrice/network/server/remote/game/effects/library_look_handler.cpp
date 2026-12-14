@@ -9,8 +9,10 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_etb_counters.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -189,6 +191,7 @@ struct LookResult
     QString what;               ///< "scry 2" for the notice
     QStringList announced;      ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
     bool tapped = false;        ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
+    int defenderPlayerId = -1;  ///< Attacking$: defending player joined in combat (-1: none)
     bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
     QString withCountersType;   ///< normalized counter type (e.g. "P1P1") for Dig | DestinationZone$ Battlefield
     int withCountersAmount = 0;
@@ -280,6 +283,13 @@ public:
                 mutators::setCardTapped(player, ges, id, true, false);
             }
         }
+        if (result.defenderPlayerId >= 0 && game && tableZone) {
+            for (int id : movedTable) {
+                if (Server_Card *entered = tableZone->getCard(id)) {
+                    combat::enterAttacking(game, ges, player, entered, result.defenderPlayerId, -1);
+                }
+            }
+        }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);
         if (game) {
@@ -366,6 +376,49 @@ int maxAssignment(const QList<QList<bool>> &fits, int kindCount)
         }
     }
     return matched;
+}
+
+/// Mirrors zone_handler.cpp chooseAttackDefender: picks who a creature entering via Attacking$ attacks (CR 508.4).
+/// Stays -1 with no reason when owner is not the active player (CR 506.3b). Sets pending when unanswered.
+QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
+{
+    defenderPlayerId = -1;
+    pending = false;
+    if (!ctx.game || !ctx.game->getCombat().isActive()) {
+        return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+    }
+    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
+        return {};
+    }
+    QList<Server_Player *> opponents;
+    for (Server_Player *p : ctx.players) {
+        if (p != owner) {
+            opponents.append(p);
+        }
+    }
+    if (opponents.size() == 1) {
+        defenderPlayerId = opponents.first()->getPlayerId();
+    } else if (opponents.size() > 1) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickPlayer;
+        spec.text = QStringLiteral("Choose the player this creature attacks");
+        if (owner != ctx.caster) {
+            spec.responderId = owner->getPlayerId();
+        }
+        for (Server_Player *p : opponents) {
+            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+        }
+        QStringList keys;
+        if (!ctx.ask(spec, keys)) {
+            pending = true;
+            return {};
+        }
+        if (!keys.isEmpty()) {
+            defenderPlayerId = keys.first().mid(1).toInt();
+        }
+    }
+    return {};
 }
 
 class LibraryLookHandler : public EffectHandler
@@ -491,6 +544,22 @@ public:
             lookers = ctx.definedPlayers(defined);
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+        const bool hasAttacking = link.has(QStringLiteral("Attacking"));
+        const bool attacking = isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True");
+        if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {
+            const QString reason =
+                QStringLiteral("Dig Attacking$ is only supported for Battlefield; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        if (attacking && (!ctx.game || !ctx.game->getCombat().isActive())) {
+            const QString reason =
+                QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
         // WithMayLook$: the owner already sees their own face-down exile; another player's would need a permission.
         if (isDig && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True")) {
@@ -763,6 +832,18 @@ public:
                     ordered.append(byKey.value(key));
                 }
             }
+            int defenderPlayerId = -1;
+            if (attacking && !chosen.isEmpty()) {
+                bool pending = false;
+                if (const QString reason = chooseAttackDefender(ctx, p, defenderPlayerId, pending); !reason.isEmpty()) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                      QStringLiteral("resolve"));
+                    return reason;
+                }
+                if (pending) {
+                    return {};
+                }
+            }
             // Where a card goes: the zone's list, or the top or bottom of the library.
             auto place = [&](int id, const QString &zone, bool onTop) {
                 if (zone == QLatin1String(ZoneNames::GRAVE)) {
@@ -803,6 +884,7 @@ public:
             }
             result.api = api;
             result.tapped = tapped;
+            result.defenderPlayerId = defenderPlayerId;
             result.exileFaceDown = exileFaceDown;
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;

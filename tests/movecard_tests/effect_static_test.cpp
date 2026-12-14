@@ -867,10 +867,15 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     EXPECT_TRUE(parse("Escape to the Wilds", "DBEffect2").supported());
     // An unremembered selector stays manual with its own reason; price words no longer do.
     const QMap<QString, QString> svars = {
-        {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
-        {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
+        {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | "
+                 "AffectedZone$ Exile"},
+        {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | "
+                "AffectedZone$ Exile"},
         {"All", "Mode$ Continuous | MayPlay$ True | Affected$ Card.YouOwn | AffectedZone$ Graveyard"},
-        {"Gated", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ Creature.YouCtrl"},
+        {"Gated", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ "
+                  "Creature.YouCtrl"},
+        {"GatedByCard", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
+                        "IsPresent$ Card.IsRemembered"},
     };
     auto link = [&](const char *name) {
         return EffectStaticSpec::parse(
@@ -880,9 +885,10 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     EXPECT_TRUE(link("Free").supported()) << link("Free").reasons.join(",").toStdString();
     EXPECT_TRUE(link("Alt").supported()) << link("Alt").reasons.join(",").toStdString();
     EXPECT_TRUE(link("All").reasons.contains("static:MayPlay:not-remembered"));
-    // A stored grant is not re-judged against the board, so a gated effect permission stays manual.
-    EXPECT_FALSE(link("Gated").supported());
-    EXPECT_TRUE(link("Gated").reasons.contains("static:MayPlay:effect-condition"));
+    // FLASHBACK-GRANT: a gate that reads only the table is judged each time the permissions are listed; one that reads
+    // the remembered card can't be, so it stays manual.
+    EXPECT_TRUE(link("Gated").supported()) << link("Gated").reasons.join(",").toStdString();
+    EXPECT_TRUE(link("GatedByCard").reasons.contains("static:MayPlay:effect-condition"));
 }
 
 TEST_F(EffectStaticTest, ImpulseThisTurnGrantsAdvisoryPermissionsThatEndWithTheTurnAndUndoTakesBack)

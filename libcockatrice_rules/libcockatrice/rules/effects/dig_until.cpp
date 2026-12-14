@@ -35,6 +35,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "Amount",
                                           "Defined",
                                           "Tapped",
+                                          "Attacking",
                                           "ValidTgts",
                                           "Shuffle",
                                           "GainControl"};
@@ -94,6 +95,11 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") ||
          found != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:DigUntil.Tapped"));
+    }
+    if (ability.has(QStringLiteral("Attacking")) &&
+        (ability.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True") ||
+         found != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:DigUntil.Attacking"));
     }
     if (ability.has(QStringLiteral("GainControl")) &&
         (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
