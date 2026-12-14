@@ -117,6 +117,14 @@ const char *kScripts[][2] = {
                    "T:Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ TrigDraw | TriggerZones$ Battlefield | "
                    "TriggerDescription$ any turn up\n"
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"gravewatcher", "Name:Test Grave Watcher\nManaCost:1 U\nTypes:Creature Spirit\nPT:1/1\n"
+                     "T:Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ TrigDraw | TriggerZones$ Graveyard | "
+                     "TriggerDescription$ any turn up, from the graveyard\n"
+                     "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"cmdwatcher", "Name:Test Command Watcher\nManaCost:1 U\nTypes:Creature Spirit\nPT:1/1\n"
+                   "T:Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ TrigDraw | TriggerZones$ Command | "
+                   "TriggerDescription$ any turn up, from the command zone\n"
+                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"etbwatcher", "Name:Test Enter Watcher\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Permanent | "
                    "Execute$ TrigDraw | TriggerZones$ Battlefield | TriggerDescription$ a permanent enters\n"
@@ -127,7 +135,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Morpher", "Test You Watcher", "Test Opp Watcher", "Test Any Watcher", "Test Enter Watcher"}) {
+    for (const char *name : {"Test Morpher", "Test You Watcher", "Test Opp Watcher", "Test Any Watcher", "Test Enter Watcher",
+                            "Test Grave Watcher", "Test Command Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -615,4 +624,79 @@ TEST_F(TurnedUpTest, TurningUpIsNotEntering)
     const int before = offers(p).size();
     ASSERT_EQ(turnFaceUp(p, morpher, true), Response::RespOk);
     EXPECT_EQ(offers(p).size(), before);
+}
+
+// A watcher whose trigger works from the graveyard is offered when a face-down permanent is turned up for real.
+TEST_F(TurnedUpTest, GraveyardWatcherFires)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *watcher = put(p, "Test Grave Watcher", ZoneNames::GRAVE);
+    ASSERT_NE(watcher, nullptr);
+    MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
+    setPool(p, "g", 1);
+    const int before = offers(p).size();
+    ASSERT_EQ(turnFaceUp(p, morpher, true), Response::RespOk);
+    ASSERT_EQ(offers(p).size(), before + 1);
+    EXPECT_EQ(offers(p).last()->getName(), QStringLiteral("Test Grave Watcher"));
+}
+
+// The same card anywhere its trigger does not work (battlefield, hand) stays silent.
+TEST_F(TurnedUpTest, GraveyardWatcherElsewhereIsSilent)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Grave Watcher", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(p, "Test Grave Watcher", ZoneNames::HAND), nullptr);
+    MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
+    setPool(p, "g", 1);
+    const int before = offers(p).size();
+    ASSERT_EQ(turnFaceUp(p, morpher, true), Response::RespOk);
+    EXPECT_EQ(offers(p).size(), before);
+}
+
+// A watcher in the command zone is offered when a face-down permanent is turned up.
+TEST_F(TurnedUpTest, CommandWatcherFires)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Command Watcher", ZoneNames::COMMAND), nullptr);
+    MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
+    setPool(p, "g", 1);
+    const int before = offers(p).size();
+    ASSERT_EQ(turnFaceUp(p, morpher, true), Response::RespOk);
+    ASSERT_EQ(offers(p).size(), before + 1);
+    EXPECT_EQ(offers(p).last()->getName(), QStringLiteral("Test Command Watcher"));
+}
+
+// The command-zone card in the graveyard or on the battlefield stays silent.
+TEST_F(TurnedUpTest, CommandWatcherElsewhereIsSilent)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Command Watcher", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Command Watcher", ZoneNames::TABLE), nullptr);
+    MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
+    setPool(p, "g", 1);
+    const int before = offers(p).size();
+    ASSERT_EQ(turnFaceUp(p, morpher, true), Response::RespOk);
+    EXPECT_EQ(offers(p).size(), before);
+}
+
+// One undo takes back the turn-up and the offered trigger together.
+TEST_F(TurnedUpTest, UndoTakesBackTheGraveyardOffer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Grave Watcher", ZoneNames::GRAVE), nullptr);
+    MORPH_ONTO_TABLE(morpher, "Test Morpher", p);
+    setPool(p, "g", 1);
+    const int before = offers(p).size();
+    ASSERT_EQ(turnFaceUp(p, morpher, true), Response::RespOk);
+    ASSERT_EQ(offers(p).size(), before + 1);
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(morpher->getFaceDown());
+    EXPECT_EQ(offers(p).size(), before);
+    EXPECT_EQ(pool(p, "g"), 1);
 }
