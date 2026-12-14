@@ -130,9 +130,9 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
         deck.addCard("Mountain", "main");
     }
-    for (const char *name :
-         {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land", "Test Keep You",
-          "Test Keep Red", "Test Keep All", "Test Keep Green All", "Test Keep Conditional", "Test Keep Opponent", "Test Burn"}) {
+    for (const char *name : {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land",
+                             "Test Keep You", "Test Keep Red", "Test Keep All", "Test Keep Green All",
+                             "Test Keep Conditional", "Test Keep Opponent", "Test Burn"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
