@@ -1,0 +1,116 @@
+// W21-3: Set P/T and color statics with timestamp ordering.
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+
+QStringList vetoReasons(const char *scriptText)
+{
+    const CardScript script = CardScript::parse(QString::fromLatin1(scriptText));
+    return checkSupport(script.faces.value(0)).vetoReasons;
+}
+
+QStringList continuousReasons(const QString &line, const QMap<QString, QString> &svars = {}, const QString &pt = {})
+{
+    CardFace face;
+    face.pt = pt;
+    face.svars = svars;
+    face.statics.append(ScriptAbility::parse(line));
+    return checkSupport(face).vetoReasons;
+}
+
+} // namespace
+
+TEST(StaticsSetPtColorSpecTest, SetPtFormsSupportedAndRefused)
+{
+    EXPECT_TRUE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1"))
+            .isEmpty());
+    EXPECT_TRUE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Equipped | SetPower$ 5")).isEmpty());
+    EXPECT_TRUE(continuousReasons(
+                    QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | SetToughness$ 4 | SetColor$ Blue"))
+                    .isEmpty());
+    EXPECT_TRUE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | Station$ 4 | SetPower$ 6 | "
+                                         "SetToughness$ 6 | AddType$ Creature | AddKeyword$ Flying"))
+            .isEmpty());
+    EXPECT_TRUE(continuousReasons(
+                    QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetColor$ All"),
+                    {{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl")}}, QStringLiteral("*/4"))
+                    .isEmpty());
+
+    const QStringList missingAffected =
+        continuousReasons(QStringLiteral("Mode$ Continuous | SetPower$ 1 | SetToughness$ 1"));
+    EXPECT_TRUE(missingAffected.contains(QStringLiteral("static:Continuous.no-Affected")));
+
+    const QStringList cdaAdd =
+        continuousReasons(QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ 2 | AddPower$ 1"),
+                          {}, QStringLiteral("*/2"));
+    EXPECT_TRUE(cdaAdd.contains(QStringLiteral("cda:param.AddPower")));
+
+    const QStringList bogusKey =
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo"));
+    EXPECT_TRUE(bogusKey.contains(QStringLiteral("static-param:Continuous.SetPower")));
+}
+
+TEST(StaticsSetPtColorSpecTest, SetColorFormsSupportedAndRefused)
+{
+    EXPECT_TRUE(vetoReasons("Name:Test Set Blue\nManaCost:1 U\nTypes:Enchantment\n"
+                            "S:Mode$ Continuous | Affected$ Creature | SetColor$ Blue\n")
+                    .isEmpty());
+    EXPECT_TRUE(
+        vetoReasons("Name:Test Set Pair\nManaCost:2\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature | SetColor$ Blue & Red | IsPresent$ Artifact.YouCtrl\n")
+            .isEmpty());
+    EXPECT_TRUE(
+        vetoReasons("Name:Test Set CDA\nManaCost:3\nTypes:Creature\nPT:2/2\n"
+                    "S:Mode$ Continuous | CharacteristicDefining$ True | EffectZone$ Battlefield | SetColor$ All\n")
+            .isEmpty());
+
+    EXPECT_FALSE(vetoReasons("Name:Test Bad Color\nManaCost:1\nTypes:Enchantment\n"
+                             "S:Mode$ Continuous | Affected$ Creature | SetColor$ Rainbow\n")
+                     .isEmpty());
+    EXPECT_FALSE(vetoReasons("Name:Test NonCda EffZone\nManaCost:1\nTypes:Enchantment\n"
+                             "S:Mode$ Continuous | Affected$ Creature | EffectZone$ All | SetColor$ Blue\n")
+                     .isEmpty());
+}
+
+TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
+{
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Red")).isEmpty());
+    EXPECT_TRUE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Blue & Red")).isEmpty());
+    EXPECT_TRUE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddColor$ Black")).isEmpty());
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | AddColor$ ChosenColor | "
+                                                 "Condition$ Threshold"))
+                    .isEmpty());
+    EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ All")).isEmpty());
+
+    EXPECT_FALSE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Colorless")).isEmpty());
+    EXPECT_FALSE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Purple")).isEmpty());
+    EXPECT_FALSE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Red | AffectedZone$ Hand"))
+            .isEmpty());
+    EXPECT_FALSE(
+        continuousReasons(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddColor$ Red | EffectZone$ All"))
+            .isEmpty());
+    EXPECT_FALSE(continuousReasons(QStringLiteral("Mode$ Continuous | AddColor$ Red")).isEmpty());
+    EXPECT_FALSE(
+        continuousReasons(
+            QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | AddColor$ Red"))
+            .isEmpty());
+    // Mixed with AddPower / AddType stays manual until those readers parse AddColor$.
+    EXPECT_FALSE(continuousReasons(
+                     QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black"))
+                     .isEmpty());
+}
