@@ -145,6 +145,11 @@ const char *kScripts[][2] = {
     {"sourced", "Name:Test Sourced\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ CounterAdded | ValidCard$ Creature | ValidSource$ You | TriggerZones$ Battlefield | "
                 "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"oddsourced", "Name:Test Oddsourced\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ CounterAdded | ValidCard$ Creature | ValidSource$ Card.Self | TriggerZones$ Battlefield | "
+                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"sprouter", "Name:Test Sprouter\nManaCost:2\nTypes:Creature Plant\nPT:1/1\n"
+                 "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -170,7 +175,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Wolf", "Test Wolf Watcher", "Test Lobby", "Test Grower", "Test Planner",
-                             "Test Sourced", "Test Bear", "Blightreaper Thallid"}) {
+                             "Test Sourced", "Test Oddsourced", "Test Sprouter", "Test Bear", "Blightreaper Thallid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -514,18 +519,34 @@ TEST_F(TriggerModes5Test, UndoingTheCounterPutRestoresTheCount)
     EXPECT_EQ(grower->getCounter(Server_Card::canonicalCounterId("+1/+1")), 0);
 }
 
-TEST_F(TriggerModes5Test, ValidSourceKeepsCounterAddedManual)
+TEST_F(TriggerModes5Test, ValidSourceYouIsTrackedAndOffersForTheControllerOnly)
 {
     startGame();
     const auto lookup = server.library.find("Test Sourced");
     ASSERT_TRUE(lookup);
-    bool found = false;
-    for (const rules::ScriptAbility &trigger : lookup.script->faces[0].triggers) {
-        const rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
-        found = true;
-        EXPECT_FALSE(spec.supported()) << "ValidSource$ is not tracked";
-    }
-    EXPECT_TRUE(found);
+    ASSERT_FALSE(lookup.script->faces[0].triggers.isEmpty());
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(lookup.script->faces[0].triggers[0]);
+    EXPECT_TRUE(spec.supported());
+    EXPECT_EQ(spec.activator, rules::TriggerSpec::PlayerFilter::You);
+
+    place(players[0], "Test Sourced", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Sprouter", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Sprouter", ZoneNames::TABLE);
+    activateAndResolve(players[1], theirs, 0);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent put that counter";
+    activateAndResolve(players[0], mine, 0);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the watcher's controller put this one";
+}
+
+TEST_F(TriggerModes5Test, UnsupportedValidSourceKeepsCounterAddedManual)
+{
+    startGame();
+    const auto lookup = server.library.find("Test Oddsourced");
+    ASSERT_TRUE(lookup);
+    ASSERT_FALSE(lookup.script->faces[0].triggers.isEmpty());
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(lookup.script->faces[0].triggers[0]);
+    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:CounterAdded.ValidSource")));
 }
 
 TEST_F(TriggerModes5Test, RealBlightreaperThallidOffersWhenItTransforms)
