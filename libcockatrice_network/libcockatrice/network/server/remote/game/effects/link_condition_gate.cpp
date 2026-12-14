@@ -396,10 +396,19 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
         gate.present && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted) {
+        // A pump or a counter leaves the target where it is, and the guard reads it after they applied; anything
+        // else may have moved it. More than one targeting link makes "the target" ambiguous.
+        int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
         for (int i = 0; i < index; ++i) {
-            if (!rules::linkfacts::Writes::isNeutral(links.at(i).api)) {
+            const QString &api = links.at(i).api;
+            targeting += links.at(i).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            if (!rules::linkfacts::Writes::isNeutral(api) && api != QLatin1String("Pump") &&
+                api != QLatin1String("PutCounter")) {
                 return manual;
             }
+        }
+        if (targeting > 1) {
+            return manual;
         }
     }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
