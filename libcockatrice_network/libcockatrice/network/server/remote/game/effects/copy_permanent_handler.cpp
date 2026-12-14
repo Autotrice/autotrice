@@ -134,6 +134,13 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     return mods;
 }
 
+/// COPY-PARENT-TARGET: `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
+bool inheritsTarget(const rules::CopySpec &spec)
+{
+    return spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Targeted") &&
+           spec.validTgts.isEmpty();
+}
+
 /// `PumpKeywords$` on tokens that leave at the next end step: applied as keywords on the tokens.
 bool pumpIsKeywords(const rules::CopySpec &spec)
 {
@@ -877,12 +884,36 @@ public:
             (!spec.definedName.isEmpty() &&
              (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||
             (spec.attacking &&
-             (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
+             (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate || inheritsTarget(spec) ||
               spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
               spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (inheritsTarget(spec) && !ctx.targeted) {
+            // The earlier link's targets, each copied in turn as if it were this link's only target.
+            if (ctx.parentTargets.isEmpty()) {
+                return QStringLiteral("this effect needs a permanent as its target");
+            }
+            for (const EffectTarget &parent : ctx.parentTargets) {
+                if (!parent.card || !parent.card->getZone() || parent.card->getZone()->getName() != ZoneNames::TABLE) {
+                    return QStringLiteral("this effect needs a permanent as its target");
+                }
+                EffectPlanContext one = ctx;
+                one.targeted = true;
+                one.targets = {parent};
+                one.targetPlayer = nullptr;
+                one.targetCard = parent.card;
+                one.targetController = parent.controller;
+                one.targetedController = parent.controller;
+                one.targetedOwner = nullptr;
+                one.targetZone = ZoneNames::TABLE;
+                if (const QString reason = plan(link, one, out); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
         }
         if (ctx.targets.size() > 1 && !spec.validTgts.isEmpty()) {
             if (spec.api != rules::CopySpec::Api::CopyPermanent || spec.targetsController() || spec.attacking) {
@@ -931,7 +962,8 @@ public:
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
             return planRememberedCopy(spec, ctx, out);
         }
-        const bool targeted = !spec.validTgts.isEmpty() && !spec.targetsController(); // a targeted permanent
+        // a targeted permanent (this link's own, or the one an earlier link chose)
+        const bool targeted = (!spec.validTgts.isEmpty() && !spec.targetsController()) || inheritsTarget(spec);
         Server_Card *source = ctx.sourcePermanent;
         Server_Card *copied = nullptr;
         bool lastKnown = false; // COPY-LKI: copied is read from the event's record, wherever the card is now

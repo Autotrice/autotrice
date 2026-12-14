@@ -1353,8 +1353,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
-    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
+    bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
@@ -2431,6 +2431,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                        !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
                 registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
             }
+        }
+        // COPY-PARENT-TARGET: `CopyPermanent | Defined$ Targeted` with no ValidTgts$ copies the permanent an earlier
+        // targeted link chose (the handler refuses a player or a card that has left, per resolve).
+        if (ability.api == QLatin1String("CopyPermanent") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
+            registeredReasons.removeAll(QStringLiteral("defined:CopyPermanent.Targeted"));
         }
         // PUTCOUNTER-NUM: the counter family reads the link alone; its computed CounterNum stands when the amount can
         // be worked out from the chain (an earlier link's target) and the trigger's event.
