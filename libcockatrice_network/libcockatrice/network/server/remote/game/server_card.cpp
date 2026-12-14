@@ -617,8 +617,7 @@ void Server_Card::setActiveFace(const QString &_activeFace)
         return;
     }
     rules.activeFace = _activeFace;
-    if (!facedown && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
-        zone->getPlayer()->getGame()) {
+    if (!facedown && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
 }

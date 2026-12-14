@@ -98,63 +98,49 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"sliver", "Name:Test Sliver\nManaCost:1 G\nTypes:Creature Sliver\nPT:2/2\n"},
-    {"set_one",
-     "Name:Test Set One\nManaCost:1 U\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1\n"},
-    {"set_four",
-     "Name:Test Set Four\nManaCost:2 U\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 4 | SetToughness$ 4\n"},
-    {"set_four_b",
-     "Name:Test Set Four B\nManaCost:2 W\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 4 | SetToughness$ 4\n"},
-    {"set_five_equip",
-     "Name:Test Set Five Equip\nManaCost:2\nTypes:Artifact Equipment\n"
-     "A:AB$ Attach | Cost$ 0 | ValidTgts$ Creature\n"
-     "S:Mode$ Continuous | Affected$ Creature.EquippedBy | SetPower$ 5 | SetToughness$ 5\n"},
-    {"set_six_equip",
-     "Name:Test Set Six Equip\nManaCost:2\nTypes:Artifact Equipment\n"
-     "A:AB$ Attach | Cost$ 0 | ValidTgts$ Creature\n"
-     "S:Mode$ Continuous | Affected$ Creature.EquippedBy | SetPower$ 6 | SetToughness$ 6\n"},
-    {"set_seven_aura",
-     "Name:Test Set Seven Aura\nManaCost:1 U\nTypes:Enchantment Aura\n"
-     "K:Enchant:Creature\n"
-     "S:Mode$ Continuous | Affected$ Creature.EnchantedBy | SetPower$ 7 | SetToughness$ 7\n"},
-    {"animate",
-     "Name:Test Animate\nManaCost:1 U\nTypes:Instant\n"
-     "A:SP$ Animate | ValidTgts$ Creature | Power$ 3 | Toughness$ 3\n"},
-    {"shatter",
-     "Name:Test Shatter\nManaCost:1 R\nTypes:Instant\n"
-     "A:SP$ Destroy | ValidTgts$ Permanent\n"},
-    {"morph_setter",
-     "Name:Test Morph Setter\nManaCost:2 U\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 8 | SetToughness$ 8\n"},
-    {"dfc_setter",
-     "Name:Test DFC Setter\nManaCost:2 U\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1\n"
-     "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
-     "Name:Test DFC Back\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 9 | SetToughness$ 9\n"},
-    {"effect_setter",
-     "Name:Test Effect Setter\nManaCost:1 U\nTypes:Instant\n"
-     "A:SP$ Effect | StaticAbilities$ EffPumpST\n"
-     "SVar:EffPumpST:Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddToughness$ 1\n"},
-    {"effect_set_pt_source",
-     "Name:Test Effect Set Pt Source\nManaCost:1 U\nTypes:Instant\n"
-     "SVar:EffSetST:Mode$ Continuous | Affected$ Creature | SetPower$ 5 | SetToughness$ 5\n"},
-    {"station_setter",
-     "Name:Test Station Setter\nManaCost:3\nTypes:Artifact Spacecraft\n"
-     "S:Mode$ Continuous | Station$ 2 | AddStaticAbility$ StPt\n"
-     "SVar:StPt:Mode$ Continuous | Affected$ Creature | SetPower$ 6 | SetToughness$ 6\n"},
+    {"set_one", "Name:Test Set One\nManaCost:1 U\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1\n"},
+    {"set_four", "Name:Test Set Four\nManaCost:2 U\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature | SetPower$ 4 | SetToughness$ 4\n"},
+    {"set_four_b", "Name:Test Set Four B\nManaCost:2 W\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature | SetPower$ 4 | SetToughness$ 4\n"},
+    {"set_five_equip", "Name:Test Set Five Equip\nManaCost:2\nTypes:Artifact Equipment\n"
+                       "A:AB$ Attach | Cost$ 0 | ValidTgts$ Creature\n"
+                       "S:Mode$ Continuous | Affected$ Creature.EquippedBy | SetPower$ 5 | SetToughness$ 5\n"},
+    {"set_six_equip", "Name:Test Set Six Equip\nManaCost:2\nTypes:Artifact Equipment\n"
+                      "A:AB$ Attach | Cost$ 0 | ValidTgts$ Creature\n"
+                      "S:Mode$ Continuous | Affected$ Creature.EquippedBy | SetPower$ 6 | SetToughness$ 6\n"},
+    {"set_seven_aura", "Name:Test Set Seven Aura\nManaCost:1 U\nTypes:Enchantment Aura\n"
+                       "K:Enchant:Creature\n"
+                       "S:Mode$ Continuous | Affected$ Creature.EnchantedBy | SetPower$ 7 | SetToughness$ 7\n"},
+    {"animate", "Name:Test Animate\nManaCost:1 U\nTypes:Instant\n"
+                "A:SP$ Animate | ValidTgts$ Creature | Power$ 3 | Toughness$ 3\n"},
+    {"shatter", "Name:Test Shatter\nManaCost:1 R\nTypes:Instant\n"
+                "A:SP$ Destroy | ValidTgts$ Permanent\n"},
+    {"morph_setter", "Name:Test Morph Setter\nManaCost:2 U\nTypes:Enchantment\n"
+                     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 8 | SetToughness$ 8\n"},
+    {"dfc_setter", "Name:Test DFC Setter\nManaCost:2 U\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1\n"
+                   "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+                   "Name:Test DFC Back\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature | SetPower$ 9 | SetToughness$ 9\n"},
+    {"effect_setter", "Name:Test Effect Setter\nManaCost:1 U\nTypes:Instant\n"
+                      "A:SP$ Effect | StaticAbilities$ EffPumpST\n"
+                      "SVar:EffPumpST:Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddToughness$ 1\n"},
+    {"effect_set_pt_source", "Name:Test Effect Set Pt Source\nManaCost:1 U\nTypes:Instant\n"
+                             "SVar:EffSetST:Mode$ Continuous | Affected$ Creature | SetPower$ 5 | SetToughness$ 5\n"},
+    {"station_setter", "Name:Test Station Setter\nManaCost:3\nTypes:Artifact Spacecraft\n"
+                       "S:Mode$ Continuous | Station$ 2 | AddStaticAbility$ StPt\n"
+                       "SVar:StPt:Mode$ Continuous | Affected$ Creature | SetPower$ 6 | SetToughness$ 6\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Sliver", "Test Set One", "Test Set Four", "Test Set Four B",
-          "Test Set Five Equip", "Test Set Six Equip", "Test Set Seven Aura", "Test Animate", "Test Animate",
-          "Test Shatter", "Test Morph Setter", "Test DFC Setter", "Test Station Setter", "Test Effect Setter",
-          "Test Effect Set Pt Source"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Sliver", "Test Set One", "Test Set Four",
+                             "Test Set Four B", "Test Set Five Equip", "Test Set Six Equip", "Test Set Seven Aura",
+                             "Test Animate", "Test Animate", "Test Shatter", "Test Morph Setter", "Test DFC Setter",
+                             "Test Station Setter", "Test Effect Setter", "Test Effect Set Pt Source"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 13; ++i) {
@@ -307,7 +293,8 @@ protected:
         ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
     }
 
-    static void drawTargetArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *target)
+    static void
+    drawTargetArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *target)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(caster->getPlayerId());
@@ -336,10 +323,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode activateAndResolve(Server_Player *player,
-                                                       Server_Card *source,
-                                                       Server_Player *targetPlayer,
-                                                       Server_Card *target)
+    static Response::ResponseCode
+    activateAndResolve(Server_Player *player, Server_Card *source, Server_Player *targetPlayer, Server_Card *target)
     {
         Command_ActivateAbility cmd;
         cmd.set_zone(ZoneNames::TABLE);
