@@ -100,6 +100,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_direction_test
   gain_control_mass_test
   choose_test
+  choose_type_spell_test
   class_test
   block_count_test
   combat_assign_unblocked_test

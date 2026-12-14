@@ -86,6 +86,9 @@ struct RememberedCards
     QList<int> pendingTokenGroups;
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
+    /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
+    /// (no permanent keeps it); the later links read it as `ChosenType`. Empty when none ran. Dies with the plan.
+    std::optional<QString> spellChosenType;
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
@@ -123,6 +126,9 @@ struct EffectPlanContext
     bool targeted = false;
     Server_Player *targetPlayer = nullptr;
     Server_Card *targetCard = nullptr;
+    /// What targetCard was on the battlefield, for an amount read after it has left (CR 608.2h: pumps and counters
+    /// included). A guarded step sets it from the facts taken while the link was planned; unset otherwise.
+    std::optional<rules::CardFacts> targetLastKnown;
     Server_Player *targetController =
         nullptr; ///< whose zone targetCard is in (the battlefield, unless targetZone says otherwise)
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
