@@ -12,6 +12,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cant_target.h>
+#include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -171,6 +172,9 @@ QString playerKeywordRefusal(Server_Game *game,
             return QStringLiteral("%1 gives that player protection").arg(entry.card->getName());
         }
     }
+    if (source && playerProtectedFrom(game, library, player, source) == rules::Match::Yes) {
+        return QStringLiteral("that player has protection from %1 this turn").arg(source->getName());
+    }
     // A resolved Pump keeps its keyword on the player (card id -1) for its duration.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
         if (buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != -1 ||
@@ -221,6 +225,34 @@ QString cantTargetCardRefusal(Server_Game *game,
         return p.spec.card.matches(facts) == rules::Match::Yes;
     });
     return by.isEmpty() ? QString() : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(card->getName(), by);
+}
+
+rules::Match playerProtectedFrom(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 const Server_Player *player,
+                                 const Server_Card *source)
+{
+    rules::Match result = rules::Match::No;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != -1 ||
+            (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
+            continue;
+        }
+        for (const rules::ProtectionSpec &spec : rules::ProtectionSpec::allIn(buff.addKeywords)) {
+            if (spec.everything) {
+                continue;
+            }
+            const rules::Match m =
+                source ? spec.matches(factsOf(library, source, false)) : rules::Match::Unknown;
+            if (m == rules::Match::Yes) {
+                return m;
+            }
+            if (m == rules::Match::Unknown) {
+                result = m;
+            }
+        }
+    }
+    return result;
 }
 
 QString cantTargetPlayerRefusal(Server_Game *game,

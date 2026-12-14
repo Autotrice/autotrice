@@ -31,6 +31,7 @@ void addSide(const QString &name,
              const QMap<QString, QString> &svars,
              const QString &check,
              const QString &compare,
+             const QString &side,
              BranchPlan &plan)
 {
     QString next = name.trimmed();
@@ -71,6 +72,7 @@ void addSide(const QString &name,
         }
         params.append({QStringLiteral("ConditionCheckSVar"), check});
         params.append({QStringLiteral("ConditionSVarCompare"), compare});
+        params.append({BranchPlan::sideKey(), side});
         sub.params = params;
         plan.links.append(sub);
     }
@@ -95,7 +97,7 @@ QStringList BranchPlan::check(const ScriptAbility &ability,
     const BranchPlan plan = BranchPlan::parse(ability, *svars, &scope, hasTarget);
     QStringList reasons = plan.reasons;
     if (reasons.isEmpty()) {
-        bool targeted = hasTarget;
+        const bool targeted = hasTarget || ability.has(QStringLiteral("ValidTgts"));
         for (const ScriptAbility &link : plan.links) {
             reasons.append(checkAbilityLink(link, playerChosen, svars, scope, targeted));
         }
@@ -116,16 +118,18 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
         return plan;
     }
     static const QSet<QString> allowed = {"BranchConditionSVar", "BranchConditionSVarCompare", "TrueSubAbility",
-                                          "FalseSubAbility",     "SubAbility",                 "Cost"};
+                                          "FalseSubAbility",     "SubAbility",                 "Cost",
+                                          "ValidTgts"};
     for (const auto &[key, value] : branch.params) {
-        if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
+        if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI")) ||
+            key == QLatin1String("TgtPrompt")) {
             continue;
         }
         if (!allowed.contains(key)) {
             r << QStringLiteral("param:Branch.%1").arg(key);
         }
     }
-    const QString check = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
+    QString check = branch.param(QStringLiteral("BranchConditionSVar")).trimmed();
     if (check.isEmpty()) {
         r << QStringLiteral("param:Branch.BranchConditionSVar:missing");
     }
@@ -140,16 +144,38 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
     if (!r.isEmpty()) {
         return plan;
     }
+    // `TriggeredAttacker$Valid <selector>`: in an attack trigger the attacking creature is the triggering card, whose
+    // last-known facts the resolver can match. A Blocks trigger's card is the blocker, so it keeps the refusal.
+    const QString attackerValid = QStringLiteral("TriggeredAttacker$Valid ");
+    if (const QString body = svars.value(check).trimmed(); body.startsWith(attackerValid)) {
+        if (!scope || (scope->hasTriggeredAttacker && scope->hasTriggeredDefendingPlayer)) {
+            check = QStringLiteral("TriggeredCard$Valid ") + body.mid(attackerValid.size());
+        }
+    }
     // The count must be one the resolver can work out before the chain runs.
     const CountExpr expr = CountExpr::parseAmount(check, svars);
     // The condition is read once, before any link runs: an earlier link's target and the trigger event's values are
-    // there to read; the Branch's own arrow is not (ValidTgts is refused above).
+    // there to read, and so is the Branch's own target, which the carrier link below hands over.
+    const bool ownTarget = branch.has(QStringLiteral("ValidTgts"));
+    hasTarget = hasTarget || ownTarget;
     if (!expr.isSupported() || (scope && (!triggerValuesReadable(expr, *scope) || (expr.usesTarget() && !hasTarget)))) {
         r << QStringLiteral("param:Branch.BranchConditionSVar");
         return plan;
     }
-    addSide(branch.param(QStringLiteral("TrueSubAbility")), svars, check, compare, plan);
-    addSide(branch.param(QStringLiteral("FalseSubAbility")), svars, check, inverted(compare), plan);
+    if (ownTarget) {
+        // Both sides act on the Branch's one target (`Defined$ Targeted`), so the target is chosen once, by a link of
+        // its own that does nothing else and carries no condition.
+        ScriptAbility carrier = ScriptAbility::parse(QStringLiteral("DB$ TargetOnly"));
+        for (const auto &pair : branch.params) {
+            if (pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("TgtPrompt")) {
+                carrier.params.append(pair);
+            }
+        }
+        plan.links.append(carrier);
+    }
+    addSide(branch.param(QStringLiteral("TrueSubAbility")), svars, check, compare, QStringLiteral("true ") + check, plan);
+    addSide(branch.param(QStringLiteral("FalseSubAbility")), svars, check, inverted(compare), QStringLiteral("false ") + check,
+            plan);
     r.removeDuplicates();
     return plan;
 }

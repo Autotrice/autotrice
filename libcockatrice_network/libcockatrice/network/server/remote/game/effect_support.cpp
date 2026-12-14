@@ -1,6 +1,7 @@
 #include "effect_support.h"
 
 #include "effects/link_condition_gate.h"
+#include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -1684,7 +1685,8 @@ bool effectPreventsDamage(Server_Game *game,
         }
         return true;
     }
-    // PLAYER-PROTECTION: a player who gained protection from everything (Pump `Defined$ You`) takes no damage.
+    // PLAYER-PROTECTION: a player who gained protection from everything (Pump `Defined$ You`) takes no damage, and one
+    // who gained protection from a colour (ProtectionAll `ValidPlayers$ You`) takes none from a source of that colour.
     if (!victimCard) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.targetPlayerId == victim->getPlayerId() && buff.targetCardId == -1 &&
@@ -1694,6 +1696,17 @@ bool effectPreventsDamage(Server_Game *game,
                 }
                 return true;
             }
+        }
+        const rules::Match colored = serverrules::playerProtectedFrom(game, library, victim, source);
+        if (colored == rules::Match::Yes) {
+            if (effectName) {
+                *effectName = QStringLiteral("protection");
+            }
+            return true;
+        }
+        if (colored == rules::Match::Unknown) {
+            gaplog::recordGap(game, QStringLiteral("keyword:Protection.unknown-source"),
+                              source ? source->getName() : QString());
         }
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
