@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <functional>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/branch_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
@@ -153,11 +154,21 @@ laterLinksAgree(const QList<rules::ScriptAbility> &links, int index, const QMap<
 }
 
 /// True when some link before @p index may have changed the board (anything not on the neutral list; an effect missing
-/// from the write table counts as writing everything).
+/// from the write table counts as writing everything). The links of the other side of the same Branch don't count: when
+/// this side runs, that one did not.
 inline bool earlierLinkWrites(const QList<rules::ScriptAbility> &links, int index)
 {
-    for (int i = 0; i < index && i < links.size(); ++i) {
-        if (!rules::linkfacts::Writes::isNeutral(links.at(i).api)) {
+    const QString side = links.at(index).param(rules::BranchPlan::sideKey());
+    const QString count = side.section(QLatin1Char(' '), 1);
+    bool inOtherSide = false; // walking back: this side's links first, then the other side's, right before them
+    bool pastBranch = side.isEmpty();
+    for (int i = index - 1; i >= 0; --i) {
+        const QString earlier = links.at(i).param(rules::BranchPlan::sideKey());
+        if (earlier.isEmpty() || earlier.section(QLatin1Char(' '), 1) != count || (inOtherSide && earlier == side)) {
+            pastBranch = true;
+        }
+        inOtherSide = !pastBranch && earlier != side;
+        if (!inOtherSide && !rules::linkfacts::Writes::isNeutral(links.at(i).api)) {
             return true;
         }
     }

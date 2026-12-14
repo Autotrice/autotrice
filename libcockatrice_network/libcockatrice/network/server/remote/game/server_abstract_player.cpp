@@ -22,19 +22,22 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
+#include "server_play_permissions.h"
+#include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
-#include <QRegularExpression>
 #include <QList>
 #include <QListIterator>
 #include <QMapIterator>
 #include <QObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSharedPointer>
 #include <QVariant>
@@ -526,6 +529,13 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     return Response::RespOk;
 }
 
+/// The player an "Owner: name" line of @p annotation names, or nothing.
+static QString ownerNameIn(const QString &annotation)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    return ownerRegex.match(annotation).captured(1).trimmed();
+}
+
 Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                                                     Server_CardZone *startzone,
                                                     Server_CardZone *targetzone,
@@ -706,6 +716,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (targetzone->hasCoords()) {
             newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
         }
+        // The card's recorded owner, read before the reset below wipes the annotation that names it.
+        const QString recordedOwner = ownerNameIn(card->getAnnotation());
         // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
         // the board attributes. Only a move between the stack and the battlefield keeps the active face.
         card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
@@ -717,6 +729,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setRingBearer(false);
         }
 
+        // The new id comes first: the zone reports the card to the stack order under the id it is inserted with.
+        const int oldCardId = card->getId();
+        if ((faceDown && (startzone != targetzone)) || (targetzone->getPlayer() != startzone->getPlayer())) {
+            card->setId(targetzone->getPlayer()->newCardId());
+        }
         targetzone->insertCard(card, newX, yCoord);
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         const CardToMove *toMove = cardStruct.cardToMove;
@@ -739,10 +756,6 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         bool targetHiddenToOthers = faceDown || (targetzone->getType() != ServerInfo_Zone::PublicZone);
         bool sourceHiddenToOthers = card->getFaceDown() || (startzone->getType() != ServerInfo_Zone::PublicZone);
 
-        int oldCardId = card->getId();
-        if ((faceDown && (startzone != targetzone)) || (targetzone->getPlayer() != startzone->getPlayer())) {
-            card->setId(targetzone->getPlayer()->newCardId());
-        }
         card->setFaceDown(faceDown);
 
         Event_MoveCard eventOthers;
@@ -822,6 +835,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             revealTopTarget = true;
         }
 
+        noteOwner(ges, card, recordedOwner, startzone, targetzone);
+
         // handle side effects for this card
         onCardBeingMoved(ges, cardStruct, startzone, targetzone, undoingDraw);
     }
@@ -886,16 +901,29 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
             card->setBasePT(ptString);
         }
     }
+}
 
+void Server_AbstractPlayer::noteOwner(GameEventStorage &ges,
+                                      Server_Card *card,
+                                      const QString &recordedOwner,
+                                      const Server_CardZone *startzone,
+                                      const Server_CardZone *targetzone)
+{
     // If card is transferring to a different player, leave an annotation of who actually "owns" the card
-    const auto &priorAnnotation = card->getAnnotation();
-    if (startzone->getPlayer() != targetzone->getPlayer() && !priorAnnotation.contains("Owner:")) {
-        const auto &ownerAnnotation = "Owner: " + QString::fromStdString(startzone->getPlayer()->getUserInfo()->name());
-        const auto &newAnnotation =
-            priorAnnotation.isEmpty() ? ownerAnnotation : ownerAnnotation + "\n\n" + priorAnnotation;
-        setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(),
-                          AttrAnnotation, newAnnotation, card);
+    const QString priorAnnotation = card->getAnnotation();
+    if (startzone->getPlayer() == targetzone->getPlayer() || priorAnnotation.contains("Owner:")) {
+        return;
     }
+    const auto nameOf = [](const Server_CardZone *zone) {
+        return QString::fromStdString(zone->getPlayer()->getUserInfo()->name());
+    };
+    const QString owner = recordedOwner.isEmpty() ? nameOf(startzone) : recordedOwner;
+    if (owner == nameOf(targetzone)) {
+        return; // back with its owner
+    }
+    const QString ownerAnnotation = "Owner: " + owner;
+    setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrAnnotation,
+                      priorAnnotation.isEmpty() ? ownerAnnotation : ownerAnnotation + "\n\n" + priorAnnotation, card);
 }
 
 void Server_AbstractPlayer::revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges)
@@ -1268,6 +1296,213 @@ Server_AbstractPlayer::cmdRollDie(const Command_RollDie &cmd, ResponseContainer 
     return Response::RespOk;
 }
 
+/// CAST-OTHERS: one cast of another player's card, with what it used up. Dropped once the spell is another object.
+struct BorrowedCast
+{
+    QPointer<QObject> card;
+    int zoneChanges = 0; ///< of the card while it is this spell
+    int epoch = 0;       ///< Server_Game::getTurnHistoryEpoch() of the cast
+    int cardIdBefore = -1;
+    const Server_CardZone *zone = nullptr; ///< where it was cast from; compared only
+    int position = 0;
+    /// The stored permissions for the card and those sharing a limit with them, each with its card and that card's
+    /// zone-change count.
+    struct Grant
+    {
+        serverrules::PlayPermission permission;
+        QPointer<QObject> card;
+        int zoneChanges = 0;
+    };
+    QList<Grant> grants;
+    QList<EffectStatic> effects; ///< the effects that remembered the card in that zone
+};
+
+/// Whether the chosen face is a land.
+static bool isLandFace(const serverrules::FaceChoice &choice)
+{
+    return choice && choice.script->faces.at(choice.face).types.split(QLatin1Char(' ')).contains(QLatin1String("Land"));
+}
+
+bool Server_AbstractPlayer::isPermittedPlay(const Command_MoveCard &cmd,
+                                            Server_CardZone *startZone,
+                                            Server_CardZone *targetZone) const
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!game->getAutomateCardEffects() || !library || startZone->getPlayer() == this ||
+        targetZone->getPlayer() != this || cmd.cards_to_move().card_size() != 1 ||
+        (startZone->getName() != ZoneNames::GRAVE && startZone->getName() != ZoneNames::EXILE)) {
+        return false;
+    }
+    const CardToMove &toMove = cmd.cards_to_move().card(0);
+    const Server_Card *card = startZone->getCard(toMove.card_id());
+    if (!card || card->getFaceDown() || toMove.face_down()) {
+        return false;
+    }
+    // A permission to cast a card is none to play the land on its back, so both faces must agree.
+    const bool land = isLandFace(serverrules::chooseFace(*library, card));
+    if (land != isLandFace(serverrules::chooseFace(*library, card, QString::fromStdString(toMove.active_face()))) ||
+        targetZone->getName() != (land ? ZoneNames::TABLE : ZoneNames::STACK)) {
+        return false;
+    }
+    const QList<serverrules::PlayPermission> permissions = serverrules::playPermissionsOf(game, *library, playerId);
+    return std::any_of(permissions.begin(), permissions.end(), [&](const serverrules::PlayPermission &p) {
+        return p.cardId == card->getId() && p.zone == startZone->getName() &&
+               p.cardPlayerId == startZone->getPlayer()->getPlayerId();
+    });
+}
+
+Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_MoveCard &cmd,
+                                                               Server_CardZone *startZone,
+                                                               Server_CardZone *targetZone,
+                                                               GameEventStorage &ges)
+{
+    const CardToMove &toMove = cmd.cards_to_move().card(0);
+    const auto cast = QSharedPointer<BorrowedCast>::create();
+    Server_Card *card = startZone->getCard(toMove.card_id(), &cast->position);
+    const int ownerId = startZone->getPlayer()->getPlayerId();
+    cast->card = card;
+    cast->epoch = game->getTurnHistoryEpoch();
+    cast->cardIdBefore = card->getId();
+    cast->zone = startZone;
+
+    const QList<serverrules::PlayPermission> grants = game->getPlayBook().all();
+    const auto isForCard = [&](const serverrules::PlayPermission &p) {
+        return p.cardPlayerId == ownerId && p.zone == startZone->getName() && p.cardId == card->getId();
+    };
+    QSet<int> groups;
+    for (const serverrules::PlayPermission &p : grants) {
+        if (isForCard(p) && p.limitGroup > 0) {
+            groups.insert(p.limitGroup);
+        }
+    }
+    for (const serverrules::PlayPermission &p : grants) {
+        if (!isForCard(p) && !groups.contains(p.limitGroup)) {
+            continue;
+        }
+        const Server_AbstractPlayer *holder = game->getPlayer(p.cardPlayerId);
+        Server_CardZone *zone = holder ? holder->getZones().value(p.zone) : nullptr;
+        Server_Card *granted = zone ? zone->getCard(p.cardId) : nullptr;
+        if (granted) {
+            cast->grants.append({p, granted, granted->getZoneChanges()});
+        }
+    }
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (std::any_of(entry.remembered.begin(), entry.remembered.end(), [&](const RememberedObject &object) {
+                return object.card == card && object.cardId == card->getId() && object.zone == startZone->getName();
+            })) {
+            cast->effects.append(entry);
+        }
+    }
+
+    const CrossOwnerMoves cross(this);
+    const Response::ResponseCode response =
+        mutators::moveCard(this, ges, startZone, {&toMove}, targetZone, cmd.x(), cmd.y(), true, false, false);
+    if (response != Response::RespOk || card->getZone() != targetZone) {
+        return response;
+    }
+    if (targetZone->getName() == ZoneNames::STACK) {
+        cast->zoneChanges = card->getZoneChanges();
+        borrowedCasts.removeIf([](const QSharedPointer<BorrowedCast> &old) {
+            const auto *spell = qobject_cast<const Server_Card *>(old->card.data());
+            return !spell || spell->getZoneChanges() != old->zoneChanges;
+        });
+        borrowedCasts.append(cast);
+    } else {
+        // A land: counted like one played from the player's own zones (beginManualPlay skips other players' cards).
+        serverrules::PlayCheck check;
+        check.relevant = true;
+        check.permittedCardIds = {card->getId()};
+        check.startZone = startZone->getName();
+        serverrules::finishManualPlay(game, playerId, check, ges);
+    }
+    return response;
+}
+
+QSharedPointer<BorrowedCast> Server_AbstractPlayer::borrowedCastTakenBackBy(const Command_MoveCard &cmd,
+                                                                            Server_CardZone *startZone,
+                                                                            const Server_CardZone *targetZone) const
+{
+    if (!targetZone || startZone->getPlayer() != this || startZone->getName() != ZoneNames::STACK ||
+        cmd.cards_to_move().card_size() != 1 || cmd.cards_to_move().card(0).face_down() ||
+        targetZone->getPlayer()->getConceded()) {
+        return {};
+    }
+    const Server_Card *card = startZone->getCard(cmd.cards_to_move().card(0).card_id());
+    for (const QSharedPointer<BorrowedCast> &cast : borrowedCasts) {
+        if (card && cast->card == card && cast->zoneChanges == card->getZoneChanges() && cast->zone == targetZone &&
+            cast->epoch == game->getTurnHistoryEpoch()) {
+            return cast;
+        }
+    }
+    return {};
+}
+
+Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QSharedPointer<BorrowedCast> &cast,
+                                                                   Server_CardZone *startZone,
+                                                                   Server_CardZone *targetZone,
+                                                                   GameEventStorage &ges)
+{
+    auto *card = qobject_cast<Server_Card *>(cast->card.data());
+    auto *payer = qobject_cast<Server_Player *>(this);
+    if (payer && payer->lastPaymentIsFor(card->getId())) {
+        if (!payer->undoLastPaymentFor(card->getId(), ges)) {
+            return Response::RespContextError;
+        }
+    } else if (!card->getManaSpent().isEmpty()) {
+        return Response::RespContextError; // paid for, but another payment came after it
+    }
+
+    CardToMove toMove;
+    toMove.set_card_id(card->getId());
+    const int position = qMin(cast->position, int(targetZone->getCards().size()));
+    const CrossOwnerMoves cross(this);
+    const Response::ResponseCode response =
+        mutators::moveCard(this, ges, startZone, {&toMove}, targetZone, position, 0, true, false, false);
+    if (response != Response::RespOk || card->getZone() != targetZone) {
+        return response;
+    }
+    borrowedCasts.removeOne(cast);
+
+    // The card is back as the object it was: only its id is new.
+    for (const BorrowedCast::Grant &grant : cast->grants) {
+        const auto *granted = qobject_cast<const Server_Card *>(grant.card.data());
+        if (granted != card && (!granted || granted->getZoneChanges() != grant.zoneChanges)) {
+            continue; // a card sharing the limit that has moved since
+        }
+        serverrules::PlayPermission permission = grant.permission;
+        permission.cardId = granted->getId();
+        game->getPlayBook().add(permission);
+    }
+    for (EffectStatic entry : cast->effects) {
+        int index = int(game->getEffectStatics().size());
+        for (int i = 0; i < game->getEffectStatics().size(); ++i) {
+            if (game->getEffectStatics().at(i).id == entry.id) {
+                // Still there, without the card or with the id it had.
+                QList<RememberedObject> remembered = game->getEffectStatics().at(i).remembered;
+                remembered.removeIf([&](const RememberedObject &object) { return object.card == card; });
+                for (const RememberedObject &object : entry.remembered) {
+                    if (object.card == card) {
+                        remembered.append(object);
+                    }
+                }
+                entry = game->getEffectStatics().at(i);
+                entry.remembered = remembered;
+                game->removeEffectStaticById(entry.id);
+                index = i;
+                break;
+            }
+        }
+        for (RememberedObject &object : entry.remembered) {
+            if (object.card == card && object.cardId == cast->cardIdBefore) {
+                object.cardId = card->getId();
+                object.zoneChanges = object.zoneChanges < 0 ? -1 : card->getZoneChanges();
+            }
+        }
+        game->insertEffectStaticAt(index, entry);
+    }
+    return response;
+}
+
 Response::ResponseCode
 Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
@@ -1285,6 +1520,17 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
     Server_CardZone *startZone = startPlayer->getZones().value(nameFromStdString(cmd.start_zone()));
     if (!startZone) {
         return Response::RespNameNotFound;
+    }
+
+    // CAST-OTHERS: playing another player's card by permission, or taking that cast back. All else is judged as always.
+    if (const Server_AbstractPlayer *receiver = game->getPlayer(cmd.target_player_id()); receiver && !isJudge()) {
+        Server_CardZone *receivingZone = receiver->getZones().value(nameFromStdString(cmd.target_zone()));
+        if (receivingZone && isPermittedPlay(cmd, startZone, receivingZone)) {
+            return playBorrowedCard(cmd, startZone, receivingZone, ges);
+        }
+        if (const auto cast = borrowedCastTakenBackBy(cmd, startZone, receivingZone)) {
+            return takeBackBorrowedCast(cast, startZone, receivingZone, ges);
+        }
     }
 
     if ((startPlayer != this) && (!startZone->getPlayersWithWritePermission().contains(playerId)) && !isJudge()) {

@@ -672,7 +672,7 @@ TEST_F(ManaAnyColorTest, AnOpponentsExiledCardCastWithThePermission)
     CardToMove cardToMove;
     cardToMove.set_card_id(theirs->getId());
     GameEventStorage ges;
-    // A server effect's move: Command_MoveCard itself still refuses to take an opponent's card onto the mover's stack.
+    // Moved the way a server effect does it; cast_others_cards_test casts one through Command_MoveCard.
     const Server_AbstractPlayer::CrossOwnerMoves cross(p);
     ASSERT_EQ(p->moveCard(ges, zone(players[1], ZoneNames::EXILE), {&cardToMove}, zone(p, ZoneNames::STACK), 0, 0),
               Response::RespOk);

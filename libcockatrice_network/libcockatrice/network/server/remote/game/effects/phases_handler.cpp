@@ -2,12 +2,14 @@
 // Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
 // attached to them phase out with them; they all phase in at their controller's next untap step
 // (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
+// `PhaseInOrOut$ True` with `AllValid$` is the simultaneous swap: both groups are picked from the board as the link
+// finds it, so a creature that phases in is not phased out again by the same effect.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
-#include "../server_combat.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
@@ -17,7 +19,9 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -39,7 +43,8 @@ QString entry(const Server_Card *card, int playerId)
 class PhasesEffect : public PlannedEffect
 {
 public:
-    PhasesEffect(Server_Game *_game, QList<EffectTarget> _subjects) : game(_game), subjects(std::move(_subjects))
+    PhasesEffect(Server_Game *_game, QList<EffectTarget> _subjects, QList<EffectTarget> _returning = {})
+        : game(_game), subjects(std::move(_subjects)), returning(std::move(_returning))
     {
     }
 
@@ -79,27 +84,61 @@ public:
                 }
             }
         }
-        if (all.isEmpty()) {
+        QStringList returnedEntries;
+        QList<Server_Card *> returned;
+        for (const EffectTarget &each : returning) {
+            if (!each.card || !each.controller || !each.card->getPhasedOut()) {
+                continue;
+            }
+            const bool indirectly = each.card->getPhasedOutIndirectly();
+            for (Server_Card *card : phasing::phaseIn(ges, each.card)) {
+                const Server_CardZone *zone = card->getZone();
+                const int holderId =
+                    zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : each.controller->getPlayerId();
+                returnedEntries.append(QStringLiteral("%1:%2:%3")
+                                           .arg(holderId)
+                                           .arg(card->getId())
+                                           .arg(card != each.card || indirectly ? 1 : 0));
+                returned.append(card);
+            }
+        }
+        if (all.isEmpty() && returned.isEmpty()) {
             return; // nothing to change or undo
         }
+        const int playerId = (subjects.isEmpty() ? returning : subjects).first().controller->getPlayerId();
         // Anthems may have left; counts and P/T are read from the board that exists now.
         game->recomputeStatics(ges);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::PHASED_OUT);
-        notice.set_card_id(all.first()->getId());
-        notice.set_card_name(all.first()->getName().toStdString());
-        notice.set_value(static_cast<int>(all.size()) - 1);
-        ges.enqueueGameEvent(notice, subjects.first().controller->getPlayerId());
-        undoStep.playerId = subjects.first().controller->getPlayerId();
+        if (!all.isEmpty()) {
+            announce(ges, Event_GameLogNotice::PHASED_OUT, all, playerId);
+        }
+        if (!returned.isEmpty()) {
+            announce(ges, Event_GameLogNotice::PHASED_IN, returned, returning.first().controller->getPlayerId());
+        }
+        undoStep.playerId = playerId;
         undoStep.combatBefore = combatBefore;
         undoStep.data.insert(QStringLiteral("cards"), changedEntries);
         undoStep.data.insert(QStringLiteral("wasAttacking"), wasAttacking);
+        undoStep.data.insert(QStringLiteral("returned"), returnedEntries);
         undoSteps.append(undoStep);
     }
 
 private:
+    static void announce(GameEventStorage &ges,
+                         Event_GameLogNotice::NoticeType type,
+                         const QList<Server_Card *> &cards,
+                         int playerId)
+    {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(type);
+        notice.set_card_id(cards.first()->getId());
+        notice.set_card_name(cards.first()->getName().toStdString());
+        notice.set_value(static_cast<int>(cards.size()) - 1);
+        ges.enqueueGameEvent(notice, playerId);
+    }
+
     Server_Game *game;
-    QList<EffectTarget> subjects;
+    QList<EffectTarget> subjects;  ///< these phase out
+    QList<EffectTarget> returning; ///< these phase in
 };
 
 Server_Card *findCard(Server_Game *game, int playerId, int cardId)
@@ -107,6 +146,62 @@ Server_Card *findCard(Server_Game *game, int playerId, int cardId)
     Server_Player *p = findLivePlayer(game, playerId);
     Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
     return table ? table->getCard(cardId) : nullptr;
+}
+
+/// "Each creature target player controls": the creatures on the target player's battlefield.
+QString planTargetPlayer(const EffectPlanContext &ctx, QList<EffectTarget> &subjects)
+{
+    if (!ctx.targeted || !ctx.targetPlayer || !ctx.library) {
+        return QStringLiteral("the target player is not known; phase the creatures out by hand");
+    }
+    const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
+    for (Server_Card *card : serverrules::permanentsOf(ctx.targetPlayer)) {
+        const rules::Match match =
+            creature.matches(serverrules::factsOf(*ctx.library, card, ctx.targetPlayer == ctx.caster));
+        if (match == rules::Match::Unknown) {
+            return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand").arg(nameOf(card));
+        }
+        if (match == rules::Match::Yes) {
+            subjects.append({nullptr, card, ctx.targetPlayer});
+        }
+    }
+    return {};
+}
+
+/// "All phased-out creatures phase in and all creatures with phasing phase out". A creature that phased out indirectly
+/// phases in with its host, never by itself (CR 702.26g).
+QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QList<EffectTarget> &returning)
+{
+    if (!ctx.library) {
+        return QStringLiteral("no card scripts; resolve it by hand");
+    }
+    const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
+    for (Server_Player *player : ctx.players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::Match match = creature.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
+            if (match == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand").arg(nameOf(card));
+            }
+            if (match != rules::Match::Yes) {
+                continue;
+            }
+            if (card->getPhasedOut()) {
+                const Server_Card *host = card->getPhasedOutIndirectly() ? card->getParentCard() : nullptr;
+                if (!host || !host->getPhasedOut()) {
+                    returning.append({nullptr, card, player});
+                }
+                continue;
+            }
+            bool unknown = false;
+            if (combatKeywordsOf(*ctx.library, card, &unknown).contains(QStringLiteral("Phasing"))) {
+                leaving.append({nullptr, card, player});
+            } else if (unknown) {
+                return QStringLiteral("can't tell whether %1 has phasing; resolve it by hand").arg(nameOf(card));
+            }
+        }
+    }
+    return {};
 }
 
 class PhasesHandler : public EffectHandler
@@ -130,7 +225,14 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         QList<EffectTarget> subjects;
-        if (!link.has(QStringLiteral("ValidTgts"))) {
+        QList<EffectTarget> returning;
+        if (link.has(QStringLiteral("AllValid"))) {
+            const QString reason = link.has(QStringLiteral("PhaseInOrOut")) ? planSwap(ctx, subjects, returning)
+                                                                            : planTargetPlayer(ctx, subjects);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+        } else if (!link.has(QStringLiteral("ValidTgts"))) {
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
             if (const QString reason = definedresolver::resolveCards(
                     rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx,
@@ -165,11 +267,12 @@ public:
             }
             kept.append(each);
         }
-        if (kept.size() > kMassCap) {
-            return QStringLiteral("too many permanents to phase out at once (%1); do it by hand").arg(kept.size());
+        if (kept.size() + returning.size() > kMassCap) {
+            return QStringLiteral("too many permanents to phase out at once (%1); do it by hand")
+                .arg(kept.size() + returning.size());
         }
-        if (!kept.isEmpty()) {
-            out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept));
+        if (!kept.isEmpty() || !returning.isEmpty()) {
+            out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept, returning));
         }
         return {};
     }
@@ -186,23 +289,37 @@ public:
                 return QStringLiteral("%1 has phased in or been changed by hand since the resolve").arg(nameOf(card));
             }
         }
+        for (const QString &item : step.data.value(QStringLiteral("returned")).toStringList()) {
+            const QStringList parts = item.split(QLatin1Char(':'));
+            const Server_Card *card = findCard(game, parts.value(0).toInt(), parts.value(1).toInt());
+            if (!card) {
+                return QStringLiteral("a permanent that phased in is no longer on the battlefield");
+            }
+            if (card->getPhasedOut()) {
+                return QStringLiteral("%1 has phased out again since the resolve").arg(nameOf(card));
+            }
+        }
         return {};
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        for (const QString &item : step.data.value(QStringLiteral("cards")).toStringList()) {
-            const QStringList parts = item.split(QLatin1Char(':'));
-            if (Server_Card *card = findCard(game, parts.value(0).toInt(), parts.value(1).toInt())) {
-                card->setPhasedOut(false);
-                Event_SetCardAttr event;
-                event.set_zone_name(std::string("table"));
-                event.set_card_id(card->getId());
-                event.set_attribute(AttrPhasedOut);
-                event.set_attr_value("0");
-                ges.enqueueGameEvent(event, parts.value(0).toInt());
+        const auto restore = [&](const char *key, bool phasedOut) {
+            for (const QString &item : step.data.value(QLatin1String(key)).toStringList()) {
+                const QStringList parts = item.split(QLatin1Char(':'));
+                if (Server_Card *card = findCard(game, parts.value(0).toInt(), parts.value(1).toInt())) {
+                    card->setPhasedOut(phasedOut, phasedOut && parts.value(2) == QLatin1String("1"));
+                    Event_SetCardAttr event;
+                    event.set_zone_name(std::string("table"));
+                    event.set_card_id(card->getId());
+                    event.set_attribute(AttrPhasedOut);
+                    event.set_attr_value(phasedOut ? "1" : "0");
+                    ges.enqueueGameEvent(event, parts.value(0).toInt());
+                }
             }
-        }
+        };
+        restore("cards", false);
+        restore("returned", true);
         if (step.combatBefore) {
             game->getCombat() = *step.combatBefore;
             for (const QString &item : step.data.value(QStringLiteral("wasAttacking")).toStringList()) {

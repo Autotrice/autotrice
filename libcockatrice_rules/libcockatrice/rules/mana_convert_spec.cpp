@@ -1,5 +1,6 @@
 #include "mana_convert_spec.h"
 
+#include "gap_report.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -97,6 +98,7 @@ Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) 
         return Match::No;
     }
     if (!isSupported() && !scopeRead()) {
+        reportGap(QStringLiteral("static:mana-convert-unknown"), reasons.join(QLatin1Char(' ')));
         return Match::Unknown;
     }
     switch (purpose.kind) {
@@ -115,9 +117,10 @@ Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) 
             if (!specialCosts) {
                 return Match::No;
             }
-            return isSupported() ? Match::Yes : Match::Unknown;
+            break;
     }
     if (!isSupported()) {
+        reportGap(QStringLiteral("static:mana-convert-unknown"), reasons.join(QLatin1Char(' ')));
         return Match::Unknown;
     }
     return hasSelector ? affected.matches(purpose.facts) : Match::Yes;

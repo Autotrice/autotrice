@@ -2,6 +2,7 @@
 #define SERVER_CANT_TARGET_H
 
 #include <QString>
+#include <libcockatrice/rules/valid_selector.h>
 
 class Server_Game;
 class Server_Card;
@@ -28,6 +29,14 @@ QString cantTargetCardRefusal(Server_Game *game,
                               const Server_Player *caster,
                               const Server_Card *targeting,
                               const Server_Card *card);
+
+/// PLAYER-PROTECTION: whether a resolved effect gave @p player protection (until end of turn) from a quality @p source
+/// has. No when the player has no such protection; Unknown when the source is missing or its colours can't be told.
+/// Protection from everything is read by the callers themselves.
+rules::Match playerProtectedFrom(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 const Server_Player *player,
+                                 const Server_Card *source);
 
 /// The same for a targeted @p player.
 QString cantTargetPlayerRefusal(Server_Game *game,
