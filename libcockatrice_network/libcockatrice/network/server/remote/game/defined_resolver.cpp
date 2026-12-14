@@ -20,6 +20,29 @@ using effecthandlers::nameOf;
 namespace definedresolver
 {
 
+namespace
+{
+/// DELAYED-REFS: whether @p card was remembered on the battlefield by the delayed trigger now resolving and has left it
+/// since, even if it came back (rules 400.7 and 603.7c). A change of controller is no zone change.
+bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
+{
+    if (!ctx.spell || !ctx.spell->isOfferedTrigger() || !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+        return false;
+    }
+    const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+    for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+        if (!entry.delayed || entry.id != effectId) {
+            continue;
+        }
+        return std::any_of(entry.remembered.cbegin(), entry.remembered.cend(), [card](const RememberedObject &object) {
+            return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
+                   object.zoneChanges != card->getZoneChanges();
+        });
+    }
+    return false;
+}
+} // namespace
+
 QString resolveCards(const rules::DefinedSpec &spec,
                      const EffectPlanContext &ctx,
                      const QString &zoneName,
@@ -169,6 +192,10 @@ QString resolveCards(const rules::DefinedSpec &spec,
                     "keep; resolve it by hand");
             }
             for (Server_Card *card : ctx.remembered->cards) {
+                if (zoneName == QLatin1String(ZoneNames::TABLE) &&
+                    !ctx.remembered->enteringBattlefield.contains(card) && leftSinceRemembered(ctx, card)) {
+                    continue; // the delayed trigger's card is another object now: nothing happens to it
+                }
                 if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;
                 }
