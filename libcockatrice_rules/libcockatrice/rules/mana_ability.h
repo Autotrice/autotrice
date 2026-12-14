@@ -38,8 +38,8 @@ struct ManaAbility
     /// The parsed `RestrictValid$` (F4-S2): the auto-payer uses the source only for what it allows; an unreadable one
     /// answers Unknown, so the source is never auto-paid. Meaningful when @c restricted.
     ManaRestriction restriction;
-    int lifeCost = 0;        ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
-    int selfDamage = 0;      ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
+    int lifeCost = 0;   ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
+    int selfDamage = 0; ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
     /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names,
     /// when the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the
     /// mana.
@@ -68,7 +68,7 @@ struct ManaAbility
     /// MANA-EXERT: `Exert<1/CARDNAME>` in the cost (with `T`): the permanent is exerted, so it skips its controller's
     /// next untap step. Server_Card::exerted is the mark; undo clears it again.
     bool exerts = false;
-    bool exhaust = false;   ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
+    bool exhaust = false; ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
     int activationLimit = 0;
@@ -133,13 +133,40 @@ manaAbilities(const CardFace &face, const QStringList &extraTypes, const QList<G
 /// for abilities that are not mana abilities.
 QStringList manaAbilityReasons(const CardFace &face, int abilityIndex);
 
-/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects. The
-/// grant is plain when it only adds types (no Remove): `unsupported` lists why it is not. A grant may be gated
+/// REMOVE-TYPES: what a Continuous static takes away in layer 4 (CR 205.1a, 613.1d) before its AddType$ is added.
+struct TypeRemoval
+{
+    QStringList words;          ///< `RemoveType$`: the card types and supertypes it names
+    bool cardTypes = false;     ///< `RemoveCardTypes$ True`: every card type (supertypes stay)
+    bool creatureTypes = false; ///< `RemoveCreatureTypes$ True`: every creature subtype
+    bool artifactTypes = false; ///< `RemoveArtifactTypes$ True`: every artifact subtype
+
+    [[nodiscard]] bool any() const
+    {
+        return cardTypes || creatureTypes || artifactTypes || !words.isEmpty();
+    }
+    /// It can take a card type or supertype away, so card-type tests (Creature, Land ...) may change.
+    [[nodiscard]] bool touchesCardTypes() const
+    {
+        return cardTypes || !words.isEmpty();
+    }
+    /// Takes the types away from @p types, adds @p add, then drops the subtypes of a card type this took away unless
+    /// @p add names them. @p planeswalkerTypes are the words of @p types known to be planeswalker types.
+    void apply(QStringList &types, const QStringList &add, const QStringList &planeswalkerTypes = {}) const;
+
+    /// True for the keys read here. `RemoveLandTypes$` is read apart (TypeGrant::removesLandTypesOf).
+    static bool isKey(const QString &key);
+    static bool isOn(const ScriptAbility &ability);
+};
+
+/// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects, and the
+/// types it takes away (`removal`). `unsupported` lists why the server can't run it. A grant may be gated
 /// (`condition`); the caller evaluates it.
 struct TypeGrant
 {
-    bool present = false; ///< a Continuous static with AddType$
+    bool present = false; ///< a Continuous static with AddType$ or a TypeRemoval key
     ValidSelector affected;
+    TypeRemoval removal;     ///< taken away before `types` are added
     QStringList types;       ///< each type word added, `AllBasicLandType` expanded
     bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
@@ -151,7 +178,7 @@ struct TypeGrant
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType);
+        return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType || removal.any());
     }
     StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
     static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
