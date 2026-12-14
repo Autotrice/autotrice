@@ -133,6 +133,10 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
     {
         const QString name = link.param(QStringLiteral("SVar")).trimmed();
+        static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        if (!nameRe.match(name).hasMatch()) {
+            return QStringLiteral("this SVar store has no valid SVar name; resolve it by hand");
+        }
         const QString type = link.param(QStringLiteral("Type")).trimmed();
         const QString expr = link.param(QStringLiteral("Expression")).trimmed();
         int value = 0;
@@ -147,10 +151,11 @@ public:
                 QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
             const QRegularExpressionMatch m = opRe.match(expr);
             int base = 0;
-            if (!m.hasMatch() || !effectsupport::evalAmount(m.captured(1), ctx, &base)) {
+            bool opOk = false;
+            const int operand = m.hasMatch() ? m.captured(3).toInt(&opOk) : 0;
+            if (!m.hasMatch() || !opOk || !effectsupport::evalAmount(m.captured(1), ctx, &base)) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
             }
-            const int operand = m.captured(3).toInt();
             value = m.captured(2) == QLatin1String("Plus")    ? base + operand
                     : m.captured(2) == QLatin1String("Minus") ? base - operand
                                                               : base * operand;

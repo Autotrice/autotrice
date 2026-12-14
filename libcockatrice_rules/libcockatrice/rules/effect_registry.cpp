@@ -1,6 +1,8 @@
 #include "effect_registry.h"
 
+#include "count_expr.h"
 #include "effects/seek_make_card.h"
+#include "script_support.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -15,13 +17,12 @@ namespace
 // carries ResultSVar$). Supported: `Type$ Number | Expression$ <integer>` and `Type$ CountSVar | Expression$
 // <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Everything else
 // (Count$ expressions, Calculate, Targeted, Unless*, Condition*) is refused with its own reason.
-QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
+QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
-    static const QSet<QString> allowed = {
-        "SVar", "Type", "Expression", "SubAbility", "SpellDescription", "StackDescription", "Cost", "AILogic"};
+    static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
-        if (!allowed.contains(pair.first)) {
+        if (!allowed.contains(pair.first) && !isIgnoredParam(pair.first)) {
             reasons.append(QStringLiteral("param:StoreSVar.%1").arg(pair.first));
         }
     }
@@ -37,7 +38,14 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     if (type == QLatin1String("Number")) {
         expr.toInt(&ok);
     } else if (type == QLatin1String("CountSVar")) {
-        ok = opRe.match(expr).hasMatch();
+        const QRegularExpressionMatch m = opRe.match(expr);
+        if (m.hasMatch()) {
+            m.captured(3).toInt(&ok);
+            if (ok && svars) {
+                const CountExpr base = CountExpr::parseAmount(m.captured(1), *svars);
+                ok = base.isSupported() && !base.usesTarget();
+            }
+        }
     }
     if (!ok) {
         reasons.append(QStringLiteral("expr:StoreSVar.%1").arg(type.isEmpty() ? QStringLiteral("Type") : type));
@@ -53,6 +61,8 @@ void registerStoreSvarChecks(EffectRegistry &registry)
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkStoreSvar(ability, playerChosen, nullptr);
     };
+    check.checkWithSvars = checkStoreSvar;
+    check.changesBoard = false;
     registry.add(QStringLiteral("StoreSVar"), check);
 }
 
@@ -71,7 +81,7 @@ void registerEndureChecks(EffectRegistry &registry);        // API-SMALL-3
 void registerProtectionAllChecks(EffectRegistry &registry); // API-SMALL-3
 void registerEachDamageChecks(EffectRegistry &registry);
 void registerRemoveFromCombatChecks(EffectRegistry &registry);
-void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
+void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
 
