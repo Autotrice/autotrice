@@ -117,7 +117,8 @@ namespace
 
 // StoreSVar: writes `Type$ Number | Expression$ N` or `Type$ CountSVar | Expression$ Name/Plus.N` (Minus, Times) into
 // the plan context's SVars, so the links planned after it read the stored number. Nothing happens on the board, and the
-// stored value is plan-time only, so there is nothing to undo. Support side: rules/effect_registry.cpp.
+// Count/Targeted store a worked-out amount text; Calculate is `A/Plus|Minus|Times.B` with A and B amounts.
+// The stored value is plan-time only, so there is nothing to undo. Support side: rules/effect_registry.cpp.
 class StoreSvarHandler : public EffectHandler
 {
 public:
@@ -154,6 +155,27 @@ public:
             bool opOk = false;
             const int operand = m.hasMatch() ? m.captured(3).toInt(&opOk) : 0;
             if (!m.hasMatch() || !opOk || !effectsupport::evalAmount(m.captured(1), ctx, &base)) {
+                return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+            }
+            value = m.captured(2) == QLatin1String("Plus")    ? base + operand
+                    : m.captured(2) == QLatin1String("Minus") ? base - operand
+                                                              : base * operand;
+        } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
+            // The expression is an amount text (an SVar name, `Count$...`, `Targeted$CardPower`), worked out now.
+            // A Targeted store reads the link's target, so with none chosen yet it is refused, never stored as 0.
+            if (type == QLatin1String("Targeted") && !ctx.targetCard) {
+                return QStringLiteral("this stored number reads a target that is not chosen; resolve it by hand");
+            }
+            if (expr.isEmpty() || !effectsupport::evalAmount(expr, ctx, &value)) {
+                return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+            }
+        } else if (type == QLatin1String("Calculate")) {
+            static const QRegularExpression calcRe(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
+            const QRegularExpressionMatch m = calcRe.match(expr);
+            int base = 0;
+            int operand = 0;
+            if (!m.hasMatch() || !effectsupport::evalAmount(m.captured(1), ctx, &base) ||
+                !effectsupport::evalAmount(m.captured(3), ctx, &operand)) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
             }
             value = m.captured(2) == QLatin1String("Plus")    ? base + operand

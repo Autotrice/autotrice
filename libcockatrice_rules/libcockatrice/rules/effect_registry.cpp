@@ -15,8 +15,9 @@ namespace
 
 // StoreSVar: the support side of the plan-time SVar write (resolve side: game/effects/dice_handler.cpp, which already
 // carries ResultSVar$). Supported: `Type$ Number | Expression$ <integer>` and `Type$ CountSVar | Expression$
-// <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Everything else
-// (Count$ expressions, Calculate, Targeted, Unless*, Condition*) is refused with its own reason.
+// <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Also `Type$
+// Count|Targeted` (an amount text) and `Type$ Calculate` (`A/Plus|Minus|Times.B`, A and B amounts). Everything else
+// (Unless*, Condition*) is refused with its own reason.
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
@@ -46,6 +47,29 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
                 ok = base.isSupported() && !base.usesTarget();
             }
         }
+    }
+    // An amount text: integer, SVar name, or `Count$...` / `Targeted$...`; with the face's SVars it must parse.
+    const auto amountOk = [svars](const QString &text, bool allowTarget) {
+        bool isInt = false;
+        text.toInt(&isInt);
+        if (isInt) {
+            return true;
+        }
+        if (text.isEmpty()) {
+            return false;
+        }
+        if (!svars) {
+            return true;
+        }
+        const CountExpr e = CountExpr::parseAmount(text, *svars);
+        return e.isSupported() && (allowTarget || !e.usesTarget());
+    };
+    if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
+        ok = amountOk(expr, type == QLatin1String("Targeted"));
+    } else if (type == QLatin1String("Calculate")) {
+        static const QRegularExpression calcRe(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
+        const QRegularExpressionMatch m = calcRe.match(expr);
+        ok = m.hasMatch() && amountOk(m.captured(1), false) && amountOk(m.captured(3), false);
     }
     if (!ok) {
         reasons.append(QStringLiteral("expr:StoreSVar.%1").arg(type.isEmpty() ? QStringLiteral("Type") : type));

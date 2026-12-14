@@ -85,7 +85,7 @@ TEST(StoreSvar, OtherShapesStayManual)
 {
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ | Type$ Number | Expression$ 0").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ 1X | Type$ Number | Expression$ 0").isEmpty());
-    EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Calculate | Expression$ Y/Plus.1").isEmpty());
+    EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Calculate | Expression$ Y").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ CountSVar | Expression$ Y").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ Y").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ StoreSVar | SVar$ X | Type$ Number | Expression$ 0 | ConditionCheckSVar$ X").isEmpty());
