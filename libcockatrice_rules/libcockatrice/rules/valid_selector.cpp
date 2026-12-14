@@ -696,7 +696,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
         if (dot >= 0) {
             term.props = part.mid(dot + 1).split(QLatin1Char('+'));
         }
-        if (!isTypeWord(term.base)) {
+        if (term.base != QLatin1String("Emblem") && !isTypeWord(term.base)) {
             selector.unsupported.append(term.base.isEmpty() ? QStringLiteral("(empty)") : term.base);
         }
         for (const QString &prop : term.props) {
@@ -768,13 +768,20 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
 
 Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX)
 {
-    // On the battlefield every card is a permanent, so Card and Permanent match anything.
-    // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
-    Match result = (term.base == QLatin1String("Card") ||
-                    (term.base == QLatin1String("Permanent") && !card.onStackZone && !card.offBattlefield))
-                       ? Match::Yes
-                   : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
-                                                             : hasType(card, term.base);
+    // CR 114.5: an emblem is neither a card nor a permanent, so card/permanent/type bases only match cards,
+    // while `Emblem` matches emblems only (even when a token's typesKnown is false).
+    Match result = Match::No;
+    if (term.base == QLatin1String("Emblem")) {
+        result = card.isEmblem ? Match::Yes : Match::No;
+    } else if (!card.isEmblem) {
+        // On the battlefield every card is a permanent, so Card and Permanent match anything.
+        // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
+        result = (term.base == QLatin1String("Card") ||
+                  (term.base == QLatin1String("Permanent") && !card.onStackZone && !card.offBattlefield))
+                     ? Match::Yes
+                 : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
+                                                           : hasType(card, term.base);
+    }
     for (const QString &prop : term.props) {
         result = both(result, matchProp(prop, card, boundX));
     }
