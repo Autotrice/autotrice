@@ -119,6 +119,10 @@ struct CardFacts
     /// but when an Effect's own static is judged, which makes the property unanswerable.
     bool rememberedKnown = false;
     bool isRemembered = false;
+    /// W22-8: `IsImprinted`: the card is among the cards imprinted on the selector's source. imprintedKnown is false
+    /// when the facts were built without a source, which makes the property unanswerable.
+    bool imprintedKnown = false;
+    bool isImprinted = false;
     /// `ExiledWithSource`: the card is in exile because the selector's source put it there. exiledWithSourceKnown is
     /// false everywhere but when an Effect's remembered-card MayPlay grant is judged for a card now sitting in exile,
     /// which makes the property unanswerable.

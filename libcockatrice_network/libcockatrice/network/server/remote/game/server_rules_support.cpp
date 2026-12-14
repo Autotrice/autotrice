@@ -1131,6 +1131,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenKnown = true;
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
+        facts.imprintedKnown = true;
+        facts.isImprinted = source->getImprintedCards().contains(const_cast<Server_Card *>(card));
     }
     facts.tapped = card->getTapped();
     facts.youControl = youControl;
