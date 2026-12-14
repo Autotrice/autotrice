@@ -131,7 +131,16 @@ const char *kScripts[][2] = {
                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Toxic:1\n"},
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
+    {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
+    {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"dual", "Name:Test Dual\nTypes:Land Island Forest\n"},
+    {"redmoon",
+     "Name:Test Red Moon\nManaCost:2 R\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Land.nonBasic | SetType$ Land | AddType$ Mountain\n"},
+    {"omen",
+     "Name:Test Omen\nManaCost:1 G\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddType$ Swamp\n"},
 };
 
 const char *kNames[] = {
@@ -141,7 +150,9 @@ const char *kNames[] = {
     "Test Type Guard",  "Test Land Cloak",  "Test Domain Walker",
     "Test Exp Ward",    "Test Gain Exp",    "Test Mono Hex",
     "Test Toxic Grant", "Plains",           "Island",
-    "Forest",           "Test No Script",
+    "Swamp",            "Mountain",         "Forest",
+    "Test Dual",        "Test Red Moon",    "Test Omen",
+    "Test No Script",
 };
 
 std::string makeDeck()
@@ -527,6 +538,48 @@ TEST_F(KeywordGrantsRestTest, YourBasicLandwalkTracksControlledBasicLandTypes)
     put(players[0], QStringLiteral("Test No Script"));
     combatKeywordsOf(LIB, walker, &kwUnknown);
     EXPECT_TRUE(kwUnknown);
+}
+
+TEST_F(KeywordGrantsRestTest, YourBasicLandwalkMarksUnknownWhenTypeChangingStaticIsPresent)
+{
+    startGame();
+    Server_Card *walker = put(players[0], QStringLiteral("Test Domain Walker"));
+    put(players[0], QStringLiteral("Test Dual"));
+    put(players[1], QStringLiteral("Forest"));
+    Server_Card *blocker = put(players[1], QStringLiteral("Test Bear"));
+
+    // Plain subtype AddType$ (without card types or removal) stays decidable via factsOf.
+    Server_Card *omen = put(players[0], QStringLiteral("Test Omen"));
+    bool kwUnknown = true;
+    const QStringList omenKws = combatKeywordsOf(LIB, walker, &kwUnknown);
+    EXPECT_FALSE(kwUnknown);
+    EXPECT_TRUE(omenKws.contains(QStringLiteral("Landwalk:Island")));
+    EXPECT_TRUE(omenKws.contains(QStringLiteral("Landwalk:Forest")));
+    EXPECT_TRUE(omenKws.contains(QStringLiteral("Landwalk:Swamp")));
+
+    // An unmodeled type-changing static (Blood Moon-like) makes basic land types unknown:
+    // mark unknown=true, include raw Landwalk:YourBasic, omit unreliable Landwalk:<basic>, and don't refuse blocks.
+    put(players[2], QStringLiteral("Test Red Moon"));
+    kwUnknown = false;
+    const QStringList moonKws = combatKeywordsOf(LIB, walker, &kwUnknown);
+    EXPECT_TRUE(kwUnknown);
+    EXPECT_TRUE(moonKws.contains(QStringLiteral("Landwalk:YourBasic")));
+    EXPECT_FALSE(moonKws.contains(QStringLiteral("Landwalk:Forest")));
+    EXPECT_FALSE(moonKws.contains(QStringLiteral("Landwalk:Island")));
+
+    attackAndAdvance(players[0], {walker}, 1);
+    EXPECT_EQ(block(players[1], blocker, 0, walker->getId()), Response::RespOk)
+        << "under an unmodeled type-changing static, Landwalk:YourBasic must not falsely refuse blocks";
+
+    // Even when printed types + plain AddType$ already cover all 5 basic land types, an unmodeled type-changing
+    // static can still remove basic land types, so unknown must remain true with the raw keyword.
+    Q_UNUSED(omen);
+    put(players[0], QStringLiteral("Plains"));
+    put(players[0], QStringLiteral("Mountain"));
+    kwUnknown = false;
+    const QStringList allFiveKws = combatKeywordsOf(LIB, walker, &kwUnknown);
+    EXPECT_TRUE(kwUnknown);
+    EXPECT_TRUE(allFiveKws.contains(QStringLiteral("Landwalk:YourBasic")));
 }
 
 TEST_F(KeywordGrantsRestTest, VariableWardResolvesSVarAndCountersOnDeclineWithUndo)

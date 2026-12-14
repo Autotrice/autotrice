@@ -228,6 +228,13 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         return {keyword};
     }
     if (rules::isYourBasicLandwalk(keyword)) {
+        if (!typesMutable) {
+            typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        }
+        if (*typesMutable) {
+            unknown = true;
+            return {keyword};
+        }
         static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
                                            QStringLiteral("Mountain"), QStringLiteral("Forest")};
         QStringList found;
