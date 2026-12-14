@@ -245,6 +245,7 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   filter_mana_test
   lose_abilities_server_test
+  mana_convert_validtgts_test
   mana_riders_test
   movecounter_extra_test
   noted_play_test
