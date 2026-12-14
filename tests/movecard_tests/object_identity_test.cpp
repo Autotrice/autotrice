@@ -255,7 +255,7 @@ protected:
         return players[player]->getZones().value(zone);
     }
     /// @p caster resolves the spell @p name on @p target.
-    void castAt(Server_Player *caster, const char *name, const Server_Card *target)
+    void castAt(Server_Player *caster, const char *name, const Server_Card *target, bool endCommand = true)
     {
         Server_Card *spell = put(caster, name, ZoneNames::STACK);
         Command_CreateArrow cmd;
@@ -269,7 +269,9 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
         ASSERT_EQ(resolve(caster, spell), Response::RespOk);
-        recompute(); // as every command ends
+        if (endCommand) {
+            recompute(); // as every command ends
+        }
     }
     void steal(int thief, const Server_Card *target)
     {
@@ -386,6 +388,17 @@ TEST_F(ObjectIdentityTest, ABuffEndsWhenTheCreatureLeavesAndReturnsTheSameTurn)
     recompute();
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
+}
+
+TEST_F(ObjectIdentityTest, ABuffIsReadWhereItsCreatureIsWithinTheSameCommand)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    castAt(players[1], "Test Growth", bear);
+    castAt(players[0], "Test Steal", bear, false);
+    EXPECT_EQ(game->eotSummaryOf(0, bear->getId()), "+3/+3");
+    shift(bear, ZoneNames::GRAVE);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 TEST_F(ObjectIdentityTest, AStolenCreatureThatLeavesLosesItsBuff)

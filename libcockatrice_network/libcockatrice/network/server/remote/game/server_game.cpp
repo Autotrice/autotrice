@@ -2098,7 +2098,7 @@ void Server_Game::eotDeltaOf(int playerId, int cardId, int &power, int &toughnes
 {
     power = 0;
     toughness = 0;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             power += buff.addPower;
             toughness += buff.addToughness;
@@ -2109,7 +2109,7 @@ void Server_Game::eotDeltaOf(int playerId, int cardId, int &power, int &toughnes
 QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
 {
     QStringList keywords;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             for (const QString &keyword : buff.addKeywords) {
                 if (!keywords.contains(keyword)) {
@@ -2124,7 +2124,7 @@ QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
 int Server_Game::eotPtSwitchesOf(int playerId, int cardId) const
 {
     int count = 0;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
             buff.addKeywords.contains(QString::fromLatin1(rules::kPumpSwitchPT))) {
             ++count;
@@ -2138,7 +2138,7 @@ bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughnes
     bool found = false;
     bool sawPower = false;
     bool sawToughness = false;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             if (buff.setsPower) {
                 power = buff.setPower;
@@ -2160,7 +2160,7 @@ bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughnes
 QStringList Server_Game::eotTypesOf(int playerId, int cardId) const
 {
     QStringList types;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             for (const QString &type : buff.addTypes) {
                 if (!types.contains(type)) {
@@ -2190,7 +2190,7 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     if (eotSetPtOf(playerId, cardId, setPower, setToughness)) {
         bool setsPower = false;
         bool setsToughness = false;
-        for (const EndOfTurnBuff &buff : eotBuffs) {
+        for (const EndOfTurnBuff &buff : getEotBuffs()) {
             if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
                 setsPower = setsPower || buff.setsPower;
                 setsToughness = setsToughness || buff.setsToughness;
@@ -2207,7 +2207,7 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     const QStringList types = eotTypesOf(playerId, cardId);
     bool removesCardTypes = false;
     bool removesSubTypes = false;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             removesCardTypes = removesCardTypes || buff.removeCardTypes;
             removesSubTypes =
@@ -2226,7 +2226,7 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
         parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) +
                      types.join(QLatin1Char(' ')));
     }
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             const QString names =
                 buff.colors.isEmpty() ? QStringLiteral("colorless") : buff.colors.join(QLatin1Char(' '));
@@ -2247,7 +2247,7 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
 bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) const
 {
     bool changed = false;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
@@ -2267,7 +2267,7 @@ bool Server_Game::eotAllCreatureTypesOf(int playerId, int cardId) const
     // Timestamp order (CR 613.7): a later Animate that removes the creature types (or every subtype or card type)
     // undoes an earlier "is every creature type"; within one buff the removals come first.
     bool all = false;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
@@ -2284,7 +2284,7 @@ bool Server_Game::eotAllCreatureTypesOf(int playerId, int cardId) const
 bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote) const
 {
     bool changed = false;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (!buff.changesColors || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
@@ -2308,7 +2308,7 @@ bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, 
 int Server_Game::preventShieldOf(int playerId, int cardId) const
 {
     qint64 total = 0;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             total += buff.preventAmount;
         }
@@ -2319,7 +2319,7 @@ int Server_Game::preventShieldOf(int playerId, int cardId) const
 int Server_Game::regenShieldsOf(int playerId, int cardId) const
 {
     int count = 0;
-    for (const EndOfTurnBuff &buff : eotBuffs) {
+    for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             ++count;
         }
