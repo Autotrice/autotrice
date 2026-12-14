@@ -10,11 +10,11 @@
 #include <QSet>
 #include <QString>
 #include <functional>
-#include <optional>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
+#include <optional>
 
 class Event_GameLogNotice;
 class GameEventStorage;

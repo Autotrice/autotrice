@@ -118,7 +118,8 @@ public:
                     notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                     notice.set_card_name(effecthandlers::nameOf(chooser).toStdString());
                     notice.set_value(1);
-                    notice.set_reason(QStringLiteral("how much mana to add can't be counted; add it by hand").toStdString());
+                    notice.set_reason(
+                        QStringLiteral("how much mana to add can't be counted; add it by hand").toStdString());
                     ges.enqueueGameEvent(notice, player->getPlayerId());
                     return;
                 }

@@ -269,7 +269,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 TEST_F(ManaDevotionChosenTest, AmountIsDevotionToTheChosenColourAndUndoTakesItBack)
