@@ -1371,7 +1371,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setBasePT(ptString); // see onCardBeingMoved
     }
     if (turnedUp) {
-        game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card);
+        // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a plain
+        // flip does not say who turned it up, so no cause is given.
+        game->noteCardEvent(rules::TriggerSpec::Event::TurnFaceUp, card, cmd.pay_cost() ? getPlayerId() : -1);
     }
 
     return Response::RespOk;
