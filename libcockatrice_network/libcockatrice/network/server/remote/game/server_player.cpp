@@ -2133,7 +2133,6 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     exileDuty.action = static_cast<int>(rules::TokenEffect::EndStep::Exile);
     exileDuty.source = QString::fromLatin1(Server_Game::UNEARTH_DUTY);
     game->addEndStepDuty(exileDuty);
-    game->applyEnterReplacements(ges);
     EndOfTurnBuff haste;
     haste.targetPlayerId = playerId;
     haste.targetCardId = card->getId();

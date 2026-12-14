@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <functional>
 #include <libcockatrice/rules/player_spec.h>
@@ -183,14 +184,17 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
 /// for any other kind it keeps the fixed order (plus one, doubling, minus one). @p count <= 0 comes back unchanged.
 /// Manual counter changes never pass through here. REPLACE-QW-2: @p sourceController is the player putting the counters
 /// (the resolving ability's controller; for a permanent entering with counters, or one of its own keywords, its
-/// controller). `ValidSource$ You` lines apply only when that is the line's controller.
+/// controller). `ValidSource$ You` lines apply only when that is the line's controller. @p entering: for counters a
+/// permanent enters with, the permanents entering together (enteringWith): their lines do not apply yet (CR 614.12),
+/// except @p target's own.
 int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const QList<Server_Player *> &players,
                          const Server_Card *target,
                          const Server_Player *targetController,
                          const QString &counterType,
                          int count,
-                         const Server_Player *sourceController);
+                         const Server_Player *sourceController,
+                         const QSet<const Server_Card *> &entering = {});
 
 /// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
 /// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,
