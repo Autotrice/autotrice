@@ -130,6 +130,31 @@ void addImplicitSelf(ScriptAbility &ability)
     }
     ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
 }
+
+/// W23-8: Forge's two spellings of a game-rules action the server already runs under another api. `Radiation` puts
+/// radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which is a player-counter
+/// PutCounter; `VillainousChoice` is a choice each `Defined$` player makes among the `Choices$` SVars, which is a
+/// GenericChoice. Rewritten here so support checks and resolution read the one form.
+void canonicalizeAlias(ScriptAbility &ability)
+{
+    if (ability.api == QLatin1String("Radiation")) {
+        ability.api = QStringLiteral("PutCounter");
+        for (auto &pair : ability.params) {
+            if (pair.first == QLatin1String("Num")) {
+                pair.first = QStringLiteral("CounterNum");
+            }
+        }
+        if (!ability.has(QStringLiteral("CounterNum"))) {
+            ability.params.append({QStringLiteral("CounterNum"), QStringLiteral("1")});
+        }
+        if (!ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts"))) {
+            ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
+        }
+        ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
+    } else if (ability.api == QLatin1String("VillainousChoice")) {
+        ability.api = QStringLiteral("GenericChoice");
+    }
+}
 } // namespace
 
 bool ScriptAbility::isSpellSelfExile() const
@@ -176,6 +201,7 @@ ScriptAbility ScriptAbility::parse(const QString &text)
             result.params.append({key, value});
         }
     }
+    canonicalizeAlias(result);
     addImplicitSelf(result);
     return result;
 }
