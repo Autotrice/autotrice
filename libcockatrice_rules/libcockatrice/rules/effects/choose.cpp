@@ -12,6 +12,8 @@
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 
+#include <QSet>
+
 namespace rules
 {
 
@@ -161,6 +163,45 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
 namespace
 {
 
+} // namespace
+
+QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
+{
+    // CHOOSE-TYPE-SPELLS: the type a spell chooses lasts for its resolve and is read by the links planned after it. Only
+    // the mass move, the mass pump and the amounts of the life and card links are handed it.
+    static const QSet<QString> readers = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw"};
+    QStringList reasons;
+    if (choose.api != QLatin1String("ChooseType") || !svars) {
+        return reasons;
+    }
+    const auto reads = [&](const QString &text) { return text.contains(QLatin1String("ChosenType")); };
+    QSet<QString> seen;
+    ScriptAbility link = choose;
+    for (int depth = 0; depth < 24; ++depth) {
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty() || seen.contains(next) || !svars->contains(next)) {
+            break;
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(svars->value(next));
+        if (!link.isValid()) {
+            break;
+        }
+        bool reading = false;
+        for (const auto &param : link.params) {
+            const QString value = param.second.trimmed();
+            reading = reading || reads(value) || (svars->contains(value) && reads(svars->value(value)));
+        }
+        if (reading && !readers.contains(link.api)) {
+            reasons.append(QStringLiteral("choose:spell-reader"));
+        }
+    }
+    return reasons;
+}
+
+namespace
+{
+
 QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> typeKeys = {"Type",
@@ -183,6 +224,9 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
         reasons.append(QStringLiteral("choose:defined"));
     }
     reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
+    if (ability.kind == QLatin1String("SP")) {
+        reasons.append(chosenTypeSpellReaderReasons(ability, svars));
+    }
     return reasons;
 }
 

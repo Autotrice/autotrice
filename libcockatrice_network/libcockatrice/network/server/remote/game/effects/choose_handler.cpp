@@ -105,12 +105,26 @@ public:
             return QStringLiteral("%1 can't be done by the server (%2); choose by hand")
                 .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
         }
-        Server_Card *source = ctx.sourcePermanent;
-        if (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
-            !source->getZone()->getPlayer()) {
+        // CHOOSE-TYPE-SPELLS: an instant or sorcery has no permanent to keep the choice on. The type lasts for this
+        // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
+        const bool spellChoice = !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
+                                 !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
+                                 ctx.spell->getZone()->getName() == ZoneNames::STACK &&
+                                 spec.kind != rules::ChooseSpec::Color;
+        if (spellChoice) {
+            const QStringList readers = rules::chosenTypeSpellReaderReasons(link, svars);
+            if (!readers.isEmpty()) {
+                return QStringLiteral("a later part of this spell reads the chosen type in a way the server can't "
+                                      "give it to; choose by hand");
+            }
+        }
+        Server_Card *source = spellChoice ? ctx.spell : ctx.sourcePermanent;
+        if (!spellChoice &&
+            (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
+             !source->getZone()->getPlayer())) {
             return QStringLiteral("the permanent that makes the choice is not on the battlefield; choose by hand");
         }
-        auto *controller = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
+        auto *controller = spellChoice ? ctx.caster : qobject_cast<Server_Player *>(source->getZone()->getPlayer());
         if (!controller) {
             return QStringLiteral("the permanent that makes the choice has no controller; choose by hand");
         }
@@ -153,6 +167,14 @@ public:
             } else {
                 value = keys.value(0);
             }
+        }
+        if (spellChoice) {
+            if (!spec.options.contains(value)) {
+                return QStringLiteral("the type chosen is not on offer; choose by hand");
+            }
+            ctx.remembered->spellChosenType = value;
+            out.counts = false; // the choice alone changes nothing on the board, and nothing outlives the resolve
+            return {};
         }
         out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value));
         return {};
