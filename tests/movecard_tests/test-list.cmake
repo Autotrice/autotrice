@@ -42,6 +42,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_to_monstrous_test
   attack_restrict_test
   attackers_declared_aura_test
+  attacks_player_test
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
