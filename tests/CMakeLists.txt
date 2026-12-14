@@ -41,6 +41,20 @@ endif()
 # fetched gtest headers and do not repeat this path themselves.
 include_directories(${GTEST_INCLUDE_DIRS})
 
+option(
+  COCKATRICE_GROUP_TESTS
+  "Group single-file tests into multi-test executables (faster full builds/CI; OFF for fast incremental single-test builds)"
+  ON
+)
+
+# Shared PCH for test executables matching executable flags (-fPIE on GCC/Clang, Debug flags on MSVC).
+add_executable(cockatrice_pch_tests EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp")
+target_link_libraries(cockatrice_pch_tests PRIVATE Threads::Threads ${GTEST_BOTH_LIBRARIES} ${QT_CORE_MODULE})
+if(NOT GTEST_FOUND)
+  add_dependencies(cockatrice_pch_tests gtest gtest_main)
+endif()
+target_precompile_headers(cockatrice_pch_tests PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h" <gtest/gtest.h>)
+
 # --- Test registration ----------------------------------------------------------
 #
 # Every test target needs the same four steps: build the executable, depend on gtest when it
@@ -108,6 +122,10 @@ function(cockatrice_add_test)
   # target already carries its own dependency, so this must stay conditional.
   if(NOT GTEST_FOUND)
     add_dependencies(${ARG_NAME} gtest gtest_main)
+  endif()
+
+  if(NOT ARG_DEFINITIONS AND NOT ARG_NO_SANITIZE AND NOT ARG_NAME STREQUAL "gap_guard_test")
+    target_precompile_headers(${ARG_NAME} REUSE_FROM cockatrice_pch_tests)
   endif()
 
   # MANUAL targets are built but deliberately kept out of ctest: benchmarks that need a card
@@ -186,6 +204,22 @@ function(cockatrice_add_grouped_tests)
   cmake_parse_arguments(PARSE_ARGV 0 ARG "" "PREFIX;BUCKETS;LABELS" "TESTS;SHARED_SOURCES;LIBS")
 
   if(NOT ARG_PREFIX OR NOT ARG_BUCKETS OR NOT ARG_TESTS)
+    return()
+  endif()
+
+  if(NOT COCKATRICE_GROUP_TESTS)
+    set(_label_args)
+    if(ARG_LABELS)
+      set(_label_args LABELS ${ARG_LABELS})
+    endif()
+    foreach(_name IN LISTS ARG_TESTS)
+      cockatrice_add_test(
+        NAME "${_name}"
+        SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${_name}.cpp" ${ARG_SHARED_SOURCES}
+        LIBS ${ARG_LIBS}
+        ${_label_args}
+      )
+    endforeach()
     return()
   endif()
 
