@@ -1,5 +1,7 @@
 /** @file imprint_effect_test.cpp
- *  @brief W22-8: Imprinted cards and effect owner on statics
+ *  @brief W22-8: IsImprinted selector facts read from the source's imprinted cards.
+ *         Scope: this slice covers the selector property only; effect owner selectors on statics/effects
+ *         are deferred to a follow-up slice.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

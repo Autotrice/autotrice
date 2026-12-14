@@ -1132,7 +1132,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
         facts.imprintedKnown = true;
-        facts.isImprinted = source->getImprintedCards().contains(const_cast<Server_Card *>(card));
+        const QList<Server_Card *> imprinted = source->getImprintedCards();
+        facts.isImprinted =
+            std::any_of(imprinted.cbegin(), imprinted.cend(), [card](const Server_Card *c) { return c == card; });
     }
     facts.tapped = card->getTapped();
     facts.youControl = youControl;
