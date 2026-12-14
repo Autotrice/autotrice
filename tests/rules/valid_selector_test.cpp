@@ -362,3 +362,45 @@ TEST(ValidSelectorExiledWithSource, UnknownUntilAnEffectGrantSetsIt)
     EXPECT_EQ(test("Card.ExiledWithSource", c), Match::Yes);
     EXPECT_EQ(test("Card.!ExiledWithSource", c), Match::No);
 }
+
+// W23-9: `Creature.IsNotChosenType` (Raise the Palisade, Kindred Dominance): the card lacks the type its source chose.
+TEST(ValidSelectorIsNotChosenType, ReadsTheSourcesChoiceAndStaysUnknownWithoutOne)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.IsNotChosenType").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.YouCtrl+IsNotChosenType").isSupported());
+    CardFacts elf;
+    elf.typesKnown = true;
+    elf.types = {QStringLiteral("Creature"), QStringLiteral("Elf")};
+    // No source to read: unknown, never a match.
+    EXPECT_EQ(test("Creature.IsNotChosenType", elf), Match::Unknown);
+    // A source that has chosen nothing: unknown (the plain ChosenType selector says No here; "not" must not say Yes).
+    elf.sourceChosenKnown = true;
+    EXPECT_EQ(test("Creature.IsNotChosenType", elf), Match::Unknown);
+    EXPECT_EQ(test("Creature.ChosenType", elf), Match::No);
+    elf.sourceChosenType = QStringLiteral("Elf");
+    EXPECT_EQ(test("Creature.IsNotChosenType", elf), Match::No);
+    EXPECT_EQ(test("Creature.ChosenType", elf), Match::Yes);
+    elf.sourceChosenType = QStringLiteral("Bear");
+    EXPECT_EQ(test("Creature.IsNotChosenType", elf), Match::Yes);
+    // The other terms still apply: a non-creature never matches.
+    CardFacts relic;
+    relic.typesKnown = true;
+    relic.types = {QStringLiteral("Artifact")};
+    relic.sourceChosenKnown = true;
+    relic.sourceChosenType = QStringLiteral("Bear");
+    EXPECT_EQ(test("Creature.IsNotChosenType", relic), Match::No);
+    // A card whose types a static may have changed is unknown.
+    elf.typesMutable = true;
+    EXPECT_EQ(test("Creature.IsNotChosenType", elf), Match::Unknown);
+}
+
+TEST(ValidSelectorIsNotChosenType, AChangelingIsOfEveryChosenType)
+{
+    CardFacts shifter;
+    shifter.typesKnown = true;
+    shifter.types = {QStringLiteral("Creature")};
+    shifter.changeling = true;
+    shifter.sourceChosenKnown = true;
+    shifter.sourceChosenType = QStringLiteral("Elf");
+    EXPECT_EQ(test("Creature.IsNotChosenType", shifter), Match::No);
+}
