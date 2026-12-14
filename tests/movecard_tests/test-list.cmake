@@ -75,6 +75,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
+  dig_attacking_test
   host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
@@ -342,6 +343,7 @@ set(MOVECARD_STANDARD_TESTS
   play_damage_dig_test
   play_exile_test
   play_pay_cost_test
+  play_permission_grants_test
   play_replace_graveyard_test
   play_permission_test
   play_targeted_veto_test

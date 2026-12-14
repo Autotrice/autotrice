@@ -15,12 +15,14 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
-#include "server_response_containers.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
+#include "server_response_containers.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -144,6 +146,7 @@ struct DigResult
     QList<int> restOrder;      ///< the rest in the order they go to the bottom, first the highest; empty when random
     bool random = false;       ///< shuffle the rest's order when they go to the bottom
     bool tapped = false;       ///< the found card enters the battlefield tapped
+    int defenderPlayerId = -1; ///< defending player joined in combat when Attacking$ True (-1: none)
     bool shuffle = false;      ///< DIG-SHUFFLE: the library is shuffled once the cards have moved
 };
 
@@ -192,9 +195,12 @@ public:
             movedFound.append(newId);
             foundLibraryIds.append(foundId);
             if (result.foundZone == QLatin1String(ZoneNames::TABLE)) {
-                const Server_Card *entered = foundTo->getCard(newId);
+                Server_Card *entered = foundTo->getCard(newId);
                 if (result.tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(taker, ges, newId, true, false);
+                }
+                if (result.defenderPlayerId >= 0 && game && entered) {
+                    combat::enterAttacking(game, ges, taker, entered, result.defenderPlayerId, -1);
                 }
             }
         }
@@ -275,6 +281,49 @@ QString zoneOf(const QString &forge)
     return ZoneNames::DECK;
 }
 
+/// Mirrors zone_handler.cpp chooseAttackDefender: picks who a creature entering via Attacking$ attacks (CR 508.4).
+/// Stays -1 with no reason when owner is not the active player (CR 506.3b). Sets pending when unanswered.
+QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
+{
+    defenderPlayerId = -1;
+    pending = false;
+    if (!ctx.game || !ctx.game->getCombat().isActive()) {
+        return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+    }
+    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
+        return {};
+    }
+    QList<Server_Player *> opponents;
+    for (Server_Player *p : ctx.players) {
+        if (p != owner) {
+            opponents.append(p);
+        }
+    }
+    if (opponents.size() == 1) {
+        defenderPlayerId = opponents.first()->getPlayerId();
+    } else if (opponents.size() > 1) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickPlayer;
+        spec.text = QStringLiteral("Choose the player this creature attacks");
+        if (owner != ctx.caster) {
+            spec.responderId = owner->getPlayerId();
+        }
+        for (Server_Player *p : opponents) {
+            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+        }
+        QStringList keys;
+        if (!ctx.ask(spec, keys)) {
+            pending = true;
+            return {};
+        }
+        if (!keys.isEmpty()) {
+            defenderPlayerId = keys.first().mid(1).toInt();
+        }
+    }
+    return {};
+}
+
 class DigUntilHandler : public EffectHandler
 {
 public:
@@ -346,6 +395,22 @@ public:
             result.taker = ctx.caster;
         }
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+        const bool hasAttacking = link.has(QStringLiteral("Attacking"));
+        const bool attacking = link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True");
+        if (hasAttacking && (!attacking || result.foundZone != QLatin1String(ZoneNames::TABLE))) {
+            const QString reason =
+                QStringLiteral("DigUntil Attacking$ is only supported for Battlefield; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        if (attacking && (!ctx.game || !ctx.game->getCombat().isActive())) {
+            const QString reason =
+                QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
 
         int amount = 1;
@@ -453,6 +518,18 @@ public:
             }
             if (result.restOrder.size() != rest.size()) {
                 return QStringLiteral("the order given doesn't cover the revealed cards; resolve it by hand");
+            }
+        }
+        if (attacking && !foundCards.isEmpty()) {
+            bool pending = false;
+            if (const QString reason = chooseAttackDefender(ctx, result.taker, result.defenderPlayerId, pending);
+                !reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            if (pending) {
+                return {};
             }
         }
         for (const Server_Card *card : revealed) {

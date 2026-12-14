@@ -7,6 +7,7 @@ namespace rules
 
 // API-SMALL-1: declared here, not in effect_registry.h, which an open PR owns (move them next to their siblings later).
 void registerDebuffChecks(EffectRegistry &registry);
+void registerFlashbackGrantChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
 void registerCharmMemoryChecks(EffectRegistry &registry);    // CHARM-CHOICE-TAIL
@@ -51,6 +52,7 @@ EffectRegistry::EffectRegistry()
     registerFightChecks(*this);
     registerTargetOnlyChecks(*this);
     registerEffectStaticChecks(*this);
+    registerFlashbackGrantChecks(*this);
     registerDelayedTriggerChecks(*this);
     registerRegenerateChecks(*this);
     registerPreventDamageChecks(*this);

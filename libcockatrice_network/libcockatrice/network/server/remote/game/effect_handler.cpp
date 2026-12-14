@@ -35,6 +35,12 @@ bool EffectHandler::legalTargets(const rules::ScriptAbility &,
     return false;
 }
 
+namespace effecthandlers
+{
+/// FLASHBACK-GRANT: the Pump / PumpAll form that gives graveyard cards Flashback (effects/effect_static_handler.cpp).
+std::shared_ptr<const EffectHandler> makeFlashbackGrantHandler();
+} // namespace effecthandlers
+
 EffectHandlerRegistry::EffectHandlerRegistry()
 {
     // One line per built-in family; each family's handler lives in its own file under effects/.
@@ -76,6 +82,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
+    add(effecthandlers::makeFlashbackGrantHandler());
     add(effecthandlers::makeDelayedTriggerHandler());
     add(effecthandlers::makeRegenerateHandler());
     add(effecthandlers::makePreventDamageHandler());

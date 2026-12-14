@@ -86,11 +86,28 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen, const 
 
 QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "DigNum",          "ChangeNum",        "NoReveal", "ChangeValid",     "DestinationZone", "DestinationZone2",
-        "LibraryPosition", "LibraryPosition2", "Reveal",   "RememberChanged", "RestRandomOrder", "SkipReorder",
-        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown",   "WithCounters",    "WithCountersAmount", "WithMayLook",
-        "Imprint",         "Choser"};
+    static const QSet<QString> allowed = {"DigNum",
+                                          "ChangeNum",
+                                          "NoReveal",
+                                          "ChangeValid",
+                                          "DestinationZone",
+                                          "DestinationZone2",
+                                          "LibraryPosition",
+                                          "LibraryPosition2",
+                                          "Reveal",
+                                          "RememberChanged",
+                                          "RestRandomOrder",
+                                          "SkipReorder",
+                                          "Defined",
+                                          "ValidTgts",
+                                          "Tapped",
+                                          "Attacking",
+                                          "ExileFaceDown",
+                                          "WithCounters",
+                                          "WithCountersAmount",
+                                          "WithMayLook",
+                                          "Imprint",
+                                          "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Choser$ Targeted: the targeted player, not the caster, picks from their own library (Forge's spelling).
     const bool targetChooses = ability.has(QStringLiteral("ValidTgts")) &&
@@ -186,6 +203,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     // CHOSEN-STATE: only `Imprint$ True`, and only on a non-spell ability (a spell has no permanent to imprint onto)
     flag(QStringLiteral("Imprint"), ability.kind != QLatin1String("SP"));
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
+    flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
     // WithMayLook$ True lets the digger look at the face-down cards they exiled. The owner of an exile zone already sees

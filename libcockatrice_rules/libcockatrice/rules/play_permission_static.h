@@ -52,6 +52,12 @@ struct PlayPermissionStatic
     /// `MayPlayDontGrantZonePermissions$ True`: the line only changes a price, it grants no play-from-zone right. It is
     /// read cleanly (no reasons) but lists no permission, so `isSupported()` stays false for the server.
     bool costOnly = false;
+    /// FLASHBACK-GRANT: a spell cast with this permission is exiled instead of going to the graveyard
+    /// (`ReplaceGraveyard$ Exile`, or a granted Flashback).
+    bool exileAfter = false;
+    /// FLASHBACK-GRANT: the line gives cards in a graveyard Flashback for their mana cost (`AddKeyword$ Flashback`). A
+    /// card without a mana cost can't be cast this way (CR 118.6).
+    bool flashback = false;
     QStringList reasons;
 
     /// True when the server has a permission to list.
@@ -62,6 +68,15 @@ struct PlayPermissionStatic
 
     static PlayPermissionStatic parse(const ScriptAbility &ability);
 };
+
+/// FLASHBACK-GRANT: true for the Pump / PumpAll form that gives cards in a graveyard Flashback for their mana cost
+/// until end of turn: `PumpZone$ Graveyard | KW$ Flashback` and no other pump. A `Flashback:<cost>` is a different
+/// price, which the server can't charge, so it is not this form.
+[[nodiscard]] bool isFlashbackPump(const ScriptAbility &ability);
+
+/// FLASHBACK-GRANT: whether @p manaCost (a face's ManaCost line) is a cost that can be paid: false for `no cost` and
+/// for a missing line.
+[[nodiscard]] bool hasPayableManaCost(const QString &manaCost);
 
 /**
  * MAYLOOKAT-TOPLIB: a static that shows the top card of a library while its host is on the battlefield:
