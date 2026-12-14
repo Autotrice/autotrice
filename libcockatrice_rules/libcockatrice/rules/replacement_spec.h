@@ -84,6 +84,10 @@ struct ReplacementSpec
         LifeGainAmountLine,
         DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
                                   ///< DamageCounterRemoval)
+        /// F2-8: `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
+        /// N [| SubAbility$ DB$ LoseLife ...]>` (Thought Reflection, Teferi's Ageless Insight, Mr. Spock, Blood
+        /// Scrivener, Bard style). Each draw is replaced individually (CR 121.6).
+        DrawAmountLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -303,6 +307,17 @@ struct ReplacementSpec
         int multiplier = 1;
     } lifeGain;
 
+    /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
+    /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
+    /// `hellbent` (Blood Scrivener, Phial of Galadriel).
+    struct DrawAmount
+    {
+        int numCards = 2;
+        int loseLife = 0;
+        bool notFirstInDrawStep = false; ///< `NotFirstCardInDrawStep$ True`
+        bool hellbent = false;           ///< `Hellbent$ True`
+    } drawAmount;
+
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
 
@@ -372,7 +387,7 @@ struct ReplacementSpec
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == DamageCounterRemovalLine;
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine;
     }
     [[nodiscard]] QString reason() const
     {

@@ -4944,9 +4944,6 @@ QString runResolveSegment(SegmentContext &seg,
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
-            if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
-                return reason;
-            }
             int drawn = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &drawn,
                                          QStringLiteral("1"))) {
@@ -4957,17 +4954,31 @@ QString runResolveSegment(SegmentContext &seg,
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
             for (Server_Player *p : drawers) {
+                effectsupport::DrawCheckContext dctx;
+                dctx.handSizeDelta = int(plannedDrawn.value(p).size());
+                dctx.librarySizeDelta = -milledSoFar.value(p);
+                dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size());
+                const effectsupport::DrawReplacementPlan drawPlan =
+                    effectsupport::planDrawReplacement(game, library, p, drawn, dctx);
+                if (drawPlan.refusedBy) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, drawPlan.gapApi,
+                                      drawPlan.refusalReason, QStringLiteral("resolve"));
+                    return drawPlan.refusalReason;
+                }
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 const int already = milledSoFar.value(p);
                 const int size = deck ? int(deck->getCards().size()) : 0;
-                const int taken = qMax(0, qMin(drawn, size - already));
+                const int taken = qMax(0, qMin(drawPlan.draws, size - already));
                 for (int i = 0; i < taken; ++i) {
                     plannedDrawn[p].append(deck->getCards().at(already + i));
                 }
                 milledSoFar[p] = already + taken;
+                steps.append({Step::Draw, {p}, drawPlan.draws});
+                if (drawPlan.loseLife > 0) {
+                    steps.append({Step::Life, {p}, -drawPlan.loseLife});
+                }
             }
-            steps.append({Step::Draw, drawers, drawn});
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
             if (targeted && !target.player) {

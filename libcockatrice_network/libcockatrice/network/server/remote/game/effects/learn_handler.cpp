@@ -12,6 +12,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -19,6 +20,7 @@
 #include "resolve_arms.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -53,8 +55,11 @@ PromptOption cardOption(const Server_Card *card, int playerId, const QString &zo
 class LearnEffect : public PlannedEffect
 {
 public:
-    LearnEffect(Server_Player *_player, Server_Card *_fetch, Server_Card *_discard)
-        : player(_player), fetch(_fetch), discard(_discard)
+    LearnEffect(const rules::CardScriptLibrary *_library,
+                Server_Player *_player,
+                Server_Card *_fetch,
+                Server_Card *_discard)
+        : library(_library), player(_player), fetch(_fetch), discard(_discard)
     {
     }
 
@@ -87,26 +92,55 @@ public:
         discarding.discarded = {discard};
         resolvearms::executeDiscardStep(player->getGame(), discarding, ges, undoSteps);
 
-        QSet<int> beforeIds;
-        for (const Server_Card *c : hand->getCards()) {
-            beforeIds.insert(c->getId());
+        int draws = 1;
+        int loseLife = 0;
+        if (library && player->getGame()) {
+            const effectsupport::DrawReplacementPlan drawPlan =
+                effectsupport::planDrawReplacement(player->getGame(), *library, player, 1);
+            if (drawPlan.refusedBy) {
+                gaplog::recordGap(player->getGame(), QStringLiteral("refused:learn-draw"),
+                                  drawPlan.refusedBy->getName(), {}, drawPlan.gapApi, drawPlan.refusalReason,
+                                  QStringLiteral("learn"));
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                notice.set_card_name("Learn");
+                notice.set_reason(drawPlan.refusalReason.toStdString());
+                ges.enqueueGameEvent(notice, player->getPlayerId());
+                return;
+            }
+            draws = drawPlan.draws;
+            loseLife = drawPlan.loseLife;
         }
-        player->drawCards(ges, 1);
-        ResolveUndoStep drawn;
-        drawn.kind = ResolveUndoStep::Draw;
-        drawn.playerId = player->getPlayerId();
-        for (const Server_Card *c : hand->getCards()) {
-            if (!beforeIds.contains(c->getId())) {
-                drawn.drawnCardIds.append(c->getId());
+        if (draws > 0) {
+            QSet<int> beforeIds;
+            for (const Server_Card *c : hand->getCards()) {
+                beforeIds.insert(c->getId());
+            }
+            player->drawCards(ges, draws);
+            ResolveUndoStep drawn;
+            drawn.kind = ResolveUndoStep::Draw;
+            drawn.playerId = player->getPlayerId();
+            for (const Server_Card *c : hand->getCards()) {
+                if (!beforeIds.contains(c->getId())) {
+                    drawn.drawnCardIds.append(c->getId());
+                }
+            }
+            if (!drawn.drawnCardIds.isEmpty()) {
+                undoSteps.append(drawn);
+                player->noteDrawEvents(drawn.drawnCardIds.size());
             }
         }
-        if (!drawn.drawnCardIds.isEmpty()) {
-            undoSteps.append(drawn);
-            player->noteDrawEvents(drawn.drawnCardIds.size());
+        if (loseLife > 0) {
+            ResolveUndoStep lifeStep;
+            mutators::changeLife(player, ges, -loseLife, &lifeStep);
+            if (lifeStep.lifeDelta != 0) {
+                undoSteps.append(lifeStep);
+            }
         }
     }
 
 private:
+    const rules::CardScriptLibrary *library;
     Server_Player *player;
     Server_Card *fetch;
     Server_Card *discard;
@@ -201,7 +235,19 @@ public:
         if (!chosen) {
             return QStringLiteral("the card chosen for Learn is no longer there; resolve it by hand");
         }
-        out.effects.append(std::make_shared<LearnEffect>(player, fetch ? chosen : nullptr, fetch ? nullptr : chosen));
+        if (!fetch) {
+            effectsupport::DrawCheckContext dctx;
+            dctx.handSizeDelta = -1;
+            const effectsupport::DrawReplacementPlan drawPlan =
+                effectsupport::planDrawReplacement(ctx.game, *ctx.library, player, 1, dctx);
+            if (drawPlan.refusedBy) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("resolve"));
+                return drawPlan.refusalReason;
+            }
+        }
+        out.effects.append(
+            std::make_shared<LearnEffect>(ctx.library, player, fetch ? chosen : nullptr, fetch ? nullptr : chosen));
         return {};
     }
 

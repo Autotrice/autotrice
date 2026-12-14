@@ -22,6 +22,8 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
@@ -57,10 +59,12 @@ public:
                   Server_Card *_subject,
                   int _discardId,
                   int _counters,
+                  int _drawCount,
+                  int _loseLife,
                   int _tokens = 0,
                   rules::TokenAppearance _look = rules::TokenAppearance())
         : library(_library), controller(_controller), subject(_subject), discardId(_discardId), counters(_counters),
-          tokens(_tokens), look(std::move(_look))
+          drawCount(_drawCount), loseLife(_loseLife), tokens(_tokens), look(std::move(_look))
     {
     }
 
@@ -71,22 +75,31 @@ public:
         if (!hand) {
             return;
         }
-        QSet<int> beforeIds;
-        for (const Server_Card *c : hand->getCards()) {
-            beforeIds.insert(c->getId());
-        }
-        controller->drawCards(ges, 1);
         ResolveUndoStep drawn;
-        drawn.kind = ResolveUndoStep::Draw;
-        drawn.playerId = controller->getPlayerId();
-        for (const Server_Card *c : hand->getCards()) {
-            if (!beforeIds.contains(c->getId())) {
-                drawn.drawnCardIds.append(c->getId());
+        if (drawCount > 0) {
+            QSet<int> beforeIds;
+            for (const Server_Card *c : hand->getCards()) {
+                beforeIds.insert(c->getId());
+            }
+            controller->drawCards(ges, drawCount);
+            drawn.kind = ResolveUndoStep::Draw;
+            drawn.playerId = controller->getPlayerId();
+            for (const Server_Card *c : hand->getCards()) {
+                if (!beforeIds.contains(c->getId())) {
+                    drawn.drawnCardIds.append(c->getId());
+                }
+            }
+            if (!drawn.drawnCardIds.isEmpty()) {
+                undoSteps.append(drawn);
+                controller->noteDrawEvents(drawn.drawnCardIds.size());
             }
         }
-        if (!drawn.drawnCardIds.isEmpty()) {
-            undoSteps.append(drawn);
-            controller->noteDrawEvents(drawn.drawnCardIds.size());
+        if (loseLife > 0) {
+            ResolveUndoStep lifeStep;
+            mutators::changeLife(controller, ges, -loseLife, &lifeStep);
+            if (lifeStep.lifeDelta != 0) {
+                undoSteps.append(lifeStep);
+            }
         }
         const int pickedId = discardId == kDrawnCard ? drawn.drawnCardIds.value(0, -1) : discardId;
         Server_Card *picked = pickedId >= 0 ? hand->getCard(pickedId) : nullptr;
@@ -166,6 +179,8 @@ private:
     Server_Card *subject;
     int discardId;
     int counters;
+    int drawCount;
+    int loseLife;
     int tokens;
     rules::TokenAppearance look;
 };
@@ -227,11 +242,21 @@ public:
         if (!recruit && ctx.isLeaving && ctx.isLeaving(subject)) {
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
-        // The draw goes straight to drawCards, so a draw replacement (as for the Draw effect) keeps it manual too.
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players,
-                (recruit ? 0 : rules::ReplacementSpec::AddCounterEvent) | rules::ReplacementSpec::DrawEvent)) {
-            return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+        if (!recruit) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(*ctx.library, ctx.players,
+                                                                              rules::ReplacementSpec::AddCounterEvent)) {
+                const QString reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+        }
+        const effectsupport::DrawReplacementPlan drawPlan =
+            effectsupport::planDrawReplacement(ctx.game, *ctx.library, controller, 1);
+        if (drawPlan.refusedBy) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
+                              drawPlan.refusalReason, QStringLiteral("resolve"));
+            return drawPlan.refusalReason;
         }
         const int counters = recruit ? 0
                                      : effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject,
@@ -240,6 +265,15 @@ public:
         Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
         if (!hand || !deck) {
             return QStringLiteral("%1's hand or library is unavailable").arg(controller->getPlayerName());
+        }
+        if (drawPlan.draws > 1 && deck->getCards().size() > 1) {
+            const QString reason =
+                QStringLiteral("a draw replacement makes %1 draw %2 cards before discarding; resolve it by hand")
+                    .arg(controller->getPlayerName())
+                    .arg(drawPlan.draws);
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, QStringLiteral("Draw"),
+                              reason, QStringLiteral("resolve"));
+            return reason;
         }
         // Recruit's token side, planned the way Endure plans its Spirit. The count is a doubler's, fixed now; whether
         // a token is made at all is decided as the effect runs.
@@ -273,7 +307,7 @@ public:
                 look = rules::tokenAppearance(script->faces[0]);
             }
         }
-        const bool canDraw = !deck->getCards().isEmpty();
+        const bool canDraw = drawPlan.draws > 0 && !deck->getCards().isEmpty();
         int discardId = -1;
         if (hand->getCards().isEmpty() && !canDraw) {
             discardId = -1; // nothing to draw or discard
@@ -315,8 +349,8 @@ public:
                 }
             }
         }
-        out.effects.append(
-            std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardId, counters, tokens, look));
+        out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardId, counters,
+                                                          drawPlan.draws, drawPlan.loseLife, tokens, look));
         return {};
     }
 

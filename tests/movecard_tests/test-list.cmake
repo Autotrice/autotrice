@@ -81,6 +81,7 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   dig_attacking_test
   doubled_triggers_mutate_test
+  draw_replace_test
   enter_premove_resolve_test
   empty_mana_pools_step_test
   f1_7_pause_multi_test

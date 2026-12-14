@@ -434,6 +434,36 @@ QString uncheckedLabel(const QString &name);
 /// The prompt text addition saying how many listed cards weren't checked; names no card. Empty for 0.
 QString uncheckedNote(int unchecked);
 
+/// F2-8: extra context for planDrawReplacement when a draw runs after an in-flight hand/library change or from
+/// Cycling (CR 121.6, 614.11, 702.52).
+struct DrawCheckContext
+{
+    bool isCycling = false;             ///< true when the draw comes from a Cycling ability
+    int handSizeDelta = 0;              ///< change to the drawer's hand size already planned before this draw
+    int librarySizeDelta = 0;           ///< change to the drawer's library size already planned before this draw
+    int drawnThisTurnDelta = 0;         ///< draws already planned for the drawer this turn before this draw
+    bool assumeUnknownDrawStep = false; ///< true when earlier draws in the same resolve may have run in draw step
+};
+
+struct DrawReplacementPlan
+{
+    int draws = 0;                          ///< final number of cards to draw (0 if requested <= 0)
+    int loseLife = 0;                       ///< life lost from applied draw replacements (e.g. Blood Scrivener)
+    const Server_Card *refusedBy = nullptr; ///< non-null when a replacement or usable Dredge leaves the draw manual
+    QString refusalReason;                  ///< human-readable refusal (uses only public info)
+    QString gapApi;                         ///< `Draw`, `DrawCards`, `LoseLife`, or `Dredge` for gaplog::recordGap
+};
+
+/// F2-8: resolves every DrawAmountLine (Thought Reflection, Teferi's Ageless Insight, Blood Scrivener, etc.)
+/// applying to @p drawer drawing @p count cards using orderReplacements (CR 121.6, 614.11, 616.1), and refuses
+/// when an unsupported draw replacement could apply or a usable Dredge N card is in @p drawer's graveyard
+/// (library size >= N). Manual cmdDrawCards and mulligans never call this.
+DrawReplacementPlan planDrawReplacement(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Player *drawer,
+                                        int count,
+                                        const DrawCheckContext &ctx = {});
+
 } // namespace effectsupport
 
 #endif

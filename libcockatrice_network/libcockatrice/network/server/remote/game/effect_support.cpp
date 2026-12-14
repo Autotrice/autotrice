@@ -1,6 +1,7 @@
 #include "effect_support.h"
 
 #include "effects/link_condition_gate.h"
+#include "effects/replacement_order.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -2291,6 +2292,457 @@ QString uncheckedNote(int unchecked)
                : QStringLiteral(
                      " (%1 cards the server can't check are listed as \"not checked\"; choose them only if they fit)")
                      .arg(unchecked);
+}
+
+namespace
+{
+
+struct DrawLine
+{
+    int index = 0;
+    int numCards = 2;
+    int loseLife = 0;
+    bool notFirstInDrawStep = false;
+    bool hellbent = false;
+    int rankClass = 0;
+    QString kind;
+    const Server_Card *holder = nullptr;
+};
+
+enum class DrawOrderFailure
+{
+    None,
+    Choice,
+    Unknown,
+    TooMany
+};
+
+struct SingleStepState
+{
+    bool settled = false;
+    int draws = 0;
+    int loseLife = 0;
+    int handSize = 0;
+    int librarySize = 0;
+    int drawnInDrawStep = 0;
+    DrawOrderFailure failure = DrawOrderFailure::None;
+    const Server_Card *failedCard = nullptr;
+};
+
+bool drawPhaseMatches(const QString &activePhases, int activePhase)
+{
+    static const QHash<QString, int> phaseIds = {
+        {QStringLiteral("untap"), 0},
+        {QStringLiteral("upkeep"), 1},
+        {QStringLiteral("draw"), 2},
+        {QStringLiteral("main1"), 3},
+        {QStringLiteral("begincombat"), 4},
+        {QStringLiteral("declareattackers"), 5},
+        {QStringLiteral("declareblockers"), 6},
+        {QStringLiteral("combatdamage"), 7},
+        {QStringLiteral("endcombat"), 8},
+        {QStringLiteral("main2"), 9},
+        {QStringLiteral("end"), 10},
+    };
+    for (const QString &raw : activePhases.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString token = raw.trimmed().toLower();
+        if (!phaseIds.contains(token) || phaseIds.value(token) == activePhase) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool drawLineIsLibraryEmptyCheck(const rules::ScriptAbility &line)
+{
+    return line.param(QStringLiteral("PresentZone")).trimmed() == QLatin1String("Library") &&
+           line.param(QStringLiteral("PresentCompare")).trimmed() == QLatin1String("EQ0") &&
+           line.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.YouOwn");
+}
+
+bool drawLineMayApply(const Server_Game *game,
+                      const rules::ScriptAbility &line,
+                      const Server_Player *holder,
+                      const Server_Player *drawer,
+                      int count,
+                      bool hasDrawReplacers,
+                      const DrawCheckContext &ctx,
+                      int drawerHandSize,
+                      int drawerLibrarySize,
+                      bool &deferredDrawerEmptyLib)
+{
+    deferredDrawerEmptyLib = false;
+    if (line.api != QLatin1String("Draw") && line.api != QLatin1String("DrawCards")) {
+        return false;
+    }
+    if (line.has(QStringLiteral("ActiveZones"))) {
+        const QString zones = line.param(QStringLiteral("ActiveZones")).trimmed();
+        if (!zones.contains(QLatin1String("Battlefield")) && !zones.contains(QLatin1String("Command"))) {
+            return false;
+        }
+    }
+    if (line.param(QStringLiteral("Number")).trimmed() == QLatin1String("GE2") && count < 2 && !hasDrawReplacers) {
+        return false;
+    }
+    if (line.has(QStringLiteral("ValidCause"))) {
+        const QString cause = line.param(QStringLiteral("ValidCause")).trimmed();
+        if (cause.contains(QLatin1String("Cycling"), Qt::CaseInsensitive) && !ctx.isCycling) {
+            return false;
+        }
+    }
+    if (line.has(QStringLiteral("ActivePhases")) &&
+        !drawPhaseMatches(line.param(QStringLiteral("ActivePhases")), game->getActivePhase())) {
+        return false;
+    }
+    if (line.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True") && holder &&
+        game->getActivePlayer() != holder->getPlayerId()) {
+        return false;
+    }
+    const QString validPlayer = line.param(QStringLiteral("ValidPlayer")).trimmed();
+    const bool holderIsDrawer = holder == drawer;
+    if (validPlayer == QLatin1String("You") && !holderIsDrawer) {
+        return false;
+    }
+    if ((validPlayer == QLatin1String("Opponent") || validPlayer == QLatin1String("Player.Opponent")) &&
+        holderIsDrawer) {
+        return false;
+    }
+    if (line.param(QStringLiteral("Hellbent")).trimmed() == QLatin1String("True") && holder) {
+        const Server_CardZone *hand = holder->getZones().value(ZoneNames::HAND);
+        const int handSize = holderIsDrawer ? drawerHandSize : (hand ? int(hand->getCards().size()) : 0);
+        if (handSize > 0) {
+            return false;
+        }
+    }
+    if (drawLineIsLibraryEmptyCheck(line) && holder) {
+        if (holderIsDrawer) {
+            if (drawerLibrarySize > 0) {
+                deferredDrawerEmptyLib = true;
+                return false;
+            }
+        } else {
+            const Server_CardZone *library = holder->getZones().value(ZoneNames::DECK);
+            if (library && !library->getCards().isEmpty()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
+                                quint64 allowedMask,
+                                int handSize,
+                                int librarySize,
+                                int drawnInDrawStep,
+                                bool inDrawStep,
+                                bool drawStepHistoryUncertain,
+                                int &budget)
+{
+    SingleStepState out;
+    out.handSize = handSize;
+    out.librarySize = librarySize;
+    out.drawnInDrawStep = drawnInDrawStep;
+    if (budget <= 0) {
+        out.failure = DrawOrderFailure::TooMany;
+        return out;
+    }
+    --budget;
+
+    SingleStepState start;
+    start.handSize = handSize;
+    start.librarySize = librarySize;
+    start.drawnInDrawStep = drawnInDrawStep;
+
+    DrawOrderFailure subFailure = DrawOrderFailure::None;
+    const Server_Card *subFailedCard = nullptr;
+
+    const auto applies = [&](const SingleStepState &state, const DrawLine &line) {
+        if (state.settled || !(allowedMask & (quint64(1) << line.index))) {
+            return Applicability::No;
+        }
+        if (line.notFirstInDrawStep) {
+            if (drawStepHistoryUncertain) {
+                return Applicability::Unknown;
+            }
+            if (inDrawStep && state.drawnInDrawStep == 0) {
+                return Applicability::No;
+            }
+        }
+        if (line.hellbent && state.handSize > 0) {
+            return Applicability::No;
+        }
+        return Applicability::Yes;
+    };
+
+    const auto apply = [&](const SingleStepState &state, const DrawLine &line) {
+        SingleStepState next = state;
+        next.loseLife = int(std::min<qint64>(100000, qint64(next.loseLife) + line.loseLife));
+        const quint64 subMask = allowedMask & ~(quint64(1) << line.index);
+        for (int j = 0; j < line.numCards; ++j) {
+            const SingleStepState sub =
+                solveSingleDraw(lines, subMask, next.handSize, next.librarySize, next.drawnInDrawStep, inDrawStep,
+                                drawStepHistoryUncertain, budget);
+            if (sub.failure != DrawOrderFailure::None) {
+                subFailure = sub.failure;
+                subFailedCard = sub.failedCard ? sub.failedCard : line.holder;
+                next.failure = sub.failure;
+                next.failedCard = subFailedCard;
+                break;
+            }
+            next.draws = int(std::min<qint64>(100000, qint64(next.draws) + sub.draws));
+            next.loseLife = int(std::min<qint64>(100000, qint64(next.loseLife) + sub.loseLife));
+            next.handSize = sub.handSize;
+            next.librarySize = sub.librarySize;
+            next.drawnInDrawStep = sub.drawnInDrawStep;
+        }
+        next.settled = true;
+        return next;
+    };
+
+    const auto better = [](const SingleStepState &a, const SingleStepState &b) {
+        if (a.failure != DrawOrderFailure::None || b.failure != DrawOrderFailure::None) {
+            return false;
+        }
+        return a.draws >= b.draws && a.loseLife <= b.loseLife;
+    };
+
+    const auto stateKey = [](const SingleStepState &s) {
+        return QStringLiteral("%1:%2:%3:%4:%5:%6:%7")
+            .arg(s.settled ? 1 : 0)
+            .arg(s.draws)
+            .arg(s.loseLife)
+            .arg(s.handSize)
+            .arg(s.librarySize)
+            .arg(s.drawnInDrawStep)
+            .arg(int(s.failure));
+    };
+
+    const auto lineKind = [](const DrawLine &line) { return line.kind; };
+
+    const OrderResult<SingleStepState> result =
+        orderReplacements(start, lines, applies, apply, better, stateKey, lineKind);
+    if (subFailure != DrawOrderFailure::None) {
+        out.failure = subFailure;
+        out.failedCard = subFailedCard;
+        return out;
+    }
+    if (result.kind != OrderResult<SingleStepState>::Kind::Unique) {
+        out.failure = result.kind == OrderResult<SingleStepState>::Kind::Choice
+                          ? DrawOrderFailure::Choice
+                          : (result.kind == OrderResult<SingleStepState>::Kind::TooMany ? DrawOrderFailure::TooMany
+                                                                                       : DrawOrderFailure::Unknown);
+        out.failedCard = result.unknownLine >= 0 ? lines.value(result.unknownLine).holder
+                                                 : (lines.isEmpty() ? nullptr : lines.first().holder);
+        return out;
+    }
+    if (!result.state.settled) {
+        out.draws = 1;
+        out.loseLife = 0;
+        if (out.librarySize > 0) {
+            --out.librarySize;
+            ++out.handSize;
+            ++out.drawnInDrawStep;
+        }
+        return out;
+    }
+    return result.state;
+}
+
+} // namespace
+
+DrawReplacementPlan planDrawReplacement(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Player *drawer,
+                                        int count,
+                                        const DrawCheckContext &ctx)
+{
+    DrawReplacementPlan out;
+    if (count <= 0 || !drawer) {
+        return out;
+    }
+    if (!game || !game->getAutomateCardEffects()) {
+        out.draws = count;
+        return out;
+    }
+
+    const Server_CardZone *deck = drawer->getZones().value(ZoneNames::DECK);
+    const Server_CardZone *hand = drawer->getZones().value(ZoneNames::HAND);
+    const int initialLibrarySize = qMax(0, (deck ? int(deck->getCards().size()) : 0) + ctx.librarySizeDelta);
+    const int initialHandSize = qMax(0, (hand ? int(hand->getCards().size()) : 0) + ctx.handSizeDelta);
+
+    // 1. Usable Dredge N in the drawer's public graveyard refuses the draw (CR 702.52a, 702.52b).
+    const Server_CardZone *graveyard = drawer->getZones().value(ZoneNames::GRAVE);
+    for (const Server_Card *card : graveyard ? graveyard->getCards() : QList<Server_Card *>()) {
+        if (card->getFaceDown()) {
+            continue;
+        }
+        const rules::CardFace *face = faceOf(library, card);
+        for (const QString &keyword : face ? face->keywords : QStringList()) {
+            if (!keyword.startsWith(QLatin1String("Dredge:"))) {
+                continue;
+            }
+            bool ok = false;
+            const int n = keyword.mid(7).split(QLatin1Char(' ')).first().toInt(&ok);
+            if (!ok || initialLibrarySize >= n) {
+                out.refusedBy = card;
+                out.gapApi = QStringLiteral("Dredge");
+                out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(card->getName());
+                return out;
+            }
+        }
+    }
+
+    // 2. Collect supported DrawAmountLines for the drawer and any unsupported DrawEvent candidates.
+    struct Candidate
+    {
+        const Server_Card *card = nullptr;
+        const Server_Player *controller = nullptr;
+        rules::ScriptAbility line;
+    };
+    QList<DrawLine> lines;
+    QList<Candidate> unsupported;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Player *holder : players) {
+        const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            if (permanent->getFaceDown() || permanent->getPhasedOut() || permanent->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (!(spec.events & rules::ReplacementSpec::DrawEvent) || spec.kind == rules::ReplacementSpec::Inert) {
+                    continue;
+                }
+                if (spec.kind == rules::ReplacementSpec::DrawAmountLine) {
+                    if (holder == drawer) {
+                        const auto &da = spec.drawAmount;
+                        lines.append({int(lines.size()), da.numCards, da.loseLife, da.notFirstInDrawStep, da.hellbent,
+                                      0,
+                                      QStringLiteral("%1:%2:%3:%4")
+                                          .arg(da.numCards)
+                                          .arg(da.loseLife)
+                                          .arg(da.notFirstInDrawStep ? 1 : 0)
+                                          .arg(da.hellbent ? 1 : 0),
+                                      permanent});
+                    }
+                } else {
+                    unsupported.append({permanent, holder, r});
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+            if ((spec.events & rules::ReplacementSpec::DrawEvent) && spec.kind != rules::ReplacementSpec::Inert) {
+                unsupported.append({source.card, source.controller, r});
+            }
+        }
+    }
+
+    QList<Candidate> deferredEmptyLibrary;
+    for (const Candidate &c : unsupported) {
+        bool deferred = false;
+        if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
+                             initialLibrarySize, deferred)) {
+            out.refusedBy = c.card;
+            out.gapApi = c.line.api;
+            out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
+            return out;
+        }
+        if (deferred) {
+            deferredEmptyLibrary.append(c);
+        }
+    }
+
+    int totalDraws = count;
+    int totalLoseLife = 0;
+    if (!lines.isEmpty()) {
+        if (lines.size() > 60) {
+            out.refusedBy = lines.first().holder;
+            out.gapApi = QStringLiteral("Draw");
+            out.refusalReason =
+                QStringLiteral("%1 and too many other draw replacements apply; draw by hand")
+                    .arg(lines.first().holder->getName());
+            return out;
+        }
+        const bool inDrawStep = game->getActivePlayer() == drawer->getPlayerId() && game->getActivePhase() == 2;
+        const auto history = game->getTurnHistory();
+        const int initialTurnDrawn =
+            (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;
+        const bool drawStepHistoryUncertain = inDrawStep && (initialTurnDrawn > 0 || ctx.assumeUnknownDrawStep);
+        bool hasHellbent = false;
+        bool hasNotFirst = false;
+        for (const DrawLine &line : lines) {
+            hasHellbent = hasHellbent || line.hellbent;
+            hasNotFirst = hasNotFirst || line.notFirstInDrawStep;
+        }
+
+        const quint64 allMask = (quint64(1) << lines.size()) - 1;
+        int handSize = initialHandSize;
+        int librarySize = initialLibrarySize;
+        int drawnInDrawStep = drawStepHistoryUncertain ? 1 : 0;
+        int budget = 4096;
+        totalDraws = 0;
+
+        for (int i = 0; i < count; ++i) {
+            const bool handSettled = handSize > 0 || !hasHellbent || librarySize == 0;
+            const bool drawStepSettled =
+                !inDrawStep || !hasNotFirst || (!drawStepHistoryUncertain && drawnInDrawStep >= 1) || librarySize == 0;
+            const SingleStepState step = solveSingleDraw(lines, allMask, handSize, librarySize, drawnInDrawStep,
+                                                         inDrawStep, drawStepHistoryUncertain, budget);
+            if (step.failure != DrawOrderFailure::None) {
+                const Server_Card *card = step.failedCard ? step.failedCard : lines.first().holder;
+                out.refusedBy = card;
+                out.gapApi = QStringLiteral("Draw");
+                out.refusalReason =
+                    step.failure == DrawOrderFailure::Choice
+                        ? QStringLiteral("%1 and another draw replacement apply; choose their order and draw by hand")
+                              .arg(card->getName())
+                        : QStringLiteral("%1 may change this draw; draw by hand").arg(card->getName());
+                return out;
+            }
+            if (handSettled && drawStepSettled) {
+                const int remaining = count - i;
+                totalDraws = int(std::min<qint64>(100000, qint64(totalDraws) + qint64(remaining) * step.draws));
+                totalLoseLife =
+                    int(std::min<qint64>(100000, qint64(totalLoseLife) + qint64(remaining) * step.loseLife));
+                break;
+            }
+            totalDraws = int(std::min<qint64>(100000, qint64(totalDraws) + step.draws));
+            totalLoseLife = int(std::min<qint64>(100000, qint64(totalLoseLife) + step.loseLife));
+            handSize = step.handSize;
+            librarySize = step.librarySize;
+            drawnInDrawStep = step.drawnInDrawStep;
+        }
+    }
+
+    // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
+    if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
+        const Candidate &c = deferredEmptyLibrary.first();
+        out.refusedBy = c.card;
+        out.gapApi = c.line.api;
+        out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
+        return out;
+    }
+
+    // 4. Blood Scrivener life loss cannot automate if an unsupported life-loss replacement is present.
+    if (totalLoseLife > 0) {
+        if (const Server_Card *lifeReplacer =
+                blockingReplacer(library, players, rules::ReplacementSpec::LifeLossEvent)) {
+            out.refusedBy = lifeReplacer;
+            out.gapApi = QStringLiteral("LoseLife");
+            out.refusalReason =
+                QStringLiteral("%1 changes how life is lost from this draw; draw by hand").arg(lifeReplacer->getName());
+            return out;
+        }
+    }
+
+    out.draws = totalDraws;
+    out.loseLife = totalLoseLife;
+    return out;
 }
 
 } // namespace effectsupport
