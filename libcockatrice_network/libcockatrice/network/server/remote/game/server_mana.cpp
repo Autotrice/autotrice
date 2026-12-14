@@ -1679,6 +1679,8 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         QList<int> runnableIdx;
         ManaTapResult firstRefusal;
         bool hasRefusal = false;
+        ManaTapResult stepAside; // an ability the server leaves to the player (refused as unsupported)
+        bool hasStepAside = false;
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &a = abilities[i];
             // MANA-SAC: a `Sac<1/Valid>` ability stays in: it sacrifices nothing until the player picks what.
@@ -1692,17 +1694,29 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             if (r.status == ManaTapResult::Done || r.status == ManaTapResult::NeedsChoice) {
                 runnable.append(r);
                 runnableIdx.append(i);
-            } else if (!hasRefusal) {
-                firstRefusal = r;
-                hasRefusal = true;
+            } else {
+                if (!hasRefusal) {
+                    firstRefusal = r;
+                    hasRefusal = true;
+                }
+                if (r.unsupported && !hasStepAside) {
+                    stepAside = r;
+                    hasStepAside = true;
+                }
             }
         }
-        return std::tuple{runnable, runnableIdx, firstRefusal, hasRefusal};
+        return std::tuple{runnable, runnableIdx, firstRefusal, hasRefusal, stepAside, hasStepAside};
     };
 
-    auto [runnable, runnableIdx, firstRefusal, hasRefusal] = collect(true);
+    auto [runnable, runnableIdx, firstRefusal, hasRefusal, stepAside, hasStepAside] = collect(true);
+    // #1154: a plain tap ability the server leaves to the player (a painland's coloured half while a damage
+    // replacement is out) must not be skipped silently, or "tap for mana" quietly adds what the others make ({C})
+    // and the player never sees the choice. Step aside with its reason so the land is tapped by hand.
+    if (hasStepAside) {
+        return stepAside;
+    }
     if (runnable.isEmpty()) {
-        std::tie(runnable, runnableIdx, firstRefusal, hasRefusal) = collect(false);
+        std::tie(runnable, runnableIdx, firstRefusal, hasRefusal, stepAside, hasStepAside) = collect(false);
     }
     if (runnable.isEmpty()) {
         return hasRefusal ? firstRefusal : check(card, 0, choice, keyAt(0));
