@@ -4147,6 +4147,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         spell->setManaSpent(spent);
         record.manaSpentRecorded = true;
+        const int manaSpent = result.spend.spend.total() - convokeCount;
+        if (!spell->isOfferedAbility() && !spell->isOfferedTrigger() && !request.hasCost && manaSpent > 0) {
+            if (!record.turnHistoryBefore) {
+                record.turnHistoryBefore = game->getTurnHistory();
+                record.turnHistoryEpoch = game->getTurnHistoryEpoch();
+            }
+            game->noteManaSpentToCastSpell(player->getPlayerId(), manaSpent);
+        }
     }
     if (result.giftCharged) {
         spell->setGiftPromisedTo(result.giftValue);

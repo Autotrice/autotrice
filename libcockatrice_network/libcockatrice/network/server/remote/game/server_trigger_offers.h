@@ -109,6 +109,9 @@ struct TriggerEvent
     quintptr subjectKey = 0; ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
     int damageBatch = 0;             ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
+    int tokenBatch = 0;              ///< tokens created together share it (TokenCreatedOnce offers once per batch)
+    bool firstTokenBatch = false;    ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
+    int expendBefore = 0;            ///< ManaExpend: mana spent casting spells this turn before paying this cost
 };
 
 /// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP
