@@ -240,6 +240,9 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     }
     s.untap = isTrue(line, "Untap");
     readKeywords(line, s);
+    if (!s.addKeywords.isEmpty() && s.duration != ControlSpec::Duration::UntilEndOfTurn) {
+        addReason(s, QStringLiteral("param:GainControl.AddKWs")); // keywords only apply until end of turn
+    }
     return s;
 }
 

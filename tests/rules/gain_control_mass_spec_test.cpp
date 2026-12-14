@@ -54,6 +54,8 @@ TEST(GainControlMass, OtherShapesStayManual)
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.TargetedPlayerCtrl").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.ControlledBy TriggeredTarget").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.madeUpTest").isEmpty());
+    // Keywords only apply until end of turn, so an indefinite take with AddKWs is refused.
+    EXPECT_TRUE(control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
     // No subject at all is still refused.
     EXPECT_TRUE(control("SP$ GainControl | NewController$ You").reasons.contains("shape:noSubject"));
 }
