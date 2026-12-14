@@ -66,7 +66,9 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     if (!spec.addKeywords.isEmpty() && !spec.endOfTurn) {
         reasons.append(QStringLiteral("param:GainControl.AddKWs"));
     }
-    if (spec.targetMin > 1 || spec.targetMax > 1) {
+    // Several permanents each change control. One card can't be handed to several players.
+    const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
+    if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {
         reasons.append(QStringLiteral("targets:many"));
     }
     reasons.removeDuplicates();

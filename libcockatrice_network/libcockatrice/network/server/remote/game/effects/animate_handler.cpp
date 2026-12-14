@@ -216,6 +216,12 @@ public:
         return {QStringLiteral("Animate"), QStringLiteral("AnimateAll")};
     }
 
+    /// Every target gets the same animation.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace =
@@ -234,7 +240,14 @@ public:
         QList<Server_Card *> arriving;
         if (!spec.all && !spec.defineRemembered && !spec.hasTargets && spec.defineTargeted && ctx.targetCard &&
             (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
-            arriving.append(ctx.targetCard);
+            for (const EffectTarget &target : ctx.targets) {
+                if (target.card) {
+                    arriving.append(target.card);
+                }
+            }
+            if (arriving.isEmpty()) {
+                arriving.append(ctx.targetCard);
+            }
         }
         if (spec.all) {
             if (ctx.targeted || !ctx.library) {
@@ -275,39 +288,41 @@ public:
                 return QStringLiteral("more than %1 cards are remembered; animate them by hand").arg(kMaxAnimated);
             }
         } else {
-            Server_Card *card = nullptr;
-            Server_AbstractPlayer *controller = nullptr;
+            QList<EffectTarget> subjects;
             if (spec.hasTargets) {
                 if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                     return QStringLiteral("this effect needs a permanent as its target");
                 }
-                card = ctx.targetCard;
-                controller = ctx.targetController;
+                subjects = ctx.targets;
+                if (subjects.isEmpty()) {
+                    subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+                }
             } else if (spec.defineTargeted) {
-                // The permanent an earlier link of the chain targeted (a Pump's, say).
-                QList<EffectTarget> named;
+                // The permanents an earlier link of the chain targeted (a Pump's, say).
                 if (const QString reason = definedresolver::resolveCards(
-                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, named);
+                        rules::DefinedSpec::parse(QStringLiteral("Targeted")), ctx, ZoneNames::TABLE, subjects);
                     !reason.isEmpty()) {
                     return reason;
                 }
-                if (named.size() != 1) {
-                    return QStringLiteral("this Animate needs one permanent; animate it by hand");
+                if (subjects.isEmpty()) {
+                    return QStringLiteral("this Animate needs a permanent; animate it by hand");
                 }
-                card = named.first().card;
-                controller = named.first().controller;
             } else {
-                card = ctx.sourcePermanent;
+                Server_Card *card = ctx.sourcePermanent;
                 if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
                     return QStringLiteral("the permanent to animate is not on the battlefield; do it by hand");
                 }
-                controller = card->getZone()->getPlayer();
+                chosen.append({card->getZone()->getPlayer(), card});
             }
-            if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-                return QStringLiteral("%1 is leaving the battlefield; animate it by hand")
-                    .arg(card ? nameOf(card) : QString());
+            for (const EffectTarget &subject : subjects) {
+                chosen.append({subject.controller, subject.card});
             }
-            chosen.append({controller, card});
+            for (const auto &[controller, card] : chosen) {
+                if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+                    return QStringLiteral("%1 is leaving the battlefield; animate it by hand")
+                        .arg(card ? nameOf(card) : QString());
+                }
+            }
         }
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
@@ -360,24 +375,29 @@ public:
             // Worked out once, as the effect resolves (CR 608.2h), from the board and the link's target.
             int power = spec.power;
             int toughness = spec.toughness;
+            if (chosen.size() + arriving.size() > 1 && ((spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
+                                                        (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()))) {
+                return QStringLiteral("each target gets its own power and toughness here; animate them by hand");
+            }
             if (spec.hasPower != spec.hasToughness) {
                 // Only one stat is set: the buff sets just that side (layer 7b), so the other stays whatever the printed
                 // number, a copy, a face-down 2/2, a static or another animation makes it. Refuse a permanent with no
                 // plain base to leave it to.
-                if (chosen.size() != 1 || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
+                if (chosen.isEmpty() || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
                     return QStringLiteral("this Animate sets only one of power and toughness; apply it by hand");
                 }
-                Server_Card *card = chosen.first().second;
-                int basePower = 0;
-                int baseToughness = 0;
-                bool bothSides = false;
-                const bool eotBase = ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(),
-                                                          basePower, baseToughness, &bothSides) &&
-                                     bothSides;
-                if (!card->getFaceDown() && !eotBase &&
-                    !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
-                    return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
-                        .arg(nameOf(card));
+                for (const auto &[controller, card] : chosen) {
+                    int basePower = 0;
+                    int baseToughness = 0;
+                    bool bothSides = false;
+                    const bool eotBase = ctx.game->eotSetPtOf(controller->getPlayerId(), card->getId(), basePower,
+                                                              baseToughness, &bothSides) &&
+                                         bothSides;
+                    if (!card->getFaceDown() && !eotBase &&
+                        !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
+                        return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
+                            .arg(nameOf(card));
+                    }
                 }
             }
             if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
