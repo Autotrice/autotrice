@@ -117,6 +117,10 @@ const char *kScripts[][2] = {
     {"keep_cond_bad",
      "Name:Test Keep Conditional\nManaCost:2 R\nTypes:Artifact\n"
      "S:Mode$ UnspentMana | ValidPlayer$ You | ManaType$ Red | IsPresent$ Card | Description$ Conditional.\n"},
+    {"mana_burn_bad", "Name:Test Burn Bad\nManaCost:2\nTypes:Artifact\n"
+                      "S:Mode$ ManaBurn | ValidPlayer$ You | Description$ Only you burn.\n"},
+    {"mana_burn", "Name:Test Burn\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ ManaBurn | Description$ Losing unspent mana causes life loss.\n"},
     {"keep_opp_bad", "Name:Test Keep Opponent\nManaCost:2 R\nTypes:Artifact\n"
                      "S:Mode$ UnspentMana | ValidPlayer$ Opponent | Description$ Opponents don't lose unspent mana.\n"},
 };
@@ -131,6 +135,9 @@ std::string makeDeck()
     for (const char *name :
          {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land", "Test Keep You",
           "Test Keep Red", "Test Keep All", "Test Keep Green All", "Test Keep Conditional", "Test Keep Opponent"}) {
+        deck.addCard(name, "main");
+    }
+    for (const char *name : {"Test Burn", "Test Burn Bad"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -559,6 +566,72 @@ TEST_F(EmptyManaPoolsStepTest, UndoPoolEmptiedRefusesCleanlyIfCounterDeleted)
 
     GameEventStorage undoGes;
     EXPECT_EQ(undoMana(players[0], undoGes), Response::RespContextError);
+}
+
+TEST_F(EmptyManaPoolsStepTest, ManaBurnLosesLifeForEachManaEmptied)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    game->setActivePhase(4);
+    EXPECT_EQ(players[1]->getLifeTotal(), before);
+
+    Server_Card *burn = put(players[0], "Test Burn");
+    ASSERT_NE(burn, nullptr);
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
+    game->setActivePhase(5);
+    EXPECT_EQ(totalPool(players[1]), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), before - 3);
+}
+
+TEST_F(EmptyManaPoolsStepTest, ManaBurnSkipsRetainedManaAndEmptyPools)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Burn"), nullptr);
+    ASSERT_NE(put(players[0], "Test Keep Red"), nullptr);
+    const int before = players[0]->getLifeTotal();
+    game->setActivePhase(4); // empty pools: no life change
+    EXPECT_EQ(players[0]->getLifeTotal(), before);
+
+    ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[0], "r", 1), Response::RespOk);
+    game->setActivePhase(5);
+    EXPECT_EQ(pool(players[0], "r"), 1) << "retained red stays";
+    EXPECT_EQ(players[0]->getLifeTotal(), before - 2) << "only the emptied green costs life";
+}
+
+TEST_F(EmptyManaPoolsStepTest, ManaBurnLifeLossUndoesWithPoolEmptied)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Burn"), nullptr);
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    game->setActivePhase(4);
+    ASSERT_EQ(players[1]->getLifeTotal(), before - 3);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 2);
+    EXPECT_EQ(pool(players[1], "r"), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), before);
+}
+
+TEST_F(EmptyManaPoolsStepTest, ManaBurnWithExtraParamStaysManual)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Burn Bad"), nullptr);
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[1], "g"), 2) << "unreadable ManaBurn leaves the pool alone";
+    EXPECT_EQ(players[1]->getLifeTotal(), before);
 }
 
 } // namespace
