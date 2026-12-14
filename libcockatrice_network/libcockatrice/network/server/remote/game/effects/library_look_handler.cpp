@@ -211,8 +211,8 @@ public:
                       Server_Game *_game = nullptr,
                       const rules::CardScriptLibrary *_library = nullptr,
                       QList<Server_Player *> _players = {})
-        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)), library(_library),
-          players(std::move(_players))
+        : game(_game), caster(_caster), result(std::move(_result)), spellName(std::move(_spellName)),
+          library(_library), players(std::move(_players))
     {
     }
 
@@ -295,10 +295,27 @@ public:
         }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);
-        // LibraryPosition$ N: the card goes N cards down. Each card comes from the top of the library, so a later card
-        // landing on the same place pushes the earlier one up: the first of a group ends highest.
-        for (int i = 0; i < result.mid.size(); ++i) {
-            moveFromLibrary(player, ges, result.mid[i], deck, qMin<int>(result.midAt[i], deck->getCards().size() - 1));
+        // LibraryPosition$ N: the card goes N cards down. A card put at a place pushes the one already there deeper, so
+        // the group is placed last to first and the first of it ends highest.
+        // The cards of the group not yet placed still sit near the top; they do not count towards the place.
+        for (int i = result.mid.size() - 1; i >= 0; --i) {
+            const QSet<int> pending(result.mid.begin(), result.mid.begin() + i);
+            const QList<int> now = libraryIds(deck);
+            int x = 0;
+            int counted = 0;
+            for (int id : now) {
+                if (counted >= result.midAt[i]) {
+                    break;
+                }
+                if (id != result.mid[i] && !pending.contains(id)) {
+                    ++counted;
+                }
+                ++x;
+            }
+            if (now.contains(result.mid[i]) && now.indexOf(result.mid[i]) < x) {
+                --x; // the card itself leaves from above the place
+            }
+            moveFromLibrary(player, ges, result.mid[i], deck, qMin<int>(x, now.size() - 1));
         }
         if (game) {
             // Scry and Surveil triggers ("whenever you scry"); a Dig is neither.
@@ -465,8 +482,7 @@ public:
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
         }
         if (count == 0 && !isDig) {
-            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b,
-                       // 701.25c)
+            return {}; // scry or surveil 0 is no scry or surveil: nothing to prompt and no trigger (CR 701.22b, 701.25c)
         }
         if (count > kMaxLook) {
             return QStringLiteral("%1 %2 is more than the server looks at (%3); resolve it by hand")
@@ -496,8 +512,7 @@ public:
                 kinds.append(rules::ValidSelector::parse(QStringLiteral("Card"), true));
             }
         } else {
-            kinds.append(
-                rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
+            kinds.append(rules::ValidSelector::parse(changeValid.isEmpty() ? QStringLiteral("Card") : changeValid, true));
         }
         bool kindsUseX = false;
         for (const rules::ValidSelector &kind : kinds) {
@@ -598,8 +613,7 @@ public:
         // WithMayLook$: the owner already sees their own face-down exile; another player's would need a permission.
         if (isDig && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True")) {
             for (Server_Player *p : lookers) {
-                if (ctx.targeted || p != ctx.caster || !exileFaceDown ||
-                    pickedZone != QLatin1String(ZoneNames::EXILE)) {
+                if (ctx.targeted || p != ctx.caster || !exileFaceDown || pickedZone != QLatin1String(ZoneNames::EXILE)) {
                     return QStringLiteral("Dig may-look at another player's exiled cards is not supported; resolve it "
                                           "by hand");
                 }
@@ -630,8 +644,7 @@ public:
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
             // Choser$ Targeted: the targeted player picks from their own library.
-            const bool targetChooses =
-                ctx.targeted && link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
+            const bool targetChooses = ctx.targeted && link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
             Server_Player *chooser = (ctx.targeted && !targetChooses) ? ctx.caster : p;
             if (chooser != p &&
                 (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
@@ -777,8 +790,8 @@ public:
                                          .arg(multiple ? QStringLiteral("one card for each kind (%1), at most %2")
                                                              .arg(changeValid)
                                                              .arg(take)
-                                              : take == 1 ? QStringLiteral("a card")
-                                                          : QStringLiteral("up to %1 cards").arg(take),
+                                         : take == 1 ? QStringLiteral("a card")
+                                                     : QStringLiteral("up to %1 cards").arg(take),
                                               pickedName, yours) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
@@ -936,9 +949,9 @@ public:
             result.withCountersType = withCountersType;
             result.withCountersAmount = withCountersAmount;
             result.what = isDig ? QStringLiteral("looked at the top %1").arg(n)
-                                : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
-            out.effects.append(
-                std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library, ctx.players));
+                                                      : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
+            out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game, ctx.library,
+                                                                 ctx.players));
             if (isDig && imprint) {
                 imprintCards.append(chosen);
             }

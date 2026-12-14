@@ -182,7 +182,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         if (!positionOk || position < -1 || position > kMaxLook) {
             const QString reason = QStringLiteral("dig:library-position");
             if (!reasons.contains(reason)) {
-                reasons.append(reason);
+                reasons.append(reason); // only the top and the bottom
             }
         }
     }
@@ -208,15 +208,15 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     flag(QStringLiteral("Attacking"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
-    // WithMayLook$ True lets the digger look at the face-down cards they exiled. The owner of an exile zone already
-    // sees their own face-down cards, so it is supported only for a non-targeted Dig by You into exile face down;
-    // looking at another player's exiled cards would need a per-card permission the server lacks.
+    // WithMayLook$ True lets the digger look at the face-down cards they exiled. The owner of an exile zone already sees
+    // their own face-down cards, so it is supported only for a non-targeted Dig by You into exile face down; looking at
+    // another player's exiled cards would need a per-card permission the server lacks.
     if (ability.has(QStringLiteral("WithMayLook"))) {
         const bool own = !targeted && ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() ==
                                           QLatin1String("You");
-        flag(QStringLiteral("WithMayLook"),
-             own && destination == QLatin1String("Exile") &&
-                 ability.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True"));
+        flag(QStringLiteral("WithMayLook"), own && destination == QLatin1String("Exile") &&
+                                                ability.param(QStringLiteral("ExileFaceDown")).trimmed() ==
+                                                    QLatin1String("True"));
     }
     if (ability.has(QStringLiteral("WithCounters")) || ability.has(QStringLiteral("WithCountersAmount"))) {
         const QString counterType = ability.param(QStringLiteral("WithCounters")).trimmed();
@@ -232,9 +232,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
-    if (targeted && !targetChooses &&
-        (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
-         destination2 == QLatin1String("Hand"))) {
+    if (targeted && !targetChooses && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
+                     destination2 == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("dig:targeted-destination"));
     }
     return reasons;

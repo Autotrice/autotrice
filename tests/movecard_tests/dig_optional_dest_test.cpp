@@ -1,6 +1,6 @@
 /** @file dig_optional_dest_test.cpp
- *  @brief Dig/LibraryLook: optional-confirm, destination, player, and library-position forms: Dig/LibraryLook:
- * optional-confirm, destination, player, and library-position forms Uses made-up scripts only.
+ *  @brief Dig/LibraryLook: optional-confirm, destination, player, and library-position forms. Uses made-up scripts
+ *  only.
  *  @ingroup Tests
  */
 
@@ -314,11 +314,10 @@ TEST_F(DigOptionalDestTest, TheRestGoesToAFixedPlaceInTheLibraryInTheChosenOrder
     ASSERT_EQ(answer(players[0], order.prompt().prompt_id(), {1, 0}, done), Response::RespOk);
     EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(before[2]), nullptr);
     // before[1] is the first of the ordered rest, so it ends highest of the two, three cards down.
-    const QList<int> after = ids(zone(players[0], ZoneNames::DECK));
-    EXPECT_EQ(after.size(), before.size() - 1);
-    EXPECT_EQ(after.indexOf(before[1]) + 1, after.indexOf(before[0]));
-    EXPECT_GE(after.indexOf(before[1]), 2);
-    EXPECT_LE(after.indexOf(before[0]), 4);
+    QList<int> expected = before.mid(3);
+    expected.insert(3, before[0]);
+    expected.insert(3, before[1]);
+    EXPECT_EQ(ids(zone(players[0], ZoneNames::DECK)), expected);
 
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);

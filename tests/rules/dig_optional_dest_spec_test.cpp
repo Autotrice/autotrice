@@ -1,5 +1,4 @@
-// Dig/LibraryLook: optional-confirm, destination, player, and library-position forms: Dig/LibraryLook:
-// optional-confirm, destination, player, and library-position forms Scripts are made-up cards.
+// Dig/LibraryLook: optional-confirm, destination, player, and library-position forms. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
