@@ -4,7 +4,9 @@
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "server_abstract_participant.h"
 
+#include <QList>
 #include <QMap>
+#include <QSharedPointer>
 #include <QString>
 #include <libcockatrice/utility/card_ref.h>
 #include <qtmetamacros.h>
@@ -25,6 +27,7 @@ class Server_Arrow;
 class Server_Card;
 class Server_CardZone;
 struct MoveCardStruct;
+struct BorrowedCast;
 class GameEventStorage;
 class ServerInfo_User;
 class Server_AbstractUserInterface;
@@ -42,6 +45,35 @@ private:
     class MoveCardCompareFunctor;
 
     QMap<int, Server_Arrow *> arrows;
+    QList<QSharedPointer<BorrowedCast>> borrowedCasts; ///< CAST-OTHERS: what taking such a cast back restores
+
+    /// Names the owner in the annotation of @p card, which just moved to another player: @p recordedOwner if the card
+    /// already had one, else the player it came from. A card back with its owner needs none.
+    void noteOwner(GameEventStorage &ges,
+                   Server_Card *card,
+                   const QString &recordedOwner,
+                   const Server_CardZone *startzone,
+                   const Server_CardZone *targetzone);
+    /// CAST-OTHERS: whether @p cmd plays exactly one face-up card from @p startZone, another player's graveyard or
+    /// exile, that this player has a play permission for now: a land onto their own battlefield, any other card onto
+    /// their own stack. Never with automation off.
+    bool isPermittedPlay(const Command_MoveCard &cmd, Server_CardZone *startZone, Server_CardZone *targetZone) const;
+    /// CAST-OTHERS: makes the move isPermittedPlay() allowed.
+    Response::ResponseCode playBorrowedCard(const Command_MoveCard &cmd,
+                                            Server_CardZone *startZone,
+                                            Server_CardZone *targetZone,
+                                            GameEventStorage &ges);
+    /// CAST-OTHERS: the cast this turn that @p cmd takes back (the same spell, from this player's stack to the very
+    /// zone it was cast from), or null.
+    QSharedPointer<BorrowedCast> borrowedCastTakenBackBy(const Command_MoveCard &cmd,
+                                                         Server_CardZone *startZone,
+                                                         const Server_CardZone *targetZone) const;
+    /// CAST-OTHERS: returns the card, its payment, the permissions and the effects that remember it, as one unit.
+    /// Refused, changing nothing, while a later payment has to be undone first.
+    Response::ResponseCode takeBackBorrowedCast(const QSharedPointer<BorrowedCast> &cast,
+                                                Server_CardZone *startZone,
+                                                Server_CardZone *targetZone,
+                                                GameEventStorage &ges);
 
     void sendCreateTokenEvents(Server_CardZone *zone, Server_Card *card, int xCoord, int yCoord, GameEventStorage &ges);
 
@@ -172,8 +204,8 @@ public:
     virtual void clearZones();
 
     /// While alive, moveCard() may also move a card between two players outside the battlefield. Only for server
-    /// effects that cast another player's card and send it back to its owner (CR 400.3); a client's own command
-    /// never holds one.
+    /// effects that cast another player's card and send it back to its owner (CR 400.3), and for a client's own
+    /// command that plays such a card by permission or takes that cast back (isPermittedPlay).
     class CrossOwnerMoves
     {
     public:
