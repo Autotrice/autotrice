@@ -43,4 +43,7 @@ TEST(UnspentManaStatic, ManaBurnBareShapeIsSupported)
         supportOf(QStringLiteral("S:Mode$ ManaBurn | Description$ Losing unspent mana causes life loss."));
     EXPECT_TRUE(!s.vetoed) << s.vetoReasons.join(';').toStdString();
     EXPECT_TRUE(supportOf(QStringLiteral("S:Mode$ ManaBurn | IsPresent$ Card")).vetoed);
+    EXPECT_TRUE(supportOf(QStringLiteral("S:Mode$ ManaBurn | ValidPlayer$ You")).vetoed);
+    EXPECT_TRUE(
+        !supportOf(QStringLiteral("S:Mode$ ManaBurn | Secondary$ True | AILogic$ Never | SpellDescription$ x")).vetoed);
 }

@@ -554,7 +554,7 @@ bool Server_Player::hasManaToEmpty(int retainedMask) const
     return false;
 }
 
-int Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges)
+void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool manaBurn)
 {
     int lost = 0;
     syncRestrictedMana();
@@ -600,10 +600,14 @@ int Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges)
         record.counterDeltas[counterId] = -drop;
         lost += drop;
     }
+    if (manaBurn && lost > 0) {
+        // ManaBurn: the life loss belongs to the same undoable record, so undoing the emptying also gives it back.
+        record.lifePaid = lost;
+        mutators::changeLife(this, ges, -lost);
+    }
     if (!record.counterDeltas.isEmpty()) {
         recordManaAction(record);
     }
-    return lost;
 }
 
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)

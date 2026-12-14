@@ -2600,7 +2600,20 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
     const auto consider = [&](const rules::ScriptAbility &ability, const Server_Player *controller,
                               const Server_Card *card) {
         if (ability.api == QLatin1String("ManaBurn")) {
-            out.manaBurn = true;
+            // Only the bare shape applies to everyone; any other param stays manual, as in script_support.
+            QStringList extra;
+            for (const auto &[key, value] : ability.params) {
+                if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                    !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
+                    extra << key;
+                }
+            }
+            if (extra.isEmpty()) {
+                out.manaBurn = true;
+            } else if (!out.unreadableSource) {
+                out.unreadableSource = card;
+                out.unreadableDetail = extra.join(QStringLiteral(", "));
+            }
             return;
         }
         if (ability.api != QLatin1String("UnspentMana")) {
@@ -2714,10 +2727,7 @@ void emptyManaPools(Server_Game *game)
                 continue;
             }
         }
-        const int lost = player->emptyManaPool(retention.retainedMask, ges);
-        if (retention.manaBurn && lost > 0) {
-            mutators::changeLife(player, ges, -lost);
-        }
+        player->emptyManaPool(retention.retainedMask, ges, retention.manaBurn);
     }
     ges.sendToGame(game);
 }
