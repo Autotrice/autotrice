@@ -137,6 +137,8 @@ const char *kScripts[][2] = {
                        "A:SP$ GainLife | LifeAmount$ 1\n"},
     {"cost_six_spell", "Name:Test Six Spell\nManaCost:4 R R\nTypes:Sorcery\n"
                        "A:SP$ GainLife | LifeAmount$ 1\n"},
+    {"convoke_four_spell", "Name:Test Convoke Four\nManaCost:3 R\nTypes:Sorcery\nK:Convoke\n"
+                           "A:SP$ GainLife | LifeAmount$ 1\n"},
     {"cost_four_ability", "Name:Test Mana Sink\nManaCost:1\nTypes:Artifact\n"
                           "A:AB$ GainLife | Cost$ 4 | LifeAmount$ 1\n"},
 };
@@ -278,11 +280,19 @@ protected:
         return player->processGameCommand(command, rc, ges);
     }
 
-    static Response::ResponseCode paySpell(Server_Player *player, Server_Card *spell, GameEventStorage &ges)
+    static Response::ResponseCode paySpell(Server_Player *player,
+                                           Server_Card *spell,
+                                           GameEventStorage &ges,
+                                           const QList<int> &convokeIds = {})
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_PayCost::ext);
         cmd->set_card_id(spell ? spell->getId() : 0);
+        for (const int id : convokeIds) {
+            auto *source = cmd->add_sources();
+            source->set_card_id(id);
+            source->set_ability_index(CostPayRequest::kConvokeAbilityIndex);
+        }
         ResponseContainer rc(0);
         const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
         if (code == Response::RespOk) {
@@ -662,6 +672,56 @@ TEST_F(TokenCreatedExpendTest, ManualCreateTokenTriggersWhenAutomatedAndDoesNoth
     ASSERT_NE(spell, nullptr);
     GameEventStorage payGes;
     EXPECT_EQ(paySpell(players[0], spell, payGes), Response::RespFunctionNotAllowed);
+}
+
+TEST_F(TokenCreatedExpendTest, ConvokeCreatureTapsDoNotCountTowardManaExpend)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    ASSERT_EQ(setPhase(p0, 3), Response::RespOk); // Main 1 so Sorceries can be cast
+    ASSERT_NE(put(p0, "Test Expend Four"), nullptr);
+    Server_Card *redBird = put(p0, "Test Expend Six");
+    Server_Card *bear1 = put(p0, "Test Bear");
+    Server_Card *bear2 = put(p0, "Test Bear");
+    Server_Card *bear3 = put(p0, "Test Bear");
+    ASSERT_TRUE(redBird && bear1 && bear2 && bear3);
+
+    // 1) Full convoke of a {3}{R} spell (0 mana from pool): 0 mana spent -> Expend 4 stays quiet.
+    Server_Card *fullConvoked = put(p0, "Test Convoke Four", ZoneNames::STACK);
+    ASSERT_NE(fullConvoked, nullptr);
+    GameEventStorage p0Ges;
+    ASSERT_EQ(paySpell(p0, fullConvoked, p0Ges,
+                       {redBird->getId(), bear1->getId(), bear2->getId(), bear3->getId()}),
+              Response::RespOk);
+    EXPECT_TRUE(redBird->getTapped());
+    EXPECT_TRUE(bear1->getTapped());
+    EXPECT_TRUE(offersOnStack(p0).isEmpty());
+    GameEventStorage r0Ges;
+    ASSERT_EQ(resolve(p0, fullConvoked, r0Ges), Response::RespOk);
+
+    // 2) Partial convoke: untap two bears? Use two fresh bears + {R}{R} from pool -> only 2 mana spent.
+    Server_Card *bear4 = put(p0, "Test Bear");
+    Server_Card *bear5 = put(p0, "Test Bear");
+    ASSERT_TRUE(bear4 && bear5);
+    addMana(p0, QLatin1Char('R'), 2);
+    Server_Card *partialConvoked = put(p0, "Test Convoke Four", ZoneNames::STACK);
+    ASSERT_NE(partialConvoked, nullptr);
+    GameEventStorage p1Ges;
+    ASSERT_EQ(paySpell(p0, partialConvoked, p1Ges, {bear4->getId(), bear5->getId()}), Response::RespOk);
+    EXPECT_TRUE(bear4->getTapped());
+    EXPECT_TRUE(bear5->getTapped());
+    EXPECT_TRUE(offersOnStack(p0).isEmpty());
+    GameEventStorage r1Ges;
+    ASSERT_EQ(resolve(p0, partialConvoked, r1Ges), Response::RespOk);
+
+    // 3) Spending 2 more mana on a {1}{R} spell reaches 4 total mana spent, triggering Expend 4.
+    addMana(p0, QLatin1Char('R'), 2);
+    Server_Card *followUp = put(p0, "Test Two Spell", ZoneNames::STACK);
+    ASSERT_NE(followUp, nullptr);
+    GameEventStorage p2Ges;
+    ASSERT_EQ(paySpell(p0, followUp, p2Ges), Response::RespOk);
+    ASSERT_EQ(offersOnStack(p0).size(), 1);
+    EXPECT_EQ(offersOnStack(p0).first()->getName(), QStringLiteral("Test Expend Four"));
 }
 
 } // namespace
