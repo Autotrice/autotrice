@@ -248,6 +248,9 @@ struct Context
     bool unsure = false;
     /// The judged block is allowed only if a cost is paid (CantBlockUnless).
     bool needsPayment = false;
+    /// Attackers (player id, card id) that a readable CantAttack or attack cost bars in this pass: a creature is never
+    /// required to attack when it can't, nor when it would have to pay a cost to (CR 508.1d).
+    QSet<QPair<int, int>> attackBarred;
     QString noReason;
 
     void banBlock(int playerId, int cardId, const QString &reason)
@@ -633,6 +636,49 @@ bool unlessDefenderAllows(Context &ctx,
 
 } // namespace
 
+static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack> &attacks, bool blockersDeclared);
+
+/// CR 508.1d: whether @p attacker has no legal, free attack left: against every defender (each opponent, and their
+/// planeswalkers and battles) except @p skipDefender, a readable CantAttack bars it or it could attack only by paying a
+/// cost (a controller is never required to pay one). Each defender is judged by the same pass that judges a declared
+/// attack. False when there is no such defender, and when a restriction can't be read: it bars nothing here.
+static bool attackBarredEverywhere(Server_Game *game,
+                                   const rules::CardScriptLibrary &library,
+                                   const Server_Card *attacker,
+                                   int skipDefender = -1)
+{
+    const int activePlayer = game->getActivePlayer();
+    bool any = false;
+    for (Server_Player *defender : serverrules::livePlayers(game)) {
+        if (defender->getPlayerId() == activePlayer || defender->getPlayerId() == skipDefender) {
+            continue;
+        }
+        QList<int> targets{-1};
+        for (const Server_Card *permanent : serverrules::permanentsOf(defender)) {
+            const rules::CardFacts facts = serverrules::factsOf(library, permanent, true, true);
+            if (facts.typesKnown && (facts.types.contains(QStringLiteral("Planeswalker")) ||
+                                     facts.types.contains(QStringLiteral("Battle")))) {
+                targets.append(permanent->getId());
+            }
+        }
+        for (const int defenderCardId : targets) {
+            CombatAttack probe;
+            probe.attackerPlayerId = activePlayer;
+            probe.attackerCardId = attacker->getId();
+            probe.defenderPlayerId = defender->getPlayerId();
+            probe.defenderCardId = defenderCardId;
+            Context probeCtx{game, library, {}, 0};
+            probeCtx.judge = true; // statics only: no must-attack or goad advice, so no recursion
+            restrictionPass(probeCtx, {probe}, false);
+            if (!probeCtx.attackBarred.contains({activePlayer, attacker->getId()})) {
+                return false;
+            }
+            any = true;
+        }
+    }
+    return any;
+}
+
 /// The restriction loop behind combatRestrictionIssues (judge off) and blockVerdict (ctx.judge on: only the statics
 /// that bar a block, no must-block / goad / detain advice).
 static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack> &attacks, bool blockersDeclared)
@@ -893,6 +939,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             if (attackerMatches &&
                                 defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect) &&
                                 !unlessDefenderAllows(ctx, restriction, attack, controller, source)) {
+                                ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("%1 can't attack because of %2")
                                             .arg(nameOf(attacker), nameOf(source)));
@@ -915,6 +962,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         case R::AttackCost:
                             if (attackerMatches &&
                                 defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect)) {
+                                ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("pay %1 to attack with %2 (%3)")
                                             .arg(costText, nameOf(attacker), nameOf(source)));
@@ -1106,7 +1154,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                     .contains(QString::fromLatin1(rules::kPumpCantAttack)) ||
                                 declared.contains({activePlayer, candidate->getId()}) ||
                                 !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId,
-                                         holder.effect)) {
+                                         holder.effect) ||
+                                attackBarredEverywhere(game, library, candidate)) {
                                 continue;
                             }
                             ctx.add(activePlayer, candidate->getId(),
@@ -1143,7 +1192,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             }
             if (!attack) {
                 if (!goaded->getTapped() &&
-                    !combatKeywordsOf(library, goaded).contains(QString::fromLatin1(rules::kPumpCantAttack))) {
+                    !combatKeywordsOf(library, goaded).contains(QString::fromLatin1(rules::kPumpCantAttack)) &&
+                    !attackBarredEverywhere(game, library, goaded)) {
                     ctx.add(activePlayer, goaded->getId(),
                             QStringLiteral("%1 is goaded and must attack if able").arg(nameOf(goaded)));
                 }
@@ -1157,7 +1207,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 otherOpponent =
                     otherOpponent || (other->getPlayerId() != activePlayer && other->getPlayerId() != goaderId);
             }
-            if (otherOpponent) {
+            if (otherOpponent && !attackBarredEverywhere(game, library, goaded, goaderId)) {
                 ctx.add(activePlayer, goaded->getId(),
                         QStringLiteral("%1 is goaded and must attack a player other than its goader if able")
                             .arg(nameOf(goaded)));
