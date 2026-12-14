@@ -32,6 +32,7 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -94,6 +95,12 @@ bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
     return true;
 }
 
+rules::Match matchQuietly(const rules::ValidSelector &selector, const rules::CardFacts &facts)
+{
+    rules::GapHandlerScope muteGaps(nullptr, nullptr);
+    return selector.matches(facts);
+}
+
 bool conditionReadsKeywordsLookahead(const rules::StaticCondition &condition)
 {
     if (condition.conditional && condition.hasPresence && !condition.presentSelector.keywordsRead().isEmpty()) {
@@ -111,7 +118,7 @@ bool isKeywordCounterLookahead(const QString &name)
         QStringLiteral("lifelink"),   QStringLiteral("menace"),       QStringLiteral("reach"),
         QStringLiteral("shadow"),     QStringLiteral("trample"),      QStringLiteral("vigilance"),
     };
-    return names.contains(name);
+    return names.contains(name.trimmed().toLower());
 }
 
 bool anyKeywordModifiersLookahead(Server_Game *game,
@@ -300,7 +307,7 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             const QString sel = rules::continuousAffectedSelector(*ts.ability, why);
             if (why.isEmpty() && !sel.isEmpty()) {
                 const rules::ValidSelector parsed = rules::ValidSelector::parse(sel);
-                if (parsed.isSupported() && parsed.matches(tfMutable) == rules::Match::No) {
+                if (parsed.isSupported() && matchQuietly(parsed, tfMutable) == rules::Match::No) {
                     continue;
                 }
             }
@@ -314,7 +321,7 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             ts.card->getCounter(ts.card->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
             continue;
         }
-        if (grant.affected.matches(tfMutable) == rules::Match::No) {
+        if (matchQuietly(grant.affected, tfMutable) == rules::Match::No) {
             continue;
         }
         rules::CardFacts tfCurrent = tfMutable;
@@ -1315,7 +1322,7 @@ bool resolveLookaheadColors(bool all,
     }
     if (chosen) {
         QString raw;
-        if (isSelfEntering && plan) {
+        if (isSelfEntering && plan && !plan->chosenValues.isEmpty()) {
             for (const auto &[isColor, val] : plan->chosenValues) {
                 if (isColor) {
                     raw = val;
@@ -1372,14 +1379,15 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     } else if (selfCard) {
         result.facts = baseBattlefieldFactsOf(library, selfCard, face);
     }
-    if (!game || !controller || faceDown) {
+    if (!game || !controller) {
         return result;
     }
 
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    const QString cardLabel = (plan && !plan->displayName.isEmpty())
-                                  ? plan->displayName
-                                  : (selfCard ? selfCard->getName() : (face ? face->name : QString()));
+    const QString cardLabel = faceDown ? QStringLiteral("face-down permanent")
+                                       : ((plan && !plan->displayName.isEmpty())
+                                              ? plan->displayName
+                                              : (selfCard ? selfCard->getName() : (face ? face->name : QString())));
     QSet<const Server_Card *> boardExcluded = enteringSet;
     if (selfCard) {
         boardExcluded.insert(selfCard);
@@ -1416,6 +1424,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         const Server_Card *card = nullptr;
         const rules::CardFace *face = nullptr;
         bool isSelf = false;
+        quint64 timestamp = 0;
     };
     QList<TypeSource> typeSources;
     for (const Server_Player *p : players) {
@@ -1424,13 +1433,15 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             if (const rules::CardFace *sFace = serverrules::printedFaceOf(library, src)) {
-                typeSources.append({p, src, sFace, false});
+                typeSources.append({p, src, sFace, false, src->getTimestamp()});
             }
         }
     }
-    if (face) {
-        typeSources.append({controller, selfCard, face, true});
+    if (face && !faceDown) {
+        typeSources.append({controller, selfCard, face, true, std::numeric_limits<quint64>::max()});
     }
+    std::stable_sort(typeSources.begin(), typeSources.end(),
+                     [](const TypeSource &a, const TypeSource &b) { return a.timestamp < b.timestamp; });
 
     QList<serverrules::TypeGrantStep> grantSteps;
     const QStringList baseTypes = result.facts.types;
@@ -1439,6 +1450,10 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         result.typesUncertain = true;
     }
     const bool existingUncertain = anyExistingUncertainTypeChanger(players, library, boardExcluded);
+    bool skippedPotentialDep = false;
+    qsizetype lastStepCountOnSkip = 0;
+    bool skippedRemoveLandDep = false;
+    qsizetype lastRemoveLandSkipSteps = 0;
 
     for (const TypeSource &ts : typeSources) {
         for (const rules::ScriptAbility &ability : ts.face->statics) {
@@ -1447,13 +1462,14 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
             bool removesLand = false;
             const rules::TypeGrant grant = serverrules::typeGrantOf(ability, ts.face->svars, &removesLand);
-            const rules::CardFacts matchFacts = makeFactsForSource(ts.player, ts.card, ts.isSelf);
+            rules::CardFacts matchFactsMutable = makeFactsForSource(ts.player, ts.card, ts.isSelf);
+            matchFactsMutable.typesMutable = true;
             if (!grant.supported()) {
                 QStringList why;
                 const QString sel = rules::continuousAffectedSelector(ability, why);
                 if (why.isEmpty() && !sel.isEmpty()) {
                     const rules::ValidSelector parsed = rules::ValidSelector::parse(sel);
-                    if (parsed.isSupported() && parsed.matches(matchFacts) == rules::Match::No) {
+                    if (parsed.isSupported() && matchQuietly(parsed, matchFactsMutable) == rules::Match::No) {
                         continue;
                     }
                 }
@@ -1479,10 +1495,12 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                     continue;
                 }
             }
-            const rules::Match m = grant.affected.matches(matchFacts);
-            if (m == rules::Match::No) {
+            if (matchQuietly(grant.affected, matchFactsMutable) == rules::Match::No) {
                 continue;
             }
+            rules::CardFacts matchFacts = matchFactsMutable;
+            matchFacts.typesMutable = result.typesUncertain;
+            const rules::Match m = grant.affected.matches(matchFacts);
             if (m == rules::Match::Unknown) {
                 result.typesUncertain = true;
                 if (removesLand) {
@@ -1491,6 +1509,17 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 if (result.uncertaintyReason.isEmpty()) {
                     result.uncertaintyReason =
                         QStringLiteral("type-changing static on %1 is uncertain").arg(ts.face->name);
+                }
+                continue;
+            }
+            if (m == rules::Match::No) {
+                if (!skippedPotentialDep) {
+                    skippedPotentialDep = true;
+                    lastStepCountOnSkip = grantSteps.size();
+                }
+                if (removesLand && !skippedRemoveLandDep) {
+                    skippedRemoveLandDep = true;
+                    lastRemoveLandSkipSteps = grantSteps.size();
                 }
                 continue;
             }
@@ -1518,7 +1547,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                                   "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
             QString chosenType;
-            if (ts.isSelf && plan) {
+            if (ts.isSelf && plan && !plan->chosenValues.isEmpty()) {
                 for (const auto &[isColor, val] : plan->chosenValues) {
                     if (!isColor) {
                         chosenType = val;
@@ -1548,6 +1577,15 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             result.losesIntrinsic = loses;
         }
     }
+    if (skippedPotentialDep && grantSteps.size() > lastStepCountOnSkip) {
+        result.typesUncertain = true;
+        if (skippedRemoveLandDep && grantSteps.size() > lastRemoveLandSkipSteps) {
+            result.intrinsicLossUncertain = true;
+        }
+        if (result.uncertaintyReason.isEmpty()) {
+            result.uncertaintyReason = QStringLiteral("dependent type-changing static interaction is uncertain");
+        }
+    }
 
     if (!preMoveItem && selfCard) {
         const Server_CardZone *zone = selfCard->getZone();
@@ -1569,7 +1607,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     }
 
     // Layer 5: Characteristic-defining and continuous SetColor$/AddColor$ statics.
-    if (face) {
+    if (face && !faceDown) {
         bool hasCda = false;
         bool cdaConflict = false;
         QStringList firstCda;
@@ -1741,7 +1779,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
         evalColorLine(effect.controller, effect.card, effect.face, effect.ability, &effect, effect.timestamp, false);
     }
-    if (face) {
+    if (face && !faceDown) {
         const quint64 selfStamp = std::numeric_limits<quint64>::max();
         for (const rules::ScriptAbility &ability : face->statics) {
             evalColorLine(controller, selfCard, face, ability, nullptr, selfStamp, true);
@@ -1940,7 +1978,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 {effect.controller, effect.card, effect.face, &effect.ability, &effect, std::move(spec), false, false});
         }
     }
-    if (face) {
+    if (face && !faceDown) {
         for (const rules::ScriptAbility &ability : face->statics) {
             if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
                 continue;
@@ -1961,16 +1999,19 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
         }
         QStringList enteringAddedKws;
-        if (plan && !plan->copySourceFace.isEmpty()) {
-            if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, *plan)) {
-                enteringAddedKws = rules::EtbCopySpec::parse(*copySrc).clone.addKeywords;
+        if (!faceDown) {
+            if (plan && !plan->copySourceFace.isEmpty()) {
+                if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, *plan)) {
+                    enteringAddedKws = rules::EtbCopySpec::parse(*copySrc).clone.addKeywords;
+                }
+            } else if (selfCard) {
+                enteringAddedKws = selfCard->getCopyMods().addKeywords;
             }
-        } else if (selfCard) {
-            enteringAddedKws = selfCard->getCopyMods().addKeywords;
         }
         const bool keywordModifiersPresent =
-            anyKeywordReader && anyKeywordModifiersLookahead(game, players, library, boardExcluded, face,
-                                                             enteringAddedKws, result.facts.counters);
+            anyKeywordReader &&
+            anyKeywordModifiersLookahead(game, players, library, boardExcluded, faceDown ? nullptr : face,
+                                         enteringAddedKws, result.facts.counters);
 
         auto evalRemoverOnSelf = [&](const Remover &r) -> rules::Match {
             rules::CardFacts targetFacts = makeFactsForSource(r.player, r.source, r.isSelfEntering);
@@ -2045,7 +2086,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                             continue;
                         }
                         const rules::TypeGrant grant = serverrules::typeGrantOf(ab, face->svars);
-                        if (grant.supported() && grant.affected.matches(fMut) == rules::Match::No) {
+                        if (grant.supported() && matchQuietly(grant.affected, fMut) == rules::Match::No) {
                             continue;
                         }
                         f.typesMutable = true;
@@ -2362,7 +2403,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         return true;
     }
 
-    if (!extUntapped && (extTappedUnknown || (!extTapped && selfTapUncertain))) {
+    if (extTappedUnknown || (!extUntapped && !extTapped && selfTapUncertain)) {
         const QString reason = !lookahead.uncertaintyReason.isEmpty()
                                    ? lookahead.uncertaintyReason
                                    : QStringLiteral("static interaction on enters-tapped replacement is uncertain");
@@ -2802,7 +2843,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         return std::nullopt;
     }
 
-    if (!extUntapped && (extTappedUnknown || (!extTapped && selfTapUncertain))) {
+    if (extTappedUnknown || (!extUntapped && !extTapped && selfTapUncertain)) {
         const QString reason = !lookahead.uncertaintyReason.isEmpty()
                                    ? lookahead.uncertaintyReason
                                    : QStringLiteral("static interaction on enters-tapped replacement is uncertain");

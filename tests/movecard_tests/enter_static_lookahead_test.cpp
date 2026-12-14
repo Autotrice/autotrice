@@ -204,6 +204,35 @@ const char *kScripts[][2] = {
     {"raise_two", "Name:Test Raise Two\nManaCost:2 B\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 2 | "
                   "ValidTgts$ Card\n"},
+    {"ench_to_creature", "Name:Test Ench To Creature\nManaCost:2 G\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Enchantment | AddType$ Creature\n"},
+    {"creature_to_artifact", "Name:Test Creature To Artifact\nManaCost:2 U\nTypes:Enchantment\n"
+                             "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact\n"},
+    {"test_enchantment", "Name:Test Enchantment\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"chosen_color_bear", "Name:Test Chosen Color Bear\nManaCost:2 W\nTypes:Creature Bear\nPT:2/2\n"
+                          "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+                          "S:Mode$ Continuous | AffectedDefined$ Self | SetColor$ ChosenColor\n"},
+    {"chosen_type_bear",
+     "Name:Test Chosen Type Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"
+     "K:ETBReplacement:Other:ChooseCT\nSVar:ChooseCT:DB$ ChooseType | Type$ Creature | ValidTypes$ Elf,Goblin\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType\n"},
+    {"elf_tapper", "Name:Test Elf Tapper\nManaCost:1 B\nTypes:Enchantment\n"
+                   "R:Event$ Moved | ValidCard$ Elf.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
+                   "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                   "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"flying_check_land",
+     "Name:Test Flying Check Land\nManaCost:no cost\nTypes:Land\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LandTapped | "
+     "ReplacementResult$ Updated\n"
+     "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Creature.withFlying+YouCtrl | "
+     "ConditionCompare$ EQ0\n"},
+    {"grant_flying_counter", "Name:Test Grant Flying Counter\nManaCost:U\nTypes:Sorcery\n"
+                             "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ Flying | CounterNum$ 1\n"},
+    {"creature_untapper",
+     "Name:Test Creature Untapper\nManaCost:2 G\nTypes:Enchantment\n"
+     "R:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | ReplaceWith$ ETBUntapped | "
+     "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+     "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -726,6 +755,116 @@ TEST_F(EnterStaticLookaheadTest, AutomationOffRefusesResolveAndLeavesManualUntou
     Server_Card *handBear = put(players[0], "Test Bear", ZoneNames::HAND);
     drag(handBear, ZoneNames::TABLE);
     EXPECT_FALSE(handBear->getTapped());
+}
+
+// 9. Layer 4 typeSources sort by timestamp across players (Blood Moon vs Urborg) and flag skipped dependencies.
+TEST_F(EnterStaticLookaheadTest, Layer4TimestampOrderAndDependentGrantUncertainty)
+{
+    // Player 0 Urborg (earlier) then Player 1 Blood Moon (later) -> Blood Moon overwrites Swamp -> Dual enters
+    // untapped.
+    startGame();
+    put(players[0], "Test Urborg");
+    put(players[1], "Test Blood Moon");
+    put(players[1], "Test Swamp Tapper");
+    Server_Card *dual1 = put(players[0], "Test Dual Island", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {dual1}));
+    EXPECT_FALSE(dual1->getTapped());
+
+    // Reverse timestamps: Player 1 Blood Moon (earlier) then Player 0 Urborg (later) -> Swamp remains -> Swamp Tapper
+    // taps Dual Island regardless of player index order.
+    delete game;
+    game = nullptr;
+    for (auto *ui : uis) {
+        ui->notices.clear();
+    }
+    startGame();
+    put(players[1], "Test Blood Moon");
+    put(players[0], "Test Urborg");
+    put(players[1], "Test Swamp Tapper");
+    Server_Card *dual2 = put(players[0], "Test Dual Island", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {dual2}));
+    EXPECT_TRUE(dual2->getTapped());
+
+    // Chained grants in timestamp order: Enchantment -> Creature (earlier) then Creature -> Artifact (later).
+    delete game;
+    game = nullptr;
+    for (auto *ui : uis) {
+        ui->notices.clear();
+    }
+    startGame();
+    put(players[1], "Test Ench To Creature");
+    put(players[0], "Test Creature To Artifact");
+    put(players[1], "Test Artifact Tapper");
+    Server_Card *ench1 = put(players[0], "Test Enchantment", ZoneNames::STACK);
+    resolve(ench1);
+    EXPECT_TRUE(ench1->getTapped());
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_EQ(gapCountFor(QStringLiteral("Test Enchantment")), 0);
+
+    // Out-of-order chained grants: Creature -> Artifact (earlier) skipped before Enchantment -> Creature (later) ->
+    // typesUncertain -> Artifact Tapper stays manual with notice + gap.
+    delete game;
+    game = nullptr;
+    for (auto *ui : uis) {
+        ui->notices.clear();
+    }
+    startGame();
+    put(players[0], "Test Creature To Artifact");
+    put(players[1], "Test Ench To Creature");
+    put(players[1], "Test Artifact Tapper");
+    Server_Card *ench2 = put(players[0], "Test Enchantment", ZoneNames::STACK);
+    resolve(ench2);
+    EXPECT_FALSE(ench2->getTapped());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_GE(gapCountFor(QStringLiteral("Test Enchantment")), 1);
+}
+
+// 10. Post-move path (empty plan->chosenValues) falls back to sourceCard's stored chosen color and chosen type.
+TEST_F(EnterStaticLookaheadTest, PostMoveChosenFallbackAppliesColorAndTypeStatics)
+{
+    startGame();
+    put(players[1], "Test Red Tapper");
+    put(players[1], "Test Elf Tapper");
+
+    Server_Card *colorBear = put(players[0], "Test Chosen Color Bear", ZoneNames::HAND);
+    drag(colorBear, ZoneNames::TABLE);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Red"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(colorBear->getChosenColor(), QStringLiteral("Red"));
+    EXPECT_TRUE(colorBear->getTapped());
+
+    Server_Card *typeBear = put(players[0], "Test Chosen Type Bear", ZoneNames::HAND);
+    drag(typeBear, ZoneNames::TABLE);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Elf"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(typeBear->getChosenType(), QStringLiteral("Elf"));
+    EXPECT_TRUE(typeBear->getTapped());
+}
+
+// 11. Capitalized keyword counter on table is recognized by cardMayHaveCounterKeywords, and extUntapped does not
+//     suppress extTappedUnknown under CR 616.1.
+TEST_F(EnterStaticLookaheadTest, KeywordCounterAndExtUntappedWithUnknownExtTap)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    resolve(aim("Test Grant Flying Counter", {bear}));
+    EXPECT_EQ(counter(bear, QStringLiteral("flying")), 1);
+
+    Server_Card *checkLand = put(players[0], "Test Flying Check Land", ZoneNames::GRAVE);
+    resolve(aim("Test Raise One", {checkLand}));
+    EXPECT_FALSE(checkLand->getTapped());
+
+    // extUntapped + extTappedUnknown must not silently skip the manual fallback notice + gap.
+    put(players[0], "Test Creature Untapper");
+    put(players[1], "Test Self Remover");
+    put(players[1], "Test Creature Tapper");
+    Server_Card *enteringBear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolve(enteringBear);
+    EXPECT_FALSE(enteringBear->getTapped());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+    EXPECT_GE(gapCountFor(QStringLiteral("Test Bear")), 1);
 }
 
 } // namespace

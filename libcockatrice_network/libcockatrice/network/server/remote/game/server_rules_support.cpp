@@ -1108,7 +1108,7 @@ bool cardMayHaveCounterKeywords(const Server_Card *card)
         QStringLiteral("shadow"),     QStringLiteral("trample"),      QStringLiteral("vigilance"),
     };
     for (const QString &type : card->getCounterTypes()) {
-        if (names.contains(type)) {
+        if (names.contains(type.trimmed().toLower())) {
             return true;
         }
     }
