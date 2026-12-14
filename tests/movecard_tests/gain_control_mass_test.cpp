@@ -314,4 +314,75 @@ TEST_F(GainControlMassTest, UndoBeforeTheEndOfTurnTakesNothingBackTwice)
     EXPECT_FALSE(controls(players[0], bear1));
 }
 
+TEST_F(GainControlMassTest, OwnTappedMatchingCreatureIsUntappedGetsHasteAndStaysPutUntilTheTurnEnds)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    mine->setTapped(true);
+    theirs->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Threaten All", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(controls(players[0], mine));
+    EXPECT_FALSE(mine->getTapped()) << "Untap$ True also untaps the caster's own matching creature";
+    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).contains("Haste"));
+    EXPECT_TRUE(controls(players[0], theirs));
+    EXPECT_FALSE(theirs->getTapped());
+    EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).contains("Haste")) << "the taken creature has haste too";
+    game->setActivePlayer(1);
+    EXPECT_TRUE(controls(players[0], mine)) << "the caster's own creature never changes hands";
+    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).isEmpty()) << "haste ends with the turn";
+    EXPECT_TRUE(controls(players[1], theirs)) << "the taken creature is returned";
+    EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).isEmpty());
+    EXPECT_TRUE(game->eotKeywordsOf(1, theirs->getId()).isEmpty()) << "and has lost haste";
+}
+
+TEST_F(GainControlMassTest, OnlyTheCasterHavingMatchingCreaturesStillUntapsThem)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    mine->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Threaten All", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(controls(players[0], mine));
+    EXPECT_FALSE(mine->getTapped());
+    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).contains("Haste"));
+}
+
+TEST_F(GainControlMassTest, OwnNonMatchingPermanentIsUntouched)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Field", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    land->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Threaten All", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(land->getTapped()) << "a land is not a creature";
+    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).isEmpty());
+    EXPECT_TRUE(controls(players[0], theirs));
+}
+
+TEST_F(GainControlMassTest, UndoRestoresTappedStateAndRemovesHasteForOwnAndTakenCreatures)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    mine->setTapped(true);
+    theirs->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Threaten All", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(mine->getTapped());
+    EXPECT_TRUE(theirs->getTapped());
+    EXPECT_TRUE(controls(players[0], mine));
+    EXPECT_TRUE(controls(players[1], theirs));
+    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).isEmpty());
+    EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).isEmpty());
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
 } // namespace

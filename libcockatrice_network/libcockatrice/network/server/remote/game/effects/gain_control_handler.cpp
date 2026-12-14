@@ -611,6 +611,7 @@ public:
         QSet<const Server_Card *> moving;
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
+        QList<std::shared_ptr<PlannedEffect>> own; // the caster's own matches: untap / keywords only
         for (int i = 0; i < seats.size() && (massTake || seats.size() > 1); ++i) {
             Server_Player *holder = seats[i];
             Server_CardZone *table = tableOf(holder);
@@ -633,7 +634,14 @@ public:
                 Server_Player *taker = massTake ? ctx.caster : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {
-                        continue; // already the caster's: nothing to take
+                        // Already the caster's: no change of control, but "untap them" and "they gain haste until end
+                        // of turn" still apply to it. No detach/attach: it doesn't move.
+                        const bool untilEot = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
+                        if (spec.untap || (untilEot && !spec.addKeywords.isEmpty())) {
+                            own.append(std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, spec.untap,
+                                                                           untilEot, spec.addKeywords, sourceName));
+                        }
+                        continue;
                     }
                     bool whileSource = false;
                     bool turnBound = false;
@@ -681,7 +689,7 @@ public:
             }
             gain.append(changes[i]);
         }
-        for (const auto &effect : detach + gain + attach) {
+        for (const auto &effect : detach + gain + attach + own) {
             out.effects.append(effect);
         }
         return {};
