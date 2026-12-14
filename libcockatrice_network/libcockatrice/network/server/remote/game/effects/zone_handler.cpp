@@ -1585,6 +1585,34 @@ public:
                     .arg(std::max(limit, 0));
             }
         }
+        if (spec.targetsWithDifferentCmc) {
+            // TargetsWithDifferentCMC: every remaining legal target must have a known, distinct mana value.
+            if (!ctx.targeted || useDefined) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            QSet<int> seenCmcs;
+            for (const EffectTarget &each : targets) {
+                if (!each.card) {
+                    return QStringLiteral("this spell targets a card, not a player");
+                }
+                int value = 0;
+                if (!manaValueForLimit(ctx, each.card, value)) {
+                    const QString reason = QStringLiteral("can't tell the mana value of %1; resolve it by hand")
+                                               .arg(each.card->getName());
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                if (seenCmcs.contains(value)) {
+                    const QString reason =
+                        QStringLiteral("targets must have different mana values; change an arrow");
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                seenCmcs.insert(value);
+            }
+        }
         if (spec.sourceMovesToo) {
             // `ThisDefinedAndTgts$ Self`: the source is no target, so no target check applies to it. When it has left
             // the zone the link works on (or is phased out), only the targets move; when it is a target, it moves once.
