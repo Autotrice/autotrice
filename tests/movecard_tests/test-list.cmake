@@ -511,6 +511,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_modes_3_test
   trigger_modes_4_test
   trigger_modes_5_test
+  trigger_phase_present_svar_test
   trigger_rolled_die_test
   trigger_word_gate_test
   trigger_zones_test
