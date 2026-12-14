@@ -313,7 +313,8 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
                                            "Graveyard",   "Battlefield", "NonToken", "OtherYourBattlefield",
                                            "Room.YouCtrl"};
     static const QSet<QString> typeRefs = {"Self", "Enchanted", "Equipped"};
-    if (prop == QLatin1String("sharesNameWith")) {
+    // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
+    if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
         ref = QStringLiteral("Self");
         return true;
