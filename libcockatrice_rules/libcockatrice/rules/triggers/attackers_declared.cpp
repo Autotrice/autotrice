@@ -37,7 +37,7 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (!attacks.attacked.any) {
-        const auto kind = !context.attackedKnown            ? AttackTargets::Kind::Battle
+        const auto kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
                           : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
                                                            : AttackTargets::Kind::Player;
         if (!attacks.attacked.accepts(kind, context.attackedYours)) {

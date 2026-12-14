@@ -28,7 +28,7 @@ bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if (!attacks.attacked.any) {
         // A battle is the only target the server leaves unknown.
-        const auto kind = !context.attackedKnown            ? AttackTargets::Kind::Battle
+        const auto kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
                           : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
                                                            : AttackTargets::Kind::Player;
         if (!attacks.attacked.accepts(kind, context.attackedYours)) {
