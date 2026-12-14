@@ -169,7 +169,8 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
                                   ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
                                   : 0;
         for (const QString &name : grantor.grant.statics) {
-            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, uncertain, stamp});
+            result.append(
+                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, uncertain, stamp});
         }
     }
     return result;
@@ -212,7 +213,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                 for (const Server_Card *receiver : table->getCards()) {
                     const QList<GrantedStatic> granted = grants.of(receiver);
                     for (const GrantedStatic &entry : granted) {
-                        visit({player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain, entry.timestamp});
+                        visit(
+                            {player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain, entry.timestamp});
                     }
                 }
             }

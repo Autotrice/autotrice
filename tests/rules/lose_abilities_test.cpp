@@ -35,11 +35,14 @@ FaceSupport supportOf(const QString &text)
 
 TEST(LoseAbilitiesTest, PlainAndAuraRemoveAllAbilitiesAreSupported)
 {
-    EXPECT_TRUE(reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True")).isEmpty());
     EXPECT_TRUE(
-        reasonsFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | RemoveAllAbilities$ True"))
+        reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True")).isEmpty());
+    EXPECT_TRUE(
+        reasonsFor(QStringLiteral(
+                       "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | RemoveAllAbilities$ True"))
             .isEmpty());
-    EXPECT_TRUE(reasonsFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | RemoveAllAbilities$ True")).isEmpty());
+    EXPECT_TRUE(
+        reasonsFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | RemoveAllAbilities$ True")).isEmpty());
     EXPECT_FALSE(supportOf(QStringLiteral("Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
                                           "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"))
                      .vetoed);
@@ -47,15 +50,15 @@ TEST(LoseAbilitiesTest, PlainAndAuraRemoveAllAbilitiesAreSupported)
 
 TEST(LoseAbilitiesTest, RemoveAllAbilitiesBesidePtStaticsRuns)
 {
-    const QString fresh =
-        QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ -5 | RemoveAllAbilities$ True");
+    const QString fresh = QStringLiteral(
+        "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ -5 | RemoveAllAbilities$ True");
     EXPECT_TRUE(reasonsFor(fresh).isEmpty()) << reasonsFor(fresh).join(',').toStdString();
     const PtStatic ptAdd = PtStatic::parse(ScriptAbility::parse(fresh));
     EXPECT_EQ(ptAdd.kind, PtStatic::Additive);
     EXPECT_EQ(ptAdd.power.constant, -5);
 
-    const QString setPt =
-        QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True");
+    const QString setPt = QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                         "SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True");
     EXPECT_TRUE(reasonsFor(setPt).isEmpty()) << reasonsFor(setPt).join(',').toStdString();
     const PtStatic ptSet = PtStatic::parse(ScriptAbility::parse(setPt));
     EXPECT_EQ(ptSet.kind, PtStatic::Set);
@@ -66,13 +69,15 @@ TEST(LoseAbilitiesTest, RemoveAllAbilitiesBesidePtStaticsRuns)
 TEST(LoseAbilitiesTest, MeasurableGateIsSupportedAndUnmeasurableRefused)
 {
     EXPECT_TRUE(
-        reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | Condition$ PlayerTurn"))
+        reasonsFor(
+            QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | Condition$ PlayerTurn"))
             .isEmpty());
-    EXPECT_TRUE(
-        reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE1"))
-            .isEmpty());
+    EXPECT_TRUE(reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | "
+                                          "IsPresent$ Artifact.YouCtrl | PresentCompare$ GE1"))
+                    .isEmpty());
     EXPECT_FALSE(
-        reasonsFor(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | CheckSVar$ Missing"))
+        reasonsFor(
+            QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | CheckSVar$ Missing"))
             .isEmpty());
 }
 
@@ -89,12 +94,13 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
         QStringLiteral("Mode$ Continuous | AffectedZone$ Graveyard | Affected$ Card | RemoveAllAbilities$ True");
     EXPECT_TRUE(reasonsFor(otherAffectedZone).contains(QStringLiteral("zone:Continuous.AffectedZone.Graveyard")));
 
-    const QString withTypeRemoval = QStringLiteral(
-        "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True");
+    const QString withTypeRemoval =
+        QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
+                       "RemoveCreatureTypes$ True | RemoveAllAbilities$ True");
     EXPECT_FALSE(reasonsFor(withTypeRemoval).isEmpty());
 
-    const QString withLandTypes =
-        QStringLiteral("Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | RemoveAllAbilities$ True");
+    const QString withLandTypes = QStringLiteral(
+        "Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | RemoveAllAbilities$ True");
     EXPECT_FALSE(reasonsFor(withLandTypes).isEmpty());
 
     const QString withCda = QStringLiteral(
@@ -102,8 +108,8 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
     EXPECT_FALSE(reasonsFor(withCda).isEmpty());
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(withCda)).kind, PtStatic::Unsupported);
 
-    const QString badPt = QStringLiteral(
-        "Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ Missing | RemoveAllAbilities$ True");
+    const QString badPt =
+        QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ Missing | RemoveAllAbilities$ True");
     EXPECT_FALSE(reasonsFor(badPt).isEmpty());
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(badPt)).kind, PtStatic::Unsupported);
 }
@@ -123,8 +129,8 @@ TEST(LoseAbilitiesTest, LoseAbilitiesStaticParsesDirectFieldsAndCombinedPt)
     EXPECT_TRUE(combined.supported());
     EXPECT_TRUE(combined.affected.isSupported());
 
-    const LoseAbilitiesStatic unsupported = LoseAbilitiesStatic::parse(ScriptAbility::parse(
-        QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ False")));
+    const LoseAbilitiesStatic unsupported = LoseAbilitiesStatic::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ False")));
     EXPECT_TRUE(unsupported.present);
     EXPECT_FALSE(unsupported.supported());
     EXPECT_TRUE(unsupported.unsupported.contains(QStringLiteral("static-param:Continuous.RemoveAllAbilities")));

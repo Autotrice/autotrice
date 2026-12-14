@@ -309,8 +309,11 @@ protected:
         ASSERT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
     }
 
-    static Response::ResponseCode activate(Server_Player *player, Server_Card *source, int abilityIndex,
-                                           GameEventStorage &ges, const QString &abilityKey = {})
+    static Response::ResponseCode activate(Server_Player *player,
+                                           Server_Card *source,
+                                           int abilityIndex,
+                                           GameEventStorage &ges,
+                                           const QString &abilityKey = {})
     {
         Command_ActivateAbility cmd;
         cmd.set_zone(ZoneNames::TABLE);

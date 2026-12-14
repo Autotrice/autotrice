@@ -1833,8 +1833,9 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             continue;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face =
-                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::printedFaceOf(library, card);
+            const rules::CardFace *face = (card->getFaceDown() || !serverrules::exists(card))
+                                              ? nullptr
+                                              : serverrules::printedFaceOf(library, card);
             if (!face) {
                 continue;
             }

@@ -158,8 +158,7 @@ QStringList keywordsSoFar(Server_Game *game,
         }
     } else {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId ||
-                buff.targetCardId != card->getId()) {
+            if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                 continue;
             }
             if (grantedSurvives(loss, buff.timestamp) == GrantedSurvival::Survives) {

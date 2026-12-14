@@ -59,11 +59,11 @@ bool conditionReadsKeywords(const rules::StaticCondition &condition)
 bool isKeywordCounterName(const QString &name)
 {
     static const QSet<QString> names = {
-        QStringLiteral("flying"),       QStringLiteral("first strike"),  QStringLiteral("double strike"),
-        QStringLiteral("deathtouch"),   QStringLiteral("decayed"),       QStringLiteral("exalted"),
-        QStringLiteral("haste"),        QStringLiteral("hexproof"),      QStringLiteral("indestructible"),
-        QStringLiteral("lifelink"),     QStringLiteral("menace"),        QStringLiteral("reach"),
-        QStringLiteral("shadow"),       QStringLiteral("trample"),       QStringLiteral("vigilance"),
+        QStringLiteral("flying"),     QStringLiteral("first strike"), QStringLiteral("double strike"),
+        QStringLiteral("deathtouch"), QStringLiteral("decayed"),      QStringLiteral("exalted"),
+        QStringLiteral("haste"),      QStringLiteral("hexproof"),     QStringLiteral("indestructible"),
+        QStringLiteral("lifelink"),   QStringLiteral("menace"),       QStringLiteral("reach"),
+        QStringLiteral("shadow"),     QStringLiteral("trample"),      QStringLiteral("vigilance"),
     };
     return names.contains(name);
 }

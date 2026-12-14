@@ -177,8 +177,7 @@ void recomputePtStatics(Server_Game *game,
             const rules::CardFace *face =
                 (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
-                const bool lossUnknown =
-                    abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
+                const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
                 holders.append(
                     {player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp()});
                 for (const rules::ScriptAbility &line : face->statics) {

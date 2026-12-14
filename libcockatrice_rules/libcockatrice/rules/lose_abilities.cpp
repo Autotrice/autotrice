@@ -63,9 +63,9 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
     }
 
-    static const QSet<QString> allowed = {
-        "Affected", "AffectedDefined", "RemoveAllAbilities", "AffectedZone", "EffectZone",
-        "AddPower", "AddToughness",    "SetPower",           "SetToughness", "Secondary"};
+    static const QSet<QString> allowed = {"Affected",     "AffectedDefined", "RemoveAllAbilities", "AffectedZone",
+                                          "EffectZone",   "AddPower",        "AddToughness",       "SetPower",
+                                          "SetToughness", "Secondary"};
     bool hasDisallowedParam = false;
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&

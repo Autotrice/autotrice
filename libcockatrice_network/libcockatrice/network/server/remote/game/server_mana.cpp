@@ -104,9 +104,9 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
     serverrules::applyTypeGrants(printed, serverrules::typeGrantsOf(library, card), &setsBasic);
     rules::CardFace shown = face;
     if (loss.kind == AbilityLossKind::Lost) {
-        static const QSet<QString> basicLandTypes = {
-            QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
-            QStringLiteral("Mountain"), QStringLiteral("Forest")};
+        static const QSet<QString> basicLandTypes = {QStringLiteral("Plains"), QStringLiteral("Island"),
+                                                     QStringLiteral("Swamp"), QStringLiteral("Mountain"),
+                                                     QStringLiteral("Forest")};
         QStringList withoutBasics;
         for (const QString &t : printed) {
             if (!basicLandTypes.contains(t)) {
@@ -974,8 +974,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (abilities.isEmpty()) {
         if (loss.kind == AbilityLossKind::Lost) {
             if (grantedManaOf(game, library, card).unknown) {
-                return refused(QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
-                               true);
+                return refused(
+                    QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
+                    true);
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
@@ -1658,8 +1659,9 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     if (abilities.isEmpty()) {
         if (loss.kind == AbilityLossKind::Lost) {
             if (grantedManaOf(game, library, card).unknown) {
-                return refused(QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
-                               true);
+                return refused(
+                    QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
+                    true);
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }

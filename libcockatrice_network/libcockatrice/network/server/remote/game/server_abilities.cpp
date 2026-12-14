@@ -1,14 +1,14 @@
 #include "server_abilities.h"
 
 #include "server_card.h"
+#include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
+#include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
-#include "server_gap_recorder.h"
-#include "server_game.h"
-#include "server_cardzone.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -16,9 +16,9 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 
