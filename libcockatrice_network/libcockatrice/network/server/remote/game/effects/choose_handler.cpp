@@ -119,9 +119,8 @@ public:
             }
         }
         Server_Card *source = spellChoice ? ctx.spell : ctx.sourcePermanent;
-        if (!spellChoice &&
-            (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
-             !source->getZone()->getPlayer())) {
+        if (!spellChoice && (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
+                             !source->getZone()->getPlayer())) {
             return QStringLiteral("the permanent that makes the choice is not on the battlefield; choose by hand");
         }
         auto *controller = spellChoice ? ctx.caster : qobject_cast<Server_Player *>(source->getZone()->getPlayer());

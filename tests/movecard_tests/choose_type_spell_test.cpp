@@ -130,31 +130,31 @@ const char *kScripts[][2] = {
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"palisade", "Name:Test Palisade\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | "
-     "Destination$ Hand\n"},
+                 "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+                 "SVar:DBNext:DB$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | "
+                 "Destination$ Hand\n"},
     {"fear", "Name:Test Fear\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ PumpAll | ValidCards$ Creature.IsNotChosenType | NumAtt$ +3 | NumDef$ +3\n"},
+             "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+             "SVar:DBNext:DB$ PumpAll | ValidCards$ Creature.IsNotChosenType | NumAtt$ +3 | NumDef$ +3\n"},
     {"cheer", "Name:Test Cheer\nManaCost:2\nTypes:Instant\n"
-     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ PumpAll | ValidCards$ Creature.ChosenType | NumAtt$ +1 | NumDef$ +1\n"},
+              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+              "SVar:DBNext:DB$ PumpAll | ValidCards$ Creature.ChosenType | NumAtt$ +1 | NumDef$ +1\n"},
     {"melody", "Name:Test Melody\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
-     "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
+               "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+               "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
+               "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
     // No choice of its own: it must not read the one an earlier spell made.
     {"leech", "Name:Test Leech\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
+              "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
     // The server can't hand the type to this link yet.
     {"wipe", "Name:Test Wipe\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+             "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+             "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
     // The choice comes second, after a link that does something.
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
-     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
-     "SVar:DBChoose:DB$ ChooseType | Type$ Creature | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+             "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
+             "SVar:DBChoose:DB$ ChooseType | Type$ Creature | SubAbility$ DBNext\n"
+             "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
 };
 
 std::string makeDeck()
@@ -478,8 +478,8 @@ TEST_F(ChooseTypeSpellTest, ALinkThatCannotBeGivenTheTypeIsRefusedBeforeAsking)
         EXPECT_EQ(life(players[0]), before) << name;
     }
     const auto wipe = server.library.find("Test Wipe");
-    EXPECT_TRUE(rules::checkSupport(wipe.script->faces.first()).abilities.first().reasons.contains(
-        "choose:spell-reader"));
+    EXPECT_TRUE(
+        rules::checkSupport(wipe.script->faces.first()).abilities.first().reasons.contains("choose:spell-reader"));
     const auto palisade = server.library.find("Test Palisade");
     EXPECT_TRUE(rules::checkSupport(palisade.script->faces.first()).abilities.first().reasons.isEmpty());
 }

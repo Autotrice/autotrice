@@ -8,8 +8,8 @@
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../choose_spec.h"
-#include "../repeat_each.h"
 #include "../effect_registry.h"
+#include "../repeat_each.h"
 #include "../valid_selector.h"
 
 #include <QSet>
@@ -167,8 +167,8 @@ namespace
 
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
 {
-    // CHOOSE-TYPE-SPELLS: the type a spell chooses lasts for its resolve and is read by the links planned after it. Only
-    // the mass move, the mass pump and the amounts of the life and card links are handed it.
+    // CHOOSE-TYPE-SPELLS: the type a spell chooses lasts for its resolve and is read by the links planned after it.
+    // Only the mass move, the mass pump and the amounts of the life and card links are handed it.
     static const QSet<QString> readers = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw"};
     QStringList reasons;
     if (choose.api != QLatin1String("ChooseType") || !svars) {
