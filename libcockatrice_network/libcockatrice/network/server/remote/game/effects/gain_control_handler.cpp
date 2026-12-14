@@ -393,6 +393,7 @@ public:
         step.playerId = takerId;
         step.cardId = card->getId();
         step.data.insert(QStringLiteral("from"), holderId);
+        step.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges()); // undo finds this object, not a slot
         step.data.insert(QStringLiteral("moved"), moves);
         step.data.insert(QStringLiteral("reattached"), reattached);
         step.data.insert(QStringLiteral("reattachedChildren"), reattachedChildren);
@@ -858,6 +859,10 @@ public:
         const Server_Card *card = tableOf(taker) ? tableOf(taker)->getCard(step.cardId) : nullptr;
         if (!card) {
             return QStringLiteral("a permanent that was taken is no longer on the battlefield you took it to");
+        }
+        if (step.data.contains(QStringLiteral("zoneChanges")) &&
+            step.data.value(QStringLiteral("zoneChanges")).toInt() != card->getZoneChanges()) {
+            return QStringLiteral("%1 left the battlefield and came back since the resolve").arg(nameOf(card));
         }
         if (step.data.value(QStringLiteral("moved")).toBool()) {
             if (!findLivePlayer(game, step.data.value(QStringLiteral("from")).toInt())) {

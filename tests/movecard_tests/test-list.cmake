@@ -227,6 +227,7 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   filter_mana_test
   noted_play_test
+  object_identity_rest_test
   object_identity_test
   overload_test
   exploit_test
@@ -321,6 +322,7 @@ set(MOVECARD_STANDARD_TESTS
   opp_non_triggered_resolver_test
   optional_attack_cost_test
   pay_cost_test
+  payment_undo_test
   prepared_cast_copy_test
   prepared_designation_test
   prepared_enters_test
