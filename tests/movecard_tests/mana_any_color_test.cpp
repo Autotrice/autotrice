@@ -647,8 +647,8 @@ TEST_F(ManaAnyColorTest, AnOpponentsExiledCardCastWithThePermission)
     startGame();
     Server_Player *p = players[0];
     put(p, "Test Raider Crypt");
-    Server_Card *theirs = put(players[1], "Test Seer", ZoneNames::EXILE);
-    setPool(p, "g", 2);
+    Server_Card *theirs = put(players[1], "Test Bolt", ZoneNames::EXILE);
+    setPool(p, "g", 1);
     serverrules::playPermissionsOf(game, server.library, p->getPlayerId());
     CardToMove cardToMove;
     cardToMove.set_card_id(theirs->getId());
