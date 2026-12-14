@@ -223,7 +223,9 @@ protected:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         GameEventStorage ges;
-        return player->cmdUndoResolve(cmd, rc, ges);
+        const Response::ResponseCode code = player->cmdUndoResolve(cmd, rc, ges);
+        player->getGame()->recomputeStatics(ges); // as every command ends
+        return code;
     }
 
     /// Casts @p name for @p player and returns the token it made.
@@ -267,6 +269,7 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
         ASSERT_EQ(resolve(caster, spell), Response::RespOk);
+        recompute(); // as every command ends
     }
     void steal(int thief, const Server_Card *target)
     {
@@ -495,6 +498,10 @@ TEST_F(ObjectIdentityTest, AnEffectOutlastsItsSourceChangingHandsAndDying)
 
 TEST_F(ObjectIdentityTest, ADeletedTokenLeavesNothingBehindToFollow)
 {
+    int argc = 1;
+    char name[] = "object_identity_test";
+    char *argv[] = {name, nullptr};
+    QCoreApplication app(argc, argv); // deleteLater is only carried out while there is one
     startGame();
     ASSERT_NE(cast(players[0], "Test Eot"), nullptr);
     QPointer<Server_Card> token = tokens(players[0]).last();

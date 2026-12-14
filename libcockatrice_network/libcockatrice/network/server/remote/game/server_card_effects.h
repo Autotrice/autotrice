@@ -212,7 +212,7 @@ struct EndOfTurnBuff
     }
 };
 
-/// S5-1: points the buffs whose permanent (or must-block attacker) moved since the last call at the battlefield that
+/// S5-1: points each buff whose permanent (or must-block attacker) moved since the last call at the battlefield that
 /// object is on now, and drops the ones whose permanent is gone or a new object (CR 400.7). A perpetual buff follows
 /// its card through every zone.
 void followBuffTargets(QList<EndOfTurnBuff> &buffs);
