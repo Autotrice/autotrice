@@ -149,6 +149,7 @@ struct Pay
     bool preview = false;
     bool hasPayment = false;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
+    int life = -1;               ///< life to pay with the payment; -1 leaves it to the cost
     QList<int> sources;          ///< card ids to tap (ability 0)
     QList<QString> sourceChoice; ///< one choice per source, empty for none
 };
@@ -299,6 +300,9 @@ protected:
             m->set_r(p.r);
             m->set_g(p.g);
             m->set_c(p.c);
+            if (p.life >= 0) {
+                cmd.set_life(p.life);
+            }
         }
         for (int i = 0; i < p.sources.size(); ++i) {
             auto *source = cmd.add_sources();
@@ -344,19 +348,23 @@ TEST_F(StaticOptionalCostTest, CoveredSpellIsNotPricedAutomatically)
 
 TEST_F(StaticOptionalCostTest, ManualPaymentOfCoveredSpellGoesThroughAndUndoes)
 {
+    // The Defiler's choice made by hand: pay 2 life, so the {G}{G} Giant costs {G}. The server doesn't price a covered
+    // spell, so it takes the payment as chosen.
     startGame();
     Server_Player *p = players[0];
     put(p, "Test Defiler");
     Server_Card *giant = put(p, "Test Giant", ZoneNames::STACK);
-    setPool(p, "g", 1);
+    setPool(p, "g", 2);
     GameEventStorage ges;
-    Paid paid = pay(p, giant, ges, Pay{.hasPayment = true, .g = 1});
+    Paid paid = pay(p, giant, ges, Pay{.hasPayment = true, .g = 1, .life = 2});
     ASSERT_EQ(paid.code, Response::RespOk);
     EXPECT_TRUE(paid.response.paid());
-    EXPECT_EQ(pool(p, "g"), 0);
+    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(p->getLifeTotal(), 38);
     GameEventStorage undo;
     ASSERT_EQ(undoMana(p, undo), Response::RespOk);
-    EXPECT_EQ(pool(p, "g"), 1);
+    EXPECT_EQ(pool(p, "g"), 2);
+    EXPECT_EQ(p->getLifeTotal(), 40);
 }
 
 TEST_F(StaticOptionalCostTest, UncoveredSpellAndOpponentsStaticDoNotVeto)

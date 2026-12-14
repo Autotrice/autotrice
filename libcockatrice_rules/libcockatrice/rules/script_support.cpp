@@ -1353,8 +1353,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
-    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
+    bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
@@ -2013,15 +2013,18 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         // cost shape stays manual under the plain `static:OptionalCost` reason.
         static const QStringList kColors = {QStringLiteral("W"), QStringLiteral("U"), QStringLiteral("B"),
                                             QStringLiteral("R"), QStringLiteral("G")};
-        static const QStringList kAllowed = {"Mode",        "ValidCard",  "ValidSA",   "Activator",  "Cost",
-                                             "ReduceColor", "EffectZone", "Secondary", "Description"};
+        static const QStringList kAllowed = {
+            QStringLiteral("Mode"),       QStringLiteral("ValidCard"), QStringLiteral("ValidSA"),
+            QStringLiteral("Activator"),  QStringLiteral("Cost"),      QStringLiteral("ReduceColor"),
+            QStringLiteral("EffectZone"), QStringLiteral("Secondary"), QStringLiteral("Description")};
         static const QRegularExpression payLife(QStringLiteral("^PayLife<[1-9][0-9]*>$"));
         bool shaped = ability.param(QStringLiteral("Cost")).trimmed().contains(payLife) &&
                       kColors.contains(ability.param(QStringLiteral("ReduceColor")).trimmed()) &&
                       ability.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
                       ability.param(QStringLiteral("Activator")).trimmed() == QLatin1String("You") &&
                       ValidSelector::parse(ability.param(QStringLiteral("ValidCard")).trimmed()).isSupported();
-        for (const auto &[key, value] : ability.params) {
+        for (const auto &param : ability.params) {
+            const QString &key = param.first;
             if (!kAllowed.contains(key) && !key.startsWith(QLatin1String("AI"))) {
                 shaped = false;
             }
