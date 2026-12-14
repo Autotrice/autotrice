@@ -163,10 +163,12 @@ public:
         const bool anyNum = num == QLatin1String("Any");
         const bool allNum = num == QLatin1String("All");
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
-        // RememberPut$ on a move, RememberRemoved$ on a removal: the count taken off is remembered (Remembered$Amount).
-        const bool rememberPut =
-            move ? link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True")
-                 : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
+        // RememberPut$ / RememberAmount$ on a move, RememberRemoved$ on a removal: the count taken off is remembered
+        // (Remembered$Amount).
+        const bool rememberPut = move
+                                     ? (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") ||
+                                        link.param(QStringLiteral("RememberAmount")).trimmed() == QLatin1String("True"))
+                                     : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
         if (upTo && (anyNum || allNum || rememberPut ||
                      link.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1"))) {
             return QStringLiteral("this \"up to\" removal takes a fixed number from one permanent; do it by hand");
@@ -210,6 +212,7 @@ public:
         if (move) {
             const QString sourceForm = link.param(QStringLiteral("Source")).trimmed();
             const bool sourceSelf = sourceForm == QLatin1String("Self");
+            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
             if (secondTarget.card) {
                 from = target;
                 to = secondTarget;
@@ -220,14 +223,29 @@ public:
             } else if (sourceForm == QLatin1String("ParentTarget")) {
                 // The earlier link's target gives, this link's target gets.
                 if (!target.card || !ctx.parentTargetCard || !ctx.parentTargetController) {
-                    return QStringLiteral(
-                        "this move needs the permanent an earlier link targeted and a target of its own; do it by hand");
+                    return QStringLiteral("this move needs the permanent an earlier link targeted and a target of its "
+                                          "own; do it by hand");
                 }
                 if (ctx.parentTargetCard->getZone() != ctx.parentTargetController->getZones().value(ZoneNames::TABLE)) {
                     return {}; // it left the battlefield: nothing moves
                 }
                 from = {ctx.parentTargetCard, ctx.parentTargetController};
                 to = target;
+            } else if (!target.card && sourceSelf && !defined.isEmpty() && defined != QLatin1String("Self")) {
+                if (!self.card) {
+                    return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
+                }
+                QList<EffectTarget> subjects;
+                if (const QString why = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                      ZoneNames::TABLE, subjects);
+                    !why.isEmpty()) {
+                    return why;
+                }
+                if (subjects.size() != 1) {
+                    return QStringLiteral("this move puts counters onto one permanent; do it by hand");
+                }
+                from = self;
+                to = {subjects.first().card, subjects.first().controller};
             } else if (!target.card || !self.card) {
                 return QStringLiteral(
                     "this move needs its own permanent on the battlefield and one target; do it by hand");

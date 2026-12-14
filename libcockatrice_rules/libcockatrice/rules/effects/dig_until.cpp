@@ -58,10 +58,12 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:DigUntil.Shuffle"));
     }
+    // Defined$ is checked by checkLinkParams against PlayerSpec / RepeatEach / Enchanted* / ChosenPlayer; any form
+    // that failed there (unsupported, or a trigger/target-scoped form checked without its scope) keeps `dig:player`
+    // until checkAbilityLink clears it when the scope supplies that player.
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    static const QSet<QString> players = {"You", "Player", "Opponent", "Player.Opponent"};
-    if (!players.contains(defined)) {
-        reasons.append(QStringLiteral("dig:player")); // a targeted or trigger-named player: not yet
+    if (reasons.contains(QStringLiteral("defined:DigUntil.") + defined)) {
+        reasons.append(QStringLiteral("dig:player"));
     }
     if (ability.has(QStringLiteral("Amount"))) {
         // DIG-AMOUNT: a literal count of matching cards to find (the dig stops at the Nth match).

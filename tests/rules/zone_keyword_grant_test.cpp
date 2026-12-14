@@ -63,8 +63,9 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
                      .present);
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Cycling:2")
                      .present);
-    EXPECT_TRUE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Flashback")
-                    .vetoReasons.contains("zone:Continuous.AffectedZone.Graveyard"));
+    // Granting Flashback to graveyard cards is read since PLAY-PERMISSIONS (#1111); other graveyard grants stay manual.
+    EXPECT_FALSE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Flashback")
+                     .vetoReasons.contains("zone:Continuous.AffectedZone.Graveyard"));
     EXPECT_FALSE(supportOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Cycling:2 | "
                            "Condition$ PlayerTurn")
                      .vetoReasons.isEmpty());

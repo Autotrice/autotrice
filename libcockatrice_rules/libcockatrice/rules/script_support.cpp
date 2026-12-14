@@ -176,7 +176,8 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore");
+           api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
+           api == QLatin1String("Explore");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -891,7 +892,8 @@ void checkParams(const ScriptAbility &ability,
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
-            if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight")) {
+            if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
+                !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self"))) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;
@@ -1491,11 +1493,24 @@ void checkChain(const CardFace &face,
                 gate.selector.usesX() && !flow.earlier.isEmpty() &&
                 !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar), flow.earlierNotMove.isEmpty());
             const bool remembered = !gate.onBattlefield && gate.defined.needsRemembered();
-            if ((disturbed || xMayChange) && !(guardedWhenReached(face, ability,
-                                                                  !flow.targetMoved && flow.writes.targetLinks <= 1 &&
-                                                                      !ability.has(QStringLiteral("ValidTgts"))) &&
-                                               !remembered)) {
-                reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
+            const bool targetMovedGate =
+                !gate.onBattlefield && gate.defined.kind == DefinedSpec::Targeted &&
+                (flow.targetMoved || flow.writes.targetLinks > 1 || ability.has(QStringLiteral("ValidTgts")));
+            const bool isPausingLink = pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
+                                       ability.api == QLatin1String("Surveil");
+            const bool pausesConditionHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
+                                             !targetMovedGate && isPausingLink;
+            const bool pausedMovedTarget = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
+                                           targetMovedGate && !flow.board.isEmpty() &&
+                                           !ability.has(QStringLiteral("ValidTgts")) && isPausingLink;
+            if ((disturbed || xMayChange || pausedMovedTarget) &&
+                !((guardedWhenReached(face, ability,
+                                      !flow.targetMoved && flow.writes.targetLinks <= 1 &&
+                                          !ability.has(QStringLiteral("ValidTgts"))) &&
+                   !remembered && !targetMovedGate) ||
+                  pausesConditionHere)) {
+                reasons.append(QStringLiteral("condition:after-") +
+                               ((afterBoard || pausedMovedTarget) ? flow.board : flow.earlier));
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));
@@ -1554,9 +1569,16 @@ void checkChain(const CardFace &face,
                                       : ability.api == QLatin1String("Investigate") ? QStringLiteral("Num")
                                                                                     : QString();
             const QString amount = amountKey.isEmpty() ? QString() : ability.param(amountKey).trimmed();
-            // F1-3: the guard re-reads the condition, never an amount the handler works out when planning.
+            // F1-3 / F1-7: the guard re-reads the condition; Level 3 pause evaluates Scry/Surveil/pausedPick live.
             const bool reread = guardedWhenReached(face, ability);
-            if ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount))) {
+            const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+            const bool pausesSvarHere = flow.plain && !ability.has(QStringLiteral("Optional")) &&
+                                        !count.contains(QLatin1String("Remembered")) &&
+                                        !operand.contains(QLatin1String("Remembered")) &&
+                                        (pausedPick(ungifted, &face.svars) || ability.api == QLatin1String("Scry") ||
+                                         ability.api == QLatin1String("Surveil"));
+            if (!pausesSvarHere &&
+                ((!reread && (!stable(count) || !stable(operand))) || !(amount.isEmpty() || isInteger(amount)))) {
                 reasons.append(QStringLiteral("condition:after-") + flow.earlier);
             }
         }
@@ -1607,8 +1629,10 @@ void checkChain(const CardFace &face,
             !flow.insideSpellCast) {
             reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
         }
-        // F1-6: a plain last pick by one player is asked once the rest has happened.
-        const bool asksLate = flow.plain && pausedPick(ability);
+        // F1-6 / F1-7: chosen picks (and Scry/Surveil) may pause after plain earlier effects and resume later links.
+        const ScriptAbility pickAbility = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        const bool asksLate =
+            flow.plain && !ability.has(QStringLiteral("Optional")) && pausedPick(pickAbility, &face.svars);
         if (api == QLatin1String("Discard") && !flow.hand.isEmpty() && !unpromptedPick(ability) && !asksLate) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
@@ -2296,31 +2320,25 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("param:%1.TargetsWithDefinedController").arg(ability.api));
             }
         }
-        // DIG-TRIGGERED-TARGET: "exile the top cards of that player's library". Only when every card looked at goes to
-        // that player's exile or graveyard: nobody has to choose, and nothing crosses to another player.
-        if (ability.api == QLatin1String("Dig") && triggerScope.hasTriggeredTarget &&
-            !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") &&
-            (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile") ||
-             ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Graveyard"))) {
-            registeredReasons.removeAll(QStringLiteral("defined:Dig.TriggeredTarget"));
-        }
-        // DIG-TARGETED-OWNER: "its owner exiles the top card of their library". The owner of the card an earlier link
-        // targeted looks at and sorts their own library, so nobody else has to choose; a Dig with a player target of
-        // its own keeps looking at that player.
-        if (ability.api == QLatin1String("Dig") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedOwner")) {
-            registeredReasons.removeAll(QStringLiteral("defined:Dig.TargetedOwner"));
+        // W22-13 DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
+        // definedChoosers when the trigger's event or an earlier targeted link supplies the named player(s).
+        if ((ability.api == QLatin1String("DigUntil") || ability.api == QLatin1String("Dig")) &&
+            !ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            const bool chainedTarget =
+                hasTarget &&
+                (kind == PlayerSpec::Kind::TargetedController || kind == PlayerSpec::Kind::TargetedOwner ||
+                 kind == PlayerSpec::Kind::TargetedPlayer || kind == PlayerSpec::Kind::TargetedOrController);
+            if (chainedTarget || definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("dig:player"));
+                registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
+            }
         }
         if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) && hasTarget &&
             !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
             registeredReasons.removeAll(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
-        }
-        if (ability.api == QLatin1String("DigUntil") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController")) {
-            registeredReasons.removeAll(QStringLiteral("dig:player"));
-            registeredReasons.removeAll(QStringLiteral("defined:DigUntil.TargetedController"));
         }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
         if (ability.api == QLatin1String("Play") && svars &&

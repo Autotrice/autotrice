@@ -147,6 +147,7 @@ struct CountExpr::Node
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
     QString devotionColors; ///< Devotion: colour letters in WUBRG whose symbols count
+    bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     QString counterType;    ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
@@ -519,6 +520,13 @@ int devotionSymbols(const QString &manaCost, const QString &colors)
 /// symbols never count. Unknown when a permanent's mana cost isn't known.
 std::optional<int> countDevotion(const Node &node, const BoardView &board)
 {
+    QString colors = node.devotionColors;
+    if (node.devotionChosen) {
+        colors = board.chosenColor; // one colour letter; unknown until a ChooseColor link has stored it
+        if (colors.size() != 1 || !QStringLiteral("WUBRG").contains(colors)) {
+            return std::nullopt;
+        }
+    }
     int total = 0;
     for (const CardFacts &card : board.battlefield) {
         const Match m = node.selector.matches(card);
@@ -531,7 +539,7 @@ std::optional<int> countDevotion(const Node &node, const BoardView &board)
         if (!card.manaCostKnown) {
             return std::nullopt;
         }
-        const int symbols = devotionSymbols(card.manaCost, node.devotionColors);
+        const int symbols = devotionSymbols(card.manaCost, colors);
         if (symbols < 0) {
             return std::nullopt;
         }
@@ -2144,6 +2152,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
             return nullptr;
         }
+        if (!dual && words.size() == 2 && words[1] == QLatin1String("Chosen")) {
+            // `Count$Devotion.Chosen`: the colour the source permanent chose (ChooseColor); read when evaluated.
+            node->kind = Node::Devotion;
+            node->devotionChosen = true;
+            node->selector = ValidSelector::parse(QStringLiteral("Permanent.YouCtrl"));
+            return node;
+        }
         for (int i = 1; i < words.size(); ++i) {
             static const QMap<QString, QChar> letters = {
                 {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
@@ -2918,6 +2933,10 @@ bool nodeUsesTriggeredCard(const Node &root)
         return node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard");
     });
 }
+bool nodeUsesChosenColor(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.devotionChosen; });
+}
 bool nodeUsesTriggeredAttacker(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
@@ -2985,6 +3004,11 @@ bool CountExpr::usesTriggerAttackerCount() const
 bool CountExpr::usesTriggerOpponentsAttackedCount() const
 {
     return root && nodeUsesTriggerOpponentsAttackedCount(*root);
+}
+
+bool CountExpr::usesChosenColor() const
+{
+    return root && nodeUsesChosenColor(*root);
 }
 
 bool CountExpr::usesTriggeredCard() const

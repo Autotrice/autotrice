@@ -4,6 +4,7 @@
 set(MOVECARD_STANDARD_TESTS
   activate_ability_test
   activate_cost_undo_test
+  activation_undo_triggers_test
   activation_once_boast_test
   activation_word_gate_test
   activation_zone_test
@@ -73,9 +74,12 @@ set(MOVECARD_STANDARD_TESTS
   changezone_attacking_return_test
   changezone_attacking_test
   changezone_chooser_test
+  changezone_diff_cmc_test
   changezone_duration_test
   changezone_exiled_with_test
   dig_attacking_test
+  f1_7_pause_multi_test
+  dig_defined_player_test
   host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
@@ -99,6 +103,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_direction_test
   gain_control_mass_test
   choose_test
+  choose_type_spell_test
   class_test
   block_count_test
   combat_assign_unblocked_test
@@ -227,6 +232,7 @@ set(MOVECARD_STANDARD_TESTS
   exhaust_test
   evoke_test
   filter_mana_test
+  movecounter_extra_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
@@ -299,6 +305,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_subability_test
   mana_subcounter_test
   mana_tapxtype_test
+  mana_devotion_chosen_test
   mana_exert_chosen_test
   mana_triggered_player_test
   mana_test

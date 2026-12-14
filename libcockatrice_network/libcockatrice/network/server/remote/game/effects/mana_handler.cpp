@@ -77,10 +77,12 @@ public:
                   QString _chosenType = QString(),
                   QString _chosenColor = QString(),
                   Server_Card *_chooser = nullptr,
-                  int _chosenAmount = 0)
+                  int _chosenAmount = 0,
+                  std::function<std::optional<int>(const QString &)> _deferredAmount = {})
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
           restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
-          chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount)
+          chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount),
+          deferredAmount(std::move(_deferredAmount))
     {
     }
 
@@ -106,6 +108,22 @@ public:
                     ges.enqueueGameEvent(notice, player->getPlayerId());
                 }
                 return;
+            }
+            if (deferredAmount) {
+                // `Amount$` of `Count$Devotion.Chosen`: counted for the colour just read, on the board as planned.
+                const std::optional<int> counted = deferredAmount(QString(letter));
+                if (!counted) {
+                    rules::reportGap(QStringLiteral("manual:mana-chosen-amount"), stored);
+                    Event_GameLogNotice notice;
+                    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+                    notice.set_card_name(effecthandlers::nameOf(chooser).toStdString());
+                    notice.set_value(1);
+                    notice.set_reason(
+                        QStringLiteral("how much mana to add can't be counted; add it by hand").toStdString());
+                    ges.enqueueGameEvent(notice, player->getPlayerId());
+                    return;
+                }
+                chosenAmount = *counted;
             }
             letters = QString(chosenAmount, letter);
             if (!restrictedBy.isNull()) {
@@ -185,6 +203,7 @@ private:
     QString chosenType, chosenColor; ///< the source's choices, copied when the effect runs
     Server_Card *chooser = nullptr;  ///< `Produced$ Chosen`: the permanent whose chosen colour is the mana's colour
     int chosenAmount = 0;
+    std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
 };
 
 class ManaHandler : public EffectHandler
@@ -208,7 +227,13 @@ public:
         const QString produced = link.param(QStringLiteral("Produced")).trimmed();
         const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
+        std::function<std::optional<int>(const QString &)> deferredAmount;
+        if (tokens == QStringList{QStringLiteral("Chosen")}) {
+            // `Count$Devotion.Chosen`: counted as the mana is added, once the chosen colour is stored.
+            deferredAmount = effectsupport::chosenColorAmount(link.param(QStringLiteral("Amount")), ctx);
+        }
+        if (!deferredAmount &&
+            !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("how much mana this adds can't be counted; add it by hand");
         }
         QString letters;
@@ -332,7 +357,7 @@ public:
         }
         for (Server_Player *receiver : receivers) {
             out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
-                                                               chosenColor, chooser, qMax(0, amount)));
+                                                               chosenColor, chooser, qMax(0, amount), deferredAmount));
         }
         return {};
     }

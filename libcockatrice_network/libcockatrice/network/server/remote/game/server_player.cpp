@@ -2398,7 +2398,12 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     if (!result.advisory.isEmpty()) {
         issues << result.advisory;
     }
+    // What the activation itself set off ("whenever you activate") belongs to the activation, which stays on the stack
+    // when only the payment is undone; it is held back here and offered after the payment, unattached to it.
+    QList<TriggerEvent> activationEvents;
+    bool paymentOffered = false;
     if (cmd.pay_cost() || result.loyaltyOnlyCost) {
+        activationEvents = game->takeTriggerEvents();
         // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to. A loyalty
         // cost has nothing to choose, so it is always paid here (CR 606.4); the client sends no pay_cost for it.
         CostPayRequest payRequest;
@@ -2407,10 +2412,20 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         const CostPayResult paid = CostPayer(game, this, library).pay(result.token, payRequest, manaHistory, &ges);
         if (paid.outcome == CostPayResult::Paid) {
             recordManaAction(paid.record);
+            // What the payment set off (a sacrifice, life paid, counters removed) is kept with the payment: undoing
+            // only the payment withdraws it.
+            QList<QPair<int, int>> paymentOffers;
+            game->offerTriggers(ges, &paymentOffers);
+            addOffersToLastMana(paymentOffers);
+            paymentOffered = true;
         } else {
             issues << QStringLiteral("cost not paid; pay it by hand or with Command_PayCost");
         }
         issues << paid.issues;
+        if (!paymentOffered) {
+            game->setTriggerEvents(activationEvents + game->takeTriggerEvents()); // the command offers them as before
+            activationEvents.clear();
+        }
     }
     event.set_notice_type(Event_GameLogNotice::ABILITY_ACTIVATED);
     event.set_card_id(result.token->getId());
@@ -2426,6 +2441,10 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
         mutators::moveCard(this, ges, zones.value(ZoneNames::STACK), {&move}, grave, 0, 0);
         return Response::RespContextError;
+    }
+    if (paymentOffered) {
+        game->setTriggerEvents(activationEvents);
+        game->offerTriggers(ges); // not kept with the payment: the ability stays on the stack when it is undone
     }
     return Response::RespOk;
 }

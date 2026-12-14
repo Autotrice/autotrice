@@ -82,9 +82,9 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     const bool move = ability.api == QLatin1String("MoveCounter");
     static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",         "ValidTgts",
                                                 "TargetMin",   "TargetMax",  "RememberRemoved", "UpTo"};
-    static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
-                                              "TargetMin",   "TargetMax",  "NonZero", "RememberPut",
-                                              "TargetsWithSameController"};
+    static const QSet<QString> moveAllowed = {
+        "CounterType", "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
+        "TargetMax",   "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
@@ -123,10 +123,14 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             reasons.append(QStringLiteral("param:MoveCounter.NonZero"));
         }
     }
-    if (move && ability.has(QStringLiteral("RememberPut"))) {
-        const QString v = ability.param(QStringLiteral("RememberPut")).trimmed();
-        if (v != QLatin1String("True") && v != QLatin1String("False")) {
-            reasons.append(QStringLiteral("param:MoveCounter.RememberPut"));
+    if (move) {
+        for (const QString &key : {QStringLiteral("RememberPut"), QStringLiteral("RememberAmount")}) {
+            if (ability.has(key)) {
+                const QString v = ability.param(key).trimmed();
+                if (v != QLatin1String("True") && v != QLatin1String("False")) {
+                    reasons.append(QStringLiteral("param:MoveCounter.%1").arg(key));
+                }
+            }
         }
     }
     if (!move && ability.has(QStringLiteral("RememberRemoved"))) {
@@ -148,32 +152,45 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         // Remove from the one targeted permanent, else from the effect's own permanent (Defined$ Self, the default).
         return reasons;
     }
-    // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target.
-    const bool sourceSelf = ability.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
+    // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target,
+    // or two targets, or ParentTarget -> target, or non-targeted Source$ Self -> Defined$ <permanent>.
+    const QString source = ability.param(QStringLiteral("Source")).trimmed();
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    const bool sourceSelf = source == QLatin1String("Self");
+    const bool definedSelf = defined == QLatin1String("Self");
     // Two targets and no Source$/Defined$: the first target gives, the second gets.
     const bool twoTargets = targeted && !ability.has(QStringLiteral("Source")) &&
                             !ability.has(QStringLiteral("Defined")) &&
                             ability.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("2") &&
                             ability.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+    // Source$ ParentTarget with a target of its own: the earlier link's target gives, this link's target gets.
+    const bool parentTarget =
+        targeted && source == QLatin1String("ParentTarget") && !ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1") &&
+        ability.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed() == QLatin1String("1");
     if (ability.has(QStringLiteral("TargetsWithSameController")) &&
-        (!twoTargets || ability.param(QStringLiteral("TargetsWithSameController")).trimmed() != QLatin1String("True"))) {
+        (!twoTargets ||
+         ability.param(QStringLiteral("TargetsWithSameController")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:MoveCounter.TargetsWithSameController"));
     }
-    if (twoTargets) {
-        return reasons;
+    if (ability.has(QStringLiteral("TargetUnique")) &&
+        !((twoTargets || parentTarget) &&
+          ability.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True")) &&
+        !reasons.contains(QStringLiteral("param:MoveCounter.TargetUnique"))) {
+        reasons.append(QStringLiteral("param:MoveCounter.TargetUnique"));
     }
-    // Source$ ParentTarget with a target of its own: the earlier link's target gives, this link's target gets.
-    if (targeted && ability.param(QStringLiteral("Source")).trimmed() == QLatin1String("ParentTarget") &&
-        !ability.has(QStringLiteral("Defined")) &&
-        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1") &&
-        ability.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed() == QLatin1String("1")) {
+    if (twoTargets || parentTarget) {
         return reasons;
     }
     if (ability.has(QStringLiteral("Source")) && !sourceSelf) {
-        reasons.append(
-            QStringLiteral("defined:MoveCounter.Source.%1").arg(ability.param(QStringLiteral("Source")).trimmed()));
+        reasons.append(QStringLiteral("defined:MoveCounter.Source.%1").arg(source));
     }
-    if (!targeted || sourceSelf == ability.has(QStringLiteral("Defined"))) {
+    if (!targeted && sourceSelf && ability.has(QStringLiteral("Defined")) && !definedSelf) {
+        return reasons;
+    }
+    const bool oneTargetSelf = targeted && ((sourceSelf && !ability.has(QStringLiteral("Defined"))) ||
+                                            (!ability.has(QStringLiteral("Source")) && definedSelf));
+    if (!oneTargetSelf && !reasons.contains(QStringLiteral("defined:MoveCounter.with-ValidTgts"))) {
         // Needs a target plus exactly one of Source$ Self (target gets) and Defined$ Self (target gives).
         reasons.append(QStringLiteral("targets:MoveCounter"));
     }

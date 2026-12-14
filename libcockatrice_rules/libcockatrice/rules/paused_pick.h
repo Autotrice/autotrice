@@ -2,38 +2,47 @@
 #define PAUSED_PICK_H
 
 #include "card_script.h"
+#include "count_expr.h"
+#include "link_condition.h"
+#include "player_spec.h"
+#include "target_spec.h"
 
+#include <QMap>
 #include <QSet>
 #include <QString>
 
 namespace rules
 {
 
-/// F1-6: links that may run before a pause: each runs straight through, so what follows it is the chain's own next
-/// link (no branch, vote, dice or repeat). The parser and the resolver both read this list.
+/// F1-6 / F1-7: links that may appear around a Level 3 pause: each runs straight through without branching, voting,
+/// dice, repeat or splicing. The parser and the resolver both read this list.
 inline bool plainBeforePause(const QString &api)
 {
-    static const QSet<QString> apis = {"ChangeZone", "Destroy", "DestroyAll", "Token",   "DealDamage",
-                                       "DamageAll",  "Draw",    "GainLife",   "Tap",     "LoseLife",
-                                       "Untap",      "Pump",    "PumpAll",    "Cleanup", "PutCounter"};
+    static const QSet<QString> apis = {
+        "ChangeZone", "Destroy",       "DestroyAll",    "Token",      "DealDamage",    "DamageAll",      "Draw",
+        "GainLife",   "Tap",           "LoseLife",      "Untap",      "Pump",          "PumpAll",        "Cleanup",
+        "PutCounter", "PutCounterAll", "RemoveCounter", "Mill",       "Discard",       "Sacrifice",      "Scry",
+        "Surveil",    "DamageResolve", "Nothing",       "TargetOnly", "BecomeMonarch", "TakeInitiative",
+    };
     return apis.contains(api);
 }
 
-/// F1-6: the one pick a resolve may stop for after its first part ran (CR 608.2c): the last link of the chain, a plain
-/// "that player discards N cards" or "that player sacrifices N permanents" with a literal N, for exactly one player,
-/// who chooses. Anything else (a link after it, anything optional, remembered, random or chosen by somebody else)
-/// keeps the spell manual.
-inline bool pausedPick(const ScriptAbility &ability)
+/// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
+/// any-number / remembered-discard / self-sacrifice / non-TgtChoose discards stay manual behind earlier hand/board
+/// changes; single- and multi-player Mode$ TgtChoose Discard and non-Self Sacrifice (with literal integer or supported
+/// CountExpr amounts, including SubAbility$ and LinkGate/ConditionCheckSVar) pause cleanly.
+inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString> *svars = nullptr)
 {
-    const bool discard = ability.api == QLatin1String("Discard");
-    if (!discard && ability.api != QLatin1String("Sacrifice")) {
+    const ScriptAbility clean = LinkGate::without(ability);
+    const bool discard = clean.api == QLatin1String("Discard");
+    if (!discard && clean.api != QLatin1String("Sacrifice")) {
         return false;
     }
     const QString validKey = discard ? QStringLiteral("DiscardValid") : QStringLiteral("SacValid");
     const QString amountKey = discard ? QStringLiteral("NumCards") : QStringLiteral("Amount");
-    static const QSet<QString> ignored = {"StackDescription", "SpellDescription", "AILogic"};
-    static const QSet<QString> onePlayer = {"You", "TargetedOwner", "TargetedController"};
-    for (const auto &pair : ability.params) {
+    static const QSet<QString> ignored = {"StackDescription", "SpellDescription",   "AILogic",
+                                          "SubAbility",       "ConditionCheckSVar", "ConditionSVarCompare"};
+    for (const auto &pair : clean.params) {
         const QString value = pair.second.trimmed();
         if (ignored.contains(pair.first)) {
             continue;
@@ -47,19 +56,46 @@ inline bool pausedPick(const ScriptAbility &ability)
         }
         if (pair.first == amountKey) {
             bool literal = false;
-            if (value.toInt(&literal) < 1 || !literal) {
+            const int n = value.toInt(&literal);
+            if (literal) {
+                if (n < 1) {
+                    return false;
+                }
+                continue;
+            }
+            if (!svars || !CountExpr::parseAmount(value, *svars).isSupported()) {
                 return false;
             }
             continue;
         }
-        if ((pair.first == QLatin1String("Defined") && onePlayer.contains(value)) ||
-            (discard && pair.first == QLatin1String("Mode") && value == QLatin1String("TgtChoose"))) {
+        if (pair.first == QLatin1String("Defined")) {
+            if (PlayerSpec::parse(value).kind == PlayerSpec::Kind::Unsupported) {
+                return false;
+            }
+            continue;
+        }
+        if (pair.first == QLatin1String("ValidTgts")) {
+            const TargetSpec ts = TargetSpec::parse(value);
+            if (ts.players == TargetSpec::None || ts.hasCards || !ts.isSupported()) {
+                return false;
+            }
+            continue;
+        }
+        if (pair.first == QLatin1String("TargetMin") || pair.first == QLatin1String("TargetMax")) {
+            bool ok = false;
+            if (value.toInt(&ok) < (pair.first == QLatin1String("TargetMax") ? 1 : 0) || !ok) {
+                return false;
+            }
+            continue;
+        }
+        if (discard && pair.first == QLatin1String("Mode") && value == QLatin1String("TgtChoose")) {
             continue;
         }
         return false;
     }
-    return discard ? ability.has(QStringLiteral("Defined")) && ability.has(QStringLiteral("Mode"))
-                   : ability.has(validKey);
+    return discard ? (clean.has(QStringLiteral("Defined")) || clean.has(QStringLiteral("ValidTgts"))) &&
+                         clean.has(QStringLiteral("Mode"))
+                   : clean.has(validKey);
 }
 
 } // namespace rules

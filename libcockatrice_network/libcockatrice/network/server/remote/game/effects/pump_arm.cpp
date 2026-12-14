@@ -406,6 +406,7 @@ QString planPumpArm(PlanArmContext &arm,
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
+                    effectsupport::applySpellChosenType(facts, &arm.remembered);
                     if (zoneName != QLatin1String(ZoneNames::TABLE)) {
                         facts.ownerKnown = true; // a hand, graveyard or exile card is in its owner's zone
                         facts.youOwn = p == caster;
