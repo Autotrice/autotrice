@@ -3794,7 +3794,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     int loyaltyDelta = 0;
     QString loyaltyProblem;
     if (spell->isOfferedAbility() && !request.hasCost) {
-        if (const std::optional<int> delta = cost.loyaltyDelta()) {
+        // LOYALTY-X: `SubCounter<X/LOYALTY>`; the announced X is the number of counters paid and the effect's X.
+        const bool loyaltyX = !cost.loyaltyDelta().has_value() && cost.hasLoyaltyX() && cost.mana.xCount() == 0;
+        if (const std::optional<int> delta = loyaltyX ? std::optional<int>(0) : cost.loyaltyDelta()) {
             loyaltyDelta = *delta;
             Server_Card *source = spell->getOfferedTriggerSource();
             Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
@@ -3806,6 +3808,22 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                            loyaltyDelta <
                        0) {
                 loyaltyProblem = QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName());
+            } else if (loyaltyX && !request.hasX) {
+                loyaltyProblem = QStringLiteral("the loyalty cost has X: send x");
+            } else if (loyaltyX) {
+                const int counters = source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0);
+                if (request.x < 0 || request.x > counters) {
+                    // CR 606.6: X can't be more than the loyalty counters the permanent has. Nothing has changed yet.
+                    const QString why = QStringLiteral("X must be between 0 and %1 (the loyalty counters on %2)")
+                                            .arg(counters)
+                                            .arg(source->getName());
+                    result.issues << why; // Server_Player shows issues, not the refusal reason, for an activation
+                    return refusedPayment(result, why);
+                }
+                loyaltyDelta = -request.x;
+                result.xCharged = true;
+                result.xValue = request.x;
+                loyaltySource = source;
             } else {
                 loyaltySource = source;
             }

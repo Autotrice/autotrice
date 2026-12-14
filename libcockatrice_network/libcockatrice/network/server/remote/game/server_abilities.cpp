@@ -436,7 +436,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     bool loyaltyOnly = false;
     if (loyaltyAbility) {
         loyaltyCost = rules::Cost::parse(ability.param(QStringLiteral("Cost")));
-        loyaltyOnly = loyaltyCost.loyaltyDelta().has_value() && loyaltyCost.mana.isEmpty() && !loyaltyCost.tap &&
+        loyaltyOnly = (loyaltyCost.loyaltyDelta().has_value() || loyaltyCost.hasLoyaltyX()) && loyaltyCost.mana.isEmpty() && !loyaltyCost.tap &&
                       !loyaltyCost.untap && loyaltyCost.parts.size() == 1 && loyaltyCost.unknownTokens.isEmpty();
         // CR 606.6: no loyalty ability whose cost would take loyalty below 0. Refused only where the server pays the
         // loyalty cost (a loyalty-only cost, or pay_cost); play by hand is untouched.
