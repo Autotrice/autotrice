@@ -55,6 +55,8 @@
 #include <libcockatrice/rules/script_support.h>
 
 
+RNG_Abstract *rng = nullptr;
+
 namespace
 {
 
@@ -486,3 +488,5 @@ TEST_F(RemoveTypesStaticTest, ARefusedLineChangesNothing)
     EXPECT_EQ(typesOf(bear), (QStringList{"Creature", "Bear"}));
     EXPECT_TRUE(anyTypeChange());
 }
+
+} // namespace

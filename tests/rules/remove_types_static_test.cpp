@@ -25,13 +25,13 @@ TypeGrant grantOf(const char *line)
     return TypeGrant::parse(ScriptAbility::parse(line), kSvars);
 }
 
- supportOf(const QString &statics, const QString &types = "Enchantment Aura")
+rules::FaceSupport supportOf(const QString &statics, const QString &types = "Enchantment Aura")
 {
     const QString text = "Name:X\nManaCost:3 B\nTypes:" + types + "\n" + statics + "\nSVar:X:Count$Devotion.Black\n";
     return rules::checkSupport(rules::CardScript::parse(text).faces[0]);
 }
 
-std::string why(const  &result)
+std::string why(const rules::FaceSupport &result)
 {
     return QStringList(result.vetoReasons).join(", ").toStdString();
 }
