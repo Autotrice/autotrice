@@ -19,6 +19,8 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
 
+class Event_GameLogNotice;
+
 namespace resolvearms
 {
 
@@ -183,6 +185,20 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                 const QString &defined,
                                 bool targeted,
                                 ArmOutcome &outcome);
+
+/// Runs a LeaveBattlefield @p step: the permanents leave together, sacrificed ones are noted as such, and the undo
+/// record (with a notice when a replacement sends them elsewhere) is appended. @p dealtTo: the damage this resolve
+/// marked on a permanent, which undo leaves out. @p forget, when set, returns true for a permanent undo must not bring
+/// back.
+void runLeaveStep(Server_Game *game,
+                  const rules::CardScriptLibrary &library,
+                  const Step &step,
+                  const std::function<int(Server_Card *)> &dealtTo,
+                  GameEventStorage &ges,
+                  QList<ResolveUndoStep> &undoSteps,
+                  QList<Event_GameLogNotice> &notices,
+                  const std::function<bool(int controllerId, int cardId)> &forget = {});
+
 /// The Step::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
 void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps);
 QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step);
