@@ -1,5 +1,6 @@
 // Fight: the resolve side. The support side is libcockatrice/rules/effects/fight.cpp.
 
+#include "damage_counter_removal.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -162,6 +163,10 @@ public:
         for (const FightEffect::Fighter &fighter : fighters) {
             if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId()) > 0) {
                 return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(fighter.card));
+            }
+            if (damagecounters::lineActive(*ctx.library, fighter.card)) {
+                return QStringLiteral("%1 loses counters instead of taking damage; resolve the fight by hand")
+                    .arg(nameOf(fighter.card));
             }
         }
         for (int i = 0; i < 2; ++i) {

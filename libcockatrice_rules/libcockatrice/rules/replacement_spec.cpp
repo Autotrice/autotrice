@@ -794,6 +794,47 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     return ok && out.add <= 1000;
 }
 
+/// F2-7: "If damage would be dealt to CARDNAME (while it has a +1/+1 counter on it), prevent that damage and remove a /
+/// that many +1/+1 counter(s) from it." Nothing but these parameters: a source filter or another part of the body
+/// leaves the line unsupported.
+static bool
+parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageCounterRemoval &out)
+{
+    static const QSet<QString> lineKeys = {"Event",            "ActiveZones",   "ValidTarget", "ReplaceWith",
+                                           "PreventionEffect", "AlwaysReplace", "Description"};
+    const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
+    const bool needsCounter = target == QLatin1String("Card.Self+counters_GE1_P1P1");
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        (!needsCounter && target != QLatin1String("Card.Self")) ||
+        r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True") ||
+        r.param(QStringLiteral("AlwaysReplace")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "CounterType", "CounterNum"};
+    const QString defined = body.param(QStringLiteral("Defined")).trimmed();
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("RemoveCounter") ||
+        !onlyKeys(body, bodyKeys) ||
+        (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
+        body.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("P1P1")) {
+        return false;
+    }
+    const QString num = body.param(QStringLiteral("CounterNum")).trimmed();
+    bool literal = false;
+    const int count = num.toInt(&literal);
+    const bool thatMany = !literal && (num == QLatin1String("ReplaceCount$DamageAmount") ||
+                                       face.svars.value(num).trimmed() == QLatin1String("ReplaceCount$DamageAmount"));
+    if (!thatMany && (!literal || count < 1)) {
+        return false;
+    }
+    out.counterType = QStringLiteral("+1/+1");
+    out.count = thatMany ? 0 : count;
+    out.thatMany = thatMany;
+    out.needsCounter = needsCounter;
+    return true;
+}
+
 /// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage, adds or
 /// prevents a literal N of it, or raises an amount below the holder's power to that power. Sets @p out and returns true
 /// only when the filters and the body are understood.
@@ -1099,6 +1140,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseDamageAmount(face, line, spec.damageAmount)) {
         spec.kind = DamageAmountLine;
+        return spec;
+    }
+
+    if (parseDamageCounterRemoval(face, line, spec.damageRemoval)) {
+        spec.kind = DamageCounterRemovalLine;
         return spec;
     }
 

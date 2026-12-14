@@ -5,6 +5,7 @@
 // damager itself. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
 // Lifelink, Infect, Wither or Deathtouch, damage replacement and prevention all send the link back to the player.
 
+#include "damage_counter_removal.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -190,6 +191,10 @@ public:
                 }
                 if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
                     return QStringLiteral("%1 has a damage prevention shield; do it by hand")
+                        .arg(nameOf(recipient.card));
+                }
+                if (damagecounters::lineActive(*ctx.library, recipient.card)) {
+                    return QStringLiteral("%1 loses counters instead of taking damage; do it by hand")
                         .arg(nameOf(recipient.card));
                 }
                 QString byEffect;

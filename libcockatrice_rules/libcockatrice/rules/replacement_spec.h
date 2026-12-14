@@ -76,6 +76,7 @@ struct ReplacementSpec
         /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
         /// automates (GainLife, lifelink, SetLife and ExchangeLife upwards), in the order that gives the most life.
         LifeGainAmountLine,
+        DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see DamageCounterRemoval)
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -276,6 +277,17 @@ struct ReplacementSpec
         Prevention filter;
     } damageAmount;
 
+    /// F2-7: a `DamageCounterRemovalLine`: damage that would be dealt to the holder is prevented and it loses +1/+1
+    /// counters, `count` of them or (`thatMany`) as many as the damage. Damage that can't be prevented is dealt and the
+    /// counters go all the same (`AlwaysReplace$ True`). The line names no source and no other filter.
+    struct DamageCounterRemoval
+    {
+        QString counterType; ///< `+1/+1`
+        int count = 1;
+        bool thatMany = false;
+        bool needsCounter = false; ///< `ValidTarget$ Card.Self+counters_GE1_P1P1`: only while it has such a counter
+    } damageRemoval;
+
     /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
     /// (`Twice`: multiplier 2; `Plus.N`: add N). The line is the gainer's own (`ValidPlayer$ You`).
     struct LifeGainAmount
@@ -352,7 +364,7 @@ struct ReplacementSpec
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
-               kind == RememberedEntersWithCounters || kind == LifeGainAmountLine;
+               kind == RememberedEntersWithCounters || kind == LifeGainAmountLine || kind == DamageCounterRemovalLine;
     }
     [[nodiscard]] QString reason() const
     {

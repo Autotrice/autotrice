@@ -48,3 +48,53 @@ TEST(DamageToCounters, OtherShapesStayUnsupported)
                   .kind,
               ReplacementSpec::Unsupported);
 }
+
+namespace
+{
+ReplacementSpec parseRemoval(const QString &target,
+                             const QString &body,
+                             const QString &extra = " | PreventionEffect$ True | AlwaysReplace$ True")
+{
+    CardFace face;
+    face.replacements.append(ScriptAbility::parse("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ " +
+                                                  target + " | ReplaceWith$ Lose" + extra));
+    face.svars.insert("Lose", body);
+    face.svars.insert("X", "ReplaceCount$DamageAmount");
+    face.svars.insert("Y", "ReplaceCount$DamageAmount/HalfUp");
+    return ReplacementSpec::parse(face, face.replacements[0]);
+}
+} // namespace
+
+// F2-7: "prevent that damage and remove a / that many +1/+1 counter(s)".
+TEST(DamageToCounters, RemovalInsteadOfDamage)
+{
+    const ReplacementSpec one =
+        parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
+    ASSERT_EQ(one.kind, ReplacementSpec::DamageCounterRemovalLine);
+    EXPECT_EQ(one.damageRemoval.counterType, "+1/+1");
+    EXPECT_EQ(one.damageRemoval.count, 1);
+    EXPECT_FALSE(one.damageRemoval.thatMany);
+    EXPECT_FALSE(one.damageRemoval.needsCounter);
+    const ReplacementSpec many =
+        parseRemoval("Card.Self+counters_GE1_P1P1",
+                     "DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X");
+    ASSERT_EQ(many.kind, ReplacementSpec::DamageCounterRemovalLine);
+    EXPECT_TRUE(many.damageRemoval.thatMany);
+    EXPECT_TRUE(many.damageRemoval.needsCounter);
+}
+
+TEST(DamageToCounters, OtherRemovalsStayUnsupported)
+{
+    const QString one = "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1";
+    EXPECT_EQ(parseRemoval("Creature.YouCtrl", one).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseRemoval("Card.Self", one, " | PreventionEffect$ True").kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseRemoval("Card.Self", one + " | SubAbility$ DBMore").kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseRemoval("Card.Self", one,
+                           " | PreventionEffect$ True | AlwaysReplace$ True | ValidSource$ Creature")
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ Y").kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1").kind,
+              ReplacementSpec::Unsupported);
+}
