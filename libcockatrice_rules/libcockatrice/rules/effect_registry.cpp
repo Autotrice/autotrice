@@ -2,8 +2,59 @@
 
 #include "effects/seek_make_card.h"
 
+#include <QRegularExpression>
+#include <QSet>
+
 namespace rules
 {
+
+namespace
+{
+
+// StoreSVar: the support side of the plan-time SVar write (resolve side: game/effects/dice_handler.cpp, which already
+// carries ResultSVar$). Supported: `Type$ Number | Expression$ <integer>` and `Type$ CountSVar | Expression$
+// <Name>/Plus.N|Minus.N|Times.N` (N an integer; <Name> an SVar, worked out when the link is planned). Everything else
+// (Count$ expressions, Calculate, Targeted, Unless*, Condition*) is refused with its own reason.
+QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *)
+{
+    QStringList reasons;
+    static const QSet<QString> allowed = {"SVar",      "Type",      "Expression",       "SubAbility",
+                                          "SpellDescription", "StackDescription", "Cost", "AILogic"};
+    for (const auto &pair : ability.params) {
+        if (!allowed.contains(pair.first)) {
+            reasons.append(QStringLiteral("param:StoreSVar.%1").arg(pair.first));
+        }
+    }
+    const QString name = ability.param(QStringLiteral("SVar")).trimmed();
+    const QString type = ability.param(QStringLiteral("Type")).trimmed();
+    const QString expr = ability.param(QStringLiteral("Expression")).trimmed();
+    static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    static const QRegularExpression opRe(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
+    bool ok = false;
+    if (!nameRe.match(name).hasMatch()) {
+        reasons.append(QStringLiteral("param:StoreSVar.SVar"));
+    }
+    if (type == QLatin1String("Number")) {
+        expr.toInt(&ok);
+    } else if (type == QLatin1String("CountSVar")) {
+        ok = opRe.match(expr).hasMatch();
+    }
+    if (!ok) {
+        reasons.append(QStringLiteral("expr:StoreSVar.%1").arg(type.isEmpty() ? QStringLiteral("Type") : type));
+    }
+    return reasons;
+}
+
+} // namespace
+
+void registerStoreSvarChecks(EffectRegistry &registry)
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkStoreSvar(ability, playerChosen, nullptr);
+    };
+    registry.add(QStringLiteral("StoreSVar"), check);
+}
 
 // API-SMALL-1: declared here, not in effect_registry.h, which an open PR owns (move them next to their siblings later).
 void registerDebuffChecks(EffectRegistry &registry);
@@ -22,6 +73,7 @@ void registerEachDamageChecks(EffectRegistry &registry);
 void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
+void registerStoreSvarChecks(EffectRegistry &registry);
 
 EffectRegistry::EffectRegistry()
 {
@@ -90,6 +142,7 @@ EffectRegistry::EffectRegistry()
     registerEachDamageChecks(*this);
     registerRemoveFromCombatChecks(*this);
     registerAddPhaseChecks(*this); // API-ADD-PHASE
+    registerStoreSvarChecks(*this);
 }
 
 EffectRegistry &EffectRegistry::instance()
