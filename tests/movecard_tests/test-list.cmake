@@ -4,6 +4,7 @@
 set(MOVECARD_STANDARD_TESTS
   activate_ability_test
   activate_cost_undo_test
+  activation_undo_triggers_test
   activation_once_boast_test
   activation_word_gate_test
   activation_zone_test
