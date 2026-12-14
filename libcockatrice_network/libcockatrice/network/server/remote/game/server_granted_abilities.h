@@ -169,6 +169,26 @@ struct GrantedActivatedAbility
 QList<GrantedActivatedAbility>
 grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// A printed activated ability of another card that a `GainsAbilitiesOf$` static gives a permanent right now
+/// (GRANTED-ABILITIES-REST).
+struct GainedAbility
+{
+    const Server_Card *grantor = nullptr;  ///< the static's source, not the card the ability is printed on
+    const rules::CardFace *face = nullptr; ///< the face the ability is printed on
+    QString svar;                          ///< `#<n>`: the face's n-th printed ability (`#<letter>`: a basic type's)
+    QString key;                           ///< `G:<controllerId>:<sourceCardId>:<face name>#<n>`
+    rules::ScriptAbility line;
+};
+
+/**
+ * Every `AB$` line @p card has through `GainsAbilitiesOf$` statics, mana lines included, whether or not a path runs it.
+ * Derived on every call, never stored, so an ability is gone when the static's source or the card it is printed on
+ * leaves. Printed abilities only: what a keyword or another static gives that card is not read. Two cards with the same
+ * face give an ability once. A gate, a selector or a card that can't be decided gives nothing.
+ */
+QList<GainedAbility>
+gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /// What an ability token that stands for a granted ability (`isOfferedAbility` with kGrantedAbilityOffer) runs: the
 /// line and the grantor's face, found by the face name the token carries. Null face when the grantor is not scripted.
 struct GrantedAbilityLine

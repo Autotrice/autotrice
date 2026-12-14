@@ -62,7 +62,6 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -541,7 +540,7 @@ TEST(SuspendParse, ExpandsToAHandAbilityAndAnUpkeepTriggerInExile)
     EXPECT_EQ(hand.param(QStringLiteral("Destination")), QStringLiteral("Exile"));
     EXPECT_EQ(hand.param(QStringLiteral("WithCountersAmount")), QStringLiteral("1"));
     EXPECT_EQ(hand.param(QStringLiteral("SorcerySpeed")), QStringLiteral("True")) << "a sorcery";
-    ASSERT_EQ(face.triggers.size(), 1);
+    ASSERT_EQ(face.triggers.size(), 2);
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("TriggerZones")), QStringLiteral("Exile"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
 
@@ -594,6 +593,7 @@ TEST_F(SuspendTest, RiftBoltSuspendsThenIsCastWhenTheLastCounterIsRemoved)
     Server_Card *offer = offerOf(players[0], exiled);
     ASSERT_NE(offer, nullptr) << "the upkeep trigger is offered from exile";
     ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 0);
     EXPECT_EQ(find(players[0], ZoneNames::EXILE, "Rift Bolt"), nullptr);
     Server_Card *spell = find(players[0], ZoneNames::STACK, "Rift Bolt");
@@ -610,13 +610,15 @@ TEST_F(SuspendTest, UndoOfTheCastPutsTheCardBackWithItsCounter)
     ASSERT_NE(exiled, nullptr);
     toNextUpkeepOfPlayerZero();
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
+    // The last counter coming off raises its own offer to cast (CR 702.62a), whatever removed it.
+    ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 0);
     ASSERT_NE(find(players[0], ZoneNames::STACK, "Rift Bolt"), nullptr);
 
     undoResolve(players[0]);
     Server_Card *back = find(players[0], ZoneNames::EXILE, "Rift Bolt");
     ASSERT_NE(back, nullptr);
-    EXPECT_EQ(timeOf(back), 1) << "the removed counter is back";
+    EXPECT_EQ(timeOf(back), 0) << "undo reverses the cast only; the upkeep removal stands";
     EXPECT_EQ(back->getSuspendCastBy(), -1);
     Server_Card *onStack = find(players[0], ZoneNames::STACK, "Rift Bolt");
     ASSERT_NE(onStack, nullptr);
@@ -638,6 +640,8 @@ TEST_F(SuspendTest, DecliningCastsNothingAndLeavesTheCardInExile)
     Server_Card *exiled = suspend(place(players[0], "Rift Bolt", ZoneNames::HAND), 'R');
     ASSERT_NE(exiled, nullptr);
     toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
+    // The last counter coming off raises its own offer to cast (CR 702.62a), whatever removed it.
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 1);
     Server_Card *still = find(players[0], ZoneNames::EXILE, "Rift Bolt");
@@ -690,6 +694,8 @@ TEST_F(SuspendTest, GargadonCastWithSuspendHasHasteUntilItChangesZones)
     EXPECT_EQ(timeOf(exiled), 10);
     exiled->setCounter(exiled->counterIdForType(QStringLiteral("TIME")), 1); // nine upkeeps later
     toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
+    // The last counter coming off raises its own offer to cast (CR 702.62a), whatever removed it.
     ASSERT_EQ(resolveCmd(players[0], offerOf(players[0], exiled)), Response::RespOk);
     confirm(players[0], 0);
     Server_Card *spell = find(players[0], ZoneNames::STACK, "Greater Gargadon");

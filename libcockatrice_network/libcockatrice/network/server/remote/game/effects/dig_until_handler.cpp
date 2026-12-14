@@ -196,7 +196,6 @@ public:
                 if (result.tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(taker, ges, newId, true, false);
                 }
-                game->applyEnterReplacements(ges);
             }
         }
         const bool found = !movedFound.isEmpty();
