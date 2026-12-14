@@ -162,6 +162,10 @@ public:
                                                               : base * operand;
         } else if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
             // The expression is an amount text (an SVar name, `Count$...`, `Targeted$CardPower`), worked out now.
+            // A Targeted store reads the link's target, so with none chosen yet it is refused, never stored as 0.
+            if (type == QLatin1String("Targeted") && !ctx.targetCard) {
+                return QStringLiteral("this stored number reads a target that is not chosen; resolve it by hand");
+            }
             if (expr.isEmpty() || !effectsupport::evalAmount(expr, ctx, &value)) {
                 return QStringLiteral("this stored number can't be worked out; resolve it by hand");
             }

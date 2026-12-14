@@ -104,6 +104,24 @@ const char *kScripts[][2] = {
     {"solo", "Name:Store Solo Spell\nManaCost:U\nTypes:Sorcery\n"
              "A:SP$ StoreSVar | SVar$ X | Type$ Number | Expression$ 3\n"
              "SVar:X:Number$0\n"},
+    {"cnt", "Name:Store Count Spell\nManaCost:G\nTypes:Sorcery\n"
+            "A:SP$ StoreSVar | SVar$ X | Type$ Count | Expression$ Base | SubAbility$ DBLife\n"
+            "SVar:Base:Count$Valid Creature.YouCtrl\n"
+            "SVar:X:Number$0\n"
+            "SVar:DBLife:DB$ GainLife | LifeAmount$ X\n"},
+    {"cntlit", "Name:Store Count Literal Spell\nManaCost:G\nTypes:Sorcery\n"
+               "A:SP$ StoreSVar | SVar$ X | Type$ Count | Expression$ 3 | SubAbility$ DBLife\n"
+               "SVar:X:Number$0\n"
+               "SVar:DBLife:DB$ GainLife | LifeAmount$ X\n"},
+    {"calc", "Name:Store Calc Spell\nManaCost:G\nTypes:Sorcery\n"
+             "A:SP$ StoreSVar | SVar$ P | Type$ Calculate | Expression$ Base/Plus.Base | SubAbility$ DBM\n"
+             "SVar:Base:Count$Valid Creature.YouCtrl\n"
+             "SVar:P:Number$0\n"
+             "SVar:M:Number$0\n"
+             "SVar:T:Number$0\n"
+             "SVar:DBM:DB$ StoreSVar | SVar$ M | Type$ Calculate | Expression$ P/Minus.1 | SubAbility$ DBT\n"
+             "SVar:DBT:DB$ StoreSVar | SVar$ T | Type$ Calculate | Expression$ M/Times.Base | SubAbility$ DBLife\n"
+             "SVar:DBLife:DB$ GainLife | LifeAmount$ T\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -114,6 +132,9 @@ std::string makeDeck()
     deck.addCard("Store Chain Spell", "main");
     deck.addCard("Store Self Update Spell", "main");
     deck.addCard("Store Solo Spell", "main");
+    deck.addCard("Store Count Spell", "main");
+    deck.addCard("Store Count Literal Spell", "main");
+    deck.addCard("Store Calc Spell", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -372,4 +393,74 @@ TEST_F(StoreSvarResolveTest, PlanDirectSuccessAndRuntimeRefusals)
                             badCtx, plan)
                      .isEmpty());
     EXPECT_EQ(badCtx.svars, &badSvars);
+}
+
+TEST_F(StoreSvarResolveTest, CountStoreFeedsGainLife)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE), nullptr);
+    Server_Card *spell = put(players[0], QStringLiteral("Store Count Spell"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(StoreSvarResolveTest, CountIntegerLiteralStoresAtRuntime)
+{
+    startGame();
+    Server_Card *spell = put(players[0], QStringLiteral("Store Count Literal Spell"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43);
+}
+
+TEST_F(StoreSvarResolveTest, CalculatePlusMinusTimesChain)
+{
+    startGame();
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE), nullptr);
+    }
+    // Base = 3 -> P = 3 + 3 = 6 -> M = 6 - 1 = 5 -> T = 5 * 3 = 15
+    Server_Card *spell = put(players[0], QStringLiteral("Store Calc Spell"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 55);
+}
+
+TEST_F(StoreSvarResolveTest, TargetedStoreNeedsATarget)
+{
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("StoreSVar"));
+    ASSERT_NE(handler, nullptr);
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], QStringLiteral("Store Number Spell"), ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    const QMap<QString, QString> svars{{QStringLiteral("T"), QStringLiteral("Targeted$CardPower")}};
+    const rules::ScriptAbility link =
+        rules::ScriptAbility::parse(QStringLiteral("DB$ StoreSVar | SVar$ X | Type$ Targeted | Expression$ T"));
+    EffectPlan plan;
+
+    EffectPlanContext none;
+    none.game = game;
+    none.caster = players[0];
+    none.library = &server.library;
+    none.spell = spell;
+    none.svars = &svars;
+    EXPECT_FALSE(handler->plan(link, none, plan).isEmpty());
+    EXPECT_EQ(none.svars, &svars); // refused: nothing stored
+
+    EffectPlanContext withTarget = none;
+    withTarget.targeted = true;
+    withTarget.targetCard = bear;
+    withTarget.targetController = players[0];
+    EXPECT_TRUE(handler->plan(link, withTarget, plan).isEmpty());
+    ASSERT_NE(withTarget.svars, nullptr);
+    EXPECT_EQ(withTarget.svars->value(QStringLiteral("X")), QStringLiteral("Number$2"));
 }
