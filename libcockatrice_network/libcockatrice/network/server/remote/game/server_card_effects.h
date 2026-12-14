@@ -173,6 +173,9 @@ struct EndOfTurnBuff
     /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
     QStringList addAbilities;
     QString grantProviderId;
+    /// TIMESTAMPS (CR 613.7): game timestamp when this buff was created (excluded from operator== so undo removes
+    /// buffs by value).
+    quint64 timestamp = 0;
     static constexpr int kOffBattlefield = -2;
     /// Whether @p o is on the same permanent (or player). Ids are never used twice, so the place it is at now and the
     /// one it was recorded under name the same object.

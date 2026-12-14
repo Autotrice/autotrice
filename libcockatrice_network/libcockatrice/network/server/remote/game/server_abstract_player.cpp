@@ -717,6 +717,12 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     }
 
     if (!movedCards.isEmpty()) {
+        if (startzone->getName() != ZoneNames::TABLE && targetzone->getName() == ZoneNames::TABLE) {
+            const quint64 enterTimestamp = game->nextTimestamp();
+            for (Server_Card *moved : movedCards) {
+                moved->setTimestamp(enterTimestamp);
+            }
+        }
         onCardsMoved(ges, movedCards, startzone, targetzone);
     }
     if (zoneBatch.kind != rules::TriggerSpec::Event::None) {
@@ -1937,7 +1943,11 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
             i->getZone()->getPlayer()->unattachCard(ges, i);
         }
 
+        const bool becomingAttached = card->getParentCard() != targetCard;
         card->setParentCard(targetCard);
+        if (becomingAttached && startzone->getName() == ZoneNames::TABLE) {
+            card->setTimestamp(game->nextTimestamp());
+        }
         const int oldX = card->getX();
         card->setCoords(-1, card->getY());
         startzone->updateCardCoordinates(card, oldX, card->getY());
@@ -2015,6 +2025,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setDestroyOnZoneChange(destroyOnZoneChange);
     card->setFaceDown(faceDown);
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
+    if (zone->getName() == ZoneNames::TABLE) {
+        card->setTimestamp(game->nextTimestamp());
+    }
     zone->insertCard(card, xCoord, yCoord);
     game->noteTokenCreated(card, zone->getName(), zone->getPlayer()->getPlayerId());
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
@@ -2220,6 +2233,8 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 ges.enqueueGameEvent(makeAttachCardEvent(attachedCard, card),
                                      attachedCard->getZone()->getPlayer()->getPlayerId());
             }
+
+            card->setTimestamp(targetCard->getTimestamp());
 
             // Copy Arrows
             for (auto *player : game->getPlayers().values()) {

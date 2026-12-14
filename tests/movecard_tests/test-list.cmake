@@ -470,6 +470,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test
+  timestamp_test
   token_ateot_test
   token_attached_test
   token_attacking_test

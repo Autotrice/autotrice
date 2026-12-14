@@ -8565,8 +8565,11 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         if (!childOwner || !parentOwner || newChildId < 0) {
             continue;
         }
+        Server_CardZone *childTable = childOwner->getZones().value(ZoneNames::TABLE);
         Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
-        if (parentTable && parentTable->getCard(newParentId)) {
+        Server_Card *child = childTable ? childTable->getCard(newChildId) : nullptr;
+        if (child && parentTable && parentTable->getCard(newParentId)) {
+            const quint64 savedTimestamp = child->getTimestamp();
             Command_AttachCard cmd;
             cmd.set_start_zone(ZoneNames::TABLE);
             cmd.set_card_id(newChildId);
@@ -8574,6 +8577,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             cmd.set_target_zone(ZoneNames::TABLE);
             cmd.set_target_card_id(newParentId);
             childOwner->cmdAttachCard(cmd, rc, ges);
+            child->setTimestamp(savedTimestamp);
         }
     }
     for (const ResolveDetachedAttachment &att : step.detachedAttachments) {
@@ -8585,7 +8589,9 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         }
         Server_CardZone *attTable = attOwner->getZones().value(ZoneNames::TABLE);
         Server_CardZone *parentTable = parentOwner->getZones().value(ZoneNames::TABLE);
-        if (attTable && attTable->getCard(att.attachedCardId) && parentTable && parentTable->getCard(newParentId)) {
+        Server_Card *attCard = attTable ? attTable->getCard(att.attachedCardId) : nullptr;
+        if (attCard && parentTable && parentTable->getCard(newParentId)) {
+            const quint64 savedTimestamp = attCard->getTimestamp();
             Command_AttachCard cmd;
             cmd.set_start_zone(ZoneNames::TABLE);
             cmd.set_card_id(att.attachedCardId);
@@ -8593,6 +8599,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             cmd.set_target_zone(ZoneNames::TABLE);
             cmd.set_target_card_id(newParentId);
             attOwner->cmdAttachCard(cmd, rc, ges);
+            attCard->setTimestamp(savedTimestamp);
         }
     }
     return restoredIds;

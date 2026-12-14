@@ -624,6 +624,9 @@ public:
     /// new object) and, in @p controller, the player who controls it now.
     Server_Card *endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr) const;
     const QList<EndOfTurnBuff> &getEotBuffs() const;
+    /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
+    /// EffectStatics, and EndOfTurnBuffs (1+; 0 means unstamped).
+    quint64 nextTimestamp();
     void addEotBuffs(const QList<EndOfTurnBuff> &buffs);
     /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);

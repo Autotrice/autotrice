@@ -93,6 +93,9 @@ struct EffectStatic
     /// A host that left and came back is a new object: its count differs. A change of controller leaves it
     /// alone, though it gives the card a new id.
     int sourceZoneChanges = -1;
+    /// TIMESTAMPS (CR 613.7): game timestamp when this effect was created (excluded from operator== so undo and
+    /// Stackable$ False deduplication continue to match by value).
+    quint64 timestamp = 0;
 
     bool operator==(const EffectStatic &o) const
     {
@@ -129,6 +132,7 @@ struct EffectStaticSource
     bool remembersPlayer =
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
+    quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
 };
 
 /// Records the live cards @p entry names by identity (sourceObject, RememberedObject::object) and the zone-change count

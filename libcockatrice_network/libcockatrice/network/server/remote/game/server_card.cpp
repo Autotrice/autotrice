@@ -114,6 +114,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     suspected = false;
     prepared = false;
     unlockedDoors.clear();
+    timestamp = 0;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -188,6 +189,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         suspected = false; // ALTER-ATTRIBUTE: a new object is not suspected
         prepared = false;  // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
+        timestamp = 0;
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
@@ -596,6 +598,28 @@ bool Server_Card::incrementCounter(int counterId, int delta, Event_SetCardCounte
     }
 
     return true;
+}
+
+void Server_Card::setFaceDown(bool _facedown)
+{
+    if (facedown == _facedown) {
+        return;
+    }
+    facedown = _facedown;
+    if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
+    }
+}
+
+void Server_Card::setActiveFace(const QString &_activeFace)
+{
+    if (rules.activeFace == _activeFace) {
+        return;
+    }
+    rules.activeFace = _activeFace;
+    if (!facedown && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
+    }
 }
 
 void Server_Card::setParentCard(Server_Card *_parentCard)

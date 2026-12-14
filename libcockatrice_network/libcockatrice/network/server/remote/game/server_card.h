@@ -362,6 +362,10 @@ struct CardRulesState
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
     int zoneChanges = 0;
+    /// TIMESTAMPS (CR 613.7): monotonically increasing game timestamp when this permanent entered the battlefield,
+    /// became attached, turned face up/down, or transformed (0: off the battlefield or unstamped).
+    /// Z: cleared on leaving the battlefield; R: no (server-only); U: yes (restore() copies the struct).
+    quint64 timestamp = 0;
     /// EXHAUST: the exhaust abilities this object has activated ("A:<index>" or a granted ability's key). Z: cleared by
     /// any change of zone (a new object); R: no (server-only); U: yes (restore()).
     QSet<QString> exhausted;
@@ -553,6 +557,14 @@ public:
     int getZoneChanges() const
     {
         return rules.zoneChanges;
+    }
+    quint64 getTimestamp() const
+    {
+        return rules.timestamp;
+    }
+    void setTimestamp(quint64 _timestamp)
+    {
+        rules.timestamp = _timestamp;
     }
     bool getPhasedOut() const
     {
@@ -975,10 +987,7 @@ public:
     {
         attacking = _attacking;
     }
-    void setFaceDown(bool _facedown)
-    {
-        facedown = _facedown;
-    }
+    void setFaceDown(bool _facedown);
     void setColor(const QString &_color)
     {
         color = _color;
@@ -1232,10 +1241,7 @@ public:
     {
         return rules.activeFace;
     }
-    void setActiveFace(const QString &_activeFace)
-    {
-        rules.activeFace = _activeFace;
-    }
+    void setActiveFace(const QString &_activeFace);
     bool getHasteReported() const
     {
         return rules.hasteReported;
