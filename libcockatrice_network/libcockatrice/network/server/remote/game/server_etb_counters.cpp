@@ -12,17 +12,61 @@
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+/// @p card was settled with the batch it entered in (settleEarlierEntries, or one held for an answer), and @p other is
+/// not in that batch.
+bool enteredBefore(const Server_Card *card, const Server_Card *other)
+{
+    bool settled = false;
+    for (const auto &held : card->getEnteredWith()) {
+        const auto *each = qobject_cast<const Server_Card *>(held.first.data());
+        if (each == other) {
+            return false;
+        }
+        settled = settled || (each == card && each->getZoneChanges() == held.second);
+    }
+    return settled;
+}
+
+/// The player has something to choose as a permanent with this face enters.
+bool choosesAsItEnters(const rules::CardFace &face)
+{
+    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).present) {
+        return true;
+    }
+    for (const QString &keyword : face.keywords) {
+        if (keyword.startsWith(QLatin1String("Devour"))) {
+            return true;
+        }
+    }
+    for (const rules::ScriptAbility &line : face.replacements) {
+        const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(face, line);
+        if (spec.kind == rules::ReplacementSpec::SelfEntersTapped &&
+            (spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife ||
+             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessReveal)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
 
 QSet<const Server_Card *> enteringWith(const Server_Game *game, const Server_Card *card)
 {
     QSet<const Server_Card *> batch{card};
     for (const QPointer<QObject> &entered : game->enteredCards()) {
-        if (const auto *each = qobject_cast<const Server_Card *>(entered.data())) {
+        const auto *each = qobject_cast<const Server_Card *>(entered.data());
+        if (each && !enteredBefore(each, card)) {
             batch.insert(each);
         }
     }
@@ -33,6 +77,36 @@ QSet<const Server_Card *> enteringWith(const Server_Game *game, const Server_Car
         }
     }
     return batch;
+}
+
+void settleEarlierEntries(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int &settled,
+                          GameEventStorage &ges)
+{
+    const QList<QPointer<QObject>> entered = game->enteredCards();
+    QList<Server_Card *> cards;
+    QList<QPair<QPointer<Server_ArrowTarget>, int>> batch;
+    for (int i = settled; i < entered.size(); ++i) {
+        auto *card = qobject_cast<Server_Card *>(entered.at(i).data());
+        if (!card) {
+            continue;
+        }
+        const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+        if (face && choosesAsItEnters(*face)) {
+            return;
+        }
+        cards.append(card);
+        batch.append({QPointer<Server_ArrowTarget>(card), card->getZoneChanges()});
+    }
+    if (entered.size() <= settled) {
+        return;
+    }
+    game->applyEnterReplacements(ges);
+    for (Server_Card *card : cards) {
+        card->setEnteredWith(batch);
+    }
+    settled = int(entered.size());
 }
 
 void applyEtbCounters(Server_Game *game,

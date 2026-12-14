@@ -264,6 +264,7 @@ public:
         entry.sourcePlayerId = hostController->getPlayerId();
         entry.sourceCardId = host->getId();
         entry.sourceCard = host;
+        entry.sourceZoneChanges = host->getZoneChanges();
         entry.exileLink = true;
         entry.exileOnMoved = true;
         entry.remembers = true;
@@ -2979,13 +2980,18 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
             if (table && table->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
-                hostOnBattlefield = true;
+                // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
+                hostOnBattlefield =
+                    entry.sourceZoneChanges < 0 || entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges;
             }
         }
         if (hostOnBattlefield) {
             continue;
         }
         game->removeEffectStaticById(entry.id);
+        if (!serverrules::rememberedObjectPresent(game, entry.remembered.first())) {
+            continue; // it left exile since: what is there now is another object
+        }
         Server_Card *card = nullptr;
         Server_Player *owner = nullptr;
         for (Server_AbstractPlayer *each : game->getPlayers()) {

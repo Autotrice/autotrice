@@ -33,6 +33,9 @@ private:
     /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
     rules::RestrictedMana restrictedLots;
     static constexpr int MAX_MANA_HISTORY = 20;
+    /// The only way to add to manaHistory: records a mana action for undo and counts it, so that the trigger offers of
+    /// the command that made it are kept with it and withdrawn when it is undone.
+    void recordManaAction(const ManaRecord &record);
     /// MADNESS-MORE: exiled madness cards (state Pending) not yet asked, in discard order; ids are re-checked when asked.
     QList<int> madnessQueue;
     /// MADNESS-MORE: set while an undone discard takes its madness cards back, so no new question opens meanwhile.
