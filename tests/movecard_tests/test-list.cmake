@@ -369,6 +369,7 @@ set(MOVECARD_STANDARD_TESTS
   remember_tokens_test
   remembered_play_test
   remove_counter_remember_test
+  remove_types_static_server_test
   repeat_choose_card_test
   repeat_each_player_counts_test
   repeat_each_test

@@ -66,6 +66,7 @@ set(RULES_GROUPED_TESTS
     valid_selector_player_props_test
     valid_subtype_props_test
     life_static_test
+    remove_types_static_test
     cant_prevent_static_test
     replacement_spec_test
     replacement_moved_exile_test
