@@ -44,6 +44,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
 
+extern RNG_Abstract *rng; // provided by movecard_rng
 
 namespace
 {
@@ -427,6 +428,7 @@ protected:
     /// Sets @p player's mana pool to @p wubrgc (the w, u, b, r, g, c counters).
     void setPool(Server_Player *player, std::initializer_list<int> wubrgc)
     {
+        game->setActivePhase(3); // transition before filling pool so step change doesn't clear it
         const char *names[] = {"w", "u", "b", "r", "g", "x"};
         int i = 0;
         for (int value : wubrgc) {
