@@ -374,7 +374,8 @@ struct PreservedArrow
 
 /// Collects all arrows incident to @p card and emits Event_DeleteArrow before Event_MoveCard without removing
 /// the server-side arrows or incrementing vanishedTargets.
-QList<PreservedArrow> collectAndDeleteArrowsBeforeMove(Server_Game *game, const Server_Card *card, GameEventStorage &ges)
+QList<PreservedArrow>
+collectAndDeleteArrowsBeforeMove(Server_Game *game, const Server_Card *card, GameEventStorage &ges)
 {
     QList<PreservedArrow> preserved;
     for (Server_AbstractPlayer *player : game->getPlayers().values()) {
@@ -792,8 +793,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
     }
 
-    const bool tableControlChange =
-        startzone != targetzone && startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::TABLE;
+    const bool tableControlChange = startzone != targetzone && startzone->getName() == ZoneNames::TABLE &&
+                                    targetzone->getName() == ZoneNames::TABLE;
     QList<PreservedArrow> preservedArrows;
 
     if (startzone != targetzone) {
@@ -838,7 +839,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 for (Server_Arrow *arrow : player->getArrows()) {
                     if ((arrow->getStartCard() == card) || (arrow->getTargetItem() == card)) {
                         arrowsToDelete.append(arrow->getId());
-                        // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had one.
+                        // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had
+                        // one.
                         if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
                             arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
                             arrow->getStartCard()->getZone() &&

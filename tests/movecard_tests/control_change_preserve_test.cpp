@@ -97,25 +97,19 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"blade", "Name:Test Blade\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:1\n"},
-    {"mindaura",
-     "Name:Test Mind Aura\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-     "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You\n"},
-    {"growth",
-     "Name:Test Giant Growth\nManaCost:G\nTypes:Instant\n"
-     "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
-    {"bolt",
-     "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"
-     "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
-    {"shatter",
-     "Name:Test Shatter\nManaCost:1 R\nTypes:Instant\n"
-     "A:SP$ Destroy | ValidTgts$ Artifact\n"},
+    {"mindaura", "Name:Test Mind Aura\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You\n"},
+    {"growth", "Name:Test Giant Growth\nManaCost:G\nTypes:Instant\n"
+               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"
+             "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
+    {"shatter", "Name:Test Shatter\nManaCost:1 R\nTypes:Instant\n"
+                "A:SP$ Destroy | ValidTgts$ Artifact\n"},
     {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
-    {"borrowart",
-     "Name:Test Borrow Artifact\nManaCost:3 U\nTypes:Sorcery\n"
-     "A:SP$ GainControl | ValidTgts$ Artifact | LoseControl$ EOT\n"},
-    {"swap",
-     "Name:Test Swap\nManaCost:3 U\nTypes:Sorcery\n"
-     "A:SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    {"borrowart", "Name:Test Borrow Artifact\nManaCost:3 U\nTypes:Sorcery\n"
+                  "A:SP$ GainControl | ValidTgts$ Artifact | LoseControl$ EOT\n"},
+    {"swap", "Name:Test Swap\nManaCost:3 U\nTypes:Sorcery\n"
+             "A:SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
 };
 
 std::string makeDeck()
@@ -209,8 +203,8 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, int x = 0,
-                            int y = 0)
+    static Server_Card *
+    put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, int x = 0, int y = 0)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
@@ -271,8 +265,8 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
-    static Response::ResponseCode attach(Server_Player *player, const Server_Card *child, const Server_Card *host,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    attach(Server_Player *player, const Server_Card *child, const Server_Card *host, GameEventStorage &ges)
     {
         Command_AttachCard cmd;
         cmd.set_start_zone(ZoneNames::TABLE);
@@ -284,8 +278,13 @@ protected:
         return player->cmdAttachCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode moveCmd(Server_Player *actor, Server_Card *card, Server_Player *toPlayer,
-                                          const char *toZone, int x, int y, GameEventStorage &ges)
+    static Response::ResponseCode moveCmd(Server_Player *actor,
+                                          Server_Card *card,
+                                          Server_Player *toPlayer,
+                                          const char *toZone,
+                                          int x,
+                                          int y,
+                                          GameEventStorage &ges)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -575,8 +574,7 @@ TEST_F(ControlChangePreserveTest, ManualTableToTableMovePreservesBuffsArrowsAndA
 
     // Same-table attachment rules remain enforced: moving an attached card on its own table is still refused.
     GameEventStorage sameTableGes;
-    EXPECT_EQ(moveCmd(players[0], blade, players[0], ZoneNames::TABLE, 3, 1, sameTableGes),
-              Response::RespContextError);
+    EXPECT_EQ(moveCmd(players[0], blade, players[0], ZoneNames::TABLE, 3, 1, sameTableGes), Response::RespContextError);
 }
 
 } // namespace
