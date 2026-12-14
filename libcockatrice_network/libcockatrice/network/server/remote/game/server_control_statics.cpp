@@ -1,6 +1,5 @@
 #include "server_control_statics.h"
 
-#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
@@ -8,14 +7,23 @@
 #include "server_rules_support.h"
 
 #include <QList>
-#include <climits>
 #include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
+#include <climits>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/control_static.h>
 #include <libcockatrice/utility/zone_names.h>
+
+namespace serverrules
+{
+bool changeController(Server_Game *game,
+                      Server_Card *card,
+                      Server_Player *to,
+                      GameEventStorage &ges,
+                      bool allowAttached = true);
+} // namespace serverrules
 
 namespace
 {
@@ -71,15 +79,14 @@ Server_CardZone *tableOf(const Server_Player *player)
 }
 
 /// Moves @p card between battlefields; true when it arrived.
-bool give(GameEventStorage &ges, Server_Player *holder, Server_Player *to, Server_Card *card)
+bool give(Server_Game *game, GameEventStorage &ges, Server_Player *holder, Server_Player *to, Server_Card *card)
 {
     Server_CardZone *from = tableOf(holder);
     Server_CardZone *target = tableOf(to);
     if (!from || !target || from->getCard(card->getId()) != card) {
         return false;
     }
-    effectsupport::moveCards(ges, holder, from, {card}, target, 0);
-    return target->getCards().contains(card);
+    return serverrules::changeController(game, card, to, ges);
 }
 
 thread_local bool running = false; ///< moving a card must not recurse into another sync
@@ -201,7 +208,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
         }
         Server_Player *dest = winner ? winner : origin;
         if (dest && holder && holder != dest && holder->getPlayerId() == a.desired) {
-            give(ges, holder, dest, target);
+            give(game, ges, holder, dest, target);
         }
     }
     // New applications.
@@ -225,7 +232,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 origin = a.origin;
             }
         }
-        if (holder != w.desired && !give(ges, holder, w.desired, w.target)) {
+        if (holder != w.desired && !give(game, ges, holder, w.desired, w.target)) {
             continue;
         }
         after.append({reinterpret_cast<quintptr>(w.source), w.source->getZoneChanges(),

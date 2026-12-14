@@ -355,8 +355,220 @@ static int resolveTableRow(Server_Game *game, const Server_Card *card, const Ser
     return card->getPT().isEmpty() ? 1 : 0;
 }
 
-static bool violatesAttachmentRules(const Server_Card *card, const Server_CardZone *targetZone, int xCoord, int yCoord)
+namespace serverrules
 {
+bool changeController(Server_Game *game,
+                      Server_Card *card,
+                      Server_Player *to,
+                      GameEventStorage &ges,
+                      bool allowAttached = true);
+} // namespace serverrules
+
+namespace
+{
+struct PreservedArrow
+{
+    Server_AbstractPlayer *player = nullptr;
+    Server_Arrow *arrow = nullptr;
+};
+
+/// Collects all arrows incident to @p card and emits Event_DeleteArrow before Event_MoveCard without removing
+/// the server-side arrows or incrementing vanishedTargets.
+QList<PreservedArrow>
+collectAndDeleteArrowsBeforeMove(Server_Game *game, const Server_Card *card, GameEventStorage &ges)
+{
+    QList<PreservedArrow> preserved;
+    for (Server_AbstractPlayer *player : game->getPlayers().values()) {
+        for (Server_Arrow *arrow : player->getArrows()) {
+            if (arrow->getStartCard() == card || arrow->getTargetItem() == card) {
+                preserved.append({player, arrow});
+                Event_DeleteArrow event;
+                event.set_arrow_id(arrow->getId());
+                ges.enqueueGameEvent(event, player->getPlayerId());
+            }
+        }
+    }
+    return preserved;
+}
+
+/// Re-emits Event_CreateArrow after Event_MoveCard for arrows preserved across a controller change.
+void emitPreservedArrows(GameEventStorage &ges, const QList<PreservedArrow> &preserved)
+{
+    for (const PreservedArrow &pa : preserved) {
+        Event_CreateArrow event;
+        pa.arrow->getInfo(event.mutable_arrow_info());
+        ges.enqueueGameEvent(event, pa.player->getPlayerId());
+    }
+}
+
+/// Emits Event_AttachCard natively after Event_MoveCard when an attached card moves to another table.
+void emitNativeAttachIfAttached(GameEventStorage &ges, Server_Card *card, const Server_CardZone *targetzone)
+{
+    if (Server_Card *parent = card->getParentCard()) {
+        if (parent->getZone() && parent->getZone()->getPlayer()) {
+            ges.enqueueGameEvent(makeAttachCardEvent(card, parent), targetzone->getPlayer()->getPlayerId());
+        }
+    }
+}
+
+/// Updates EndOfTurnBuffs pointing at @p fromPlayerId / @p oldCardId to @p toPlayerId / @p newCardId
+/// across a battlefield control change without pruning buffs or recording departedTriggerBuffs.
+void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCardId, int toPlayerId, int newCardId)
+{
+    if (!game || (fromPlayerId == toPlayerId && oldCardId == newCardId)) {
+        return;
+    }
+    QList<EndOfTurnBuff> toRemove;
+    QList<EndOfTurnBuff> toAdd;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        const bool matchTarget = buff.targetPlayerId == fromPlayerId && buff.targetCardId == oldCardId;
+        const bool matchAttacker =
+            buff.mustBlockAttackerPlayerId == fromPlayerId && buff.mustBlockAttackerCardId == oldCardId;
+        if (!matchTarget && !matchAttacker) {
+            continue;
+        }
+        toRemove.append(buff);
+        EndOfTurnBuff updated = buff;
+        if (matchTarget) {
+            if (updated.recordedCardId < 0 && !updated.duration.card) {
+                updated.recordedPlayerId = fromPlayerId;
+                updated.recordedCardId = oldCardId;
+            }
+            updated.targetPlayerId = toPlayerId;
+            updated.targetCardId = newCardId;
+        }
+        if (matchAttacker) {
+            if (updated.recordedAttackerCardId < 0) {
+                updated.recordedAttackerPlayerId = fromPlayerId;
+                updated.recordedAttackerCardId = oldCardId;
+            }
+            updated.mustBlockAttackerPlayerId = toPlayerId;
+            updated.mustBlockAttackerCardId = newCardId;
+        }
+        toAdd.append(updated);
+    }
+    if (!toRemove.isEmpty()) {
+        game->removeEotBuffs(toRemove);
+        game->addEotBuffs(toAdd);
+    }
+}
+
+void noteOwnerAnnotation(GameEventStorage &ges,
+                         Server_Card *card,
+                         const QString &recordedOwner,
+                         const Server_CardZone *startzone,
+                         const Server_CardZone *targetzone)
+{
+    const QString priorAnnotation = card->getAnnotation();
+    if (startzone->getPlayer() == targetzone->getPlayer() || priorAnnotation.contains(QLatin1String("Owner:"))) {
+        return;
+    }
+    const auto nameOf = [](const Server_CardZone *zone) {
+        return QString::fromStdString(zone->getPlayer()->getUserInfo()->name());
+    };
+    const QString owner = recordedOwner.isEmpty() ? nameOf(startzone) : recordedOwner;
+    if (owner == nameOf(targetzone)) {
+        return; // back with its owner
+    }
+    const QString ownerAnnotation = QStringLiteral("Owner: ") + owner;
+    targetzone->getPlayer()->setCardAttrHelper(
+        ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrAnnotation,
+        priorAnnotation.isEmpty() ? ownerAnnotation : ownerAnnotation + QStringLiteral("\n\n") + priorAnnotation, card);
+}
+
+void enqueueMoveCardEvents(GameEventStorage &ges,
+                           int actorPlayerId,
+                           const Server_CardZone *startzone,
+                           const Server_CardZone *targetzone,
+                           Server_Card *card,
+                           int oldCardId,
+                           int position,
+                           bool sourceBeingLookedAt,
+                           bool sourceKnownToPlayer,
+                           bool targetHiddenToOthers,
+                           bool sourceHiddenToOthers,
+                           int newX,
+                           int yCoord,
+                           bool faceDown)
+{
+    Event_MoveCard eventOthers;
+    eventOthers.set_start_player_id(startzone->getPlayer()->getPlayerId());
+    eventOthers.set_start_zone(startzone->getName().toStdString());
+    eventOthers.set_target_player_id(targetzone->getPlayer()->getPlayerId());
+    if (startzone != targetzone) {
+        eventOthers.set_target_zone(targetzone->getName().toStdString());
+    }
+    eventOthers.set_y(yCoord);
+    eventOthers.set_face_down(faceDown);
+    if (card->hasFreePosition()) {
+        eventOthers.set_free_x(card->getFreeX());
+        eventOthers.set_free_y(card->getFreeY());
+    }
+
+    Event_MoveCard eventPrivate(eventOthers);
+    if (sourceBeingLookedAt || targetzone->getType() != ServerInfo_Zone::HiddenZone ||
+        startzone->getType() != ServerInfo_Zone::HiddenZone) {
+        eventPrivate.set_card_id(oldCardId);
+        eventPrivate.set_new_card_id(card->getId());
+    } else {
+        eventPrivate.set_card_id(-1);
+        eventPrivate.set_new_card_id(-1);
+    }
+    if (sourceKnownToPlayer || !(faceDown || targetzone->getType() == ServerInfo_Zone::HiddenZone)) {
+        QString privateCardName = card->getName();
+        eventPrivate.set_card_name(privateCardName.toStdString());
+        eventPrivate.set_new_card_provider_id(card->getProviderId().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            eventPrivate.set_new_card_foil(card->getFoil().toStdString());
+        }
+    }
+    if (startzone->getType() == ServerInfo_Zone::HiddenZone) {
+        eventPrivate.set_position(position);
+    } else {
+        eventPrivate.set_position(-1);
+    }
+
+    eventPrivate.set_x(newX);
+
+    if ((startzone->getType() != ServerInfo_Zone::PublicZone) &&
+        (startzone->getType() != ServerInfo_Zone::PrivateZone)) {
+        eventOthers.set_position(position);
+    }
+    if (targetzone->getType() != ServerInfo_Zone::PrivateZone) {
+        eventOthers.set_x(newX);
+    }
+
+    if ((startzone->getType() == ServerInfo_Zone::PublicZone) ||
+        (targetzone->getType() == ServerInfo_Zone::PublicZone)) {
+        eventOthers.set_card_id(oldCardId);
+        if (!(sourceHiddenToOthers && targetHiddenToOthers)) {
+            QString publicCardName = card->getName();
+            eventOthers.set_card_name(publicCardName.toStdString());
+            eventOthers.set_new_card_provider_id(card->getProviderId().toStdString());
+            if (!card->getFoil().isEmpty()) {
+                eventOthers.set_new_card_foil(card->getFoil().toStdString());
+            }
+        }
+        eventOthers.set_new_card_id(card->getId());
+    }
+
+    ges.enqueueGameEvent(eventPrivate, actorPlayerId, GameEventStorageItem::SendToPrivate, actorPlayerId);
+    ges.enqueueGameEvent(eventOthers, actorPlayerId, GameEventStorageItem::SendToOthers);
+}
+} // namespace
+
+static bool violatesAttachmentRules(const Server_Card *card,
+                                    const Server_CardZone *startZone,
+                                    const Server_CardZone *targetZone,
+                                    int xCoord,
+                                    int yCoord)
+{
+    // Control changes between battlefields preserve attachments natively.
+    if (startZone && startZone != targetZone && startZone->getName() == ZoneNames::TABLE &&
+        targetZone->getName() == ZoneNames::TABLE) {
+        return false;
+    }
+
     // do not allow attached cards to move around on the table
     if (card->getParentCard() && targetZone->getName() == ZoneNames::TABLE) {
         return true;
@@ -459,7 +671,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             return Response::RespNameNotFound;
         }
 
-        if (violatesAttachmentRules(card, targetzone, xCoord, resolveTableRow(game, card, targetzone, yCoord))) {
+        if (violatesAttachmentRules(card, startzone, targetzone, xCoord,
+                                    resolveTableRow(game, card, targetzone, yCoord))) {
             continue;
         }
         // An ability on the stack is never a permanent: it stays put (resolve it, or move it away to decline). A
@@ -622,6 +835,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
     }
 
+    const bool tableControlChange = startzone != targetzone && startzone->getName() == ZoneNames::TABLE &&
+                                    targetzone->getName() == ZoneNames::TABLE;
+    QList<PreservedArrow> preservedArrows;
+
     if (startzone != targetzone) {
         // ACTIVATION-LIMIT: an activated ability taken off the stack other than by resolving was declined or taken
         // back, so its activation does not count for the turn. A trigger's offer is different: it was used up when the
@@ -651,30 +868,35 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 card->getOfferedTriggerSource()->unexhaust(card);
             }
         }
-        // A card that leaves the battlefield (or goes to another player's) loses its until-end-of-turn buffs
-        if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
+        // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
+        if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
         }
-        // Delete all arrows from and to the card
-        for (auto *player : game->getPlayers().values()) {
-            QList<int> arrowsToDelete;
-            for (Server_Arrow *arrow : player->getArrows()) {
-                if ((arrow->getStartCard() == card) || (arrow->getTargetItem() == card)) {
-                    arrowsToDelete.append(arrow->getId());
-                    // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had one.
-                    if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
-                        arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
-                        arrow->getStartCard()->getZone() &&
-                        arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                        arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+        if (tableControlChange) {
+            preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
+        } else {
+            // Delete all arrows from and to the card
+            for (auto *player : game->getPlayers().values()) {
+                QList<int> arrowsToDelete;
+                for (Server_Arrow *arrow : player->getArrows()) {
+                    if ((arrow->getStartCard() == card) || (arrow->getTargetItem() == card)) {
+                        arrowsToDelete.append(arrow->getId());
+                        // FIZZLE-SINGLE-TARGET: a target that was legal and has now left; its spell remembers it had
+                        // one.
+                        if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
+                            arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
+                            arrow->getStartCard()->getZone() &&
+                            arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                            arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                        }
                     }
                 }
-            }
-            for (int j : arrowsToDelete) {
-                Event_DeleteArrow event;
-                event.set_arrow_id(j);
-                ges.enqueueGameEvent(event, player->getPlayerId());
-                player->deleteArrow(j);
+                for (int j : arrowsToDelete) {
+                    Event_DeleteArrow event;
+                    event.set_arrow_id(j);
+                    ges.enqueueGameEvent(event, player->getPlayerId());
+                    player->deleteArrow(j);
+                }
             }
         }
         // A creature that leaves the battlefield (or changes controller) leaves combat.
@@ -713,16 +935,26 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setAnnotation(QString());
         }
 
-        if (targetzone->hasCoords()) {
+        if (tableControlChange) {
+            if (card->getParentCard()) {
+                newX = -1;
+            } else if (!card->getAttachedCards().isEmpty() && !targetzone->isColumnEmpty(newX, yCoord)) {
+                newX = targetzone->getFreeGridColumn(-1, yCoord, card->getName(), true);
+            } else {
+                newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
+            }
+        } else if (targetzone->hasCoords()) {
             newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
         }
         // The card's recorded owner, read before the reset below wipes the annotation that names it.
         const QString recordedOwner = ownerNameIn(card->getAnnotation());
-        // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
-        // the board attributes. Only a move between the stack and the battlefield keeps the active face.
-        card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
-        if (startzone->getName() != targetzone->getName()) {
-            game->noteCardEntered(card, startzone->getName()); // THIS-TURN-ENTERED
+        if (!tableControlChange) {
+            // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
+            // the board attributes. Only a move between the stack and the battlefield keeps the active face.
+            card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+            if (startzone->getName() != targetzone->getName()) {
+                game->noteCardEntered(card, startzone->getName()); // THIS-TURN-ENTERED
+            }
         }
         // RING-TEMPTS: a Ring-bearer another player gains control of stops being the Ring-bearer (CR 701.54c).
         if (startzone->getPlayer() != targetzone->getPlayer()) {
@@ -758,75 +990,15 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         card->setFaceDown(faceDown);
 
-        Event_MoveCard eventOthers;
-        eventOthers.set_start_player_id(startzone->getPlayer()->getPlayerId());
-        eventOthers.set_start_zone(startzone->getName().toStdString());
-        eventOthers.set_target_player_id(targetzone->getPlayer()->getPlayerId());
-        if (startzone != targetzone) {
-            eventOthers.set_target_zone(targetzone->getName().toStdString());
-        }
-        eventOthers.set_y(yCoord);
-        eventOthers.set_face_down(faceDown);
-        if (card->hasFreePosition()) {
-            eventOthers.set_free_x(card->getFreeX());
-            eventOthers.set_free_y(card->getFreeY());
-        }
+        enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
+                              sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
 
-        Event_MoveCard eventPrivate(eventOthers);
-        if (sourceBeingLookedAt || targetzone->getType() != ServerInfo_Zone::HiddenZone ||
-            startzone->getType() != ServerInfo_Zone::HiddenZone) {
-            eventPrivate.set_card_id(oldCardId);
-            eventPrivate.set_new_card_id(card->getId());
-        } else {
-            eventPrivate.set_card_id(-1);
-            eventPrivate.set_new_card_id(-1);
+        if (tableControlChange) {
+            emitPreservedArrows(ges, preservedArrows);
+            emitNativeAttachIfAttached(ges, card, targetzone);
+            syncEotBuffsOnControlChange(game, startzone->getPlayer()->getPlayerId(), oldCardId,
+                                        targetzone->getPlayer()->getPlayerId(), card->getId());
         }
-        if (sourceKnownToPlayer || !(faceDown || targetzone->getType() == ServerInfo_Zone::HiddenZone)) {
-            QString privateCardName = card->getName();
-            eventPrivate.set_card_name(privateCardName.toStdString());
-            eventPrivate.set_new_card_provider_id(card->getProviderId().toStdString());
-            if (!card->getFoil().isEmpty()) {
-                eventPrivate.set_new_card_foil(card->getFoil().toStdString());
-            }
-        }
-        if (startzone->getType() == ServerInfo_Zone::HiddenZone) {
-            eventPrivate.set_position(position);
-        } else {
-            eventPrivate.set_position(-1);
-        }
-
-        eventPrivate.set_x(newX);
-
-        if (
-            // cards from public zones have their id known, their previous position is already known, the event does
-            // not accomodate for previous locations in zones with coordinates (which are always public)
-            (startzone->getType() != ServerInfo_Zone::PublicZone) &&
-            // other players are not allowed to be able to track which card is which in private zones like the hand
-            (startzone->getType() != ServerInfo_Zone::PrivateZone)) {
-            eventOthers.set_position(position);
-        }
-        if (
-            // other players are not allowed to be able to track which card is which in private zones like the hand
-            (targetzone->getType() != ServerInfo_Zone::PrivateZone)) {
-            eventOthers.set_x(newX);
-        }
-
-        if ((startzone->getType() == ServerInfo_Zone::PublicZone) ||
-            (targetzone->getType() == ServerInfo_Zone::PublicZone)) {
-            eventOthers.set_card_id(oldCardId);
-            if (!(sourceHiddenToOthers && targetHiddenToOthers)) {
-                QString publicCardName = card->getName();
-                eventOthers.set_card_name(publicCardName.toStdString());
-                eventOthers.set_new_card_provider_id(card->getProviderId().toStdString());
-                if (!card->getFoil().isEmpty()) {
-                    eventOthers.set_new_card_foil(card->getFoil().toStdString());
-                }
-            }
-            eventOthers.set_new_card_id(card->getId());
-        }
-
-        ges.enqueueGameEvent(eventPrivate, playerId, GameEventStorageItem::SendToPrivate, playerId);
-        ges.enqueueGameEvent(eventOthers, playerId, GameEventStorageItem::SendToOthers);
 
         if (originalPosition == 0) {
             revealTopStart = true;
@@ -909,21 +1081,77 @@ void Server_AbstractPlayer::noteOwner(GameEventStorage &ges,
                                       const Server_CardZone *startzone,
                                       const Server_CardZone *targetzone)
 {
-    // If card is transferring to a different player, leave an annotation of who actually "owns" the card
-    const QString priorAnnotation = card->getAnnotation();
-    if (startzone->getPlayer() == targetzone->getPlayer() || priorAnnotation.contains("Owner:")) {
-        return;
+    noteOwnerAnnotation(ges, card, recordedOwner, startzone, targetzone);
+}
+
+bool serverrules::changeController(Server_Game *game,
+                                   Server_Card *card,
+                                   Server_Player *to,
+                                   GameEventStorage &ges,
+                                   bool allowAttached)
+{
+    if (!game || !card || !to) {
+        return false;
     }
-    const auto nameOf = [](const Server_CardZone *zone) {
-        return QString::fromStdString(zone->getPlayer()->getUserInfo()->name());
-    };
-    const QString owner = recordedOwner.isEmpty() ? nameOf(startzone) : recordedOwner;
-    if (owner == nameOf(targetzone)) {
-        return; // back with its owner
+    Server_CardZone *from = card->getZone();
+    Server_AbstractPlayer *fromPlayer = from ? from->getPlayer() : nullptr;
+    Server_CardZone *target = to->getZones().value(ZoneNames::TABLE);
+    if (!from || !fromPlayer || !target || from->getName() != ZoneNames::TABLE ||
+        from->getCard(card->getId()) != card) {
+        return false;
     }
-    const QString ownerAnnotation = "Owner: " + owner;
-    setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(), AttrAnnotation,
-                      priorAnnotation.isEmpty() ? ownerAnnotation : ownerAnnotation + "\n\n" + priorAnnotation, card);
+    if (fromPlayer == to) {
+        return true;
+    }
+    if (!allowAttached && (card->getParentCard() || !card->getAttachedCards().isEmpty())) {
+        return false;
+    }
+
+    const int oldCardId = card->getId();
+    const QString recordedOwner = ownerNameIn(card->getAnnotation());
+
+    // Preserve incident arrows around Event_MoveCard without bumping vanishedTargets.
+    const QList<PreservedArrow> preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
+
+    // CR 506.4: a permanent changing controller leaves combat.
+    if (game->getCombat().isActive()) {
+        combat::cardLeft(game, ges, fromPlayer->getPlayerId(), oldCardId);
+    }
+
+    bool sourceBeingLookedAt = false;
+    from->removeCard(card, sourceBeingLookedAt);
+
+    const int yCoord = resolveTableRow(game, card, target, kAutoTableRow);
+    const int newX = card->getParentCard() ? -1 : target->getFreeGridColumn(-1, yCoord, card->getName(), true);
+    const bool faceDown = card->getFaceDown();
+
+    // CR 701.54c: a Ring-bearer another player gains control of stops being the Ring-bearer.
+    card->setRingBearer(false);
+    card->setFreePosition(-1, -1);
+    card->setId(to->newCardId());
+    target->insertCard(card, newX, yCoord);
+
+    enqueueMoveCardEvents(ges, fromPlayer->getPlayerId(), from, target, card, oldCardId, -1, false, false, faceDown,
+                          faceDown, newX, yCoord, faceDown);
+
+    emitPreservedArrows(ges, preservedArrows);
+    emitNativeAttachIfAttached(ges, card, target);
+    // Keep non-perpetual EOT buffs attached to this object across the battlefield control change.
+    syncEotBuffsOnControlChange(game, fromPlayer->getPlayerId(), oldCardId, to->getPlayerId(), card->getId());
+
+    noteOwnerAnnotation(ges, card, recordedOwner, from, target);
+
+    // CR 302.6: a permanent whose controller changed is summoning sick until the new controller's turn begins.
+    if (!card->getSummoningSick()) {
+        to->setCardAttrHelper(ges, to->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrSummoningSick,
+                              QStringLiteral("1"));
+    }
+
+    ges.setGameEventContext(Context_MoveCard());
+    if (from->hasCoords()) {
+        from->fixFreeSpaces(ges);
+    }
+    return target->getCards().contains(card);
 }
 
 void Server_AbstractPlayer::revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges)

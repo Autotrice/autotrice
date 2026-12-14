@@ -77,6 +77,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_diff_cmc_test
   changezone_duration_test
   changezone_exiled_with_test
+  control_change_preserve_test
   dig_attacking_test
   doubled_triggers_mutate_test
   empty_mana_pools_step_test
