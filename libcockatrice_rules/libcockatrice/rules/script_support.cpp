@@ -2298,31 +2298,25 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("param:%1.TargetsWithDefinedController").arg(ability.api));
             }
         }
-        // DIG-TRIGGERED-TARGET: "exile the top cards of that player's library". Only when every card looked at goes to
-        // that player's exile or graveyard: nobody has to choose, and nothing crosses to another player.
-        if (ability.api == QLatin1String("Dig") && triggerScope.hasTriggeredTarget &&
-            !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("All") &&
-            (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile") ||
-             ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Graveyard"))) {
-            registeredReasons.removeAll(QStringLiteral("defined:Dig.TriggeredTarget"));
-        }
-        // DIG-TARGETED-OWNER: "its owner exiles the top card of their library". The owner of the card an earlier link
-        // targeted looks at and sorts their own library, so nobody else has to choose; a Dig with a player target of
-        // its own keeps looking at that player.
-        if (ability.api == QLatin1String("Dig") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedOwner")) {
-            registeredReasons.removeAll(QStringLiteral("defined:Dig.TargetedOwner"));
+        // W22-13 DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
+        // definedChoosers when the trigger's event or an earlier targeted link supplies the named player(s).
+        if ((ability.api == QLatin1String("DigUntil") || ability.api == QLatin1String("Dig")) &&
+            !ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined"))) {
+            const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+            const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+            const bool chainedTarget =
+                hasTarget &&
+                (kind == PlayerSpec::Kind::TargetedController || kind == PlayerSpec::Kind::TargetedOwner ||
+                 kind == PlayerSpec::Kind::TargetedPlayer || kind == PlayerSpec::Kind::TargetedOrController);
+            if (chainedTarget || definedPlayerSupported(who, triggerScope)) {
+                registeredReasons.removeAll(QStringLiteral("dig:player"));
+                registeredReasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, who));
+            }
         }
         if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) && hasTarget &&
             !ability.has(QStringLiteral("ValidTgts")) &&
             ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
             registeredReasons.removeAll(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
-        }
-        if (ability.api == QLatin1String("DigUntil") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController")) {
-            registeredReasons.removeAll(QStringLiteral("dig:player"));
-            registeredReasons.removeAll(QStringLiteral("defined:DigUntil.TargetedController"));
         }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
         if (ability.api == QLatin1String("Play") && svars &&
