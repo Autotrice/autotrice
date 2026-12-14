@@ -1,5 +1,5 @@
-// ValidSelector: sameName and NamedCard predicates: ValidSelector: sameName and NamedCard predicates
-// Scripts are made-up cards.
+// ValidSelector: sameName predicate (supported) and NamedCard (stays manual; the refusal is the existing
+// unsupported-selector gap). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

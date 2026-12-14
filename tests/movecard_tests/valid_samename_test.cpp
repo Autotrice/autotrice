@@ -1,5 +1,5 @@
 /** @file valid_samename_test.cpp
- *  @brief ValidSelector: sameName and NamedCard predicates: ValidSelector: sameName and NamedCard predicates
+ *  @brief ValidSelector: the sameName predicate through the CantBeCast cast flow
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -91,13 +91,15 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"twin", "Name:Test Twin\nManaCost:no cost\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card.sameName\n"},
+    {"other", "Name:Test Other\nManaCost:no cost\nTypes:Enchantment\n"
+              "S:Mode$ CantBeCast | ValidCard$ Card.!sameName\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 2 ? "Test Bear" : "Test Twin", "main");
+        deck.addCard(i % 3 == 0 ? "Test Bear" : (i % 3 == 1 ? "Test Twin" : "Test Other"), "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -222,6 +224,7 @@ protected:
         GameEventStorage moveGes;
         EXPECT_EQ(player->processGameCommand(moveCmd, rc, moveGes), Response::RespOk);
 
+        // With automateCardEffects the harness settles the cost itself, so no lands are needed (the test passes).
         Command_PayCost pay;
         pay.set_card_id(card->getId());
         return player->cmdPayCost(pay, rc, ges);
@@ -240,6 +243,20 @@ TEST_F(ValidSamenameTest, CantBeCastBlocksOnlyCardsNamedLikeTheHost)
     EXPECT_EQ(castAndPay(players[0], bearInHand, bear), Response::RespOk); // a different name is unaffected
     GameEventStorage twin;
     EXPECT_EQ(castAndPay(players[0], twinInHand, twin), Response::RespContextError); // same name as the host
+}
+
+TEST_F(ValidSamenameTest, NegatedSameNameBlocksOnlyCardsNamedDifferently)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Other")), nullptr);
+    Server_Card *otherInHand = put(players[0], QStringLiteral("Test Other"), ZoneNames::HAND);
+    Server_Card *bearInHand = put(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    ASSERT_TRUE(otherInHand && bearInHand);
+
+    GameEventStorage same;
+    EXPECT_EQ(castAndPay(players[0], otherInHand, same), Response::RespOk); // same name as the host passes
+    GameEventStorage bear;
+    EXPECT_EQ(castAndPay(players[0], bearInHand, bear), Response::RespContextError); // a different name is blocked
 }
 
 } // namespace
