@@ -4,18 +4,22 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_counter.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_player.h"
 
 #include <QHash>
 #include <QSet>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
@@ -299,37 +303,307 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
 
 namespace
 {
-bool resolveStaticColors(const rules::ColorStatic &color, const Server_Card *source, QStringList &out)
+bool resolveColorSpec(bool all, bool chosen, const QStringList &colors, const Server_Card *source, QStringList &out)
 {
-    if (color.all) {
+    if (all) {
         out = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"), QStringLiteral("Red"),
                QStringLiteral("Green")};
         return true;
     }
-    if (color.chosen) {
-        const QString chosen = source->getChosenColor().trimmed();
-        if (chosen.isEmpty()) {
+    if (chosen) {
+        const QString raw = source ? source->getChosenColor().trimmed() : QString();
+        if (raw.isEmpty()) {
             return false; // no colour chosen yet: nothing to set
         }
-        out = {chosen.left(1).toUpper() + chosen.mid(1).toLower()};
+        QStringList parsed;
+        for (const QString &part : raw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            if (name.isEmpty()) {
+                continue;
+            }
+            const QString norm = name.left(1).toUpper() + name.mid(1).toLower();
+            if (!parsed.contains(norm)) {
+                parsed.append(norm);
+            }
+        }
+        if (parsed.isEmpty()) {
+            return false;
+        }
+        out = std::move(parsed);
         return true;
     }
-    out = color.colors;
+    out = colors;
     return true;
 }
 
-/// SET-COLOR-STATIC: layer 5. The colours a `SetColor$` static (`Colorless`, `Blue & Red`, `All`, `ChosenColor`) gives
-/// @p card, each in order; false when none applies. Like typeGrantsOf, a selector and a gate see printed values only.
-bool applyColorStatics(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+bool resolveStaticColors(const rules::ColorStatic &color, const Server_Card *source, QStringList &out)
+{
+    return resolveColorSpec(color.all, color.chosen, color.colors, source, out);
+}
+
+struct AddColorStatic
+{
+    bool present = false;
+    bool supported = false;
+    bool all = false;
+    bool chosen = false;
+    QStringList colors;
+    rules::ValidSelector affected;
+    rules::StaticCondition condition;
+};
+
+AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    AddColorStatic result;
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddColor"))) {
+        return result;
+    }
+    static const QSet<QString> forbidden = {QStringLiteral("SetColor"),
+                                            QStringLiteral("CharacteristicDefining"),
+                                            QStringLiteral("AddPower"),
+                                            QStringLiteral("AddToughness"),
+                                            QStringLiteral("SetPower"),
+                                            QStringLiteral("SetToughness"),
+                                            QStringLiteral("AddType"),
+                                            QStringLiteral("AddKeyword"),
+                                            QStringLiteral("AddAbility"),
+                                            QStringLiteral("AddTrigger"),
+                                            QStringLiteral("AddStaticAbility"),
+                                            QStringLiteral("AddSVar"),
+                                            QStringLiteral("Goad"),
+                                            QStringLiteral("CanBlockAmount"),
+                                            QStringLiteral("CanBlockAny"),
+                                            QStringLiteral("GainsAbilitiesOf"),
+                                            QStringLiteral("GainControl"),
+                                            QStringLiteral("AdjustLandPlays")};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (forbidden.contains(key) || rules::TypeRemoval::isKey(key)) {
+            return result;
+        }
+    }
+    result.present = true;
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result;
+    }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result;
+    }
+    static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
+                                        QStringLiteral("Red"), QStringLiteral("Green")};
+    const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
+    if (text == QLatin1String("All")) {
+        result.all = true;
+    } else if (text == QLatin1String("ChosenColor")) {
+        result.chosen = true;
+    } else {
+        for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            if (!known.contains(name)) {
+                return result;
+            }
+            if (!result.colors.contains(name)) {
+                result.colors.append(name);
+            }
+        }
+        if (result.colors.isEmpty()) {
+            return result;
+        }
+    }
+    QStringList why;
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        result.affected = rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
+    } else if (ability.has(QStringLiteral("Affected"))) {
+        result.affected = rules::ValidSelector::parse(ability.param(QStringLiteral("Affected")));
+    } else {
+        return result;
+    }
+    if (!why.isEmpty() || !result.affected.isSupported()) {
+        return result;
+    }
+    result.condition = rules::StaticCondition::parse(ability);
+    if (result.condition.conditional &&
+        (!result.condition.isSupported() || !result.condition.unmeasurable(svars).isEmpty())) {
+        return result;
+    }
+    result.supported = true;
+    return result;
+}
+
+QStringList canonicalColors(QStringList colors)
+{
+    colors.removeDuplicates();
+    std::sort(colors.begin(), colors.end());
+    return colors;
+}
+
+void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller)
+{
+    if (controller) {
+        if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            board.yourLife = life->getCount();
+        }
+    }
+    board.playerCount = static_cast<int>(players.size());
+    board.opponentCount =
+        static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
+}
+
+/// SET-COLOR-STATIC: layer 5 on the battlefield. Applies CR 613.3a characteristic-defining `SetColor$` abilities
+/// first, then non-CDA `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by F3 PR 4
+/// timestamps (CR 613.7); ties or missing stamps stay manual (`colorsKnown = false`) when results differ.
+void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
 {
     const Server_CardZone *zone = card->getZone();
     if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
         !zone->getPlayer()->getGame()) {
-        return false;
+        return;
     }
-    bool applied = false;
+    Server_Game *game = zone->getPlayer()->getGame();
+    const int playerId = zone->getPlayer()->getPlayerId();
     grantingTypes = true;
-    for (const Server_Player *player : livePlayers(zone->getPlayer()->getGame())) {
+    const QList<Server_Player *> players = livePlayers(game);
+    std::optional<bool> typesMutable;
+    auto isTypesMutable = [&]() {
+        if (!typesMutable) {
+            typesMutable = anyTypeChangingStatic(players, library);
+        }
+        return *typesMutable;
+    };
+
+    // Layer 5a (CR 613.3a): card's own characteristic-defining SetColor$ abilities apply before other layer 5 effects.
+    if (const rules::CardFace *ownFace = faceOf(library, card)) {
+        std::optional<rules::BoardView> ownBoard;
+        bool hasCda = false;
+        bool cdaConflict = false;
+        QStringList firstCda;
+        for (const rules::ScriptAbility &ability : ownFace->statics) {
+            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+                continue;
+            }
+            const rules::ColorStatic color = rules::ColorStatic::parse(ability, ownFace->svars);
+            if (!color.supported() || !color.defining) {
+                continue;
+            }
+            if (color.condition.conditional) {
+                if (!ownBoard) {
+                    ownBoard = buildBoard(players, library, qobject_cast<Server_Player *>(zone->getPlayer()), card,
+                                          isTypesMutable());
+                    fillGateBoardStats(*ownBoard, players, qobject_cast<Server_Player *>(zone->getPlayer()));
+                }
+                const rules::Match gate = color.condition.evaluate(color.condition.measure(*ownBoard, ownFace->svars));
+                if (gate == rules::Match::No) {
+                    continue;
+                }
+                if (gate == rules::Match::Unknown) {
+                    cdaConflict = true;
+                    continue;
+                }
+            }
+            QStringList cdaColors;
+            if (resolveStaticColors(color, card, cdaColors)) {
+                if (!hasCda) {
+                    hasCda = true;
+                    firstCda = std::move(cdaColors);
+                } else if (canonicalColors(firstCda) != canonicalColors(cdaColors)) {
+                    cdaConflict = true;
+                }
+            }
+        }
+        if (cdaConflict) {
+            facts.colorsKnown = false;
+        } else if (hasCda) {
+            facts.colors = std::move(firstCda);
+            facts.colorsKnown = true;
+        }
+    }
+
+    // Layer 5b (CR 613.7): non-CDA SetColor$ / AddColor$ statics (permanents and EffectStatics) and EOT Animate color
+    // changes ordered by timestamp.
+    struct Layer5Effect
+    {
+        quint64 timestamp = 0;
+        bool overwrite = true;
+        QStringList colors;
+    };
+    QList<Layer5Effect> effects;
+    bool hasUnknown = false;
+    bool unknownMissingStamp = false;
+    quint64 maxUnknownTs = 0;
+    auto noteUnknown = [&](quint64 ts) {
+        hasUnknown = true;
+        if (ts == 0) {
+            unknownMissingStamp = true;
+        } else if (ts > maxUnknownTs) {
+            maxUnknownTs = ts;
+        }
+    };
+
+    auto evalLine = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace *face,
+                        const rules::ScriptAbility &ability, const EffectStaticSource *effect, quint64 timestamp,
+                        std::optional<rules::BoardView> &board) {
+        if (ability.api != QLatin1String("Continuous")) {
+            return;
+        }
+        bool isSet = false;
+        bool isAdd = false;
+        rules::ColorStatic setColor;
+        AddColorStatic addColor;
+        if (ability.has(QStringLiteral("SetColor"))) {
+            setColor = rules::ColorStatic::parse(ability, face->svars);
+            if (!setColor.supported() || setColor.defining) {
+                return;
+            }
+            isSet = true;
+        } else if (ability.has(QStringLiteral("AddColor"))) {
+            addColor = parseAddColorStatic(ability, face->svars);
+            if (!addColor.supported) {
+                return;
+            }
+            isAdd = true;
+        } else {
+            return;
+        }
+        rules::CardFacts printed = factsOf(library, card, zone->getPlayer() == owner, source == card,
+                                           source && source->getParentCard() == card, source);
+        if (effect) {
+            markRemembered(printed, *effect, card);
+        }
+        const rules::ValidSelector &affected = isSet ? setColor.affected : addColor.affected;
+        const rules::Match match = affected.matches(printed);
+        if (match == rules::Match::No) {
+            return;
+        }
+        if (match != rules::Match::Yes) {
+            noteUnknown(timestamp);
+            return;
+        }
+        const rules::StaticCondition &cond = isSet ? setColor.condition : addColor.condition;
+        if (cond.conditional) {
+            if (!board) {
+                board = buildBoard(players, library, owner, source, isTypesMutable());
+                fillGateBoardStats(*board, players, owner);
+            }
+            const rules::Match gate = cond.evaluate(cond.measure(*board, face->svars));
+            if (gate == rules::Match::No) {
+                return;
+            }
+            if (gate != rules::Match::Yes) {
+                noteUnknown(timestamp);
+                return;
+            }
+        }
+        QStringList resolved;
+        const bool ok = isSet ? resolveStaticColors(setColor, source, resolved)
+                              : resolveColorSpec(addColor.all, addColor.chosen, addColor.colors, source, resolved);
+        if (ok) {
+            effects.append({timestamp, isSet, std::move(resolved)});
+        }
+    };
+
+    for (const Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (!table) {
             continue;
@@ -340,36 +614,172 @@ bool applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             if (!face) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
-                if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
-                    continue;
-                }
-                const rules::ColorStatic color = rules::ColorStatic::parse(ability, face->svars);
-                if (!color.supported()) {
-                    continue;
-                }
-                rules::CardFacts printed = factsOf(library, card, zone->getPlayer() == player, source == card,
-                                                   source->getParentCard() == card, source);
-                if (color.affected.matches(printed) != rules::Match::Yes) {
-                    continue;
-                }
-                if (color.condition.conditional) {
-                    const QList<Server_Player *> players = livePlayers(zone->getPlayer()->getGame());
-                    const rules::BoardView board =
-                        buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
-                    if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
-                        continue;
-                    }
-                }
-                if (resolveStaticColors(color, source, facts.colors)) {
-                    facts.colorsKnown = true;
-                    applied = true;
-                }
+            std::optional<rules::BoardView> board;
+            for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
+                evalLine(player, source, face, ability, nullptr, source->getTimestamp(), board);
             }
         }
     }
+    for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
+        std::optional<rules::BoardView> board;
+        evalLine(effect.controller, effect.card, effect.face, effect.ability, &effect, effect.timestamp, board);
+    }
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
+            effects.append({buff.timestamp, buff.overwriteColors, buff.colors});
+        }
+    }
+
     grantingTypes = false;
-    return applied;
+
+    if (effects.isEmpty()) {
+        if (hasUnknown) {
+            facts.colorsKnown = false;
+        }
+        return;
+    }
+
+    bool anyOverwrite = false;
+    bool anyMissingStamp = false;
+    bool allOverwritesEqual = true;
+    QStringList firstOverwriteCanon;
+    bool sawOverwrite = false;
+    for (const Layer5Effect &e : effects) {
+        if (e.timestamp == 0) {
+            anyMissingStamp = true;
+        }
+        if (e.overwrite) {
+            anyOverwrite = true;
+            const QStringList canon = canonicalColors(e.colors);
+            if (!sawOverwrite) {
+                sawOverwrite = true;
+                firstOverwriteCanon = canon;
+            } else if (canon != firstOverwriteCanon) {
+                allOverwritesEqual = false;
+            }
+        }
+    }
+
+    if (!anyOverwrite) {
+        // Pure additions commute regardless of timestamp.
+        for (const Layer5Effect &e : effects) {
+            for (const QString &color : e.colors) {
+                if (!facts.colors.contains(color)) {
+                    facts.colors.append(color);
+                }
+            }
+        }
+        if (hasUnknown) {
+            facts.colorsKnown = false;
+        }
+        return;
+    }
+
+    if (anyMissingStamp) {
+        // Missing timestamps stay manual whenever ordering could change the outcome.
+        if (effects.size() == 1 && !hasUnknown) {
+            facts.colors = effects.first().colors;
+            facts.colorsKnown = true;
+        } else if (effects.size() > 1 && allOverwritesEqual && !hasUnknown) {
+            bool allAddsInSet = true;
+            for (const Layer5Effect &e : effects) {
+                if (!e.overwrite) {
+                    for (const QString &c : e.colors) {
+                        if (!firstOverwriteCanon.contains(c)) {
+                            allAddsInSet = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (allAddsInSet) {
+                for (const Layer5Effect &e : effects) {
+                    if (e.overwrite) {
+                        facts.colors = e.colors;
+                        break;
+                    }
+                }
+                facts.colorsKnown = true;
+            } else {
+                facts.colorsKnown = false;
+            }
+        } else {
+            facts.colorsKnown = false;
+        }
+        return;
+    }
+
+    std::stable_sort(effects.begin(), effects.end(),
+                     [](const Layer5Effect &a, const Layer5Effect &b) { return a.timestamp < b.timestamp; });
+
+    QStringList curColors = facts.colors;
+    bool curKnown = facts.colorsKnown;
+    quint64 lastResolvedOverwriteTs = 0;
+    for (qsizetype i = 0; i < effects.size();) {
+        const quint64 ts = effects[i].timestamp;
+        qsizetype j = i + 1;
+        while (j < effects.size() && effects[j].timestamp == ts) {
+            ++j;
+        }
+        bool hasGroupOverwrite = false;
+        bool overwritesMatch = true;
+        QStringList groupCanon;
+        const QStringList *groupOverwriteColors = nullptr;
+        for (qsizetype k = i; k < j; ++k) {
+            if (!effects[k].overwrite) {
+                continue;
+            }
+            const QStringList canon = canonicalColors(effects[k].colors);
+            if (!hasGroupOverwrite) {
+                hasGroupOverwrite = true;
+                groupCanon = canon;
+                groupOverwriteColors = &effects[k].colors;
+            } else if (canon != groupCanon) {
+                overwritesMatch = false;
+            }
+        }
+        if (!hasGroupOverwrite) {
+            for (qsizetype k = i; k < j; ++k) {
+                for (const QString &color : effects[k].colors) {
+                    if (!curColors.contains(color)) {
+                        curColors.append(color);
+                    }
+                }
+            }
+        } else if (!overwritesMatch) {
+            curKnown = false;
+        } else {
+            bool addsSubset = true;
+            for (qsizetype k = i; k < j && addsSubset; ++k) {
+                if (effects[k].overwrite) {
+                    continue;
+                }
+                for (const QString &color : effects[k].colors) {
+                    if (!groupCanon.contains(color)) {
+                        addsSubset = false;
+                        break;
+                    }
+                }
+            }
+            if (addsSubset) {
+                curColors = *groupOverwriteColors;
+                curKnown = true;
+                lastResolvedOverwriteTs = ts;
+            } else {
+                curKnown = false;
+            }
+        }
+        i = j;
+    }
+
+    if (hasUnknown &&
+        (unknownMissingStamp || maxUnknownTs >= lastResolvedOverwriteTs || lastResolvedOverwriteTs == 0)) {
+        curKnown = false;
+    }
+    facts.colorsKnown = curKnown;
+    if (curKnown) {
+        facts.colors = std::move(curColors);
+    }
 }
 
 /// SET-COLOR-STATIC: CR 604.3 characteristic-defining `SetColor$` ability applying in off-battlefield zones.
@@ -880,13 +1290,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes first.
         applyTypeGrantsTo(facts, typeGrantsOf(library, card));
     }
-    // SET-COLOR-STATIC: layer 5 statics first, then (later timestamp) the colours an Animate set.
-    if (!card->getFaceDown()) {
-        if (!applyColorStatics(library, card, facts)) {
-            applySelfColorCdas(library, card, facts.colors, facts.colorsKnown);
-        }
-    }
-    // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4), then its colours (layer 5).
+    // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4) before layer 5 colours.
     if (const Server_CardZone *zone = card->getZone();
         zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (const Server_Game *game = zone->getPlayer()->getGame()) {
@@ -900,11 +1304,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
                 facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
             }
-            bool overwrote = false;
-            if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {
-                facts.colorsKnown =
-                    facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list
-            }
+        }
+    }
+    // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp).
+    if (!card->getFaceDown()) {
+        if (const Server_CardZone *zone = card->getZone(); zone && zone->getName() == ZoneNames::TABLE) {
+            applyBattlefieldColors(library, card, facts);
+        } else {
+            applySelfColorCdas(library, card, facts.colors, facts.colorsKnown);
         }
     }
     facts.isEmblem = !card->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Emblem"));
