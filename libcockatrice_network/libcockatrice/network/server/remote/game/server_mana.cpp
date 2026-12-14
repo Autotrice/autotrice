@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/mana_convert_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -194,7 +195,10 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 continue;
             }
             for (const rules::ScriptAbility &s : face->statics) {
-                bool changes = s.api == QLatin1String("ManaConvert");
+                // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be read)
+                // could make an ability's own mana cost unpayable.
+                const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
+                bool changes = convert.present && convert.conversion.isIdentity();
                 // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
                                         serverrules::typeGrantOf(s, face->svars).supported() &&
@@ -213,6 +217,56 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
         }
     }
     return {};
+}
+
+/// MANA-CONVERT: every way @p payer may spend mana "as though it were" another kind for @p purpose, from the
+/// `ManaConvert` statics on the battlefield. @p subject is the spell, or the permanent whose ability it is.
+/// @p unread names the permanents whose line may matter here but can't be worked out; @p restricts is set when one
+/// of those also takes ways to spend mana away.
+rules::ManaConversion boardSpendConversion(Server_Game *game,
+                                           const rules::CardScriptLibrary &library,
+                                           const Server_Player *payer,
+                                           const rules::SpendPurpose &purpose,
+                                           const Server_Card *subject,
+                                           QStringList *unread = nullptr,
+                                           bool *restricts = nullptr)
+{
+    rules::ManaConversion conversion;
+    for (Server_Player *controller : serverrules::livePlayers(game)) {
+        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        const bool byController = controller == payer;
+        for (const Server_Card *host : table->getCards()) {
+            const rules::CardFace *face =
+                host->getFaceDown() || !serverrules::exists(host) ? nullptr : serverrules::faceOf(library, host);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : liveStaticsOf(host, *face)) {
+                const rules::ManaConvertStatic spec = rules::ManaConvertStatic::parse(line);
+                if (!spec.present || (spec.youOnly && !byController)) {
+                    continue;
+                }
+                rules::SpendPurpose seen = purpose; // from the host's side
+                seen.facts.youControl = byController;
+                seen.facts.isSource = subject == host;
+                const rules::Match answer = spec.isSupported() ? spec.covers(seen, byController) : rules::Match::Unknown;
+                if (answer == rules::Match::Yes) {
+                    conversion.merge(spec.conversion);
+                } else if (answer == rules::Match::Unknown) {
+                    if (unread) {
+                        unread->append(host->getName());
+                    }
+                    if (restricts) {
+                        *restricts = *restricts || spec.restricts;
+                    }
+                }
+            }
+        }
+    }
+    return conversion;
 }
 
 /// The letters a choose ability picks from: its own, or the commanders' colour identity in WUBRG order.
@@ -997,8 +1051,14 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         }
     }
     rules::PaymentPlan manaPlan;
+    rules::ManaConversion conversion;
     if (ability.hasManaCost) {
-        manaPlan = rules::planPayment(ability.manaCost, CostPayer::poolOf(player), 0);
+        rules::SpendPurpose purpose;
+        purpose.kind = rules::SpendPurpose::Ability;
+        purpose.facts = serverrules::factsOf(library, card, true);
+        purpose.onBattlefield = true;
+        conversion = boardSpendConversion(game, library, player, purpose, card);
+        manaPlan = rules::planPayment(ability.manaCost, CostPayer::poolOf(player), 0, {}, conversion);
         switch (manaPlan.status) {
             case rules::PaymentPlan::Forced:
             case rules::PaymentPlan::NeedsChoice: // settled below, once the mana it adds is known
@@ -1206,7 +1266,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
             replaced.at(i) = qBound(0, pool.at(i), static_cast<int>(produced.count(rules::ManaPool::letter(i))));
         }
-        manaPlan = rules::planPayment(ability.manaCost, replaced, 0);
+        manaPlan = rules::planPayment(ability.manaCost, replaced, 0, {}, conversion);
         if (manaPlan.status != rules::PaymentPlan::Forced) {
             return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
         }
@@ -3492,6 +3552,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         purpose.costColorlessKnown = purpose.costKnown && printedCostColorlessSure && !spell->getFaceDown();
         purpose.costHasColorless = printedCostHasColorless;
     }
+    // MANA-CONVERT (CR 609.4b): mana spent as though it were another kind. The pool, the restrictions on it and the
+    // colours noted as spent stay those of the mana itself.
+    rules::ManaConversion conversion;
+    QStringList unreadConversions;
+    if (library) {
+        const Server_Card *subject = spell->isOfferedAbility() ? spell->getOfferedTriggerSource() : spell;
+        conversion = boardSpendConversion(game, *library, player, purpose, subject, &unreadConversions,
+                                          &result.costMayChange);
+        if (purpose.kind == rules::SpendPurpose::Spell) {
+            conversion.merge(serverrules::castSpendConversion(game, player->getPlayerId(), spell));
+        }
+    }
     rules::RestrictedMana ledger = player->restrictedMana(); // a copy: a preview changes nothing
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         ledger.clamp(i, pool.at(i)); // the guard for helpers that move counters without the hook
@@ -3570,6 +3642,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             checked = ManaTapper(game, player, *library).checkConvoke(source, chosen, convokeNeeds);
             if (checked.status == ManaTapResult::Done) {
                 ++convokeCount;
+                conversion.literal.at(rules::ManaPool::indexOf(checked.produced.at(0))) += 1; // a creature, not mana
                 const qsizetype covered = convokeNeeds.indexOf(checked.produced.at(0));
                 if (covered >= 0) {
                     convokeNeeds.remove(covered, 1); // one coloured pip is now covered
@@ -3676,7 +3749,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
 
     // The plan, from the pool after those taps.
     if (costProblems.isEmpty()) {
-        result.plan = rules::planPayment(cost, sure, result.commanderTax, changes.modifiers);
+        result.plan = rules::planPayment(cost, sure, result.commanderTax, changes.modifiers, conversion);
         if (!changes.modifiers.isEmpty()) {
             result.adjustments = changes.adjustments;
             result.baseCost = rules::planPayment(cost, sure, result.commanderTax).effectiveCost;
@@ -3688,7 +3761,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (!request.hasPayment && costProblems.isEmpty() && result.plan.status == rules::PaymentPlan::Insufficient &&
         possible.total() > sure.total()) {
         // F4-S3: only mana the server can't judge makes up the difference: the player confirms it, never auto-paid.
-        rules::PaymentPlan withUnknown = rules::planPayment(cost, possible, result.commanderTax, changes.modifiers);
+        rules::PaymentPlan withUnknown =
+            rules::planPayment(cost, possible, result.commanderTax, changes.modifiers, conversion);
         if (withUnknown.status != rules::PaymentPlan::Insufficient &&
             withUnknown.status != rules::PaymentPlan::Unsupported) {
             result.plan = withUnknown;
@@ -3698,6 +3772,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     const rules::PaymentPlan &plan = result.plan;
     const bool planned = plan.status != rules::PaymentPlan::Unsupported;
+    for (const QString &name : std::as_const(unreadConversions)) {
+        result.issues << QStringLiteral("%1 may change how mana can be spent on this; the server can't tell").arg(name);
+    }
     for (const QString &note : plan.notes) {
         result.issues << note;
     }
@@ -3768,7 +3845,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             return refusedPayment(result, QStringLiteral("negative life payment"));
         }
         if (planned) {
-            const QString problem = rules::checkPayment(plan.effectiveCost, pool, result.spend);
+            const QString problem = rules::checkPayment(plan.effectiveCost, pool, result.spend, conversion);
             if (!problem.isEmpty()) {
                 result.issues << problem;
             }

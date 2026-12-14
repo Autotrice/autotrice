@@ -54,6 +54,34 @@ struct ManaPool
     }
 };
 
+/// MANA-CONVERT: "you may spend mana as though it were mana of any color" (CR 609.4b). Which costs each type of mana
+/// may pay. Only how the mana may be spent changes: the pool, restrictions and the colours recorded as spent stay real.
+struct ManaConversion
+{
+    /// also[i] has bit j set when mana of type i may pay a cost of type j (both `WUBRGC`), besides its own type.
+    int also[ManaPool::TypeCount] = {};
+    /// Part of the pool that keeps its own type and is spent first: creatures tapped for convoke are not mana.
+    ManaPool literal;
+
+    void allow(int from, int to)
+    {
+        also[from] |= 1 << to;
+    }
+    /// Any colour: every type pays W, U, B, R and G. Coloured mana still does not pay {C}.
+    void allowAnyColor();
+    /// Any type: every type also pays {C}.
+    void allowAnyType();
+    void merge(const ManaConversion &other); ///< all the ways either one allows
+    [[nodiscard]] bool isIdentity() const;
+    [[nodiscard]] bool pays(int from, int to) const
+    {
+        return from == to || (also[from] & (1 << to)) != 0;
+    }
+    /// `ManaConversion$`: space-separated `<AnyType|White|..|C>-><AnyColor|AnyType|White|..>` words; nothing when a word
+    /// is anything else.
+    static std::optional<ManaConversion> parse(const QString &text);
+};
+
 /// What a payment takes: mana from the pool and life.
 struct PaymentChoice
 {
@@ -94,15 +122,16 @@ struct PaymentPlan
  * and `PayLife<n>`; anything else is Unsupported. A plan that would pay Phyrexian life is never Forced. `C` shards need
  * colourless mana, generic takes any. Forced only when the coloured shards are fixed and the generic part can be paid
  * one way (one mana type left, or the pool total equals the cost); otherwise NeedsChoice with nothing chosen.
+ * @p conversion widens what each type of mana may pay; the spend in the plan is the real mana.
  */
-PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax, const QList<CostModifier> &modifiers = {});
+PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax, const QList<CostModifier> &modifiers = {}, const ManaConversion &conversion = {});
 
 /**
  * Checks a payment the caster picked. Empty when @p chosen comes from @p pool and pays @p effectiveCost
  * exactly (mana and life); otherwise one line naming the problem (not in the pool, overpaid, underpaid,
  * wrong colour, wrong life, unsupported cost).
  */
-QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const PaymentChoice &chosen);
+QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const PaymentChoice &chosen, const ManaConversion &conversion = {});
 
 /// `BeholdExile<N/valid>` (CR 701.4): choose N matching permanents you control or cards in your hand and exile them.
 struct BeholdExileCost

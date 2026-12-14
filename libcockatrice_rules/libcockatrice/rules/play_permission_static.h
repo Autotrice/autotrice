@@ -16,7 +16,7 @@ namespace rules
  * `S:Mode$ Continuous | Affected$ <selector> | AffectedZone$ Graveyard|Exile|Library | MayPlay$ True`.
  *
  * The permission is read. Price words (`RaiseCost$`, `MayPlayWithoutManaCost$`, `MayPlayAltManaCost$`,
- * `MayPlayIgnoreType$`, `MayPlayIgnoreColor$`) are recorded but not applied: nothing here pays costs. A condition
+ * `MayPlayIgnoreType$`, `MayPlayIgnoreColor$`) are only recorded here: nothing in this file pays costs. A condition
  * (`CheckSVar$`, `IsPresent$`, `Condition$`) is kept in `condition` for the server to judge. Lines that limit the use
  * by `ValidSA$` or grant a look the server can't show keep a specific reason and stay manual. Lines without `MayPlay$`
  * are not this static (kind None).
@@ -42,12 +42,12 @@ struct PlayPermissionStatic
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
-    // Price words, read and recorded but not applied: the player pays by hand, as for any manual play.
+    // Price words, read and recorded; the server prices the cast (castPriceThroughStatic, castSpendConversion).
     bool withoutManaCost = false;
     QString altCost;   ///< MayPlayAltManaCost$ / MayPlayAlternativeCost$ as written
     QString raiseCost; ///< RaiseCost$ as written
-    bool ignoreType = false;
-    bool ignoreColor = false;
+    bool ignoreType = false;  ///< mana is spent as though it were of any type
+    bool ignoreColor = false; ///< ... of any color
     int limit = 0; ///< MayPlayLimit$: how many of the affected cards may be played; 0 means no limit
     /// `MayPlayDontGrantZonePermissions$ True`: the line only changes a price, it grants no play-from-zone right. It is
     /// read cleanly (no reasons) but lists no permission, so `isSupported()` stays false for the server.
