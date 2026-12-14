@@ -39,7 +39,7 @@ TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
 {
     for (const char *k : {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from cardColors",
                           "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents",
-                          "Landwalk:ChosenType", "Landwalk:YourBasic", "Ward:X", "Ward:Sac<1/Permanent>", "Afterlife:1",
+                          "Ward:X", "Ward:Sac<1/Permanent>", "Afterlife:1",
                           "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
         CardFace face;
         face.statics.append(

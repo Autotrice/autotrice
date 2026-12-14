@@ -80,13 +80,30 @@ bool effectZonesWalked(const ScriptAbility &ability);
  * GRANT-PARAM-KEYWORDS: the parameterised keywords a permanent's `AddKeyword$` may grant, because the server reads the
  * granted keyword exactly as the printed one (combatKeywordsOf): `Protection from <colour|everything|each color>`,
  * `Protection:<ValidCard>[:<text>]` (no trailing exception: a fourth section stays manual),
- * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf), `Landwalk:<land type>`
- * and `Ward:PayLife<N>`. Fixed-mana Ward is isFixedWard's.
+ * `Protection:Card.ChosenColor` (the grantor's chosen colour, resolved by grantedKeywordsOf),
+ * `Protection:<selector with ChosenType>[:<text>]` (the grantor's chosen type),
+ * `Hexproof:<ValidCard>[:<text>]`, `Toxic:<N>`, `Landwalk:<land type|ChosenType|YourBasic>`, `Ward:PayLife<N>`,
+ * and `Ward:<SVar>` (resolved from the permanent's SVars). Fixed-mana Ward is isFixedWard's.
  */
 bool isGrantableParamKeyword(const QString &keyword);
 
 /// `Protection:Card.ChosenColor[:text]`: grantedKeywordsOf turns it into `Protection from <colour>` for each grantor.
 bool isChosenColorProtection(const QString &keyword);
+
+/// `Protection:ChosenType[:text]` or `Protection:<ValidCard>.ChosenType[:text]`: resolved from the grantor's chosen type.
+bool isChosenTypeProtection(const QString &keyword);
+
+/// Substitutes @p chosenType into a `isChosenTypeProtection` keyword and returns `Protection:<resolved>` if valid, else empty.
+QString resolveChosenTypeProtection(const QString &keyword, const QString &chosenType);
+
+/// `Landwalk:ChosenType`: resolved to `Landwalk:<chosenType>` from the grantor's chosen type.
+bool isChosenTypeLandwalk(const QString &keyword);
+
+/// `Landwalk:YourBasic`: resolved to `Landwalk:<basic>` for each basic land type the grantor's controller controls.
+bool isYourBasicLandwalk(const QString &keyword);
+
+/// `Ward:<SVar>` where @p svars defines `<SVar>` as a measurable CountExpr.
+bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars, QString *varName = nullptr);
 
 /// What grantedKeywordsOf lists when protection can't be decided (colour not chosen yet, a lose-all-abilities effect
 /// that may apply): a bare `Protection`, which ProtectionSpec::allIn reads as an unreadable line, so the server answers
