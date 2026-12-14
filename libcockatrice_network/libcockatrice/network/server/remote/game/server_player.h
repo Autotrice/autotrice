@@ -111,7 +111,8 @@ public:
     /// True if any mana pool counter exceeds what @p retainedMask and persistentMana retain.
     bool hasManaToEmpty(int retainedMask) const;
     /// Empties unspent mana not covered by @p retainedMask or persistentMana and records a PoolEmptied undo entry.
-    void emptyManaPool(int retainedMask, GameEventStorage &ges);
+    /// @return the total amount of mana removed.
+    int emptyManaPool(int retainedMask, GameEventStorage &ges);
     const QMap<int, Server_Counter *> &getCounters() const
     {
         return counters;

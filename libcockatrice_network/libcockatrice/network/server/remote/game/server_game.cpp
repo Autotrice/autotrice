@@ -2588,6 +2588,7 @@ namespace
 struct UnspentManaSummary
 {
     int retainedMask = 0;
+    bool manaBurn = false;
     const Server_Card *unreadableSource = nullptr;
     QString unreadableDetail;
 };
@@ -2598,6 +2599,10 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
     UnspentManaSummary out;
     const auto consider = [&](const rules::ScriptAbility &ability, const Server_Player *controller,
                               const Server_Card *card) {
+        if (ability.api == QLatin1String("ManaBurn")) {
+            out.manaBurn = true;
+            return;
+        }
         if (ability.api != QLatin1String("UnspentMana")) {
             return;
         }
@@ -2709,7 +2714,10 @@ void emptyManaPools(Server_Game *game)
                 continue;
             }
         }
-        player->emptyManaPool(retention.retainedMask, ges);
+        const int lost = player->emptyManaPool(retention.retainedMask, ges);
+        if (retention.manaBurn && lost > 0) {
+            mutators::changeLife(player, ges, -lost);
+        }
     }
     ges.sendToGame(game);
 }

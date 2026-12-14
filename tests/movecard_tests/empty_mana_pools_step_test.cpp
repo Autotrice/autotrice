@@ -117,6 +117,8 @@ const char *kScripts[][2] = {
     {"keep_cond_bad",
      "Name:Test Keep Conditional\nManaCost:2 R\nTypes:Artifact\n"
      "S:Mode$ UnspentMana | ValidPlayer$ You | ManaType$ Red | IsPresent$ Card | Description$ Conditional.\n"},
+    {"mana_burn", "Name:Test Burn\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ ManaBurn | Description$ Losing unspent mana causes life loss.\n"},
     {"keep_opp_bad", "Name:Test Keep Opponent\nManaCost:2 R\nTypes:Artifact\n"
                      "S:Mode$ UnspentMana | ValidPlayer$ Opponent | Description$ Opponents don't lose unspent mana.\n"},
 };
@@ -130,7 +132,7 @@ std::string makeDeck()
     }
     for (const char *name :
          {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land", "Test Keep You",
-          "Test Keep Red", "Test Keep All", "Test Keep Green All", "Test Keep Conditional", "Test Keep Opponent"}) {
+          "Test Keep Red", "Test Keep All", "Test Keep Green All", "Test Keep Conditional", "Test Keep Opponent", "Test Burn"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -559,6 +561,25 @@ TEST_F(EmptyManaPoolsStepTest, UndoPoolEmptiedRefusesCleanlyIfCounterDeleted)
 
     GameEventStorage undoGes;
     EXPECT_EQ(undoMana(players[0], undoGes), Response::RespContextError);
+}
+
+TEST_F(EmptyManaPoolsStepTest, ManaBurnLosesLifeForEachManaEmptied)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
+    const int before = players[1]->getLifeTotal();
+    game->setActivePhase(4);
+    EXPECT_EQ(players[1]->getLifeTotal(), before);
+
+    Server_Card *burn = put(players[0], "Test Burn");
+    ASSERT_NE(burn, nullptr);
+    ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
+    ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
+    game->setActivePhase(5);
+    EXPECT_EQ(totalPool(players[1]), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), before - 3);
 }
 
 } // namespace

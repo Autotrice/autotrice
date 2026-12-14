@@ -554,8 +554,9 @@ bool Server_Player::hasManaToEmpty(int retainedMask) const
     return false;
 }
 
-void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges)
+int Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges)
 {
+    int lost = 0;
     syncRestrictedMana();
     syncPersistentMana();
     ManaRecord record;
@@ -597,10 +598,12 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges)
         restrictedLots.clamp(i, keep);
         persistentMana.at(i) = qMin(persistentMana.at(i), keep);
         record.counterDeltas[counterId] = -drop;
+        lost += drop;
     }
     if (!record.counterDeltas.isEmpty()) {
         recordManaAction(record);
     }
+    return lost;
 }
 
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges)

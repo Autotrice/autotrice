@@ -2029,6 +2029,17 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("ManaBurn")) {
+        // "A player losing unspent mana loses that much life": applies to every player when pools empty at the end of
+        // steps and phases. Only the bare shape is vouched for; any further param stays manual.
+        for (const auto &[key, value] : ability.params) {
+            if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
+                !key.startsWith(QLatin1String("AI")) && !key.endsWith(QLatin1String("Description"))) {
+                reasons.append(QStringLiteral("static:ManaBurn:") + key);
+            }
+        }
+        return;
+    }
     if (ability.api != QLatin1String("Continuous")) {
         reasons.append(QStringLiteral("static:") + ability.api);
         return;
