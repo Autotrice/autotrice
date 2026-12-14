@@ -2407,8 +2407,8 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
             return;
         }
         static const QHash<QString, int> kColorIndices = {
-            {QStringLiteral("White"), 0},     {QStringLiteral("Blue"), 1},  {QStringLiteral("Black"), 2},
-            {QStringLiteral("Red"), 3},       {QStringLiteral("Green"), 4}, {QStringLiteral("Colorless"), 5},
+            {QStringLiteral("White"), 0}, {QStringLiteral("Blue"), 1},  {QStringLiteral("Black"), 2},
+            {QStringLiteral("Red"), 3},   {QStringLiteral("Green"), 4}, {QStringLiteral("Colorless"), 5},
         };
         enum class Scope
         {
@@ -2486,9 +2486,9 @@ void emptyManaPools(Server_Game *game)
     if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
         return;
     }
-    const rules::CardScriptLibrary *library =
-        game->getRoom() && game->getRoom()->getServer() ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                        : nullptr;
+    const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
     GameEventStorage ges;
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const UnspentManaSummary retention = library ? unspentManaFor(game, *library, player) : UnspentManaSummary{};

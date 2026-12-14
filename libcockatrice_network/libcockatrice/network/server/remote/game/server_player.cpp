@@ -1708,9 +1708,8 @@ enum class ChainManaPersistence
     Mixed,
 };
 
-ChainManaPersistence resolveManaPersistence(const rules::CardScriptLibrary &library,
-                                            const Server_Card *card,
-                                            const QString &faceName)
+ChainManaPersistence
+resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     if (!card || card->getFaceDown()) {
         return ChainManaPersistence::None;

@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -30,7 +31,6 @@
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -103,24 +103,21 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
     {"creature_land",
      "Name:Test Creature Land\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
-    {"keep_you",
-     "Name:Test Keep You\nManaCost:2 G\nTypes:Artifact\n"
-     "S:Mode$ UnspentMana | ValidPlayer$ You | Description$ You don't lose unspent mana.\n"},
+    {"keep_you", "Name:Test Keep You\nManaCost:2 G\nTypes:Artifact\n"
+                 "S:Mode$ UnspentMana | ValidPlayer$ You | Description$ You don't lose unspent mana.\n"},
     {"keep_red",
      "Name:Test Keep Red\nManaCost:2 R\nTypes:Artifact\n"
      "S:Mode$ UnspentMana | ValidPlayer$ You | ManaType$ Red | Description$ You don't lose unspent red mana.\n"},
-    {"keep_all",
-     "Name:Test Keep All\nManaCost:4\nTypes:Artifact\n"
-     "S:Mode$ UnspentMana | Description$ Players don't lose unspent mana.\n"},
-    {"keep_green_all",
-     "Name:Test Keep Green All\nManaCost:3\nTypes:Artifact\n"
-     "S:Mode$ UnspentMana | ValidPlayer$ Player | ManaType$ Green | Description$ Players don't lose unspent green mana.\n"},
+    {"keep_all", "Name:Test Keep All\nManaCost:4\nTypes:Artifact\n"
+                 "S:Mode$ UnspentMana | Description$ Players don't lose unspent mana.\n"},
+    {"keep_green_all", "Name:Test Keep Green All\nManaCost:3\nTypes:Artifact\n"
+                       "S:Mode$ UnspentMana | ValidPlayer$ Player | ManaType$ Green | Description$ Players don't lose "
+                       "unspent green mana.\n"},
     {"keep_cond_bad",
      "Name:Test Keep Conditional\nManaCost:2 R\nTypes:Artifact\n"
      "S:Mode$ UnspentMana | ValidPlayer$ You | ManaType$ Red | IsPresent$ Card | Description$ Conditional.\n"},
-    {"keep_opp_bad",
-     "Name:Test Keep Opponent\nManaCost:2 R\nTypes:Artifact\n"
-     "S:Mode$ UnspentMana | ValidPlayer$ Opponent | Description$ Opponents don't lose unspent mana.\n"},
+    {"keep_opp_bad", "Name:Test Keep Opponent\nManaCost:2 R\nTypes:Artifact\n"
+                     "S:Mode$ UnspentMana | ValidPlayer$ Opponent | Description$ Opponents don't lose unspent mana.\n"},
 };
 
 std::string makeDeck()
@@ -130,9 +127,9 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
         deck.addCard("Mountain", "main");
     }
-    for (const char *name : {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land",
-                             "Test Keep You", "Test Keep Red", "Test Keep All", "Test Keep Green All",
-                             "Test Keep Conditional", "Test Keep Opponent"}) {
+    for (const char *name :
+         {"Test Ritual", "Test Lasting", "Test Lasting", "Test Bolt", "Test Creature Land", "Test Keep You",
+          "Test Keep Red", "Test Keep All", "Test Keep Green All", "Test Keep Conditional", "Test Keep Opponent"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
