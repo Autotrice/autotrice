@@ -1597,15 +1597,14 @@ public:
                 }
                 int value = 0;
                 if (!manaValueForLimit(ctx, each.card, value)) {
-                    const QString reason = QStringLiteral("can't tell the mana value of %1; resolve it by hand")
-                                               .arg(each.card->getName());
+                    const QString reason =
+                        QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(each.card->getName());
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                       reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 if (seenCmcs.contains(value)) {
-                    const QString reason =
-                        QStringLiteral("targets must have different mana values; change an arrow");
+                    const QString reason = QStringLiteral("targets must have different mana values; change an arrow");
                     gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                       reason, QStringLiteral("resolve"));
                     return reason;

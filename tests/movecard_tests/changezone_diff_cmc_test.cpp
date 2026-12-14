@@ -111,8 +111,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Imp", "Test Elf", "Test Bear", "Test Zombie", "Test Ogre", "Test XGuy",
-                             "Test Modal", "Test FixedDiff", "Test Awakening", "Test LongRest", "Test Unscripted"}) {
+    for (const char *name : {"Test Imp", "Test Elf", "Test Bear", "Test Zombie", "Test Ogre", "Test XGuy", "Test Modal",
+                             "Test FixedDiff", "Test Awakening", "Test LongRest", "Test Unscripted"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -314,8 +314,7 @@ TEST_F(ChangezoneDiffCmcTest, SharedCmcRefusesCleanlyAndMovesNothing)
 
     GameEventStorage ges;
     (void)castAtAll(p, QStringLiteral("Test FixedDiff"), {bear, zombie}, ges);
-    EXPECT_NE(noticeText(ges).indexOf(QStringLiteral("different mana values")), -1)
-        << noticeText(ges).toStdString();
+    EXPECT_NE(noticeText(ges).indexOf(QStringLiteral("different mana values")), -1) << noticeText(ges).toStdString();
     EXPECT_EQ(zoneOf(bear), QString(ZoneNames::GRAVE));
     EXPECT_EQ(zoneOf(zombie), QString(ZoneNames::GRAVE));
     EXPECT_EQ(zoneOf(lastSpell), QString(ZoneNames::STACK));
@@ -366,8 +365,8 @@ TEST_F(ChangezoneDiffCmcTest, XInCostAndModalFrontFaceCmcChecked)
 {
     startGame();
     Server_Player *p = players[0];
-    Server_Card *xguy = put(p, QStringLiteral("Test XGuy"), ZoneNames::GRAVE); // X R -> CMC 1
-    Server_Card *imp = put(p, QStringLiteral("Test Imp"), ZoneNames::GRAVE);   // B -> CMC 1
+    Server_Card *xguy = put(p, QStringLiteral("Test XGuy"), ZoneNames::GRAVE);   // X R -> CMC 1
+    Server_Card *imp = put(p, QStringLiteral("Test Imp"), ZoneNames::GRAVE);     // B -> CMC 1
     Server_Card *modal = put(p, QStringLiteral("Test Modal"), ZoneNames::GRAVE); // 1 W -> CMC 2
     Server_Card *bear = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);   // 1 G -> CMC 2
     ASSERT_TRUE(xguy && imp && modal && bear);
