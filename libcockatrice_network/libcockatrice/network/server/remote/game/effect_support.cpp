@@ -231,6 +231,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                applySpellChosenType(facts, ctx.remembered);
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
@@ -512,6 +513,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        // A guarded step that runs after an earlier link moved the target reads what it last was on the battlefield.
+        if (ctx.targetLastKnown &&
+            (!ctx.targetCard->getZone() || ctx.targetCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            target = *ctx.targetLastKnown;
+        }
         if (ctx.targetCard->getFaceDown()) {
             target.typesKnown = false;
             target.powerKnown = false;

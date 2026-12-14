@@ -475,11 +475,9 @@ TEST_F(ConditionGateTest, ExilingYourOnlyHumanCountsTheHumanAsGone)
     EXPECT_EQ(life(players[0]), before - 3) << "the Human is exiled first, so none is controlled";
 }
 
-// Known gap: factsOf (server_rules_support.cpp, owned by selectors-rest) ignores until-end-of-turn pumps while a card
-// has no computed P/T string, so X reads the base toughness (2, not 5). FACTS-PUMPED-PT fixed that for a card still on
-// the battlefield; here the gate delays the amount until the target is in exile, so the amount needs the target's facts
-// from before the move (effect_support.cpp boardFor / server_card_effects.cpp). Enable once it does.
-TEST_F(ConditionGateTest, DISABLED_ExileLosesLifeEqualToAPumpedToughness)
+// The gate delays the amount until the target is in exile, so it needs the facts the target had as it left (CR 608.2h),
+// pumps included, not the printed ones.
+TEST_F(ConditionGateTest, ExileLosesLifeEqualToAPumpedToughness)
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -494,6 +492,9 @@ TEST_F(ConditionGateTest, DISABLED_ExileLosesLifeEqualToAPumpedToughness)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
     EXPECT_EQ(life(players[0]), before - 5) << "the toughness it last had on the battlefield";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 TEST_F(ConditionGateTest, ATargetConditionAfterAPumpIsMeasuredAfterThePump)

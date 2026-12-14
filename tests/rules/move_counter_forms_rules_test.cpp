@@ -58,12 +58,10 @@ TEST(MoveCounterForms, ParentTargetGivesAndThisTargetGets)
             .isEmpty());
 }
 
-TEST(MoveCounterForms, TheTriggeringPermanentAsReceiverStaysManual)
+TEST(MoveCounterForms, TheTriggeringPermanentAsReceiverNeedsSourceSelf)
 {
-    // The shared Defined$ check for counter effects (script_support.cpp) names only PutCounter as a user of the
-    // triggering permanent, so this form keeps its reason until that check is widened.
-    EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ Self | Defined$ TriggeredCardLKICopy | CounterType$ LOYALTY")
-                    .contains(QStringLiteral("defined:MoveCounter.TriggeredCardLKICopy")));
+    EXPECT_EQ(reasonsOf("DB$ MoveCounter | Source$ Self | Defined$ TriggeredCardLKICopy | CounterType$ LOYALTY"),
+              QStringList{});
     EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Defined$ TriggeredCardLKICopy | CounterType$ P1P1").isEmpty());
 }
 

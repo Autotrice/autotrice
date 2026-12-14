@@ -12,6 +12,7 @@
 #include <functional>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 
 class Event_GameLogNotice;
@@ -35,6 +36,16 @@ struct ScriptAbility;
  */
 namespace effectsupport
 {
+
+/// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
+/// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
+inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards *remembered)
+{
+    if (remembered && remembered->spellChosenType) {
+        facts.sourceChosenKnown = true;
+        facts.sourceChosenType = *remembered->spellChosenType;
+    }
+}
 
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
 bool untapEffectBlocked(Server_Game *game,
