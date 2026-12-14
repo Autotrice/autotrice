@@ -9,7 +9,7 @@ namespace rules
 namespace
 {
 
-/// `Animate` on the ability's own permanent or on one targeted permanent, or `AnimateAll` on every matching
+/// `Animate` on the ability's own permanent or on each targeted permanent, or `AnimateAll` on every matching
 /// permanent, until end of turn or permanently, giving a power and toughness, added types and keywords.
 /// Colours (set or added) and removed card types or subtypes are read (layers 4 and 5, EndOfTurnBuff).
 /// UntilHostLeavesPlay, abilities (RemoveAllAbilities$ too) and everything else AnimateSpec lists in `unsupported`
@@ -25,8 +25,8 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     if (spec.targetPtUnavailable()) {
         reasons.append(QStringLiteral("animate:target-count"));
     }
-    // One stat alone leaves the other as it is, read per card as the effect resolves: that needs exactly one
-    // permanent (not AnimateAll, not remembered cards).
+    // One stat alone leaves the other as it is, read per card as the effect resolves: that needs named
+    // permanents (not AnimateAll, not remembered cards).
     if (spec.hasPower != spec.hasToughness && (spec.all || spec.defineRemembered)) {
         reasons.append(QStringLiteral("animate:half-pt"));
     }

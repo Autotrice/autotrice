@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response.pb.h>
 
+class Command_DealCombatDamage;
 class GameEventStorage;
 class Server_AbstractParticipant;
 class Server_Game;
@@ -41,6 +42,9 @@ struct PausedResolve
     bool redirected = false;                        ///< the pick failed because a replacement redirects the discard
     bool undone = false;                            ///< undoPausedResolve took the first part back
     bool finished = false;
+    /// F2-7: set when the question is asked before combat damage is dealt: the command to run again with the answers.
+    /// Nothing has changed yet, so every other way out of the question has nothing to finish or take back.
+    std::shared_ptr<const Command_DealCombatDamage> combatDeal;
 };
 
 /// Asks the question of @p pending (its paused state, ids and deadline are set; this fills in the rest). With nothing

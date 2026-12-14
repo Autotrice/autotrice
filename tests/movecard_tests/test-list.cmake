@@ -160,6 +160,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_exile_test
   damage_order_test
   damage_source_test
+  damage_to_counter_removal_test
   damage_to_counters_test
   damaged_by_trigger_test
   deal_damage_defined_test
@@ -210,6 +211,7 @@ set(MOVECARD_STANDARD_TESTS
   enchanted_player_spec_test
   enter_batch_test
   enter_counters_replacement_test
+  enter_prompt_queue_test
   enters_tapped_counters_test
   enters_untapped_test
   equip_effect_test
@@ -270,6 +272,7 @@ set(MOVECARD_STANDARD_TESTS
   library_count_test
   library_look_test
   library_position_n_test
+  loyalty_x_test
   monarch_draw_test
   move_counter_forms_test
   loss_notices_test
@@ -377,6 +380,7 @@ set(MOVECARD_STANDARD_TESTS
   remember_tokens_test
   remembered_play_test
   remove_counter_remember_test
+  remove_types_static_server_test
   repeat_choose_card_test
   repeat_each_player_counts_test
   repeat_each_test
@@ -444,6 +448,7 @@ set(MOVECARD_STANDARD_TESTS
   target_only_test
   target_unique_test
   targeted_player_count_test
+  targets_each_test
   targets_many_test
   targets_peek_rest_test
   tgtzone_stack_test

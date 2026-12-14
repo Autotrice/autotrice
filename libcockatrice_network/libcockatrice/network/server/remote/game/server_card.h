@@ -202,7 +202,7 @@ struct CardRulesState
     /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
     bool etbCountersApplied = false;
     /// The permanents that entered together with this one (itself too), each with its zone-change count then. Set only
-    /// when one of them waits for an answer before it has entered (Server_Game::dropEnteredEvent), as the others'
+    /// when one of them waits for an answer before it has entered (Server_Game::takeEnteredEvent), as the others'
     /// entries are not part of that later command. Z: any reset; R: no; U: yes.
     QList<QPair<QPointer<Server_ArrowTarget>, int>> enteredWith;
     /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: yes.

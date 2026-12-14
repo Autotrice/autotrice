@@ -700,9 +700,6 @@ public:
         if (link.api == QLatin1String("ExchangeControl")) {
             return planExchange(link, ctx, out);
         }
-        if (ctx.targets.size() > 1) {
-            return QStringLiteral("this change of control is done by hand");
-        }
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("GainControl"));
         if (!check || !check->check ||
             !(check->checkWithSvars ? check->checkWithSvars(link, false, ctx.svars) : check->check(link, false))
@@ -712,6 +709,9 @@ public:
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         if (!spec.allValid.isEmpty()) {
             return planAll(spec, ctx, out);
+        }
+        if (spec.controllerIsTarget && ctx.targets.size() > 1) {
+            return QStringLiteral("this change of control is done by hand");
         }
         QString why;
         // PLAYER-TARGET-GAIN: the targeted player is the new controller; the card is the Defined$ one.
@@ -763,7 +763,10 @@ public:
             if (!ctx.targeted || !ctx.targetCard || !ctx.targetController || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+            subjects = ctx.targets;
+            if (subjects.isEmpty()) {
+                subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+            }
         }
         QList<std::shared_ptr<PlannedEffect>> planned, detach, reattach;
         QSet<QPair<Server_Card *, Server_Card *>> reattachEdges;
