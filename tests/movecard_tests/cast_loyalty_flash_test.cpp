@@ -1,6 +1,5 @@
 /** @file cast_loyalty_flash_test.cpp
- *  @brief W23-1: NumLoyaltyAct (Twice/Additional) and cast_restriction CantBeCast/CantBeActivated forms: W23-1:
- * NumLoyaltyAct (Twice/Additional) and cast_restriction CantBeCast/CantBeActivated forms Uses made-up scripts only.
+ *  @brief W23-1: NumLoyaltyAct (Twice/Additional) and the CantBeCast cmcGT form. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -24,8 +23,6 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -222,13 +219,6 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
-    {
-        Command_UndoResolve cmd;
-        ResponseContainer rc(0);
-        return player->cmdUndoResolve(cmd, rc, ges);
-    }
-
     Server_Card *walker()
     {
         Server_Card *card = put(players[0], QStringLiteral("Test Walker"));
@@ -262,9 +252,10 @@ protected:
         return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
     }
 
-    QString refusalFor(Server_Card *bolt)
+    QString refusalFor(Server_Card *bolt, int caster = 1)
     {
-        return serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), bolt, ZoneNames::HAND);
+        return serverrules::castRestriction(game, server.library, players[caster]->getPlayerId(), bolt,
+                                            ZoneNames::HAND);
     }
 };
 
@@ -288,7 +279,21 @@ TEST_F(CastLoyaltyFlashTest, TwiceLetsAPlaneswalkerActivateTwiceButNotThrice)
     EXPECT_EQ(loyaltyOf(card), 6);
 }
 
-TEST_F(CastLoyaltyFlashTest, AdditionalAddsToTheLimitAndStacksWithTwice)
+TEST_F(CastLoyaltyFlashTest, AdditionalStacksWithTwice)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Twice"));
+    put(players[0], QStringLiteral("Test Extra"));
+    Server_Card *card = walker();
+    EXPECT_EQ(serverrules::loyaltyActivationLimit(game, server.library, card), 4); // 1 + 2 + 1
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(activate(card, 0), Response::RespOk) << i;
+    }
+    EXPECT_NE(activate(card, 0), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 8);
+}
+
+TEST_F(CastLoyaltyFlashTest, AdditionalAddsToTheLimit)
 {
     startGame();
     put(players[0], QStringLiteral("Test Extra"));
@@ -337,6 +342,22 @@ TEST_F(CastLoyaltyFlashTest, UndoingTheSecondActivationGivesBackOnlyThatOne)
     EXPECT_NE(activate(card, 0), Response::RespOk);
 }
 
+TEST_F(CastLoyaltyFlashTest, UndoingTheOnlyActivationRestoresTheTurn)
+{
+    startGame();
+    Server_Card *card = walker();
+    EXPECT_EQ(activate(card, 0, false), Response::RespOk);
+    EXPECT_EQ(card->getLoyaltyActCount(game->getTurnEpoch()), 1);
+    EXPECT_NE(activate(card, 1, false), Response::RespOk);
+
+    Command_UndoMana undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoMana(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(card->getLoyaltyActCount(game->getTurnEpoch()), 0);
+    EXPECT_EQ(activate(card, 1), Response::RespOk);
+}
+
 TEST_F(CastLoyaltyFlashTest, CmcGreaterThanLandsRefusesAnOpponentsExpensiveSpell)
 {
     startGame();
@@ -344,6 +365,7 @@ TEST_F(CastLoyaltyFlashTest, CmcGreaterThanLandsRefusesAnOpponentsExpensiveSpell
     // No lands: a mana value 3 spell is over the limit; the lock's controller is not restricted.
     Server_Card *bolt = put(players[1], QStringLiteral("Test Bolt")); // any zone: only its script's mana value is read
     EXPECT_FALSE(refusalFor(bolt).isEmpty());
+    EXPECT_TRUE(refusalFor(bolt, 0).isEmpty()); // Caster$ Opponent: the lock's controller is not restricted
     for (int i = 0; i < 3; ++i) {
         put(players[1], QStringLiteral("Forest"));
     }
