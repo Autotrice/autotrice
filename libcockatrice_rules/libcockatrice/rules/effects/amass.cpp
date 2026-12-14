@@ -74,6 +74,18 @@ QStringList checkBlight(const ScriptAbility &ability, bool playerChosen, const Q
     return reasons;
 }
 
+/// `Empower` (loyalty counters on the caster's token of a planeswalker type, made first if absent): `Type$` and `Num$`.
+QStringList checkEmpower(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    QStringList reasons = checkAmass(ability, playerChosen, svars);
+    for (QString &reason : reasons) {
+        if (reason == QLatin1String("param:Amass.Type")) {
+            reason = QStringLiteral("param:Empower.Type");
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerAmassChecks(EffectRegistry &registry)
@@ -92,6 +104,13 @@ void registerAmassChecks(EffectRegistry &registry)
     blight.checkWithSvars = checkBlight;
     blight.changesBoard = true;
     registry.add(QStringLiteral("Blight"), blight);
+    EffectCheck empower;
+    empower.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkEmpower(ability, playerChosen, nullptr);
+    };
+    empower.checkWithSvars = checkEmpower;
+    empower.changesBoard = true;
+    registry.add(QStringLiteral("Empower"), empower);
 }
 
 } // namespace rules

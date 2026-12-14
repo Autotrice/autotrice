@@ -192,6 +192,7 @@ set(MOVECARD_STANDARD_TESTS
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test
+  empower_test
   effect_remembered_trigger_test
   effect_static_combat_test
   effect_static_flash_test
@@ -372,6 +373,7 @@ set(MOVECARD_STANDARD_TESTS
   replacement_choice_test
   replacement_order_test
   replacement_other_redirect_test
+  resolve_pause_test
   resolved_limit_test
   restricted_mana_effect_test
   restricted_mana_facts_test
