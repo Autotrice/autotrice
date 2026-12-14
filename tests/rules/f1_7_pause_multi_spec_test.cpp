@@ -119,10 +119,11 @@ TEST(F17PauseMultiSpecTest, ManualShapesRemainRefused)
                     .contains(QStringLiteral("condition:after-changezone")));
     // F1-7b: ConditionDefined$ Targeted on a pausing link after non-board effects (Draw/GainLife/LoseLife/Mill)
     // must match runtime measureNow and stay manual with condition:after-<earlier>.
-    for (const auto &[earlier, expected] : {std::pair{"Draw | Defined$ You | NumCards$ 1", "condition:after-draw"},
-                                            std::pair{"GainLife | Defined$ You | LifeAmount$ 1", "condition:after-gainlife"},
-                                            std::pair{"LoseLife | Defined$ You | LifeAmount$ 1", "condition:after-loselife"},
-                                            std::pair{"Mill | Defined$ You | NumCards$ 1", "condition:after-mill"}}) {
+    for (const auto &[earlier, expected] :
+         {std::pair{"Draw | Defined$ You | NumCards$ 1", "condition:after-draw"},
+          std::pair{"GainLife | Defined$ You | LifeAmount$ 1", "condition:after-gainlife"},
+          std::pair{"LoseLife | Defined$ You | LifeAmount$ 1", "condition:after-loselife"},
+          std::pair{"Mill | Defined$ You | NumCards$ 1", "condition:after-mill"}}) {
         const QString first = QStringLiteral("TargetOnly | ValidTgts$ Creature | SubAbility$ DBMid");
         const QString extra = QStringLiteral("SVar:DBMid:DB$ %1 | SubAbility$ DBScry\n"
                                              "SVar:DBScry:DB$ Scry | ScryNum$ 1 | ConditionDefined$ Targeted | "
