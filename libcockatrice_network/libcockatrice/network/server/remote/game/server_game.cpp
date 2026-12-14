@@ -5381,7 +5381,8 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
             }
         }
         const int rawDefaultId = card->getDefaultControllerId();
-        const int effectiveId = winner ? winner->controllerId : (rawDefaultId >= 0 ? rawDefaultId : holder->getPlayerId());
+        const int effectiveId =
+            winner ? winner->controllerId : (rawDefaultId >= 0 ? rawDefaultId : holder->getPlayerId());
         Server_Player *targetPlayer = liveById.value(effectiveId, nullptr);
         if (!targetPlayer) {
             // CR 800.4a / 800.4c: permanent has no live controller (e.g., defaultControllerId already left).
