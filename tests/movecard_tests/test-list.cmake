@@ -85,6 +85,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_replace_test
   enter_premove_resolve_test
   empty_mana_pools_step_test
+  enter_static_lookahead_test
   f1_7_pause_multi_test
   dig_defined_player_test
   host_identity_test

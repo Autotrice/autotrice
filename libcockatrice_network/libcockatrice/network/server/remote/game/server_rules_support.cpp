@@ -1068,6 +1068,53 @@ void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::
     out.types = src.types;
 }
 
+bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
+            return true;
+        }
+    }
+    if (!effectStaticSources(game, library).isEmpty()) {
+        return true;
+    }
+    for (const Server_Player *player : livePlayers(game)) {
+        for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+            const Server_CardZone *zone = player->getZones().value(name);
+            for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face =
+                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &line : face->statics) {
+                    if (line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"))) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool cardMayHaveCounterKeywords(const Server_Card *card)
+{
+    static const QSet<QString> names = {
+        QStringLiteral("flying"),     QStringLiteral("first strike"), QStringLiteral("double strike"),
+        QStringLiteral("deathtouch"), QStringLiteral("decayed"),      QStringLiteral("exalted"),
+        QStringLiteral("haste"),      QStringLiteral("hexproof"),     QStringLiteral("indestructible"),
+        QStringLiteral("lifelink"),   QStringLiteral("menace"),       QStringLiteral("reach"),
+        QStringLiteral("shadow"),     QStringLiteral("trample"),      QStringLiteral("vigilance"),
+    };
+    for (const QString &type : card->getCounterTypes()) {
+        if (names.contains(type)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -1308,13 +1355,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
         // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
         if (const Server_CardZone *zone = card->getZone();
-            !card->getFaceDown() && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive() && zone &&
-            zone->getPlayer() && zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
-            bool unknown = false;
-            facts.keywords = combatKeywordsOf(library, card, &unknown);
-            facts.keywordsIncomplete = unknown;
+            readHost && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive() &&
+            zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
+            const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
+                                         card->getSuspendCastBy() >= 0 || cardMayHaveCounterKeywords(card);
+            if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
+                bool unknown = false;
+                facts.keywords = combatKeywordsOf(library, card, &unknown);
+                facts.keywordsIncomplete = unknown;
+            }
         }
-        if (!facts.powerKnown && card->getPT().isEmpty()) {
+        if (readHost && !facts.powerKnown && card->getPT().isEmpty()) {
             int p = 0;
             int t = 0;
             if (basePtOf(library, card, p, t)) {
@@ -1379,7 +1430,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp).
-    if (!card->getFaceDown()) {
+    if (readHost && !card->getFaceDown()) {
         if (const Server_CardZone *zone = card->getZone(); zone && zone->getName() == ZoneNames::TABLE) {
             applyBattlefieldColors(library, card, facts);
         } else {
@@ -1603,10 +1654,12 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
 {
     if (const rules::CardFace *printed = printedFaceOf(library, card)) {
         if (!printed->basePowerToughness(power, toughness)) {
+            if (!hasReadableStrippedCda(*printed) || !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
+                return false;
+            }
             const rules::CardFace *effective = faceOf(library, card);
             // CR 208.5: a layer 7a `*/*` CDA stripped in layer 6 falls back to 0 per `*`.
-            if (effective == printed || !hasReadableStrippedCda(*printed) ||
-                !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
+            if (effective == printed) {
                 return false;
             }
         }
