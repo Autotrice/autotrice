@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -20,46 +21,45 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -120,7 +120,6 @@ public:
         return &library;
     }
 };
-
 
 const char *kScripts[][2] = {
     {"test_bolt",
@@ -276,8 +275,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -301,7 +300,8 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    Response::ResponseCode
+    stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -528,8 +528,8 @@ TEST(SuspendRemovedParse, TheFreeCastRidesItsOwnCounterRemovedTrigger)
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("NewCounterAmount")), QStringLiteral("0"));
     const rules::FaceSupport support = rules::checkSupport(face);
     for (const rules::AbilitySupport &ability : support.abilities) {
-        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.source.toStdString() << ": "
-                                               << ability.reasons.join(",").toStdString();
+        EXPECT_TRUE(ability.reasons.isEmpty())
+            << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
     }
     const rules::CardScript xCard = rules::CardScript::parse(
         QStringLiteral("Name:Z\nManaCost:X R\nTypes:Sorcery\nK:Suspend:X:XMin1 X R\nA:SP$ Draw | NumCards$ 1\n"));
@@ -553,7 +553,8 @@ protected:
     }
     int sacIndex()
     {
-        const QList<rules::ScriptAbility> &abilities = server.library.find("Test Drain Beast").script->faces[0].abilities;
+        const QList<rules::ScriptAbility> &abilities =
+            server.library.find("Test Drain Beast").script->faces[0].abilities;
         for (int i = 0; i < abilities.size(); ++i) {
             if (abilities[i].api == QLatin1String("RemoveCounter")) {
                 return i;
