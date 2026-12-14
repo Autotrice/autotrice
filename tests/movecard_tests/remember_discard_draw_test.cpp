@@ -1,6 +1,6 @@
 /** @file remember_discard_draw_test.cpp
- *  @brief W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed: W23-6:
- * RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed Uses made-up scripts only.
+ *  @brief W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed.
+ * Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -300,7 +300,8 @@ TEST_F(RememberDiscardDrawTest, AutomationOffChangesNothing)
     deal(players[1], 4);
     const int handB = handSize(players[1]);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
     EXPECT_EQ(handSize(players[1]), handB);
 }
 
