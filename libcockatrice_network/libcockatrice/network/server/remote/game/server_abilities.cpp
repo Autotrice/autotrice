@@ -133,8 +133,8 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
 
 namespace
 {
-/// Mode$ AbilityCast: @p player put @p ability of @p source on a stack, as @p token. Noted before its cost is paid, so a source
-/// that is sacrificed as the cost is seen as it was when the ability was activated.
+/// Mode$ AbilityCast: @p player put @p ability of @p source on a stack, as @p token. Noted before its cost is paid, so
+/// a source that is sacrificed as the cost is seen as it was when the ability was activated.
 void noteActivation(Server_Player *player,
                     const rules::CardScriptLibrary &library,
                     Server_Card *source,

@@ -122,7 +122,8 @@ void readZoneSizeAsCount(ScriptAbility &gate, TriggerSpec::Event event)
     // `IsPresent$ Desert | PresentZone$ Battlefield,Graveyard | PresentPlayer$ You`: one count over both of your zones.
     // Only a bare type word: a property such as `tapped` or `Other` would not mean the same in each zone.
     static const QRegularExpression typeWord(QStringLiteral("^[A-Z][A-Za-z'-]*$"));
-    const bool bothZones = zone == QLatin1String("Battlefield,Graveyard") || zone == QLatin1String("Graveyard,Battlefield");
+    const bool bothZones =
+        zone == QLatin1String("Battlefield,Graveyard") || zone == QLatin1String("Graveyard,Battlefield");
     const bool yourBothZones = bothZones && typeWord.match(selector).hasMatch() &&
                                gate.param(QStringLiteral("PresentPlayer")).trimmed() == QLatin1String("You");
     if (yourBothZones) {

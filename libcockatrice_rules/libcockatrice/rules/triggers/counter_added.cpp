@@ -1,8 +1,9 @@
 // Mode$ CounterAdded: one trigger for each counter put on a permanent on a battlefield (Mode$ CounterAddedOnce is the
 // batched form). The server notes one event per counter, so a permanent that gets three counters in one go is offered
 // the trigger three times. ValidCard$ is judged against the permanent, CounterType$ against the kind, and
-// CounterAmount$ (EQ4, GE3, ...) against how many counters of that kind the permanent has once this one is on. ValidSource$
-// You / Opponent is who put the counter there. Counters on players, any other ValidSource$, PlayerTurn$ and a CounterType$ list keep the trigger manual.
+// CounterAmount$ (EQ4, GE3, ...) against how many counters of that kind the permanent has once this one is on.
+// ValidSource$ You / Opponent is who put the counter there. Counters on players, any other ValidSource$, PlayerTurn$
+// and a CounterType$ list keep the trigger manual.
 
 #include "../trigger_mode.h"
 #include "event_params.h"

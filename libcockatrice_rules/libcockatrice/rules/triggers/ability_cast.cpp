@@ -66,8 +66,8 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
         // One alternative keeps to the battlefield and another doesn't: one flag can't say both.
         spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidCard"));
     }
-    spec.validCard =
-        eventparams::cardSelector(card.isEmpty() ? QStringLiteral("Card") : selector, spec, QStringLiteral("ValidCard"));
+    spec.validCard = eventparams::cardSelector(card.isEmpty() ? QStringLiteral("Card") : selector, spec,
+                                               QStringLiteral("ValidCard"));
     static const QStringList kinds = {"Loyalty", "Boast", "PowerUp"};
     const QString kind = ability.startsWith(QLatin1String("Activated.")) ? ability.mid(10) : QString();
     if (kinds.contains(kind)) {

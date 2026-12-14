@@ -28,11 +28,11 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -124,134 +124,129 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"copier",
-     "Name:Test Copier\nManaCost:1\nTypes:Artifact\n"
-     "T:Mode$ AbilityCast | ValidCard$ Creature.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility | "
-     "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
-     "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
+    {"copier", "Name:Test Copier\nManaCost:1\nTypes:Artifact\n"
+               "T:Mode$ AbilityCast | ValidCard$ Creature.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility | "
+               "ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigCopy\n"
+               "SVar:TrigCopy:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
     {"crackdown_construct",
      "Name:Crackdown Construct\n"
      "ManaCost:4\n"
      "Types:Artifact Creature Construct\n"
      "PT:2/2\n"
-     "T:Mode$ AbilityCast | ValidCard$ Artifact.inZoneBattlefield,Creature.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPump\n"
+     "T:Mode$ AbilityCast | ValidCard$ Artifact.inZoneBattlefield,Creature.inZoneBattlefield | ValidSA$ "
+     "SpellAbility.!ManaAbility | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPump\n"
      "SVar:TrigPump:DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1\n"},
-    {"runic_armasaur",
-     "Name:Runic Armasaur\n"
-     "ManaCost:1 G G\n"
-     "Types:Creature Dinosaur\n"
-     "PT:2/5\n"
-     "T:Mode$ AbilityCast | ValidActivatingPlayer$ Opponent | ValidCard$ Creature.inZoneBattlefield,Land.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility | TriggerZones$ Battlefield | OptionalDecider$ You | Execute$ TrigDraw\n"
-     "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
-    {"frenzied_raider",
-     "Name:Frenzied Raider\n"
-     "ManaCost:1 R\n"
-     "Types:Creature Demon Berserker\n"
-     "PT:2/2\n"
-     "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.Boast | TriggerZones$ Battlefield | Execute$ TrigPutCounter\n"
-     "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
-    {"keral_keep_disciples",
-     "Name:Keral Keep Disciples\n"
-     "ManaCost:2 R R\n"
-     "Types:Creature Human Monk\n"
-     "PT:4/3\n"
-     "T:Mode$ AbilityCast | ValidCard$ Planeswalker.Chandra | ValidActivatingPlayer$ You | ValidSA$ Activated.Loyalty | TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
-     "SVar:TrigDealDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
-    {"marvel_boy_noh_varr",
-     "Name:Marvel Boy, Noh-Varr\n"
-     "ManaCost:1 RW\n"
-     "Types:Legendary Creature Kree Soldier Hero\n"
-     "PT:1/1\n"
-     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | Execute$ TrigPutCounter\n"
-     "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.PowerUp | TriggerZones$ Battlefield | Execute$ TrigPutCounter | Secondary$ True\n"
-     "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"
-     "SVar:BuffedBy:Creature\n"},
-    {"knight_of_wundagore",
-     "Name:Knight of Wundagore\n"
-     "ManaCost:1 G\n"
-     "Types:Creature Cat Knight Villain\n"
-     "PT:2/1\n"
-     "K:Trample\n"
-     "T:Mode$ CounterAdded | ValidCard$ Creature.Other | ValidSource$ You | CounterType$ P1P1 | TriggerZones$ Battlefield | Execute$ TrigPutCounter | ActivationLimit$ 1\n"
-     "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
-    {"mikey_leo_chaos_order",
-     "Name:Mikey & Leo, Chaos & Order\n"
-     "ManaCost:GW GW\n"
-     "Types:Legendary Creature Mutant Ninja Turtle\n"
-     "PT:2/2\n"
-     "T:Mode$ CounterAdded | ValidCard$ Creature.YouCtrl | ValidSource$ You | TriggerZones$ Battlefield | Execute$ TrigDraw | ActivationLimit$ 1\n"
-     "SVar:TrigDraw:DB$ Draw\n"},
-    {"cleric",
-     "Name:Test Cleric\n"
-     "ManaCost:1\n"
-     "Types:Creature Test\n"
-     "PT:1/1\n"
-     "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1\n"},
-    {"martyr",
-     "Name:Test Martyr\n"
-     "ManaCost:1\n"
-     "Types:Creature Test\n"
-     "PT:1/1\n"
-     "A:AB$ GainLife | Cost$ Sac<1/CARDNAME> | LifeAmount$ 1\n"},
-    {"shrine",
-     "Name:Test Shrine\n"
-     "ManaCost:1\n"
-     "Types:Enchantment\n"
-     "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1\n"},
-    {"ghost",
-     "Name:Test Ghost\n"
-     "ManaCost:1\n"
-     "Types:Creature Test\n"
-     "PT:1/1\n"
-     "A:AB$ GainLife | Cost$ 0 | ActivationZone$ Graveyard | LifeAmount$ 1\n"},
-    {"boaster",
-     "Name:Test Boaster\n"
-     "ManaCost:1\n"
-     "Types:Creature Test\n"
-     "PT:1/1\n"
-     "A:AB$ GainLife | Cost$ 0 | Boast$ True | LifeAmount$ 1\n"},
-    {"power",
-     "Name:Test Power\n"
-     "ManaCost:1\n"
-     "Types:Creature Test\n"
-     "PT:1/1\n"
-     "A:AB$ GainLife | Cost$ 0 | PowerUp$ True | LifeAmount$ 1\n"},
-    {"chandra",
-     "Name:Test Chandra\n"
-     "ManaCost:1\n"
-     "Types:Legendary Planeswalker Chandra\n"
-     "Loyalty:3\n"
-     "A:AB$ GainLife | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
-    {"jace",
-     "Name:Test Jace\n"
-     "ManaCost:1\n"
-     "Types:Legendary Planeswalker Jace\n"
-     "Loyalty:3\n"
-     "A:AB$ GainLife | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
-    {"grower",
-     "Name:Test Grower\n"
-     "ManaCost:1\n"
-     "Types:Creature Test\n"
-     "PT:1/1\n"
-     "A:AB$ PutCounter | Cost$ 0 | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
-    {"hold",
-     "Name:Test Hold\n"
-     "ManaCost:1\n"
-     "Types:Enchantment\n"
-     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | PresentZone$ Battlefield,Graveyard | IsPresent$ Desert | PresentPlayer$ You | Execute$ TrigGainLife\n"
-     "SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 3\n"},
-    {"dune",
-     "Name:Test Dune\n"
-     "Types:Land Desert\n"},
-    {"forest",
-     "Name:Forest\n"
-     "Types:Basic Land Forest\n"},
+    {"runic_armasaur", "Name:Runic Armasaur\n"
+                       "ManaCost:1 G G\n"
+                       "Types:Creature Dinosaur\n"
+                       "PT:2/5\n"
+                       "T:Mode$ AbilityCast | ValidActivatingPlayer$ Opponent | ValidCard$ "
+                       "Creature.inZoneBattlefield,Land.inZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility | "
+                       "TriggerZones$ Battlefield | OptionalDecider$ You | Execute$ TrigDraw\n"
+                       "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"frenzied_raider", "Name:Frenzied Raider\n"
+                        "ManaCost:1 R\n"
+                        "Types:Creature Demon Berserker\n"
+                        "PT:2/2\n"
+                        "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.Boast | TriggerZones$ "
+                        "Battlefield | Execute$ TrigPutCounter\n"
+                        "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"keral_keep_disciples", "Name:Keral Keep Disciples\n"
+                             "ManaCost:2 R R\n"
+                             "Types:Creature Human Monk\n"
+                             "PT:4/3\n"
+                             "T:Mode$ AbilityCast | ValidCard$ Planeswalker.Chandra | ValidActivatingPlayer$ You | "
+                             "ValidSA$ Activated.Loyalty | TriggerZones$ Battlefield | Execute$ TrigDealDamage\n"
+                             "SVar:TrigDealDamage:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    {"marvel_boy_noh_varr", "Name:Marvel Boy, Noh-Varr\n"
+                            "ManaCost:1 RW\n"
+                            "Types:Legendary Creature Kree Soldier Hero\n"
+                            "PT:1/1\n"
+                            "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+                            "Creature.Other+YouCtrl | TriggerZones$ Battlefield | Execute$ TrigPutCounter\n"
+                            "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.PowerUp | "
+                            "TriggerZones$ Battlefield | Execute$ TrigPutCounter | Secondary$ True\n"
+                            "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"
+                            "SVar:BuffedBy:Creature\n"},
+    {"knight_of_wundagore", "Name:Knight of Wundagore\n"
+                            "ManaCost:1 G\n"
+                            "Types:Creature Cat Knight Villain\n"
+                            "PT:2/1\n"
+                            "K:Trample\n"
+                            "T:Mode$ CounterAdded | ValidCard$ Creature.Other | ValidSource$ You | CounterType$ P1P1 | "
+                            "TriggerZones$ Battlefield | Execute$ TrigPutCounter | ActivationLimit$ 1\n"
+                            "SVar:TrigPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"mikey_leo_chaos_order", "Name:Mikey & Leo, Chaos & Order\n"
+                              "ManaCost:GW GW\n"
+                              "Types:Legendary Creature Mutant Ninja Turtle\n"
+                              "PT:2/2\n"
+                              "T:Mode$ CounterAdded | ValidCard$ Creature.YouCtrl | ValidSource$ You | TriggerZones$ "
+                              "Battlefield | Execute$ TrigDraw | ActivationLimit$ 1\n"
+                              "SVar:TrigDraw:DB$ Draw\n"},
+    {"cleric", "Name:Test Cleric\n"
+               "ManaCost:1\n"
+               "Types:Creature Test\n"
+               "PT:1/1\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1\n"},
+    {"martyr", "Name:Test Martyr\n"
+               "ManaCost:1\n"
+               "Types:Creature Test\n"
+               "PT:1/1\n"
+               "A:AB$ GainLife | Cost$ Sac<1/CARDNAME> | LifeAmount$ 1\n"},
+    {"shrine", "Name:Test Shrine\n"
+               "ManaCost:1\n"
+               "Types:Enchantment\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1\n"},
+    {"ghost", "Name:Test Ghost\n"
+              "ManaCost:1\n"
+              "Types:Creature Test\n"
+              "PT:1/1\n"
+              "A:AB$ GainLife | Cost$ 0 | ActivationZone$ Graveyard | LifeAmount$ 1\n"},
+    {"boaster", "Name:Test Boaster\n"
+                "ManaCost:1\n"
+                "Types:Creature Test\n"
+                "PT:1/1\n"
+                "A:AB$ GainLife | Cost$ 0 | Boast$ True | LifeAmount$ 1\n"},
+    {"power", "Name:Test Power\n"
+              "ManaCost:1\n"
+              "Types:Creature Test\n"
+              "PT:1/1\n"
+              "A:AB$ GainLife | Cost$ 0 | PowerUp$ True | LifeAmount$ 1\n"},
+    {"chandra", "Name:Test Chandra\n"
+                "ManaCost:1\n"
+                "Types:Legendary Planeswalker Chandra\n"
+                "Loyalty:3\n"
+                "A:AB$ GainLife | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
+    {"jace", "Name:Test Jace\n"
+             "ManaCost:1\n"
+             "Types:Legendary Planeswalker Jace\n"
+             "Loyalty:3\n"
+             "A:AB$ GainLife | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | LifeAmount$ 1\n"},
+    {"grower", "Name:Test Grower\n"
+               "ManaCost:1\n"
+               "Types:Creature Test\n"
+               "PT:1/1\n"
+               "A:AB$ PutCounter | Cost$ 0 | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"hold", "Name:Test Hold\n"
+             "ManaCost:1\n"
+             "Types:Enchantment\n"
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | PresentZone$ "
+             "Battlefield,Graveyard | IsPresent$ Desert | PresentPlayer$ You | Execute$ TrigGainLife\n"
+             "SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 3\n"},
+    {"dune", "Name:Test Dune\n"
+             "Types:Land Desert\n"},
+    {"forest", "Name:Forest\n"
+               "Types:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Crackdown Construct", "Test Copier", "Runic Armasaur", "Frenzied Raider", "Keral Keep Disciples", "Marvel Boy, Noh-Varr", "Knight of Wundagore", "Mikey & Leo, Chaos & Order", "Test Cleric", "Test Martyr", "Test Shrine", "Test Ghost", "Test Boaster", "Test Power", "Test Chandra", "Test Jace", "Test Grower", "Test Hold", "Test Dune"}) {
+    for (const char *name :
+         {"Crackdown Construct", "Test Copier", "Runic Armasaur", "Frenzied Raider", "Keral Keep Disciples",
+          "Marvel Boy, Noh-Varr", "Knight of Wundagore", "Mikey & Leo, Chaos & Order", "Test Cleric", "Test Martyr",
+          "Test Shrine", "Test Ghost", "Test Boaster", "Test Power", "Test Chandra", "Test Jace", "Test Grower",
+          "Test Hold", "Test Dune"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {

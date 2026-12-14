@@ -44,10 +44,11 @@ TEST(AbilityCastSpec, TheKindsAPermanentAloneHasNeedNoZone)
 
 TEST(AbilityCastSpec, ANonManaAbilityOfAPermanent)
 {
-    for (const char *line : {"ValidCard$ Artifact.inZoneBattlefield,Creature.inZoneBattlefield | "
-                             "ValidSA$ SpellAbility.!ManaAbility",
-                             "ValidCard$ Creature.EquippedBy+inRealZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility",
-                             "ValidCard$ Permanent.inZoneBattlefield | ValidSA$ Activated.!ManaAbility"}) {
+    for (const char *line :
+         {"ValidCard$ Artifact.inZoneBattlefield,Creature.inZoneBattlefield | "
+          "ValidSA$ SpellAbility.!ManaAbility",
+          "ValidCard$ Creature.EquippedBy+inRealZoneBattlefield | ValidSA$ SpellAbility.!ManaAbility",
+          "ValidCard$ Permanent.inZoneBattlefield | ValidSA$ Activated.!ManaAbility"}) {
         const TriggerSpec spec = parse(QStringLiteral("Mode$ AbilityCast | ") + line);
         EXPECT_TRUE(spec.unsupported.isEmpty()) << line << ": " << reasons(spec);
         EXPECT_TRUE(spec.activationFromBattlefield);
@@ -81,7 +82,8 @@ TEST(AbilityCastSpec, FormsTheEventCannotTellStayManual)
 
 TEST(AbilityCastSpec, CopyingTheAbility)
 {
-    const QString card = QStringLiteral("Name:Sample\nManaCost:1\nTypes:Artifact Equipment\n"
+    const QString card =
+        QStringLiteral("Name:Sample\nManaCost:1\nTypes:Artifact Equipment\n"
                        "T:Mode$ AbilityCast | ValidCard$ Creature.EquippedBy+inRealZoneBattlefield | "
                        "ValidSA$ SpellAbility.!ManaAbility | TriggerZones$ Battlefield | Execute$ Trig\n"
                        "SVar:Trig:%1\n");
