@@ -798,7 +798,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     } else if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
-        g->offerTriggers(ges);
+        // A command that paid for itself (turning a morph face up, foretelling) is undone as a whole with its payment,
+        // so its offers are kept with the payment.
+        g->offerTriggers(ges, getManaActionsRecorded() > manaBefore ? &sagaOffers : nullptr);
     } else if (commandOffersZoneBatches(type) && response == Response::RespOk) {
         // A Resolve of a permanent spell is a card entering by the same move Play makes: its enters replacements
         // and triggers apply (a copy or choice it is waiting on has already held its enters event back).

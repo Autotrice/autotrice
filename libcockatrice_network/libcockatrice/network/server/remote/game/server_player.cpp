@@ -775,11 +775,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     record.cardId = card->getId();
                     record.cardName.clear();
                     record.foretoldRecorded = true;
-                    manaHistory.append(record);
-                    ++manaActionsRecorded;
-                    while (manaHistory.size() > MAX_MANA_HISTORY) {
-                        manaHistory.removeFirst();
-                    }
+                    recordManaAction(record);
                     notice.set_notice_type(Event_GameLogNotice::COST_PAID);
                     notice.set_value(paid.spend.spend.total());
                     notice.set_reason(QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
@@ -1954,10 +1950,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
-        manaHistory.append(paid.record);
-        while (manaHistory.size() > MAX_MANA_HISTORY) {
-            manaHistory.removeFirst();
-        }
+        recordManaAction(paid.record);
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -2112,10 +2105,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
-        manaHistory.append(paid.record);
-        while (manaHistory.size() > MAX_MANA_HISTORY) {
-            manaHistory.removeFirst();
-        }
+        recordManaAction(paid.record);
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -2284,10 +2274,12 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
             return refuseCast(why.join(QStringLiteral("; ")), Event_GameLogNotice::RESOLVE_REFUSED);
         }
         paidNow = true;
-        manaHistory.append(paid.record);
-        while (manaHistory.size() > MAX_MANA_HISTORY) {
-            manaHistory.removeFirst();
-        }
+        recordManaAction(paid.record);
+        // What the payment itself set off (life paid) is offered now and kept with the payment: undoing only the payment
+        // withdraws it, and undoing the cast undoes the payment. The cast triggers below belong to the cast.
+        QList<QPair<int, int>> paymentOffers;
+        game->offerTriggers(ges, &paymentOffers);
+        addOffersToLastMana(paymentOffers);
         issues << paid.issues;
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
@@ -2414,11 +2406,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         payRequest.x = cmd.x();
         const CostPayResult paid = CostPayer(game, this, library).pay(result.token, payRequest, manaHistory, &ges);
         if (paid.outcome == CostPayResult::Paid) {
-            manaHistory.append(paid.record);
-            ++manaActionsRecorded; // triggers this payment caused are withdrawn with it on undo
-            while (manaHistory.size() > MAX_MANA_HISTORY) {
-                manaHistory.removeFirst();
-            }
+            recordManaAction(paid.record);
         } else {
             issues << QStringLiteral("cost not paid; pay it by hand or with Command_PayCost");
         }
@@ -2538,11 +2526,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         case ManaTapResult::Done:
             break;
     }
-    manaHistory.append(result.record);
-    ++manaActionsRecorded;
-    while (manaHistory.size() > MAX_MANA_HISTORY) {
-        manaHistory.removeFirst();
-    }
+    recordManaAction(result.record);
     rc.setResponseExtension(re);
     event.set_notice_type(Event_GameLogNotice::MANA_ADDED);
     event.set_value(result.amount);
@@ -3026,11 +3010,7 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
         record.tappedNames.append(member->getName());
         names << member->getName();
     }
-    manaHistory.append(record);
-    ++manaActionsRecorded;
-    while (manaHistory.size() > MAX_MANA_HISTORY) {
-        manaHistory.removeFirst();
-    }
+    recordManaAction(record);
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::COST_PAID);
     event.set_card_id(token->getId());
@@ -3042,13 +3022,18 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     return Response::RespOk;
 }
 
-void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
+void Server_Player::recordManaAction(const ManaRecord &record)
 {
-    manaHistory.append(result.record);
+    manaHistory.append(record);
     ++manaActionsRecorded;
     while (manaHistory.size() > MAX_MANA_HISTORY) {
         manaHistory.removeFirst();
     }
+}
+
+void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)
+{
+    recordManaAction(result.record);
     QString spent = result.spend.spend.toString();
     if (result.spend.life > 0) {
         spent += QStringLiteral(", %1 life").arg(result.spend.life);
