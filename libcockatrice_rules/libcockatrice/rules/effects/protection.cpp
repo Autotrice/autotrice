@@ -17,14 +17,14 @@ const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantme
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};
 
 /// `Gains$ Choice` with `Choices$ AnyColor`, or fixed colours (`Gains$ red`, `Gains$ black,red`), on the ability's own
-/// permanent or one targeted permanent, until end of turn. Choices$ may also name colorless or card types (see
+/// permanent or each targeted permanent, until end of turn. Choices$ may also name colorless or card types (see
 /// parseProtectionChoices); Duration$ and Defined$ stay manual.
-QStringList checkProtection(const ScriptAbility &ability, bool playerChosen)
+QStringList checkProtection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Gains", "Choices", "Defined"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
-    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         if (ability.has(QStringLiteral("Defined"))) {
             reasons.append(QStringLiteral("targets:Protection.defined"));
@@ -101,7 +101,10 @@ bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out)
 void registerProtectionChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkProtection;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkProtection(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkProtection;
     check.changesBoard = true;
     registry.add(QStringLiteral("Protection"), check);
 }

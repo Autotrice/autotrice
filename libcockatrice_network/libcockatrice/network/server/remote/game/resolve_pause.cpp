@@ -9,6 +9,7 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_mutators.h"
@@ -340,6 +341,9 @@ void askPausedPick(Server_Game *game, PendingResolve pending, GameEventStorage &
 Response::ResponseCode
 answerPausedPick(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
+    if (pending.paused->combatDeal) {
+        return CombatResolver::answerDeal(game, pending, keys, ges);
+    }
     QList<Server_Card *> candidates;
     QList<Server_Card *> chosen;
     QList<Step> steps;
@@ -373,7 +377,7 @@ void finishPausedResolve(Server_Game *game,
                          GameEventStorage &ges)
 {
     PausedResolve &paused = *pending.paused;
-    if (paused.finished) {
+    if (paused.finished || paused.combatDeal) { // F2-7: combat damage that waits for a choice has changed nothing
         return;
     }
     paused.finished = true;
@@ -436,6 +440,10 @@ void finishPausedResolve(Server_Game *game,
 QString undoPausedResolve(Server_Game *game, GameEventStorage &ges)
 {
     const std::shared_ptr<PausedResolve> paused = game->getPendingResolve()->paused;
+    if (paused->combatDeal) {
+        game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges); // nothing was dealt yet; the deal is called off
+        return {};
+    }
     ResolveRecord record = paused->record;
     record.noSpell = true; // the spell still waits on the stack
     const QString reason = CardEffectResolver::undo(game, record, ges);

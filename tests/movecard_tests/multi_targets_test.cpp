@@ -280,7 +280,11 @@ TEST_F(MultiTargetsTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Destroy | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                                                     "TargetsWithDifferentControllers$ True")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Animate | ValidTgts$ Creature | TargetMax$ 2")).isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ Animate | ValidTgts$ Creature | TargetMax$ 2 | Colors$ Green")),
+        QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Clone | ValidTgts$ Creature | TargetMax$ 2")),
+              QStringList{"targets:many"});
 }
 
 TEST_F(MultiTargetsTest, PumpTakesSeveralTargetsAndUndoes)

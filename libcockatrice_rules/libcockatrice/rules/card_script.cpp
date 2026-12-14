@@ -575,6 +575,9 @@ CardScript CardScript::parse(const QString &text)
             if (!keyword.startsWith(QLatin1String("Ninjutsu:"))) {
                 continue;
             }
+            if (keyword.mid(9).contains(QLatin1Char(':'))) {
+                continue; // `Ninjutsu:<cost>:Commander` (activated from the command zone) stays manual
+            }
             face.abilities.append(ScriptAbility::parse(
                 QStringLiteral(
                     "AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "

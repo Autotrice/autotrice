@@ -1,6 +1,7 @@
 #include "keyword_grant.h"
 
 #include "alt_cast_spec.h"
+#include "mana_ability.h"
 #include "protection_spec.h"
 #include "script_support.h"
 
@@ -140,8 +141,10 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC, GRANT-STATIC: AddStaticAbility$ is AbilityGrant's to judge.
         const bool staticGrant = param.first == QLatin1String("AddStaticAbility");
+        // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses grants no keyword either.
+        const bool typeRemoval = TypeRemoval::isKey(param.first) && TypeGrant::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !staticGrant) {
+            !StaticCondition::isGateKey(param.first) && !staticGrant && !typeRemoval) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }

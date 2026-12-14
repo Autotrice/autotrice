@@ -127,9 +127,20 @@ public:
         if (!link.has(QStringLiteral("ValidTgts")) &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && ctx.caster &&
             ctx.targetCard && (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
-            out.effects.append(std::make_shared<GrantArrivingEffect>(
-                ctx.game, ctx.players, ctx.targetCard, ctx.caster->getPlayerId(),
-                ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString(), permanent));
+            QList<Server_Card *> arriving;
+            for (const EffectTarget &target : ctx.targets) {
+                if (target.card) {
+                    arriving.append(target.card);
+                }
+            }
+            if (arriving.isEmpty()) {
+                arriving.append(ctx.targetCard);
+            }
+            for (Server_Card *card : arriving) {
+                out.effects.append(std::make_shared<GrantArrivingEffect>(
+                    ctx.game, ctx.players, card, ctx.caster->getPlayerId(),
+                    ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString(), permanent));
+            }
             return {};
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
