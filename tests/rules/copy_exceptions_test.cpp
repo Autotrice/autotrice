@@ -44,8 +44,8 @@ TEST(CopyNewName, NearMissesStayManual)
     EXPECT_EQ(parseLine("DB$ Clone | Choices$ Creature | NewName$ Foo | GainThisAbility$ True").unsupported,
               (QStringList{"param:Clone.GainThisAbility"}));
     EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | GainThisAbility$ True").isEmpty());
-    // A Clone that ends later must go back to what it was: Duration$ stays manual with a reason.
-    EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilEndOfTurn").isEmpty());
+    // A Clone that ends later than this turn must go back to what it was: that Duration$ stays manual with a reason
+    // (UntilEndOfTurn reverts at cleanup since #1160).
     EXPECT_FALSE(checkLine("DB$ Clone | ValidTgts$ Creature | NewName$ Foo | Duration$ UntilYourNextTurn").isEmpty());
     // CopyPermanent has no NewName$ here.
     EXPECT_EQ(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NewName$ Foo").unsupported,
