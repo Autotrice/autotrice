@@ -211,6 +211,7 @@ set(MOVECARD_STANDARD_TESTS
   etb_counters_test
   event_triggers_test
   exchange_life_test
+  facts_pumped_pt_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test
