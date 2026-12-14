@@ -21,9 +21,9 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -35,7 +35,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 RNG_Abstract *rng = nullptr;
 
@@ -333,7 +332,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    /// A client's Command_ActivateAbility (ability 0, pay_cost) through the command dispatcher, as a real client sends it.
+    /// A client's Command_ActivateAbility (ability 0, pay_cost) through the command dispatcher, as a real client sends
+    /// it.
     static Response::ResponseCode activate(Server_Player *player, const Server_Card *source, GameEventStorage &ges)
     {
         GameCommand command;

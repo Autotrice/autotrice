@@ -62,7 +62,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 RNG_Abstract *rng = nullptr;
 
 namespace
@@ -141,7 +140,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Goad Aura", "Test Rage", "Test Moat", "Test Tax", "Test Ward", "Test Prison", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Goad Aura", "Test Rage", "Test Moat", "Test Tax", "Test Ward", "Test Prison",
+                             "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {

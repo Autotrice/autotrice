@@ -656,8 +656,8 @@ static bool attackBarredEverywhere(Server_Game *game,
         QList<int> targets{-1};
         for (const Server_Card *permanent : serverrules::permanentsOf(defender)) {
             const rules::CardFacts facts = serverrules::factsOf(library, permanent, true, true);
-            if (facts.typesKnown &&
-                (facts.types.contains(QStringLiteral("Planeswalker")) || facts.types.contains(QStringLiteral("Battle")))) {
+            if (facts.typesKnown && (facts.types.contains(QStringLiteral("Planeswalker")) ||
+                                     facts.types.contains(QStringLiteral("Battle")))) {
                 targets.append(permanent->getId());
             }
         }
