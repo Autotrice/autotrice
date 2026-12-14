@@ -79,6 +79,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   control_change_preserve_test
   control_layer2_timestamp_test
+  dice_coins_upkeep_test
   dig_attacking_test
   doubled_triggers_mutate_test
   draw_replace_test
