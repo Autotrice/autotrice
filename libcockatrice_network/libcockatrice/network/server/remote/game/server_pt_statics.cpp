@@ -440,7 +440,18 @@ void recomputePtStatics(Server_Game *game,
                 toughness = 2;
                 haveBase = true;
             } else if (!hasCda) {
+                // A script token created with its own size (`TokenPower$ X`) was given that size as its base, which
+                // differs from the token script's printed P/T. Use it only then; any other card or token keeps the
+                // script's base.
                 haveBase = serverrules::basePtOf(library, card, power, toughness);
+                int createdPower = 0;
+                int createdToughness = 0;
+                if (haveBase && !card->getTokenScript().isEmpty() && card->getDestroyOnZoneChange() &&
+                    rules::parsePT(card->getBasePT(), createdPower, createdToughness) &&
+                    (createdPower != power || createdToughness != toughness)) {
+                    power = createdPower;
+                    toughness = createdToughness;
+                }
             }
             // Layer 7b (CR 613.7): base P/T setters (statics and until-end-of-turn Animate buffs) are ordered by
             // timestamp; ties or missing stamps stay manual when the result would differ.

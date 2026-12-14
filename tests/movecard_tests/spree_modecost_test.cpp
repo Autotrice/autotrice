@@ -558,8 +558,8 @@ TEST_F(SpreeModecostTest, SpreeCastModesMustBeChosenBeforePayAndBothModesChargeA
     EXPECT_EQ(pool(p, "g"), 0);
     EXPECT_TRUE(forest->getTapped());
 
-    // Resolve: DBRamp asks which basic land to put onto the battlefield (now 2 lands), then DBToken makes a 2/2
-    // Elemental.
+    // Resolve: DBRamp asks which basic land to put onto the battlefield (now 2 lands), then DBToken makes an X/X (X =
+    // lands when resolved) Elemental.
     const int landsBefore = zone(p, ZoneNames::TABLE)->getCards().size();
     GameEventStorage resGes;
     ASSERT_EQ(resolve(p, spell, resGes), Response::RespOk) << refusalOf(resGes).toStdString();
