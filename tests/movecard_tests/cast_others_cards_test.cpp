@@ -470,10 +470,10 @@ TEST_F(CastOthersCardsTest, HostageTakerLinesLetTheCasterCastACreatureThatGoesTo
 
     ASSERT_EQ(cast(a, b, bear), Response::RespOk);
     expectStackIs({bear});
-    counter(a, "g")->setCount(1);
+    counter(a, "u")->setCount(1); // MayPlayIgnoreType$: blue mana pays the bear's green
     uis[0]->reasons.clear();
     ASSERT_EQ(pay(a, bear), Response::RespOk) << uis[0]->reasons.toStdString();
-    EXPECT_EQ(counter(a, "g")->getCount(), 0) << uis[0]->reasons.toStdString();
+    EXPECT_EQ(counter(a, "u")->getCount(), 0) << uis[0]->reasons.toStdString();
 
     ASSERT_EQ(move(a, a, ZoneNames::STACK, bear, a, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(bear->getZone(), zone(a, ZoneNames::TABLE));
