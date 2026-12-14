@@ -248,6 +248,7 @@ set(MOVECARD_STANDARD_TESTS
   lose_abilities_server_test
   mana_convert_validtgts_test
   mana_riders_test
+  mayplay_anyspend_test
   movecounter_extra_test
   noted_play_test
   object_identity_rest_test
@@ -405,6 +406,7 @@ set(MOVECARD_STANDARD_TESTS
   reducecost_relative_test
   regenerate_test
   registered_condition_svar_test
+  remember_discard_draw_test
   remember_tokens_test
   remembered_play_test
   remove_counter_remember_test
