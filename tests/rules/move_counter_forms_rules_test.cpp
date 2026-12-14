@@ -91,6 +91,6 @@ TEST(MoveCounterForms, ManyGiversOrReceiversStayManual)
     EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidDefined$ Creature.Other | CounterType$ Any | "
                            "CounterNum$ Any")
                      .isEmpty());
-    EXPECT_FALSE(reasonsOf("DB$ MoveCounter | ValidDefined$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any")
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("DB$ MoveCounter | ValidDefined$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any").isEmpty());
 }

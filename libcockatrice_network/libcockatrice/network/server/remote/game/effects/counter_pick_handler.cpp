@@ -213,7 +213,8 @@ public:
                 return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
             }
             if (ctx.isLeaving && ctx.isLeaving(self.card)) {
-                return QStringLiteral("%1 is leaving the battlefield; move its counters by hand").arg(nameOf(self.card));
+                return QStringLiteral("%1 is leaving the battlefield; move its counters by hand")
+                    .arg(nameOf(self.card));
             }
             const QString kind = Server_Card::normalizeCounterType(link.param(QStringLiteral("CounterType")).trimmed());
             const int have = self.card->getCounter(self.card->counterIdForType(kind));
@@ -272,17 +273,17 @@ public:
                             .arg(nameOf(replacer), nameOf(t.card));
                     }
                 }
-                const int lands = ctx.library ? effectsupport::replacedCounterCount(
-                                                    *ctx.library, ctx.players, t.card,
-                                                    qobject_cast<const Server_Player *>(t.controller), kind, n,
-                                                    ctx.caster)
-                                              : n;
+                const int lands =
+                    ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, t.card,
+                                                                      qobject_cast<const Server_Player *>(t.controller),
+                                                                      kind, n, ctx.caster)
+                                : n;
                 if (lands <= 0) {
                     continue;
                 }
-                out.effects.append(std::make_shared<CounterPickEffect>(
-                    self.controller, self.card, t.controller, t.card, QMap<QString, int>{{kind, n}},
-                    QMap<QString, int>{{kind, lands}}));
+                out.effects.append(std::make_shared<CounterPickEffect>(self.controller, self.card, t.controller, t.card,
+                                                                       QMap<QString, int>{{kind, n}},
+                                                                       QMap<QString, int>{{kind, lands}}));
             }
             return {};
         }
