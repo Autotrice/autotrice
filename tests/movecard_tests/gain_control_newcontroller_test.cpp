@@ -1,6 +1,5 @@
 /** @file gain_control_newcontroller_test.cpp
- *  @brief GainControl: NewController TriggeredPlayer/TriggeredSourceController/TriggeredTarget: GainControl:
- * NewController TriggeredPlayer/TriggeredSourceController/TriggeredTarget Uses made-up scripts only.
+ *  @brief GainControl NewController TriggeredPlayer/TriggeredSourceController/TriggeredTarget (made-up scripts only).
  *  @ingroup Tests
  */
 
