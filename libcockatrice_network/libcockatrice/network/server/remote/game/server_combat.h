@@ -9,6 +9,8 @@
 #include <QPair>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+#include <libcockatrice/protocol/pb/response.pb.h>
 #include <memory>
 
 class Command_ConfirmCombat;
@@ -26,6 +28,7 @@ namespace rules
 class CardScriptLibrary;
 }
 class Server_Card;
+struct PendingResolve;
 struct ResolveRecord;
 
 /// The keywords (K: lines) of the card's own face, plus those granted until end of turn (Pump/PumpAll) and those
@@ -352,7 +355,19 @@ public:
 
     /// Deals the combat damage as one undo unit and pushes it on the resolve history. Returns the reason
     /// nothing happened, or an empty string; @p summary then says who took what.
-    QString deal(Server_Player *dealer, const Command_DealCombatDamage &cmd, GameEventStorage &ges, QString &summary);
+    ///
+    /// F2-7: when a player has to choose what prevents damage to one of their creatures, nothing is dealt: the question
+    /// is opened and the reason says who it waits for. The answer runs the same command again with @p answers.
+    QString deal(Server_Player *dealer,
+                 const Command_DealCombatDamage &cmd,
+                 GameEventStorage &ges,
+                 QString &summary,
+                 const QList<QStringList> &answers = {});
+
+    /// The answer to a question deal() asked (its paused state has `combatDeal`). One the board no longer fits closes
+    /// the question with nothing dealt.
+    static Response::ResponseCode
+    answerDeal(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

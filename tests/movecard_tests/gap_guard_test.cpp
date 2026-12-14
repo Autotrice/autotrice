@@ -203,6 +203,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("runs inside resolve (the wrapper records); undo refusal is not a gap")},
         {QStringLiteral("tap_untap_handler.cpp"),
          QStringLiteral("refusal = \"asked\" is a pending question, not a refusal; the resolver reports it")},
+        {QStringLiteral("damage_counter_removal.cpp"),
+         QStringLiteral("the resolve wrapper records it for spells, CombatResolver::deal for combat damage")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
     };
