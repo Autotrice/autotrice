@@ -1052,7 +1052,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "FaceDownSetType",
                                           "ThisDefinedAndTgts",
                                           "MaxTotalTargetCMC",
-                                          "TargetsWithDifferentCMC"};
+                                          "TargetsWithDifferentCMC",
+                                          "TargetsForEachPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // `ThisDefinedAndTgts$ Self`: the source moves with the targets; the server reads the same verdict from the spec.
     if (ZoneMoveSpec::parse(ability).unsupported.contains(QStringLiteral("zone-param:ThisDefinedAndTgts"))) {
