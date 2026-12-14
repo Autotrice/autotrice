@@ -342,6 +342,7 @@ set(MOVECARD_STANDARD_TESTS
   play_damage_dig_test
   play_exile_test
   play_pay_cost_test
+  play_permission_grants_test
   play_replace_graveyard_test
   play_permission_test
   play_targeted_veto_test

@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/cost_payment.h>
@@ -104,6 +105,41 @@ const Server_Card *findCard(Server_Game *game, int playerId, const QString &zone
     Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *z = player ? player->getZones().value(zone, nullptr) : nullptr;
     return z ? z->getCard(cardId) : nullptr;
+}
+
+/// FLASHBACK-GRANT: a granted Flashback costs the card's mana cost; a card without one can't be cast with it (CR
+/// 118.6).
+bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = faceOf(library, card);
+    return face && rules::hasPayableManaCost(face->manaCost);
+}
+
+/// Escape is another way out of the graveyard, and its spell isn't exiled.
+bool hasPrintedEscape(Server_Game *game, const Server_Card *card)
+{
+    const rules::CardScriptLibrary *library = libraryOf(game);
+    const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
+    return face &&
+           rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
+}
+
+/// Whether the gate of a stored grant holds right now; a gate that can't be told offers nothing.
+bool gateHolds(Server_Game *game, const rules::CardScriptLibrary &library, const PlayPermission &grant)
+{
+    if (!grant.gate) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    for (const Server_Player *player : players) {
+        if (player->getPlayerId() == grant.playerId) {
+            const rules::BoardView board =
+                buildBoard(players, library, player, nullptr, anyTypeChangingStatic(players, library));
+            const rules::StaticCondition &condition = *grant.gate->condition;
+            return condition.evaluate(condition.measure(board, grant.gate->svars)) == rules::Match::Yes;
+        }
+    }
+    return false;
 }
 
 /// Where a static's host may sit for the static to apply.
@@ -226,6 +262,9 @@ void addStaticPermissions(Server_Game *game,
                         if (spec.affected.matches(facts) != rules::Match::Yes) {
                             continue;
                         }
+                        if (spec.flashback && !canFlashbackForManaCost(library, card)) {
+                            continue;
+                        }
                         PlayPermission p;
                         p.playerId = forPlayerId;
                         p.cardPlayerId = owner->getPlayerId();
@@ -237,6 +276,7 @@ void addStaticPermissions(Server_Game *game,
                         p.withoutManaCost = spec.withoutManaCost;
                         p.ignoreColor = spec.ignoreColor;
                         p.ignoreType = spec.ignoreType;
+                        p.exileAfter = spec.exileAfter;
                         if (group > 0) {
                             // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                             // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -382,6 +422,16 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
         if (!findCard(game, g.cardPlayerId, g.zone, g.cardId)) {
             continue; // the card left the zone: the permission went with it
         }
+        if (const auto *granted = qobject_cast<const Server_Card *>(g.card.data());
+            granted && g.cardZoneChanges >= 0 && granted->getZoneChanges() != g.cardZoneChanges) {
+            continue; // it left and came back: a new object (CR 400.7)
+        }
+        if (g.sourceZoneChanges >= 0) {
+            const auto *source = qobject_cast<const Server_Card *>(g.source.data());
+            if (!source || source->getZoneChanges() != g.sourceZoneChanges) {
+                continue;
+            }
+        }
         if (g.duration == PlayDuration::WhileSource && g.sourceCardId >= 0 &&
             !findCard(game, g.sourcePlayerId, g.sourceZone, g.sourceCardId)) {
             continue;
@@ -394,6 +444,20 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
 void PlayPermissionBook::setSpendOffers(Server_Game *game, int playerId, const QList<PlayPermission> &permissions)
 {
     spendOffers.removeIf([playerId](const SpendAllowance &a) { return a.playerId == playerId; });
+    exileOffers.removeIf([playerId](const SpendAllowance &a) { return a.playerId == playerId; });
+    // A card that may also be cast another way is left out: which permission a cast used is the player's to say.
+    QHash<const Server_Card *, bool> onlyExiling;
+    for (const PlayPermission &p : permissions) {
+        if (const Server_Card *card = findCard(game, p.cardPlayerId, p.zone, p.cardId)) {
+            onlyExiling[card] = onlyExiling.value(card, true) && p.exileAfter;
+        }
+    }
+    for (auto it = onlyExiling.cbegin(); it != onlyExiling.cend(); ++it) {
+        if (it.value() && !hasPrintedEscape(game, it.key())) {
+            exileOffers.append({playerId, it.key()->getZone()->getName(), const_cast<Server_Card *>(it.key()),
+                                it.key()->getZoneChanges(), false});
+        }
+    }
     for (const PlayPermission &p : permissions) {
         const Server_Card *card =
             p.ignoreColor || p.ignoreType ? findCard(game, p.cardPlayerId, p.zone, p.cardId) : nullptr;
@@ -411,6 +475,14 @@ void PlayPermissionBook::noteSpendCasts()
         return card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
                card->getCastFromZone() == a.zone && card->getZoneChanges() == a.zoneChanges + 1;
     };
+    exileOffers.removeIf([&](const SpendAllowance &a) {
+        auto *card = qobject_cast<Server_Card *>(a.card.data());
+        if (isItsSpell(a) && card->getZone()->getPlayer()->getPlayerId() == a.playerId) {
+            card->setExileInsteadOfGrave(true);
+            return true;
+        }
+        return !card;
+    });
     castSpends.removeIf([&](const SpendAllowance &a) { return !isItsSpell(a); });
     spendOffers.removeIf([&](const SpendAllowance &a) {
         if (isItsSpell(a)) {
@@ -511,7 +583,7 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
     book.pruneExpired(game);
     addStaticPermissions(game, library, livePlayers(game), playerId, result);
     for (const PlayPermission &g : book.grants) {
-        if (g.playerId == playerId) {
+        if (g.playerId == playerId && gateHolds(game, library, g)) {
             result.append(g);
         }
     }
