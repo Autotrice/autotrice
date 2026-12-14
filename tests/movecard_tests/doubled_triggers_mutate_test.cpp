@@ -26,8 +26,8 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -177,13 +177,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear",      "Test Bear",      "Test Bear",       "Test Elf",
-                             "Forest",         "Forest",         "Test Panha",     "Test Panha Dies",
-                             "Test Panha Attacks", "Test Panha Any", "Test Torpor", "Test Hand To Bf",
-                             "Test Zall Enter", "Test Zall Dies", "Test Exile Watch", "Test Decl Eq1",
-                             "Test Decl Eq1",  "Test Decl One Tgt", "Test Ward Dmg", "Test Bolt",
-                             "Test Gy Upkeep", "Test Cycler",    "Test Grant Etb", "Test Mutater",
-                             "Test Odd Effect"}) {
+    for (const char *name :
+         {"Test Bear",      "Test Bear",       "Test Bear",         "Test Elf",           "Forest",
+          "Forest",         "Test Panha",      "Test Panha Dies",   "Test Panha Attacks", "Test Panha Any",
+          "Test Torpor",    "Test Hand To Bf", "Test Zall Enter",   "Test Zall Dies",     "Test Exile Watch",
+          "Test Decl Eq1",  "Test Decl Eq1",   "Test Decl One Tgt", "Test Ward Dmg",      "Test Bolt",
+          "Test Gy Upkeep", "Test Cycler",     "Test Grant Etb",    "Test Mutater",       "Test Odd Effect"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -278,13 +277,11 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
-                        static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},
-                                                                   {"Test Ward Dmg", "2/2"},
-                                                                   {"Test Panha Attacks", "3/4"}};
+                        static const QMap<QString, QString> pts = {
+                            {"Test Bear", "2/2"}, {"Test Ward Dmg", "2/2"}, {"Test Panha Attacks", "3/4"}};
                         if (pts.contains(name)) {
                             moved->setPT(pts.value(name));
                         }
@@ -305,8 +302,8 @@ protected:
         return response;
     }
 
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -322,8 +319,8 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode arrowCmd(Server_Player *player, Server_Card *source, Server_Player *targetPlayer,
-                                    Server_Card *targetCard)
+    Response::ResponseCode
+    arrowCmd(Server_Player *player, Server_Card *source, Server_Player *targetPlayer, Server_Card *targetCard)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -520,7 +517,8 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAnyDoublesWardAndDamageDoneOnceWi
     ASSERT_EQ(moveCmd(players[0], offers(players[0]), ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
     ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
 
-    // Combat damage from two creatures to one opponent in one batch sums DamageAmount for BOTH doubled DamageDoneOnce offers.
+    // Combat damage from two creatures to one opponent in one batch sums DamageAmount for BOTH doubled DamageDoneOnce
+    // offers.
     Server_Card *bear = put(players[0], "Test Bear");
     game->setActivePhase(5);
     for (Server_Card *attacker : {warder, bear}) {

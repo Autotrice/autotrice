@@ -1147,9 +1147,8 @@ void offerTriggers(Server_Game *game,
                     if (!doublers.isEmpty() && permanentWatcher) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         if (watcherFacts.typesKnown) {
-                            const bool isDeclared =
-                                event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
-                                event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget;
+                            const bool isDeclared = event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
+                                                    event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget;
                             for (const Doubler &doubler : doublers) {
                                 using PMode = rules::PanharmoniconStatic::Mode;
                                 const PMode pm = doubler.spec.mode;
@@ -1177,8 +1176,7 @@ void offerTriggers(Server_Game *game,
                                             }
                                         }
                                     } else {
-                                        causeOk =
-                                            causeMatchesStatic(doubler, subjectFacts, subjectController, subject);
+                                        causeOk = causeMatchesStatic(doubler, subjectFacts, subjectController, subject);
                                     }
                                 } else if (pm == PMode::Attacks) {
                                     if (isDeclared && !event.declared.isEmpty()) {
@@ -1202,8 +1200,8 @@ void offerTriggers(Server_Game *game,
                                             }
                                         }
                                     } else {
-                                        causeOk = causeMatchesStatic(doubler, subjectFacts, subjectController, subject,
-                                                                     true);
+                                        causeOk =
+                                            causeMatchesStatic(doubler, subjectFacts, subjectController, subject, true);
                                     }
                                 }
                                 if (causeOk && watcherMatchesStatic(doubler, watcher, watcherFacts)) {

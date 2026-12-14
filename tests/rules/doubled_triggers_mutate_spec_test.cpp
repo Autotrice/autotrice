@@ -47,8 +47,7 @@ TEST(DoubledTriggersMutateSpecTest, SupportedPanharmoniconModesCoverExpectedTrig
     EXPECT_TRUE(attacks.isSupported());
     EXPECT_EQ(attacks.mode, PanharmoniconStatic::Mode::Attacks);
 
-    const PanharmoniconStatic drawn =
-        panhaOf("Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl");
+    const PanharmoniconStatic drawn = panhaOf("Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl");
     EXPECT_TRUE(drawn.isSupported());
     EXPECT_EQ(drawn.mode, PanharmoniconStatic::Mode::Drawn);
 
@@ -78,15 +77,15 @@ TEST(DoubledTriggersMutateSpecTest, ZoneChangeAndBatchTriggerShapesParseForDoubl
     EXPECT_EQ(zallEnter.event, TriggerSpec::Event::ChangesZoneAll);
     EXPECT_EQ(zallEnter.destinationZones, QStringList{QStringLiteral("table")});
 
-    const TriggerSpec zallDie =
-        triggerOf("Mode$ ChangesZoneAll | ValidCards$ Creature | Origin$ Battlefield | Destination$ Graveyard | Execute$ X");
+    const TriggerSpec zallDie = triggerOf(
+        "Mode$ ChangesZoneAll | ValidCards$ Creature | Origin$ Battlefield | Destination$ Graveyard | Execute$ X");
     EXPECT_TRUE(zallDie.supported());
     EXPECT_EQ(zallDie.event, TriggerSpec::Event::ChangesZoneAll);
     EXPECT_EQ(zallDie.originZones, QStringList{QStringLiteral("table")});
     EXPECT_EQ(zallDie.destinationZones, QStringList{QStringLiteral("grave")});
 
-    const TriggerSpec declared =
-        triggerOf("Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | ValidAttackersAmount$ EQ1 | Execute$ X");
+    const TriggerSpec declared = triggerOf(
+        "Mode$ AttackersDeclared | ValidAttackers$ Creature.YouCtrl | ValidAttackersAmount$ EQ1 | Execute$ X");
     EXPECT_TRUE(declared.supported());
     EXPECT_EQ(declared.event, TriggerSpec::Event::AttackersDeclared);
 
@@ -103,11 +102,10 @@ TEST(DoubledTriggersMutateSpecTest, MutatesTriggerRemainsExplicitlyUnsupported)
     EXPECT_EQ(mutates.event, TriggerSpec::Event::None);
     EXPECT_TRUE(mutates.unsupported.contains(QStringLiteral("trigger:Mutates")));
 
-    const FaceSupport face =
-        supportOf(QStringLiteral("Name:Test Mutater\nManaCost:2 G\nTypes:Creature Beast\nPT:3/3\n"
-                                 "K:Mutate:1 G\n"
-                                 "T:Mode$ Mutates | ValidCard$ Card.Self | Execute$ TrigGain\n"
-                                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 2\n"));
+    const FaceSupport face = supportOf(QStringLiteral("Name:Test Mutater\nManaCost:2 G\nTypes:Creature Beast\nPT:3/3\n"
+                                                      "K:Mutate:1 G\n"
+                                                      "T:Mode$ Mutates | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                                                      "SVar:TrigGain:DB$ GainLife | LifeAmount$ 2\n"));
     EXPECT_FALSE(face.vetoed);
     ASSERT_FALSE(face.abilities.isEmpty());
     EXPECT_FALSE(face.abilities[0].supported);
