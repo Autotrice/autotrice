@@ -37,11 +37,24 @@ TEST(UnpromptedAfter, DiscardHandAndRandomAfterFetchAreAccepted)
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ Random").isEmpty());
 }
 
-TEST(UnpromptedAfter, ChosenPicksStayRefused)
+// F1-6: the resolver runs the first part, then asks one player for a plain last pick.
+TEST(UnpromptedAfter, PlainLastPickByOnePlayerIsAccepted)
 {
-    EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature"), QStringList{"prompt:after-token"});
+    EXPECT_TRUE(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature").isEmpty());
+    EXPECT_TRUE(reasonsOf(kToken, "DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 2").isEmpty());
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose").isEmpty());
+    EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 2").isEmpty());
+}
+
+TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
+{
+    const QStringList afterFetch{"prompt:after-changezone"};
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose"), afterFetch);
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True"), afterFetch);
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True"), afterFetch);
+    EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature | Optional$ True"),
+              QStringList{"prompt:after-token"});
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Self | Optional$ True"), QStringList{"prompt:after-token"});
-    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose"), QStringList{"prompt:after-changezone"});
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | NumCards$ X")
                     .contains("prompt:after-changezone"));
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land"),

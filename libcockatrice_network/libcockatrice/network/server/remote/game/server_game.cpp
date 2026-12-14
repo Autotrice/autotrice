@@ -1973,32 +1973,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
 {
     QList<TriggerEvent> events;
     for (const TriggerEvent &event : pendingTriggerEvents) {
-        // Events an automated command (resolve, ability, combat damage, cost payment) offers without disturbing the
-        // manual-only enters/dies/taps/lifegained path.
-        if (event.kind == rules::TriggerSpec::Event::ChangesZoneAll ||
-            event.kind == rules::TriggerSpec::Event::ZoneChanged ||
-            // DESTROYALL-DIES: a permanent an effect (a mass destroy or sacrifice, a destroy, a paid sacrifice) put
-            // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
-            event.kind == rules::TriggerSpec::Event::Dies || event.kind == rules::TriggerSpec::Event::Cycled ||
-            event.kind == rules::TriggerSpec::Event::Discarded || event.kind == rules::TriggerSpec::Event::DiscardedAll ||
-            event.kind == rules::TriggerSpec::Event::Sacrificed ||
-            event.kind == rules::TriggerSpec::Event::Exploited ||
-            event.kind == rules::TriggerSpec::Event::TapsForMana || event.kind == rules::TriggerSpec::Event::LifeLost ||
-            event.kind == rules::TriggerSpec::Event::Drawn || // a Draw effect's cards
-            event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
-            event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
-            event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
-            event.kind == rules::TriggerSpec::Event::CounterAdded ||
-            event.kind == rules::TriggerSpec::Event::CounterRemovedOnce || // counters taken off (costs too)
-            event.kind == rules::TriggerSpec::Event::CounterRemoved ||
-            event.kind == rules::TriggerSpec::Event::Transformed || event.kind == rules::TriggerSpec::Event::Scry ||
-            event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
-            event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
-            event.kind == rules::TriggerSpec::Event::ExhaustActivated ||
-            // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
-            event.kind == rules::TriggerSpec::Event::Clashed || event.kind == rules::TriggerSpec::Event::RolledDie ||
-            // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
-            event.kind == rules::TriggerSpec::Event::Entered) {
+        if (offeredByAutomation(event)) {
             events.append(event);
         }
     }

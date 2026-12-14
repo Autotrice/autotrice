@@ -88,6 +88,7 @@ add_library(
   game/effects/library_search_handler.cpp
   game/effects/link_condition_gate.cpp
   game/effects/amass_handler.cpp
+  game/effects/empower_handler.cpp
     game/effects/manifest_handler.cpp
   game/effects/protection_handler.cpp
   game/effects/fixed_tokens_handler.cpp
@@ -123,6 +124,7 @@ add_library(
   game/effects/reveal_look_handler.cpp
   game/effects/life_end_handler.cpp
   game/effects/discard_sacrifice_arm.cpp
+  game/resolve_pause.cpp
   game/effects/pump_arm.cpp
   game/effects/deal_damage_arm.cpp
   game/server_abilities.cpp

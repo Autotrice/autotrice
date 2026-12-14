@@ -49,6 +49,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeAmassHandler());
+    add(effecthandlers::makeEmpowerHandler());
     add(effecthandlers::makeManifestHandler());
     add(effecthandlers::makeIncubateHandler());
     add(effecthandlers::makeProtectionHandler());

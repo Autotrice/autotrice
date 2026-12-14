@@ -8,33 +8,34 @@
 #include "libcockatrice/protocol/pb/event_leave.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h"
+#include "resolve_pause.h"
+#include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
-#include "server_abilities.h"
 #include "server_enter_copy.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
+#include "server_response_containers.h"
+#include "server_rules_capabilities.h"
 #include "server_saga.h"
 #include "server_top_card_statics.h"
-#include "server_rules_capabilities.h"
-#include "server_response_containers.h"
 #include "serverinfo_user_container.h"
 
 #include <QMutexLocker>
 #include <QString>
-#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <libcockatrice/rules/alt_cast_spec.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
@@ -48,43 +49,42 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_printing.pb.h>
-#include <libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h>
-#include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_set_player_order.pb.h>
+#include <libcockatrice/protocol/pb/command_set_playmat.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_lock.pb.h>
 #include <libcockatrice/protocol/pb/command_set_sideboard_plan.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/context_connection_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
@@ -143,7 +143,12 @@ Response::ResponseCode Server_AbstractParticipant::cmdLeaveGame(const Command_Le
                                                                 ResponseContainer & /*rc*/,
                                                                 GameEventStorage & /*ges*/)
 {
-    game->removeParticipant(this, Event_Leave::USER_LEFT);
+    Server_Game *const g = game;
+    resolvepause::playerLeaving(g, this); // F1-6
+    g->removeParticipant(this, Event_Leave::USER_LEFT);
+    GameEventStorage closing;
+    resolvepause::closeIfGameEnded(g, closing);
+    closing.sendToGame(g);
     return Response::RespOk;
 }
 
@@ -155,9 +160,16 @@ Response::ResponseCode Server_AbstractParticipant::cmdKickFromGame(const Command
         return Response::RespFunctionNotAllowed;
     }
 
-    if (!game->kickParticipant(cmd.player_id())) {
+    Server_Game *const g = game; // kicking yourself is possible
+    if (Server_AbstractParticipant *kicked = g->getParticipants().value(cmd.player_id(), nullptr)) {
+        resolvepause::playerLeaving(g, kicked); // F1-6
+    }
+    if (!g->kickParticipant(cmd.player_id())) {
         return Response::RespNameNotFound;
     }
+    GameEventStorage closing;
+    resolvepause::closeIfGameEnded(g, closing);
+    closing.sendToGame(g);
 
     return Response::RespOk;
 }
@@ -765,6 +777,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    resolvepause::closeIfGameEnded(g, ges); // F1-6: the last opponent conceded
     if (response == Response::RespOk && type == GameCommand::MOVE_CARD) {
         serverrules::finishManualPlay(g, getPlayerId(), playCheck, ges); // lands played, before triggers clear the entered list
     }
@@ -774,7 +787,15 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (response == Response::RespOk) {
         g->openCastChoices(ges); // MODES-AT-CAST: the modes of a Charm spell cast by this command
     }
-    if (commandOffersTriggers(type) && response == Response::RespOk) {
+    const bool justPaused = response == Response::RespOk && resolvepause::justPaused(g);
+    if (justPaused) {
+        // F1-6: the resolve stopped for its last pick. What entered gets its enters replacements now; what triggered
+        // waits until the resolve has finished.
+        g->takeResolveEntered();
+        g->applyEnterReplacements(ges);
+        offerSagaEntry(g, g->enteredCards(), ges, nullptr, &g->getPendingResolve()->paused->heldSagas);
+        resolvepause::holdTriggers(g);
+    } else if (commandOffersTriggers(type) && response == Response::RespOk) {
         g->applyEnterReplacements(ges); // the card is tapped before any trigger is offered
         offerSagaEntry(g, g->enteredCards(), ges, &sagaOffers);
         g->offerTriggers(ges);
@@ -799,7 +820,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         }
         g->clearTriggerEvents(); // undos and other commands that move cards never offer
     }
-    if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
+    if (justPaused) {
+        sagaLore.holdChapters(g->getPendingResolve()->paused->heldSagas);
+    } else if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         sagaLore.offerChapters(ges, &sagaOffers);
     }
     g->openDeferredEnterPrompt(ges); // any answer path may have closed the prompt that kept one waiting
@@ -811,7 +834,9 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     g->recomputeStatics(ges);
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
-    g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
+    if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
+        g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
+    }
     serverrules::flushPlayState(g, ges);
     g->flushRulesState(ges);
     if (response == Response::RespOk) {
