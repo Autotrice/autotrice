@@ -1579,6 +1579,8 @@ void checkChain(const CardFace &face,
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
                        text.startsWith(QLatin1String("Count$PromisedGift")) ||
+                       // The kick count is fixed once the spell is cast; the resolver reads it from the spell
+                       // (effect_support board.timesKicked), so an earlier link cannot change it.
                        text.startsWith(QLatin1String("Count$TimesKicked")) ||
                        text.startsWith(QLatin1String("TriggerCount$")) ||
                        text.startsWith(QLatin1String("TriggeredCard$CastTotalManaSpent"));

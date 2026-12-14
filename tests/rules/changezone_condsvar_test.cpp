@@ -54,7 +54,7 @@ TEST(ChangeZoneCondSVar, SelfMoveAcceptsMandatory)
     const QStringList r = reasonsOf("Name:Test Mand\nManaCost:2\nTypes:Sorcery\n"
                                     "A:SP$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "
                                     "Mandatory$ True\n");
-    EXPECT_FALSE(r.contains(QStringLiteral("param:ChangeZone.Mandatory"))) << r.join(',').toStdString();
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
 }
 
 TEST(ChangeZoneCondSVar, ActivatedMoveWithGateStaysManual)
