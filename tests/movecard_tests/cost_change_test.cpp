@@ -183,7 +183,9 @@ std::string makeDeck(bool withBanner)
                              "Frogmite",
                              "Thoughtcast",
                              "Diamond Weapon",
-                             "Shadow of Mortality"}) {
+                             "Shadow of Mortality",
+                             "Nightscape Familiar",
+                             "Divination"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -603,6 +605,30 @@ TEST_F(CostChangeTest, MemorialManaAbilityStaysOnTheBattlefield)
     GameEventStorage ges;
     EXPECT_NE(p->cmdActivateAbility(act, rc, ges), Response::RespOk)
         << "its mana ability works only on the battlefield";
+}
+
+/// DanFLewis/cockatrice-commander#1151: Nightscape Familiar ("Blue spells and red spells you cast cost {1} less") on
+/// the battlefield takes {1} off a blue spell its controller casts.
+TEST_F(CostChangeTest, RealNightscapeFamiliarReducesABlueSpell)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile familiar(folder + "/n/nightscape_familiar.txt");
+    QFile divination(folder + "/d/divination.txt");
+    if (folder.isEmpty() || !familiar.open(QIODevice::ReadOnly) || !divination.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("n/nightscape_familiar.txt", QString::fromUtf8(familiar.readAll()));
+    server.library.addScript("d/divination.txt", QString::fromUtf8(divination.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Nightscape Familiar"), nullptr);
+    Server_Card *spell = put(p, "Divination", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage preview;
+    Paid planned = pay(p, spell, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.base_cost(), "2 U");
+    EXPECT_EQ(planned.response.cost(), "1 U");
 }
 
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
