@@ -1048,12 +1048,12 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     countersEvenIfUnpreventable(r) && someDamageUnpreventable()) {
                     return permanent;
                 }
-                const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
-                                    (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
-                                    (!appliesDamageAmount &&
-                                     (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
-                                      spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
-                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                const bool blocks =
+                    spec.kind == rules::ReplacementSpec::Unsupported ||
+                    (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
+                    (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
+                                              spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
+                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
                     return permanent;

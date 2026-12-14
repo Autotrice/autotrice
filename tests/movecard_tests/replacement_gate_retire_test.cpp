@@ -111,9 +111,10 @@ const char *kScripts[][2] = {
                   "R:Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen\n"},
     {"game_win", "Name:Test Game Win\nManaCost:2 B\nTypes:Creature Demon\nPT:6/6\n"
                  "R:Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen\n"},
-    {"fx_prevent", "Name:Test Fx Prevent\nManaCost:1 W\nTypes:Instant\n"
-                   "A:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
-                   "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl\n"},
+    {"fx_prevent",
+     "Name:Test Fx Prevent\nManaCost:1 W\nTypes:Instant\n"
+     "A:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
+     "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl\n"},
     {"fx_counter_doubler", "Name:Test Fx Counter\nManaCost:2 G\nTypes:Sorcery\n"
                            "A:SP$ Draw | NumCards$ 1\n"
                            "SVar:PlusCtr:Event$ AddCounter | ActiveZones$ Command | ValidCard$ Creature.YouCtrl | "
@@ -327,7 +328,8 @@ TEST_F(ReplacementGateRetireTest, RetiredEventsBlockAndRecordGapWhileGameLossAnd
     // Self-only Counter line blocks only when the affected card is itself.
     Server_Card *selfCard = put(players[0], QStringLiteral("Test Self Counter"), ZoneNames::TABLE);
     Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
-    EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::CounterEvent, bear), nullptr);
+    EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::CounterEvent, bear),
+              nullptr);
     EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::CounterEvent, selfCard),
               selfCard);
 }
@@ -343,8 +345,8 @@ TEST_F(ReplacementGateRetireTest, UnappliedEffectReplacementsBlockAndUndoRestore
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], fxPrevent, ges), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::DamageEvent, nullptr, {}, {},
-                                              true),
+    EXPECT_EQ(effectsupport::blockingReplacer(server.library, live, rules::ReplacementSpec::DamageEvent, nullptr, {},
+                                              {}, true),
               nullptr);
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
@@ -402,8 +404,9 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
     // S1-I source guard: any handler under effects/ that applies replacedCounterCount or
     // replacedPlayerCounterCount must also consult the replacement gate (blockingReplacer / eventGate)
     // for AddCounterEvent, and mana_handler.cpp must consult manaReplacementBlockingCard.
-    const QDir effectsDir(QDir(repoRoot()).filePath(
-        QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects")));
+    const QDir effectsDir(
+        QDir(repoRoot())
+            .filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects")));
     QDirIterator it(effectsDir.absolutePath(), QStringList() << QStringLiteral("*.cpp"), QDir::Files);
     QStringList scanned;
     QStringList missing;

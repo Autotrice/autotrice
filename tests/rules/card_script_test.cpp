@@ -426,8 +426,10 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
 TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
 {
     CardFace face;
-    face.replacements.append(ScriptAbility::parse("Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen"));
-    face.replacements.append(ScriptAbility::parse("Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"));
+    face.replacements.append(
+        ScriptAbility::parse("Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen"));
+    face.replacements.append(
+        ScriptAbility::parse("Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"));
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);

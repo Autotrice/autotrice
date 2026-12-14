@@ -1134,9 +1134,15 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     static const QHash<QString, int> eventBits = {
-        {"Moved", MoveEvent},        {"Destroy", MoveEvent},          {"Discard", MoveEvent},
-        {"DamageDone", DamageEvent}, {"GainLife", LifeGainEvent},     {"LifeReduced", LifeLossEvent},
-        {"LoseLife", LifeLossEvent}, {"Draw", DrawEvent},             {"DrawCards", DrawEvent},
+        {"Moved", MoveEvent},
+        {"Destroy", MoveEvent},
+        {"Discard", MoveEvent},
+        {"DamageDone", DamageEvent},
+        {"GainLife", LifeGainEvent},
+        {"LifeReduced", LifeLossEvent},
+        {"LoseLife", LifeLossEvent},
+        {"Draw", DrawEvent},
+        {"DrawCards", DrawEvent},
         {"AddCounter", AddCounterEvent},
         {"CreateToken", CreateTokenEvent},
         {"ProduceMana", ManaEvent},

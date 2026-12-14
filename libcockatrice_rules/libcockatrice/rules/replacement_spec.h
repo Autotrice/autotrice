@@ -93,16 +93,16 @@ struct ReplacementSpec
     /// Events an automated resolve can cause, as a bit set (see events).
     enum EventKind
     {
-        MoveEvent = 1,      ///< Moved, Destroy, Discard: cards changing zone
-        DamageEvent = 2,    ///< DamageDone
-        LifeGainEvent = 4,  ///< GainLife
-        LifeLossEvent = 8,  ///< LifeReduced, LoseLife
-        DrawEvent = 16,     ///< Draw, DrawCards
+        MoveEvent = 1,     ///< Moved, Destroy, Discard: cards changing zone
+        DamageEvent = 2,   ///< DamageDone
+        LifeGainEvent = 4, ///< GainLife
+        LifeLossEvent = 8, ///< LifeReduced, LoseLife
+        DrawEvent = 16,    ///< Draw, DrawCards
         AddCounterEvent = 32,
         CreateTokenEvent = 64,
-        ManaEvent = 128,       ///< ProduceMana: a permanent tapped for mana (the server's mana taps and DB$ Mana)
-        CounterEvent = 256,    ///< Counter: a spell or ability being countered
-        LoseManaEvent = 512,   ///< LoseMana: unspent mana emptying from mana pools
+        ManaEvent = 128,        ///< ProduceMana: a permanent tapped for mana (the server's mana taps and DB$ Mana)
+        CounterEvent = 256,     ///< Counter: a spell or ability being countered
+        LoseManaEvent = 512,    ///< LoseMana: unspent mana emptying from mana pools
         BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
         BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
     };

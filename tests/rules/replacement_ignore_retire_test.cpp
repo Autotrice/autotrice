@@ -50,14 +50,14 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
     const Case cases[] = {
         {"Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing",
          ReplacementSpec::CounterEvent, "replacement:Counter.Nothing", false},
-        {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen",
-         ReplacementSpec::CounterEvent, "replacement:Counter", true},
+        {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen", ReplacementSpec::CounterEvent,
+         "replacement:Counter", true},
         {"Event$ LoseMana | ValidPlayer$ You | ReplaceWith$ ConvertMana | ActiveZones$ Battlefield",
          ReplacementSpec::LoseManaEvent, "replacement:LoseMana.ConvertMana", false},
         {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True",
          ReplacementSpec::BeginPhaseEvent, "replacement:BeginPhase", false},
-        {"Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True",
-         ReplacementSpec::BeginTurnEvent, "replacement:BeginTurn", false},
+        {"Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True", ReplacementSpec::BeginTurnEvent,
+         "replacement:BeginTurn", false},
     };
 
     for (const Case &c : cases) {
@@ -79,9 +79,8 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
 
 TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
 {
-    for (const char *line :
-         {"Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen",
-          "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"}) {
+    for (const char *line : {"Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ You | Layer$ CantHappen",
+                             "Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ Opponent | Layer$ CantHappen"}) {
         const ReplacementSpec spec = parseReplacement(line);
         EXPECT_TRUE(spec.isInert()) << line;
         EXPECT_EQ(spec.kind, ReplacementSpec::Inert) << line;
@@ -96,10 +95,11 @@ TEST(ReplacementIgnoreRetireTest, GameLossAndGameWinStayInertAndDoNotVeto)
 
 TEST(ReplacementIgnoreRetireTest, UnreadableOtherEventsAreUnsupportedAndVeto)
 {
-    for (const char *line : {"Event$ Transform | ValidCard$ Card.Self | Layer$ CantHappen",
-                             "Event$ RollDice | ValidPlayer$ You | ReplaceWith$ Reroll",
-                             "Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature | ReplaceWith$ Other",
-                             "Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ Rep"}) {
+    for (const char *line :
+         {"Event$ Transform | ValidCard$ Card.Self | Layer$ CantHappen",
+          "Event$ RollDice | ValidPlayer$ You | ReplaceWith$ Reroll",
+          "Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature | ReplaceWith$ Other",
+          "Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ Rep"}) {
         const ReplacementSpec spec = parseReplacement(line);
         EXPECT_FALSE(spec.isInert()) << line;
         EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported) << line;
