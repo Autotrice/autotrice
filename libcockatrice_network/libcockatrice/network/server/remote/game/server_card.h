@@ -366,6 +366,10 @@ struct CardRulesState
     /// became attached, turned face up/down, or transformed (0: off the battlefield or unstamped).
     /// Z: cleared on leaving the battlefield; R: no (server-only); U: yes (restore() copies the struct).
     quint64 timestamp = 0;
+    /// LAYER-2-CONTROL (CR 110.2): the player id that controlled this permanent when it entered the battlefield,
+    /// -1 off the battlefield. Preserved across battlefield control changes; cleared on leaving TABLE.
+    /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
+    int defaultControllerId = -1;
     /// EXHAUST: the exhaust abilities this object has activated ("A:<index>" or a granted ability's key). Z: cleared by
     /// any change of zone (a new object); R: no (server-only); U: yes (restore()).
     QSet<QString> exhausted;
@@ -403,6 +407,7 @@ class Server_Card : public Server_ArrowTarget
     Q_OBJECT
 private:
     Server_CardZone *zone;
+    int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
     int id;
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
@@ -462,9 +467,14 @@ public:
     {
         return zone;
     }
-    void setZone(Server_CardZone *_zone)
+    void setZone(Server_CardZone *_zone);
+    int getDefaultControllerId() const
     {
-        zone = _zone;
+        return rules.defaultControllerId;
+    }
+    void setDefaultControllerId(int playerId)
+    {
+        rules.defaultControllerId = playerId;
     }
 
     int getId() const

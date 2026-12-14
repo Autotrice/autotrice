@@ -72,130 +72,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("GainControl");
-/// The game's return list, kept as a dynamic property so it lives and dies with the game.
-const char *kReturnsProperty = "gainControlReturns";
-
-struct ReturnEntry
-{
-    int holderId = -1; ///< whose battlefield the card is on now
-    int cardId = -1;   ///< its id there
-    int returnTo = -1; ///< whom it goes back to
-    /// How long the effect lasts (D2 DURATION-EFFECTS). EndOfTurn: due back when the turn ends. UntilEndOfPlayerTurn
-    /// (GAINCONTROL-NEXTTURN): due back at the end of that player's next turn, a turn later than the one the effect began
-    /// in. Permanent with a source (GAINCONTROL-DURATION): due back when the source ends the effect (below). The source
-    /// is compared by address only (never dereferenced unless a live battlefield lists that address) and told apart from
-    /// a new object by its zone-change count; sourceController is the controller `LoseControl$ LoseControl` makes it
-    /// keep (-1: any) and sourceTapped is `LoseControl$ Untap`.
-    serverrules::Duration duration;
-    QString sourceName; ///< the source's name, which with the zone-change count tells it is the same object
-    /// Whether the effect lasts as long as a source permanent does rather than for a time.
-    bool whileSource() const
-    {
-        return duration.tiedToSource();
-    }
-    /// CR 613.7: earlier until-source effects on the same card that a later one is layered over, oldest first
-    /// (each a ReturnEntry map with no layers of its own). The newest live effect decides the controller.
-    QVariantList under;
-    int baseline = -1; ///< who held the card before any of the layered effects; -1 means returnTo
-};
-
-QVariantMap entryToMap(const ReturnEntry &e)
-{
-    return QVariantMap{{QStringLiteral("holder"), e.holderId},
-                       {QStringLiteral("card"), e.cardId},
-                       {QStringLiteral("to"), e.returnTo},
-                       {QStringLiteral("dur"), serverrules::toVariant(e.duration)},
-                       {QStringLiteral("srcName"), e.sourceName},
-                       {QStringLiteral("under"), e.under},
-                       {QStringLiteral("base"), e.baseline}};
-}
-
-ReturnEntry mapToEntry(const QVariantMap &m)
-{
-    ReturnEntry e;
-    e.holderId = m.value(QStringLiteral("holder")).toInt();
-    e.cardId = m.value(QStringLiteral("card")).toInt();
-    e.returnTo = m.value(QStringLiteral("to")).toInt();
-    if (m.contains(QStringLiteral("dur"))) {
-        e.duration = serverrules::durationFrom(m.value(QStringLiteral("dur")));
-    } else if (!m.value(QStringLiteral("eot"), true).toBool()) {
-        // An entry written before durations were recorded: until its source ends the effect.
-        e.duration = serverrules::Duration::permanent();
-        e.duration.sourceKey = static_cast<quintptr>(m.value(QStringLiteral("src")).toULongLong());
-        e.duration.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
-        e.duration.sourceController =
-            m.value(QStringLiteral("onCtl")).toBool() ? m.value(QStringLiteral("srcCtl"), -1).toInt() : -1;
-        e.duration.sourceTapped = m.value(QStringLiteral("onUntap")).toBool();
-    } else if (m.value(QStringLiteral("etp"), -1).toInt() >= 0) {
-        e.duration = serverrules::Duration::untilEndOfTurnOf(m.value(QStringLiteral("etp")).toInt(),
-                                                             m.value(QStringLiteral("aft")).toInt());
-    }
-    e.sourceName = m.value(QStringLiteral("srcName")).toString();
-    e.under = m.value(QStringLiteral("under")).toList();
-    e.baseline = m.value(QStringLiteral("base"), -1).toInt();
-    return e;
-}
-
-QList<ReturnEntry> loadReturns(const Server_Game *game)
-{
-    QList<ReturnEntry> list;
-    for (const QVariant &v : game->property(kReturnsProperty).toList()) {
-        list.append(mapToEntry(v.toMap()));
-    }
-    return list;
-}
-
-void saveReturns(Server_Game *game, const QList<ReturnEntry> &list)
-{
-    QVariantList out;
-    for (const ReturnEntry &e : list) {
-        out.append(entryToMap(e));
-    }
-    game->setProperty(kReturnsProperty, out);
-}
-
-/// Removes and returns the entry for the card, if it has one.
-std::optional<ReturnEntry> takeEntry(Server_Game *game, int holderId, int cardId)
-{
-    QList<ReturnEntry> list = loadReturns(game);
-    for (int i = 0; i < list.size(); ++i) {
-        if (list[i].holderId == holderId && list[i].cardId == cardId) {
-            const ReturnEntry entry = list[i];
-            list.removeAt(i);
-            saveReturns(game, list);
-            return entry;
-        }
-    }
-    return std::nullopt;
-}
-
-/// Removes the entry for the card, returning whom it was due back to (or -1 when it had none).
-int takeReturn(Server_Game *game, int holderId, int cardId)
-{
-    const std::optional<ReturnEntry> entry = takeEntry(game, holderId, cardId);
-    return entry ? entry->returnTo : -1;
-}
-
-/// Whether the card has an entry, and whether that entry is an until-source one.
-bool hasEntry(const Server_Game *game,
-              int holderId,
-              int cardId,
-              bool *whileSource = nullptr,
-              bool *turnBound = nullptr)
-{
-    for (const ReturnEntry &e : loadReturns(game)) {
-        if (e.holderId == holderId && e.cardId == cardId) {
-            if (turnBound) {
-                *turnBound = e.duration.kind == serverrules::Duration::Kind::UntilEndOfPlayerTurn;
-            }
-            if (whileSource) {
-                *whileSource = e.whileSource();
-            }
-            return true;
-        }
-    }
-    return false;
-}
 
 /// The player who takes the card, or null with @p why set when the script's NewController$ can't be read.
 Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanContext &ctx, QString &why)
@@ -221,13 +97,6 @@ Server_Player *newControllerOf(const rules::ControlSpec &spec, const EffectPlanC
     return chosen;
 }
 
-void addReturn(Server_Game *game, const ReturnEntry &entry)
-{
-    QList<ReturnEntry> list = loadReturns(game);
-    list.append(entry);
-    saveReturns(game, list);
-}
-
 void noteControl(GameEventStorage &ges, const Server_Card *card, int newControllerId, const char *what)
 {
     Event_GameLogNotice notice;
@@ -244,15 +113,28 @@ Server_CardZone *tableOf(Server_Player *player)
     return player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
 }
 
-/// Moves @p card from @p holder's battlefield to @p to's. Returns whether it arrived (its id changed on the way).
-bool giveCard(Server_Game *game, GameEventStorage &ges, Server_Player *holder, Server_Player *to, Server_Card *card)
+bool hasTimedOrWhileSourceResolution(const Server_Game *game,
+                                     const Server_Card *card,
+                                     bool *whileSource = nullptr,
+                                     bool *turnBound = nullptr)
 {
-    Server_CardZone *from = tableOf(holder);
-    Server_CardZone *target = tableOf(to);
-    if (!from || !target || from->getCard(card->getId()) != card) {
+    if (!game || !card) {
         return false;
     }
-    return serverrules::changeController(game, card, to, ges);
+    for (const ControlEffect &e : game->getControlEffects()) {
+        if (e.kind == ControlEffect::Kind::Resolution && e.subject == card &&
+            e.subjectZoneChanges == card->getZoneChanges() &&
+            (e.whileSource || e.duration.kind != serverrules::Duration::Kind::Permanent)) {
+            if (turnBound) {
+                *turnBound = e.duration.kind == serverrules::Duration::Kind::UntilEndOfPlayerTurn;
+            }
+            if (whileSource) {
+                *whileSource = e.whileSource;
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 class GainControlEffect : public PlannedEffect
@@ -281,79 +163,63 @@ public:
         const int takerId = taker->getPlayerId();
         const int oldCardId = card->getId();
         const bool moves = holder != taker;
-        // An earlier until-end-of-turn gain of this card still due back: both end together, so the card goes
-        // back to whoever it was taken from first.
-        const std::optional<ReturnEntry> prior = moves ? takeEntry(game, holderId, oldCardId) : std::nullopt;
-        const int dueBack = prior && !prior->whileSource() ? prior->returnTo : -1;
 
-        if (moves && !giveCard(game, ges, holder, taker, card)) {
-            if (prior) {
-                addReturn(game, *prior);
-            }
+        ControlEffect ce;
+        ce.subject = card;
+        ce.subjectZoneChanges = card->getZoneChanges();
+        ce.timestamp = game->nextTimestamp();
+        ce.controllerId = takerId;
+        ce.kind = ControlEffect::Kind::Resolution;
+        ce.baselineControllerId = holderId;
+        if (untilEndOfTurn) {
+            ce.duration = endsAtPlayerTurn >= 0
+                              ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber())
+                              : serverrules::Duration();
+        } else if (whileSource) {
+            ce.duration = serverrules::Duration::permanent();
+            ce.duration.sourceKey = reinterpret_cast<quintptr>(whileSource->source);
+            ce.duration.sourceZoneChanges = whileSource->source->getZoneChanges();
+            ce.duration.sourceController = whileSource->endOnControlChange ? whileSource->controllerId : -1;
+            ce.duration.sourceTapped = whileSource->endOnUntap;
+            ce.whileSource = true;
+            ce.sourceName = whileSource->source->getName();
+        } else {
+            ce.duration = serverrules::Duration::permanent();
+        }
+
+        const int effectId = game->addControlEffect(ce);
+        game->evaluateLayer2(ges);
+        if (moves && (!card->getZone() || card->getZone()->getPlayer() != taker)) {
+            game->removeControlEffect(effectId);
             return;
         }
+
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
         step.playerId = takerId;
         step.cardId = card->getId();
+        step.data.insert(QStringLiteral("effectId"), effectId);
         step.data.insert(QStringLiteral("from"), holderId);
         step.data.insert(QStringLiteral("fromCardId"), oldCardId);
         step.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges()); // undo finds this object, not a slot
         step.data.insert(QStringLiteral("moved"), moves);
         step.data.insert(QStringLiteral("reattached"), reattached);
         step.data.insert(QStringLiteral("reattachedChildren"), reattachedChildren);
-        step.data.insert(QStringLiteral("dueBack"), dueBack);
-        if (prior && prior->whileSource()) {
-            // An until-source effect this one replaced (a later permanent gain wins, CR 613.7): undo puts it back.
-            step.data.insert(QStringLiteral("prior"), entryToMap(*prior));
-        }
         step.data.insert(QStringLiteral("wasTapped"), false);
         if (untap && card->getTapped()) {
             mutators::setCardTapped(taker, ges, card, false, true);
             step.data.insert(QStringLiteral("wasTapped"), true);
         }
-        if (untilEndOfTurn) {
-            if (moves) {
-                ReturnEntry back{takerId, card->getId(), dueBack >= 0 ? dueBack : holderId};
-                if (endsAtPlayerTurn >= 0) {
-                    back.duration = serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber());
-                }
-                addReturn(game, back);
-            }
-            if (!keywords.isEmpty()) {
-                EndOfTurnBuff buff;
-                buff.targetPlayerId = takerId;
-                buff.targetCardId = card->getId();
-                buff.addKeywords = keywords;
-                buff.sourceName = sourceName;
-                game->addEotBuffs({buff});
-                step.data.insert(QStringLiteral("keywords"), keywords);
-                step.data.insert(QStringLiteral("source"), sourceName);
-            }
-        }
-        if (moves && whileSource) {
-            ReturnEntry entry;
-            entry.holderId = takerId;
-            entry.cardId = card->getId();
-            entry.returnTo = holderId;
-            entry.duration = serverrules::Duration::permanent();
-            entry.duration.sourceKey = reinterpret_cast<quintptr>(whileSource->source);
-            entry.duration.sourceZoneChanges = whileSource->source->getZoneChanges();
-            entry.duration.sourceController = whileSource->endOnControlChange ? whileSource->controllerId : -1;
-            entry.duration.sourceTapped = whileSource->endOnUntap;
-            entry.sourceName = whileSource->source->getName();
-            entry.baseline = holderId;
-            if (prior && prior->whileSource()) {
-                // CR 613.7: the earlier effect keeps running underneath; the card goes back to the original holder
-                // only when no layer is left.
-                entry.under = prior->under;
-                ReturnEntry layer = *prior;
-                layer.under.clear();
-                entry.under.append(entryToMap(layer));
-                entry.baseline = prior->baseline >= 0 ? prior->baseline : prior->returnTo;
-            }
-            addReturn(game, entry);
+        if (untilEndOfTurn && !keywords.isEmpty()) {
+            EndOfTurnBuff buff;
+            buff.targetPlayerId = takerId;
+            buff.targetCardId = card->getId();
+            buff.addKeywords = keywords;
+            buff.sourceName = sourceName;
+            game->addEotBuffs({buff});
+            step.data.insert(QStringLiteral("keywords"), keywords);
+            step.data.insert(QStringLiteral("source"), sourceName);
         }
         if (moves) {
             noteControl(ges, card, takerId, "gained");
@@ -550,7 +416,7 @@ public:
                     }
                     bool whileSource = false;
                     bool turnBound = false;
-                    if (hasEntry(ctx.game, holder->getPlayerId(), card->getId(), &whileSource, &turnBound)) {
+                    if (hasTimedOrWhileSourceResolution(ctx.game, card, &whileSource, &turnBound)) {
                         return QStringLiteral("%1 is already under another change of control; take it by hand")
                             .arg(nameOf(card));
                     }
@@ -674,8 +540,7 @@ public:
             bool entryIsWhileSource = false;
             bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
-                hasEntry(ctx.game, subject.controller->getPlayerId(), card->getId(), &entryIsWhileSource,
-                         &entryTurnBound) &&
+                hasTimedOrWhileSourceResolution(ctx.game, card, &entryIsWhileSource, &entryTurnBound) &&
                 (entryTurnBound || untilNextTurnEnd ||
                  (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
@@ -762,23 +627,14 @@ public:
         if (step.data.value(QStringLiteral("wasTapped")).toBool()) {
             mutators::setCardTapped(taker, ges, step.cardId, true, false);
         }
-        if (!step.data.value(QStringLiteral("moved")).toBool()) {
-            return;
+        const int effectId = step.data.value(QStringLiteral("effectId")).toInt();
+        if (effectId > 0) {
+            game->removeControlEffect(effectId);
         }
-        takeReturn(game, step.playerId, step.cardId);
-        const int fromId = step.data.value(QStringLiteral("from")).toInt();
-        Server_Player *from = findLivePlayer(game, fromId);
-        if (giveCard(game, ges, taker, from, card)) {
-            const int dueBack = step.data.value(QStringLiteral("dueBack")).toInt();
-            if (dueBack >= 0) {
-                addReturn(game, {fromId, card->getId(), dueBack});
-            } else if (step.data.contains(QStringLiteral("prior"))) {
-                ReturnEntry prior = mapToEntry(step.data.value(QStringLiteral("prior")).toMap());
-                prior.holderId = fromId;
-                prior.cardId = card->getId();
-                addReturn(game, prior);
-            }
-            noteControl(ges, card, fromId, "undone");
+        game->evaluateLayer2(ges);
+        if (step.data.value(QStringLiteral("moved")).toBool() && card && card->getZone() &&
+            card->getZone()->getPlayer() && card->getZone()->getPlayer()->getPlayerId() != step.playerId) {
+            noteControl(ges, card, card->getZone()->getPlayer()->getPlayerId(), "undone");
         }
     }
 };
@@ -792,133 +648,22 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeGainControlHandler()
 
 void effecthandlers::returnGainedControl(Server_Game &game)
 {
-    QList<ReturnEntry> due;
-    QList<ReturnEntry> kept; // until-source entries wait for their source, not the turn
     const QList<serverrules::DurationMoment> ends = game.turnEndMoments();
-    for (const ReturnEntry &entry : loadReturns(&game)) {
-        // The turn hooks run after the active player changed: the moments say which turns ended (D2 DURATION-EFFECTS).
-        const bool turnDue = std::any_of(ends.begin(), ends.end(), [&entry](const serverrules::DurationMoment &moment) {
-            return serverrules::expiredAt(entry.duration, moment);
-        });
-        (turnDue ? due : kept).append(entry);
-    }
-    saveReturns(&game, kept);
-    if (due.isEmpty()) {
+    if (!game.expireControlEffects(ends)) {
         return;
     }
     if (!game.getAutomateCardEffects()) {
         return;
     }
     GameEventStorage ges;
-    bool moved = false;
-    for (const ReturnEntry &entry : due) {
-        Server_Player *holder = findLivePlayer(&game, entry.holderId);
-        Server_Player *to = findLivePlayer(&game, entry.returnTo);
-        Server_CardZone *table = tableOf(holder);
-        Server_Card *card = table ? table->getCard(entry.cardId) : nullptr;
-        if (!card || !to || holder == to) {
-            continue; // it left, moved again by hand, or nobody is left to give it to
-        }
-        if (giveCard(&game, ges, holder, to, card)) {
-            noteControl(ges, card, entry.returnTo, "returned");
-            moved = true;
-        }
-    }
-    if (moved) {
+    if (game.evaluateLayer2(ges, "returned")) {
         game.recomputeStatics(ges);
         game.applyAdvisorySbas(ges);
         ges.sendToGame(&game);
     }
 }
 
-namespace
-{
-/// Whether an until-source entry's effect is over: its source left, changed hands, or untapped, as asked.
-bool whileSourceEnded(Server_Game &game, const ReturnEntry &entry)
-{
-    // The source: found by address among the live battlefields (a stored address is never read on its own).
-    const Server_Card *source = nullptr;
-    Server_Player *sourceController = nullptr;
-    for (const int playerId : game.getPlayers().keys()) {
-        Server_Player *player = findLivePlayer(&game, playerId);
-        Server_CardZone *zone = tableOf(player);
-        for (Server_Card *candidate : zone ? zone->getCards() : QList<Server_Card *>()) {
-            if (reinterpret_cast<quintptr>(candidate) == entry.duration.sourceKey) {
-                source = candidate;
-                sourceController = player;
-            }
-        }
-    }
-    const bool sameObject = source && source->getZoneChanges() == entry.duration.sourceZoneChanges &&
-                            source->getName() == entry.sourceName && sourceController &&
-                            !sourceController->getConceded();
-    return !sameObject ||
-           (entry.duration.sourceController >= 0 &&
-            sourceController->getPlayerId() != entry.duration.sourceController) ||
-           (entry.duration.sourceTapped && !source->getTapped());
-}
-} // namespace
-
 void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventStorage &ges)
 {
-    // Giving a card back must not re-enter through the statics recompute. The guard is per game: games on other
-    // server threads run their own checks.
-    static const char *const kRunningProperty = "gainControlWhileSourceRunning";
-    const QList<ReturnEntry> all = loadReturns(&game);
-    bool any = false;
-    for (const ReturnEntry &entry : all) {
-        any = any || entry.whileSource();
-    }
-    if (!any || game.property(kRunningProperty).toBool()) {
-        return;
-    }
-    game.setProperty(kRunningProperty, true);
-    QList<ReturnEntry> kept;
-    for (const ReturnEntry &entry : all) {
-        if (!entry.whileSource()) {
-            kept.append(entry);
-            continue;
-        }
-        Server_Player *holder = findLivePlayer(&game, entry.holderId);
-        Server_CardZone *table = tableOf(holder);
-        Server_Card *card = table ? table->getCard(entry.cardId) : nullptr;
-        if (!card) {
-            continue; // it left, or was moved by hand: nothing to give back
-        }
-        ReturnEntry top = entry;
-        // Layers whose own effect has ended drop out without moving anything (the card stays with the newer one).
-        QVariantList live;
-        for (const QVariant &layerValue : top.under) {
-            if (!whileSourceEnded(game, mapToEntry(layerValue.toMap()))) {
-                live.append(layerValue);
-            }
-        }
-        top.under = live;
-        const int base = top.baseline >= 0 ? top.baseline : top.returnTo;
-        const int dest = live.isEmpty() ? base : mapToEntry(live.last().toMap()).holderId;
-        top.returnTo = dest;
-        if (!whileSourceEnded(game, top)) {
-            kept.append(top);
-            continue;
-        }
-        Server_Player *to = findLivePlayer(&game, dest);
-        if (!to || to == holder) {
-            continue;
-        }
-        if (giveCard(&game, ges, holder, to, card)) {
-            noteControl(ges, card, dest, "returned");
-            if (!live.isEmpty()) {
-                // The newest layer under it takes over from here.
-                ReturnEntry next = mapToEntry(live.last().toMap());
-                live.removeLast();
-                next.under = live;
-                next.baseline = base;
-                next.holderId = dest;
-                next.cardId = card->getId();
-                kept.append(next);
-            }
-        }
-    }
-    saveReturns(&game, kept);
-    game.setProperty(kRunningProperty, QVariant());
+    game.evaluateLayer2(ges);
 }
