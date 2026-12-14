@@ -160,6 +160,27 @@ const char *kScripts[][2] = {
                      "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
     {"ench_remover", "Name:Test Ench Remover\nManaCost:2 W\nTypes:Enchantment\n"
                      "S:Mode$ Continuous | Affected$ Enchantment | RemoveAllAbilities$ True\n"},
+    {"etb_watcher", "Name:Test Etb Watcher\nManaCost:2\nTypes:Artifact\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                    "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                    "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"doubler_creature",
+     "Name:Test Doubler Creature\nManaCost:3 U\nTypes:Creature Wizard\nPT:2/2\n"
+     "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+     "ValidCause$ Creature | Destination$ Battlefield | Description$ doubles\n"},
+    {"disabler_creature", "Name:Test Disabler Creature\nManaCost:1 W\nTypes:Creature Faerie\nPT:1/2\n"
+                          "S:Mode$ DisableTriggers | ValidCause$ Creature | ValidMode$ ChangesZone,ChangesZoneAll | "
+                          "Destination$ Battlefield | Description$ disables\n"},
+    {"batch_leaver", "Name:Test Batch Leaver\nManaCost:2 B\nTypes:Creature Zombie\nPT:2/2\n"
+                     "T:Mode$ ChangesZoneAll | Origin$ Battlefield | Destination$ Graveyard | "
+                     "ValidCards$ Creature.Self | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"pump_hexproof", "Name:Test Pump Hexproof\nManaCost:1 G\nTypes:Instant\n"
+                      "A:SP$ Pump | ValidTgts$ Creature | KW$ Hexproof\n"},
+    {"static_hexproof", "Name:Test Static Hexproof\nManaCost:2 G\nTypes:Enchantment\n"
+                        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof\n"},
+    {"static_shroud", "Name:Test Static Shroud\nManaCost:2 U\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Shroud\n"},
 };
 
 std::string makeDeck()
@@ -707,6 +728,180 @@ TEST_F(LoseAbilitiesServerTest, TimestampTieTreatsGrantAsUnknown)
     const QStringList kws = combatKeywordsOf(server.library, bear, &unknown);
     EXPECT_TRUE(unknown);
     EXPECT_FALSE(kws.contains(QStringLiteral("Flying")));
+}
+
+TEST_F(LoseAbilitiesServerTest, PanharmoniconDoublerAndDisablerRespectRemoveAllAbilities)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Etb Watcher"));
+    Server_Card *doubler = put(players[0], QStringLiteral("Test Doubler Creature"));
+    ASSERT_NE(doubler, nullptr);
+    game->takeTriggerEvents();
+
+    // Baseline: doubler doubles the ETB watcher's trigger.
+    put(players[0], QStringLiteral("Test Bear"));
+    GameEventStorage gesBase;
+    game->offerTriggers(gesBase);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2);
+    zone(players[0], ZoneNames::STACK)->clear();
+
+    // Dress Down removes the doubler's printed Panharmonicon static -> only 1 offer.
+    Server_Card *dress = put(players[1], QStringLiteral("Test Dress Down"));
+    game->takeTriggerEvents();
+    put(players[0], QStringLiteral("Test Bear"));
+    GameEventStorage gesLost;
+    game->offerTriggers(gesLost);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_TRUE(noticeText(gesLost).isEmpty());
+    zone(players[0], ZoneNames::STACK)->clear();
+
+    // Remove Dress Down, add Self Remover (lossUnknown on creature doubler): does not double, emits notice.
+    CardToMove rmDress;
+    rmDress.set_card_id(dress->getId());
+    GameEventStorage gesRm;
+    ASSERT_EQ(players[1]->moveCard(gesRm, zone(players[1], ZoneNames::TABLE), {&rmDress},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    put(players[1], QStringLiteral("Test Self Remover"));
+    game->takeTriggerEvents();
+    put(players[0], QStringLiteral("Test Bear"));
+    GameEventStorage gesUnknown;
+    game->offerTriggers(gesUnknown);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_TRUE(noticeText(gesUnknown).contains(QStringLiteral("may have lost its abilities")));
+    zone(players[0], ZoneNames::STACK)->clear();
+
+    // Remove doubler; test DisableTriggers creature under Dress Down does not suppress ETB watcher.
+    CardToMove rmDoubler;
+    rmDoubler.set_card_id(doubler->getId());
+    GameEventStorage gesRmDoubler;
+    ASSERT_EQ(players[0]->moveCard(gesRmDoubler, zone(players[0], ZoneNames::TABLE), {&rmDoubler},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    put(players[1], QStringLiteral("Test Disabler Creature"));
+    put(players[1], QStringLiteral("Test Dress Down"));
+    game->takeTriggerEvents();
+    put(players[0], QStringLiteral("Test Bear"));
+    GameEventStorage gesDisablerLost;
+    game->offerTriggers(gesDisablerLost);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(LoseAbilitiesServerTest, BatchLeaversRespectLostAndUnknownAbilitiesWithoutCollapsingNotices)
+{
+    startGame();
+    Server_Card *leaver1 = put(players[0], QStringLiteral("Test Batch Leaver"));
+    Server_Card *leaver2 = put(players[0], QStringLiteral("Test Batch Leaver"));
+    Server_Card *dress = put(players[1], QStringLiteral("Test Dress Down"));
+
+    // Both batch leavers affected by Dress Down: no triggers offered.
+    CardToMove mv1;
+    mv1.set_card_id(leaver1->getId());
+    CardToMove mv2;
+    mv2.set_card_id(leaver2->getId());
+    GameEventStorage gesMoveLost;
+    ASSERT_EQ(players[0]->moveCard(gesMoveLost, zone(players[0], ZoneNames::TABLE), {&mv1, &mv2},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage gesLost;
+    game->offerTriggers(gesLost);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_TRUE(noticeText(gesLost).isEmpty());
+
+    // Return both leavers to table, replace Dress Down with Self Remover (lossUnknown on both).
+    CardToMove rmDress;
+    rmDress.set_card_id(dress->getId());
+    GameEventStorage gesRm;
+    ASSERT_EQ(players[1]->moveCard(gesRm, zone(players[1], ZoneNames::TABLE), {&rmDress},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    CardToMove ret1;
+    ret1.set_card_id(leaver1->getId());
+    CardToMove ret2;
+    ret2.set_card_id(leaver2->getId());
+    ASSERT_EQ(players[0]->moveCard(gesRm, zone(players[0], ZoneNames::GRAVE), {&ret1, &ret2},
+                                   zone(players[0], ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    put(players[1], QStringLiteral("Test Self Remover"));
+    game->takeTriggerEvents();
+
+    CardToMove mvU1;
+    mvU1.set_card_id(leaver1->getId());
+    CardToMove mvU2;
+    mvU2.set_card_id(leaver2->getId());
+    GameEventStorage gesMoveUnknown;
+    ASSERT_EQ(players[0]->moveCard(gesMoveUnknown, zone(players[0], ZoneNames::TABLE), {&mvU1, &mvU2},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage gesUnknown;
+    game->offerTriggers(gesUnknown);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+
+    int refuseNotices = 0;
+    for (const auto *item : gesUnknown.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+            ++refuseNotices;
+        }
+    }
+    EXPECT_EQ(refuseNotices, 2);
+}
+
+TEST_F(LoseAbilitiesServerTest, TargetKeywordVerdictReturnsUnknownForUncertainEotAndStaticHexproofOrShroud)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *pump = put(players[0], QStringLiteral("Test Pump Hexproof"), ZoneNames::STACK);
+    drawTargetArrow(players[0], pump, players[0], bear);
+    GameEventStorage gesPump;
+    ASSERT_EQ(resolve(players[0], pump, gesPump), Response::RespOk);
+
+    Server_Card *dress = put(players[1], QStringLiteral("Test Dress Down"));
+    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    // Force a timestamp tie between the EOT Hexproof buff and Dress Down.
+    dress->setTimestamp(game->getEotBuffs().last().timestamp);
+
+    QString reason;
+    EXPECT_EQ(targetKeywordVerdict(server.library, bear, players[0], players[1], nullptr, reason),
+              TargetKeywordVerdict::Unknown);
+    EXPECT_FALSE(reason.isEmpty());
+    // Controller is not blocked by Hexproof, even if survival is Unknown.
+    reason.clear();
+    EXPECT_EQ(targetKeywordVerdict(server.library, bear, players[0], players[0], nullptr, reason),
+              TargetKeywordVerdict::Allowed);
+
+    // Clear EOT buffs by moving to next turn? Or test static Shroud with a fresh bear & timestamp tie.
+    Server_Card *bear2 = put(players[0], QStringLiteral("Test Bear"));
+    Server_Card *shroudStatic = put(players[0], QStringLiteral("Test Static Shroud"));
+    shroudStatic->setTimestamp(dress->getTimestamp());
+
+    reason.clear();
+    EXPECT_EQ(targetKeywordVerdict(server.library, bear2, players[0], players[1], nullptr, reason),
+              TargetKeywordVerdict::Unknown);
+    reason.clear();
+    EXPECT_EQ(targetKeywordVerdict(server.library, bear2, players[0], players[0], nullptr, reason),
+              TargetKeywordVerdict::Unknown);
+
+    // Also test AbilityLossKind::Unknown (Self Remover) with earlier static Hexproof.
+    CardToMove rmDress;
+    rmDress.set_card_id(dress->getId());
+    CardToMove rmStatic;
+    rmStatic.set_card_id(shroudStatic->getId());
+    GameEventStorage gesRm;
+    ASSERT_EQ(players[1]->moveCard(gesRm, zone(players[1], ZoneNames::TABLE), {&rmDress},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(gesRm, zone(players[0], ZoneNames::TABLE), {&rmStatic},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    Server_Card *hexStatic = put(players[0], QStringLiteral("Test Static Hexproof"));
+    Server_Card *selfRem = put(players[1], QStringLiteral("Test Self Remover"));
+    ASSERT_LT(hexStatic->getTimestamp(), selfRem->getTimestamp());
+
+    reason.clear();
+    EXPECT_EQ(targetKeywordVerdict(server.library, bear2, players[0], players[1], nullptr, reason),
+              TargetKeywordVerdict::Unknown);
 }
 
 } // namespace

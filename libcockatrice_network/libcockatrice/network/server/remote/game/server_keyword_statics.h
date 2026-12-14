@@ -18,8 +18,9 @@ class CardScriptLibrary;
 /// The keywords the battlefield's `S:Mode$ Continuous | AddKeyword$` statics grant a card right now.
 struct GrantedKeywords
 {
-    QStringList keywords; ///< each keyword once, in the order found
-    bool unknown = false; ///< a grant or selector could not be evaluated; the list may be incomplete
+    QStringList keywords;          ///< each keyword once, in the order found
+    bool unknown = false;          ///< a grant or selector could not be evaluated; the list may be incomplete
+    QStringList uncertainKeywords; ///< keywords that may still apply when `unknown` is true
 };
 
 /**

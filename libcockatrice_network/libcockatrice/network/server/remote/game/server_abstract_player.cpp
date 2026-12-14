@@ -610,12 +610,18 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         }
         ZoneBatchCard moved;
         moved.card = entry.card;
+        moved.cardKey = quintptr(entry.card);
         moved.name = card->getName();
         moved.activeFace = card->getActiveFace();
         moved.providerId = card->getProviderId();
         moved.leftBattlefield = fromTable && !card->getFaceDown();
         if (shown && !card->getFaceDown()) {
             moved.facts = serverrules::factsOf(*library, card, false);
+        }
+        if (moved.leftBattlefield) {
+            const AbilityLoss loss = abilityLossOf(game, *library, card);
+            moved.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
+            moved.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
         }
         // A card goes to its owner's zone; the battlefield it stood on or reached says who controls it.
         moved.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
