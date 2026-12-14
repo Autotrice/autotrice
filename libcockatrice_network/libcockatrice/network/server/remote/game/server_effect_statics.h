@@ -132,6 +132,7 @@ struct EffectStaticSource
     bool remembersPlayer =
         false; ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
+    quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
 };
 
 /// Records the live cards @p entry names by identity (sourceObject, RememberedObject::object) and the zone-change count

@@ -177,30 +177,10 @@ void recomputePtStatics(Server_Game *game,
             }
         }
     }
-    QList<quint64> effectTimestamps;
-    for (const EffectStatic &entry : game->getEffectStatics()) {
-        auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        const Server_Card *card = serverrules::effectSourceCard(game, entry);
-        if (!controller || controller->getConceded() || !card) {
-            continue;
-        }
-        const rules::CardFace *face = serverrules::faceOf(library, card);
-        for (const QString &name : entry.statics) {
-            if (!face || !face->svars.contains(name)) {
-                continue;
-            }
-            const rules::ScriptAbility ability = rules::effectStaticLine(face->svars.value(name));
-            if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
-                continue;
-            }
-            effectTimestamps.append(entry.timestamp);
-        }
-    }
     const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
-    for (int i = 0; i < effectSources.size(); ++i) {
-        const serverrules::EffectStaticSource &effect = effectSources[i];
-        const quint64 stamp = i < effectTimestamps.size() ? effectTimestamps[i] : 0;
-        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, stamp});
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
+        holders.append(
+            {effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, effect.timestamp});
     }
 
     QList<Source> sources;

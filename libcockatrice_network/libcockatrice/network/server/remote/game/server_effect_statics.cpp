@@ -169,7 +169,8 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
                                       entry.remembers,
                                       {},
                                       entry.remembersPlayer,
-                                      {}};
+                                      {},
+                                      entry.timestamp};
             for (const RememberedObject &object : entry.remembered) {
                 if (rememberedObjectPresent(game, object)) {
                     source.remembered.append(object.card);

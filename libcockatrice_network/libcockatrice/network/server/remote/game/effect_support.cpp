@@ -783,6 +783,8 @@ void restoreCardState(Server_Player *owner,
     }
     if (!snap.activeFace.isEmpty() && card->getActiveFace() != snap.activeFace) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrActiveFace, snap.activeFace);
+        // setActiveFace restamps when the face changes on TABLE; restore the pre-leave timestamp.
+        card->setTimestamp(snap.rules.timestamp);
     }
     if (snap.tapped && !card->getTapped()) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrTapped, QStringLiteral("1"));

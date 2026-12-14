@@ -132,15 +132,19 @@ const char *kScripts[][2] = {
     {"station_setter", "Name:Test Station Setter\nManaCost:3\nTypes:Artifact Spacecraft\n"
                        "S:Mode$ Continuous | Station$ 2 | AddStaticAbility$ StPt\n"
                        "SVar:StPt:Mode$ Continuous | Affected$ Creature | SetPower$ 6 | SetToughness$ 6\n"},
+    {"grant_six", "Name:Test Grant Six\nManaCost:2 G\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature.Sliver | AddStaticAbility$ GrantSixST\n"
+                  "SVar:GrantSixST:Mode$ Continuous | Affected$ Creature.Bear | SetPower$ 6 | SetToughness$ 6\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Sliver", "Test Set One", "Test Set Four",
-                             "Test Set Four B", "Test Set Five Equip", "Test Set Six Equip", "Test Set Seven Aura",
-                             "Test Animate", "Test Animate", "Test Shatter", "Test Morph Setter", "Test DFC Setter",
-                             "Test Station Setter", "Test Effect Setter", "Test Effect Set Pt Source"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Sliver", "Test Set One", "Test Set Four", "Test Set Four B",
+          "Test Set Five Equip", "Test Set Six Equip", "Test Set Seven Aura", "Test Animate", "Test Animate",
+          "Test Shatter", "Test Shatter", "Test Morph Setter", "Test DFC Setter", "Test Station Setter",
+          "Test Grant Six", "Test Effect Setter", "Test Effect Set Pt Source"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 13; ++i) {
@@ -742,6 +746,134 @@ TEST_F(TimestampTest, StationChargeDoesNotRestamp)
     EXPECT_EQ(station->getTimestamp(), stationStamp);
     EXPECT_FALSE(recompute().contains(bear));
     EXPECT_EQ(bear->getPT(), "1/1");
+}
+
+TEST_F(TimestampTest, GrantedStaticUsesMaxOfReceiverAndGrantor)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *grantSix = put(players[0], "Test Grant Six");
+    Server_Card *sliver = put(players[0], "Test Sliver");
+    Server_Card *setFour = put(players[0], "Test Set Four");
+    ASSERT_TRUE(bear && grantSix && sliver && setFour);
+
+    // max(receiver=sliver, grantor=grantSix) < setFour, so setFour (4/4) wins.
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "4/4");
+
+    // Re-entering the receiver (sliver) advances max(receiver, grantor) past setFour, even with an older grantor.
+    moveCard(players[0], sliver, ZoneNames::TABLE, players[0], ZoneNames::GRAVE);
+    moveCard(players[0], sliver, ZoneNames::GRAVE, players[0], ZoneNames::TABLE);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "6/6");
+
+    // A newer static (setOne) beats the granted static until the grantor re-enters.
+    Server_Card *setOne = put(players[0], "Test Set One");
+    ASSERT_NE(setOne, nullptr);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "1/1");
+
+    // Re-entering the grantor (grantSix) advances max(receiver, grantor) past setOne, even with an older receiver.
+    moveCard(players[0], grantSix, ZoneNames::TABLE, players[0], ZoneNames::GRAVE);
+    moveCard(players[0], grantSix, ZoneNames::GRAVE, players[0], ZoneNames::TABLE);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "6/6");
+}
+
+TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresTransformedTimestamp)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *dfc = put(players[0], "Test DFC Setter");
+    ASSERT_TRUE(bear && dfc);
+
+    // Transform dfc to its back face (9/9), then put morphSetter (8/8) later so morphSetter is newer.
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    Command_SetCardAttr transformCmd;
+    transformCmd.set_zone(ZoneNames::TABLE);
+    transformCmd.set_card_id(dfc->getId());
+    transformCmd.set_attribute(AttrActiveFace);
+    transformCmd.set_attr_value("Test DFC Back");
+    ASSERT_EQ(players[0]->cmdSetCardAttr(transformCmd, rc, ges), Response::RespOk);
+
+    Server_Card *morphSetter = put(players[0], "Test Morph Setter");
+    ASSERT_NE(morphSetter, nullptr);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "8/8");
+
+    const quint64 dfcStampBefore = dfc->getTimestamp();
+    Server_Card *shatter = put(players[0], "Test Shatter", ZoneNames::STACK);
+    ASSERT_NE(shatter, nullptr);
+    drawTargetArrow(players[0], shatter, players[0], dfc);
+    GameEventStorage resGes;
+    ASSERT_EQ(resolve(players[0], shatter, resGes), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(dfc->getId()), nullptr);
+
+    // Undoing destruction restores dfc's back face without giving it a newer timestamp than morphSetter.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    Server_Card *restoredDfc = zone(players[0], ZoneNames::TABLE)->getCard(dfc->getId());
+    ASSERT_NE(restoredDfc, nullptr);
+    EXPECT_EQ(restoredDfc->getActiveFace(), "Test DFC Back");
+    EXPECT_EQ(restoredDfc->getTimestamp(), dfcStampBefore);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "8/8");
+}
+
+TEST_F(TimestampTest, UndoLeaveBattlefieldRestoresAttachmentTimestamps)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *equipFive = put(players[0], "Test Set Five Equip");
+    Server_Card *auraSeven = put(players[0], "Test Set Seven Aura");
+    ASSERT_TRUE(bear && equipFive && auraSeven);
+
+    attachCard(players[0], equipFive, players[0], bear);
+    attachCard(players[0], auraSeven, players[0], bear);
+
+    // Put setOne AFTER both attachments so setOne (1/1) is newest.
+    Server_Card *setOne = put(players[0], "Test Set One");
+    ASSERT_NE(setOne, nullptr);
+    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_EQ(bear->getPT(), "1/1");
+
+    // 1. Destroy the host (bear): equipFive is detached (detachedAttachments); undoing must keep equipFive's stamp.
+    const quint64 bearStampBefore = bear->getTimestamp();
+    const quint64 equipStampBefore = equipFive->getTimestamp();
+    const quint64 auraStampBefore = auraSeven->getTimestamp();
+    Server_Card *shatterHost = put(players[0], "Test Shatter", ZoneNames::STACK);
+    ASSERT_NE(shatterHost, nullptr);
+    drawTargetArrow(players[0], shatterHost, players[0], bear);
+    GameEventStorage resHostGes;
+    ASSERT_EQ(resolve(players[0], shatterHost, resHostGes), Response::RespOk);
+
+    GameEventStorage undoHostGes;
+    ASSERT_EQ(undoResolve(players[0], undoHostGes), Response::RespOk);
+    Server_Card *restoredBear = zone(players[0], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(restoredBear, nullptr);
+    EXPECT_EQ(restoredBear->getTimestamp(), bearStampBefore);
+    EXPECT_EQ(equipFive->getParentCard(), restoredBear);
+    EXPECT_EQ(equipFive->getTimestamp(), equipStampBefore);
+    EXPECT_FALSE(recompute().contains(restoredBear));
+    EXPECT_EQ(restoredBear->getPT(), "1/1") << "re-attaching detached Equipment on undo must keep its old timestamp";
+
+    // 2. Destroy the Aura (auraSeven): auraSeven returns in leftBattlefield and re-attaches; undoing must keep its
+    // stamp.
+    Server_Card *shatterAura = put(players[0], "Test Shatter", ZoneNames::STACK);
+    ASSERT_NE(shatterAura, nullptr);
+    drawTargetArrow(players[0], shatterAura, players[0], auraSeven);
+    GameEventStorage resAuraGes;
+    ASSERT_EQ(resolve(players[0], shatterAura, resAuraGes), Response::RespOk);
+
+    GameEventStorage undoAuraGes;
+    ASSERT_EQ(undoResolve(players[0], undoAuraGes), Response::RespOk);
+    Server_Card *restoredAura = zone(players[0], ZoneNames::TABLE)->getCard(auraSeven->getId());
+    ASSERT_NE(restoredAura, nullptr);
+    EXPECT_EQ(restoredAura->getParentCard(), restoredBear);
+    EXPECT_EQ(restoredAura->getTimestamp(), auraStampBefore);
+    EXPECT_FALSE(recompute().contains(restoredBear));
+    EXPECT_EQ(restoredBear->getPT(), "1/1") << "re-attaching returned Aura on undo must keep its old timestamp";
 }
 
 } // namespace
