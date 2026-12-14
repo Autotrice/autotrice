@@ -530,6 +530,7 @@ set(MOVECARD_STANDARD_TESTS
   zone_all_defined_test
   zone_all_exile_test
   zone_all_hand_test
+  zone_all_rest_test
   zone_all_shuffle_test
   zone_all_tapped_test
   zone_all_test

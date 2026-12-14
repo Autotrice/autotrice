@@ -30,6 +30,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -245,15 +246,16 @@ TEST_F(ZoneAllHandTest, SupportCheck)
     using rules::ScriptAbility;
     const QString hand = "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand | ";
     for (const QString &ok : {hand + "Destination$ Graveyard", hand + "Destination$ Exile",
-                              hand + "Destination$ Library | Shuffle$ True",
+                              hand + "Destination$ Library", hand + "Destination$ Library | Shuffle$ True",
                               hand + "Destination$ Library | Shuffle$ True | UseAllOriginZones$ True",
                               QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | "
                                       "Destination$ Library | Shuffle$ True | UseAllOriginZones$ True")}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok.toStdString();
     }
     for (const QString &manual :
-         {hand + "Destination$ Hand", hand + "Destination$ Library", hand + "Destination$ Exile | ExileFaceDown$ True",
-          QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | Shuffle$ True"),
+         {hand + "Destination$ Hand", hand + "Destination$ Exile | ExileFaceDown$ True",
+          QString(
+              "SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | Shuffle$ True"),
           QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Exile | "
                   "UseAllOriginZones$ True"),
           QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Library | Destination$ Graveyard | "

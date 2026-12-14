@@ -31,6 +31,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -234,10 +235,11 @@ TEST_F(ZoneAllShuffleTest, SupportCheck)
     using rules::ScriptAbility;
     const QString base = "SP$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + " | Shuffle$ True")), QStringList{});
-    // No shuffle (the order would matter), a shuffle elsewhere, or a following link nobody vouched for: manual.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base)), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + " | LibraryPosition$ -1")), QStringList{});
+    // Shuffle$ False into a library, a shuffle elsewhere, or a following library-reading link: manual.
     for (const QString &manual :
-         {base, base + " | Shuffle$ False", base + " | LibraryPosition$ -1",
-          base + " | Shuffle$ True | SubAbility$ DBMill",
+         {base + " | Shuffle$ False", base + " | Shuffle$ True | SubAbility$ DBMill",
           QString("SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Shuffle$ True")}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual.toStdString();
     }

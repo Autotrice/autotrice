@@ -420,11 +420,7 @@ set(MOVECARD_GROUPED_TESTS
     x_paid_test
     zero_amount_looks_test
     zone_all_defined_test
-    zone_all_exile_test
-    zone_all_hand_test
-    zone_all_shuffle_test
     zone_all_tapped_test
-    zone_all_test
     zone_chooser_named_test
     zone_effect_test
 )
