@@ -14,6 +14,9 @@ bool AttackTargets::accepts(Kind kind, bool controlledByYou) const
     if (any) {
         return true;
     }
+    if (kind == Kind::Battle) {
+        return battle;
+    }
     if (kind == Kind::Player) {
         return player || (you && controlledByYou) || (opponent && !controlledByYou);
     }
@@ -45,6 +48,8 @@ bool parseTargets(const QString &text, AttackTargets &out)
             out.pwYouCtrl = true;
         } else if (term == QLatin1String("Planeswalker.OppCtrl")) {
             out.pwOppCtrl = true;
+        } else if (term == QLatin1String("Battle")) {
+            out.battle = true;
         } else {
             return false;
         }

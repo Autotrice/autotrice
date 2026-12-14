@@ -18,8 +18,8 @@ void parseAttacks(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.unsupported.append(spec.attacks.unsupported);
 }
 
-/// The attacker passes ValidCard$ (a clear yes only), `Alone$ True` and `Attacked$`. A battle is no player or
-/// planeswalker, so it is accepted only when the trigger names no target.
+/// The attacker passes ValidCard$ (a clear yes only), `Alone$ True` and `Attacked$`. A battle is accepted only when the
+/// trigger names no target or lists `Battle`.
 bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     const AttacksSpec &attacks = spec.attacks;
@@ -27,10 +27,10 @@ bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
         return false;
     }
     if (!attacks.attacked.any) {
-        if (!context.attackedKnown) {
-            return false;
-        }
-        const auto kind = context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker : AttackTargets::Kind::Player;
+        // A battle is the only target the server leaves unknown.
+        const auto kind = !context.attackedKnown           ? AttackTargets::Kind::Battle
+                          : context.attackedIsPlaneswalker ? AttackTargets::Kind::Planeswalker
+                                                           : AttackTargets::Kind::Player;
         if (!attacks.attacked.accepts(kind, context.attackedYours)) {
             return false;
         }
