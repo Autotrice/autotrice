@@ -434,6 +434,7 @@ set(MOVECARD_STANDARD_TESTS
   special_cost_mana_test
   spell_cast_triggers_test
   spellcast_origins_test
+  spree_modecost_test
   stack_order_test
   staples1_test
   state_trigger_test

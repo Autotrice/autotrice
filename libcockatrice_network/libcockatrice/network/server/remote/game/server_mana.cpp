@@ -2938,6 +2938,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QStringList costProblems;
     std::optional<rules::AltCostPick> escapePick; ///< Escape: the graveyard cards the payer exiles with it
     const rules::CardFace *spellFace = nullptr;
+    rules::ScriptAbility spellAbility;
     CostChanges changes;
     if (request.hasCost) {
         cost = request.cost;
@@ -3045,6 +3046,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         break;
                     }
                 }
+                spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
                 // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
                 // waived (CR 118.9); non-mana costs and cost increases (commander tax, RaiseCost statics) still apply.
@@ -3368,6 +3370,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                 }
+            }
+        }
+    }
+    // W22-15: Spree / Tiered `ModeCost$` additional costs for the modes chosen at cast time (CR 601.2b, 601.2f).
+    // Added after any alternative cost so "without paying its mana cost" / AlternativeCost still charges ModeCost$.
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty() &&
+        spellAbility.api == QLatin1String("Charm") && rules::charmHasModeCosts(*spellFace, spellAbility)) {
+        if (!spell->getCastModesChosen()) {
+            costProblems << QStringLiteral("cost:modes");
+            result.issues << QStringLiteral("choose the spell's modes first");
+        } else {
+            QStringList modeProblems;
+            cost = rules::addModeCosts(cost, *spellFace, spellAbility, spell->getCastModes(), &modeProblems);
+            if (!modeProblems.isEmpty()) {
+                costProblems << modeProblems;
             }
         }
     }

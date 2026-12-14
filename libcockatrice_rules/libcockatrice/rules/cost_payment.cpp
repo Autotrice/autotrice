@@ -1,6 +1,7 @@
 #include "cost_payment.h"
 
 #include <QMap>
+#include <QSet>
 #include <algorithm>
 #include <climits>
 
@@ -687,6 +688,141 @@ std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers)
         modifiers[modifierIndex].extraParts.removeAt(partIndex);
     }
     return found;
+}
+
+ModeCostSpec ModeCostSpec::parse(const ScriptAbility &modeLink)
+{
+    ModeCostSpec spec;
+    if (!modeLink.isValid() || !modeLink.has(QStringLiteral("ModeCost"))) {
+        return spec;
+    }
+    spec.present = true;
+    spec.raw = modeLink.param(QStringLiteral("ModeCost")).trimmed();
+    if (spec.raw.isEmpty()) {
+        spec.valid = false;
+        spec.reasons.append(QStringLiteral("param:%1.ModeCost").arg(modeLink.api));
+        return spec;
+    }
+    spec.cost = Cost::parse(spec.raw);
+    const QStringList unsupported = spec.cost.unsupportedReasons();
+    const bool badShape = spec.cost.empty || !spec.cost.mana.valid || spec.cost.mana.noCost || spec.cost.tap ||
+                          spec.cost.untap || !spec.cost.unknownTokens.isEmpty() ||
+                          spec.cost.loyaltyDelta().has_value() || spec.cost.hasLoyaltyX();
+    if (badShape || !unsupported.isEmpty()) {
+        spec.valid = false;
+        for (const QString &r : unsupported) {
+            if (!spec.reasons.contains(r)) {
+                spec.reasons.append(r);
+            }
+        }
+        if (spec.cost.mana.noCost) {
+            spec.reasons.append(QStringLiteral("cost:no-cost"));
+        }
+        if (spec.cost.tap) {
+            spec.reasons.append(QStringLiteral("cost:T"));
+        }
+        if (spec.cost.loyaltyDelta().has_value() || spec.cost.hasLoyaltyX()) {
+            spec.reasons.append(QStringLiteral("cost:loyalty"));
+        }
+        if (spec.reasons.isEmpty()) {
+            spec.reasons.append(QStringLiteral("param:%1.ModeCost").arg(modeLink.api));
+        }
+    }
+    return spec;
+}
+
+ScriptAbility stripModeCost(const ScriptAbility &ability)
+{
+    ScriptAbility stripped = ability;
+    stripped.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("ModeCost"); });
+    return stripped;
+}
+
+bool charmHasModeCosts(const CardFace &face, const ScriptAbility &charm)
+{
+    if (!charm.isValid() || charm.api != QLatin1String("Charm")) {
+        return false;
+    }
+    const QStringList modes = charm.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &rawMode : modes) {
+        const QString name = rawMode.trimmed();
+        if (!face.svars.contains(name)) {
+            continue;
+        }
+        const ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(name));
+        if (modeLink.isValid() && modeLink.has(QStringLiteral("ModeCost"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Cost addModeCosts(const Cost &baseCost,
+                  const CardFace &face,
+                  const ScriptAbility &charm,
+                  const QStringList &chosenModes,
+                  QStringList *reasons)
+{
+    Cost out = baseCost;
+    if (!charm.isValid() || charm.api != QLatin1String("Charm")) {
+        if (reasons) {
+            reasons->append(QStringLiteral("cost:modes"));
+        }
+        return out;
+    }
+    QStringList validModes;
+    for (const QString &m : charm.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        validModes.append(m.trimmed());
+    }
+    const bool repeatable =
+        charm.param(QStringLiteral("CanRepeatModes")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+        0;
+    QSet<QString> seen;
+    for (const QString &rawKey : chosenModes) {
+        const QString key = rawKey.trimmed();
+        if (!validModes.contains(key) || !face.svars.contains(key) || (!repeatable && seen.contains(key))) {
+            if (reasons) {
+                reasons->append(QStringLiteral("cost:modes"));
+            }
+            return out;
+        }
+        seen.insert(key);
+        const ScriptAbility modeLink = ScriptAbility::parse(face.svars.value(key));
+        const ModeCostSpec spec = ModeCostSpec::parse(modeLink);
+        if (!spec.valid) {
+            if (reasons) {
+                reasons->append(spec.reasons);
+            }
+            return out;
+        }
+        if (!spec.present) {
+            continue;
+        }
+        for (const ManaShard &shard : spec.cost.mana.shards) {
+            if (shard.kind == ManaShard::Generic) {
+                if (shard.generic == 0) {
+                    continue;
+                }
+                bool merged = false;
+                for (ManaShard &existing : out.mana.shards) {
+                    if (existing.kind == ManaShard::Generic) {
+                        existing.generic += shard.generic;
+                        existing.text = QString::number(existing.generic);
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) {
+                    out.mana.shards.prepend(shard);
+                }
+            } else {
+                out.mana.shards.append(shard);
+            }
+        }
+        out.parts.append(spec.cost.parts);
+        out.empty = out.mana.isEmpty() && out.parts.isEmpty() && !out.tap && !out.untap;
+    }
+    return out;
 }
 
 } // namespace rules
