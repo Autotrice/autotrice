@@ -3811,7 +3811,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else if (loyaltyX && !request.hasX) {
                 loyaltyProblem = QStringLiteral("the loyalty cost has X: send x");
             } else if (loyaltyX) {
-                const int counters = source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0);
+                const int counters =
+                    source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0);
                 if (request.x < 0 || request.x > counters) {
                     // CR 606.6: X can't be more than the loyalty counters the permanent has. Nothing has changed yet.
                     const QString why = QStringLiteral("X must be between 0 and %1 (the loyalty counters on %2)")
