@@ -13,6 +13,7 @@
 #include "server_etb_counters.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_life_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_prompt.h"
@@ -503,6 +504,7 @@ void EnterPromptQueue::hold(Server_Game *game, Server_Card *card, const std::opt
     }
     Entry entry;
     entry.event = *event;
+    entry.event.enterHeld = true;
     entry.tapQuestion = tapQuestion;
     entry.originRecord = game->getCommandResolveDepth();
     entry.batch = finishingBatch;
@@ -549,7 +551,9 @@ void EnterPromptQueue::dropUndone(const Server_Game *game)
 
 int EnterPromptQueue::nextToAsk(const Server_Game *game) const
 {
-    const QList<int> seats = game->getSeatOrder();
+    // An active player who has just left still has a seat to count from (CR 800.4m).
+    const QList<int> seats =
+        game->getSeatOrder().contains(game->getActivePlayer()) ? game->getSeatOrder() : game->getSeatHistory();
     const int active = int(seats.indexOf(game->getActivePlayer()));
     const auto rankOf = [&](const Entry &entry) {
         const Server_Card *card = presentCard(game, entry);
@@ -593,7 +597,7 @@ void EnterPromptQueue::ask(Server_Game *game, Entry &entry, GameEventStorage &ge
         return; // tapped already, or another player's by now
     } else if (question->enterTapUnlessReveal) {
         // Cards that have left the hand since can't be revealed; with none left it enters tapped.
-        const Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
+        Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
         QList<PromptOption> &options = question->spec.options;
         for (int i = int(options.size()) - 1; i >= 0; --i) {
             if (options[i].key.startsWith(QLatin1String("reveal:")) &&

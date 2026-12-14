@@ -618,6 +618,7 @@ TEST_F(EnterPromptQueueTest, ACardMovedAwayBeforeItsAnswerStillEntered)
     drag(chooser, ZoneNames::EXILE);
     EXPECT_EQ(asked(), -1) << "nothing is left to choose for";
     EXPECT_EQ(offers(players[2]).size(), 1) << "it entered all the same";
+    EXPECT_EQ(offers(players[0]).size(), 1) << "its own trigger too";
     drag(put(players[1], "Test Bear", ZoneNames::HAND), ZoneNames::GRAVE);
     EXPECT_EQ(offers(players[2]).size(), 1);
 }
@@ -635,6 +636,7 @@ TEST_F(EnterPromptQueueTest, ACardMovedAwayAndBackIsANewObjectAndAskedAgain)
     EXPECT_NE(game->getPendingResolve()->promptId, firstPrompt);
     answer({game->getPendingResolve()->spec.options.first().label});
     EXPECT_EQ(offers(players[2]).size(), 2) << "it entered twice";
+    EXPECT_EQ(offers(players[0]).size(), 2) << "its own trigger too";
 }
 
 TEST_F(EnterPromptQueueTest, AWaitingCardMovedAwayIsNotAskedAboutLater)

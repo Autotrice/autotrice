@@ -428,6 +428,11 @@ public:
     {
         return participants;
     }
+    /// The seats including those of players who have left; empty while nobody has.
+    QList<int> getSeatHistory() const
+    {
+        return seatHistory;
+    }
     QList<int> getSeatOrder() const
     {
         return seatOrder;
