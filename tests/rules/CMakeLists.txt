@@ -69,3 +69,4 @@ cockatrice_add_test(NAME combat_rules_rest_rules_test SOURCES combat_rules_rest_
 cockatrice_add_test(NAME mana_convert_spec_test SOURCES mana_convert_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_all_rest_spec_test SOURCES zone_all_rest_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME movecounter_card_forms_test SOURCES movecounter_card_forms_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_each_player_test SOURCES zone_each_player_test.cpp LIBS libcockatrice_rules)

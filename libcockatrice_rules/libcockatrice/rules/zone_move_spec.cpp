@@ -153,7 +153,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     // Parameters that only affect targeting prompts, text or bookkeeping, not where cards go.
     static const QSet<QString> harmless = {
         QStringLiteral("Cost"),           QStringLiteral("SubAbility"),     QStringLiteral("ValidTgts"),
-        QStringLiteral("TgtPrompt"),      QStringLiteral("TargetMin"),      QStringLiteral("TargetMax"),
+        QStringLiteral("TgtPrompt"),      QStringLiteral("TargetMin"),      QStringLiteral("TargetMax"), QStringLiteral("TargetsForEachPlayer"),
         QStringLiteral("Mandatory"),      QStringLiteral("ChangeTypeDesc"), QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"), // checked where the ability is activated
         QStringLiteral("SelectPrompt"),
