@@ -19,6 +19,7 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
+#include <algorithm>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -250,7 +251,9 @@ protected:
         ASSERT_TRUE(game->getGameStarted());
     }
 
-    /// Moves the first card called @p name from the library to @p zone.
+    /// Moves the first card called @p name from the library to @p zone and returns it. A zone that already holds
+    /// cards (the stack) may put the newcomer anywhere in its list, so it is found as the card not there before.
+    /// (A `.last()` here once handed back the spell already on the stack.)
     static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -260,9 +263,16 @@ protected:
             if (cards[i]->getName() == name) {
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
+                const QList<Server_Card *> before = to->getCards();
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *card : to->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+                ADD_FAILURE() << "no new " << name.toStdString();
+                return nullptr;
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -421,16 +431,70 @@ TEST_F(ChooseTypeSpellTest, AMassPumpReadsTheTypeBothWaysAndUndoes)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
-// Not yet working: the positive form reaches only one of the two players' Elves; cause not found.
-TEST_F(ChooseTypeSpellTest, DISABLED_APositiveMassPumpReachesEveryPlayersMatches)
+/// The (player, card) pairs the end-of-turn buffs sit on, sorted.
+static QList<QPair<int, int>> buffTargets(Server_Game *game)
+{
+    QList<QPair<int, int>> out;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        out.append({buff.targetPlayerId, buff.targetCardId});
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+TEST_F(ChooseTypeSpellTest, APositiveMassPumpReachesEveryPlayersMatches)
 {
     startGame();
-    Server_Card *elf = put(players[0], "Test Elf", ZoneNames::TABLE);
-    put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *elf0 = put(players[0], "Test Elf", ZoneNames::TABLE);
+    Server_Card *elf1 = put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *elf2 = put(players[2], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *cheer = put(players[0], "Test Cheer", ZoneNames::STACK);
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(cheer, "Elf"));
-    ASSERT_EQ(game->getEotBuffs().size(), 2) << "both players' Elves";
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, elf->getId());
+    QList<QPair<int, int>> want = {{players[0]->getPlayerId(), elf0->getId()},
+                                   {players[1]->getPlayerId(), elf1->getId()},
+                                   {players[2]->getPlayerId(), elf2->getId()}};
+    std::sort(want.begin(), want.end());
+    EXPECT_EQ(buffTargets(game), want) << "every player's Elves, and no Bear";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(ChooseTypeSpellTest, ANegativeMassPumpReachesEveryPlayersNonMatches)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    Server_Card *bear0 = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *fear = put(players[0], "Test Fear", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(fear, "Elf"));
+    QList<QPair<int, int>> want = {{players[0]->getPlayerId(), bear0->getId()},
+                                   {players[1]->getPlayerId(), bear1->getId()}};
+    std::sort(want.begin(), want.end());
+    EXPECT_EQ(buffTargets(game), want) << "both players' Bears, no Elf";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(ChooseTypeSpellTest, TwoMassPumpsInOneGameEachReachEveryPlayer)
+{
+    startGame();
+    Server_Card *elf0 = put(players[0], "Test Elf", ZoneNames::TABLE);
+    Server_Card *elf1 = put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *fear = put(players[0], "Test Fear", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(fear, "Elf"));
+    ASSERT_EQ(buffTargets(game).size(), 1) << "only the Bear is not an Elf";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    Server_Card *cheer = put(players[0], "Test Cheer", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(cheer, "Elf"));
+    QList<QPair<int, int>> want = {{players[0]->getPlayerId(), elf0->getId()},
+                                   {players[1]->getPlayerId(), elf1->getId()}};
+    std::sort(want.begin(), want.end());
+    EXPECT_EQ(buffTargets(game), want) << "both players' Elves, not the Bear " << bear->getId();
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
