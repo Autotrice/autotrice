@@ -78,10 +78,26 @@ ManaConvertStatic ManaConvertStatic::parse(const ScriptAbility &ability)
     return result;
 }
 
+bool ManaConvertStatic::scopeRead() const
+{
+    for (const QString &reason : reasons) {
+        // Only the selector, the conversion and the zone leave the kind of payment alone: an unread word of ValidSA$,
+        // an unread ValidPlayer$ or any other parameter might cover more.
+        if (!reason.startsWith(QLatin1String("valid:")) && !reason.startsWith(QLatin1String("conversion.")) &&
+            !reason.startsWith(QLatin1String("effect-zone."))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) const
 {
-    if (!isSupported() || (youOnly && !byController)) {
+    if (!present || (youOnly && !byController)) {
         return Match::No;
+    }
+    if (!isSupported() && !scopeRead()) {
+        return Match::Unknown;
     }
     switch (purpose.kind) {
         case SpendPurpose::Spell:
@@ -96,7 +112,13 @@ Match ManaConvertStatic::covers(const SpendPurpose &purpose, bool byController) 
             }
             break;
         default:
-            return specialCosts ? Match::Yes : Match::No;
+            if (!specialCosts) {
+                return Match::No;
+            }
+            return isSupported() ? Match::Yes : Match::Unknown;
+    }
+    if (!isSupported()) {
+        return Match::Unknown;
     }
     return hasSelector ? affected.matches(purpose.facts) : Match::Yes;
 }

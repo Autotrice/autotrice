@@ -22,6 +22,9 @@ struct TurnMove
     int controllerId = -1; ///< who controlled it on the battlefield side of the move, or the owner otherwise
     int ownerId = -1;      ///< -1 when not known
     CardFacts facts;       ///< typesKnown is false when the card was hidden (a face-down card, a hand or library move)
+    /// A created token's identity and zone-change count ({0, 0}: not a created token). It is noted before its script is
+    /// set, so its facts are filled in again when its enters replacements apply.
+    QPair<quintptr, int> token = {0, 0};
 };
 
 /// A spell cast this turn.

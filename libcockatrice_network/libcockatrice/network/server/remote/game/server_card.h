@@ -201,6 +201,10 @@ struct CardRulesState
     bool etbReplacementApplied = false;
     /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
     bool etbCountersApplied = false;
+    /// The permanents that entered together with this one (itself too), each with its zone-change count then. Set only
+    /// when one of them waits for an answer before it has entered (Server_Game::dropEnteredEvent), as the others'
+    /// entries are not part of that later command. Z: any reset; R: no; U: yes.
+    QList<QPair<QPointer<Server_ArrowTarget>, int>> enteredWith;
     /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: yes.
     bool monstrous = false;
     /// RING-TEMPTS: this permanent is its controller's Ring-bearer (CR 701.54). Z: any reset; R: no (the Ring emblem's
@@ -1080,6 +1084,14 @@ public:
     void setRingBearer(bool value)
     {
         rules.ringBearer = value;
+    }
+    const QList<QPair<QPointer<Server_ArrowTarget>, int>> &getEnteredWith() const
+    {
+        return rules.enteredWith;
+    }
+    void setEnteredWith(const QList<QPair<QPointer<Server_ArrowTarget>, int>> &batch)
+    {
+        rules.enteredWith = batch;
     }
     bool getEtbCountersApplied() const
     {

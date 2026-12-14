@@ -15,7 +15,6 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/game_role_info.h>
 
-RNG_Abstract *rng = nullptr; // this needs to be defined due to other functions in server
 
 class ScriptedRng : public RNG_Abstract
 {

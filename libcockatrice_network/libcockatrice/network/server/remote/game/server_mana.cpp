@@ -252,8 +252,7 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 rules::SpendPurpose seen = purpose; // from the host's side
                 seen.facts.youControl = byController;
                 seen.facts.isSource = subject == host;
-                const rules::Match answer =
-                    spec.isSupported() ? spec.covers(seen, byController) : rules::Match::Unknown;
+                const rules::Match answer = spec.covers(seen, byController);
                 if (answer == rules::Match::Yes) {
                     conversion.merge(spec.conversion);
                 } else if (answer == rules::Match::Unknown) {

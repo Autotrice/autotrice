@@ -605,6 +605,22 @@ TEST_F(ManaAnyColorTest, AnUnreadSelectorGivesNothingAndSaysSo)
     EXPECT_EQ(tap(p, put(p, "Forest")), Response::RespOk) << "it changes nothing about making mana";
 }
 
+TEST_F(ManaAnyColorTest, AnUnreadSpellOnlyLineSaysNothingOfAnAbilitysPayment)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Drake");
+    Server_Card *token = activate(p, put(p, "Test Engine"));
+    ASSERT_NE(token, nullptr);
+    setPool(p, "r", 1);
+    GameEventStorage ges;
+    const Paid ability = pay(p, token, ges);
+    EXPECT_FALSE(ability.hasIssueContaining("Test Drake")) << "ValidSA$ Spell never reaches an ability";
+    Server_Card *bolt = put(p, "Test Bolt", ZoneNames::STACK);
+    GameEventStorage spellGes;
+    EXPECT_TRUE(pay(p, bolt, spellGes).hasIssueContaining("Test Drake")) << "a spell payment still has it";
+}
+
 TEST_F(ManaAnyColorTest, AConvokedCreatureIsNotManaOfAnyColor)
 {
     startGame();

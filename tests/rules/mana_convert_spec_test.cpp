@@ -102,6 +102,26 @@ TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)
     }
 }
 
+TEST(ManaConvertSpec, AnUnreadLineStillRulesOutWhatItsValidSaExcludes)
+{
+    SpendPurpose spell;
+    spell.kind = SpendPurpose::Spell;
+    SpendPurpose ability;
+    ability.kind = SpendPurpose::Ability;
+    ability.onBattlefield = true;
+    const ManaConvertStatic unread =
+        convert("ValidCard$ Card.YouDontOwn+YouCtrl | ValidSA$ Spell | ManaConversion$ AnyType->AnyColor");
+    ASSERT_FALSE(unread.isSupported());
+    EXPECT_EQ(unread.covers(ability, true), Match::No);
+    EXPECT_EQ(unread.covers(spell, true), Match::Unknown);
+    // A ValidSA$ word or another parameter that was not read could cover more.
+    EXPECT_EQ(convert("ValidSA$ Triggered | ManaConversion$ AnyType->AnyColor").covers(ability, true), Match::Unknown);
+    EXPECT_EQ(convert("ValidSA$ Spell,Triggered | ManaConversion$ AnyType->AnyColor").covers(ability, true),
+              Match::Unknown);
+    EXPECT_EQ(convert("ValidSA$ Spell | Optional$ True | ManaConversion$ AnyType->AnyColor").covers(ability, true),
+              Match::Unknown);
+}
+
 TEST(ManaConvertSpec, CardSupportFollows)
 {
     auto reasonsOf = [](const char *line) {

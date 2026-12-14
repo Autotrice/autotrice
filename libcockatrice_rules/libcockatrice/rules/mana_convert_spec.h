@@ -40,8 +40,12 @@ struct ManaConvertStatic
         return present && reasons.isEmpty();
     }
 
+    /// Whether every reason the line is unsupported leaves which kinds of payment it covers (ValidSA$) as read.
+    [[nodiscard]] bool scopeRead() const;
+
     /// Whether the line covers a payment for @p purpose made by its host's controller (@p byController) or another
     /// player. The purpose's facts must be read from the host: `youControl` and `isSource` (`Card.Self`) are its own.
+    /// An unsupported line still answers `No` for a kind of payment its readable ValidSA$ rules out, else `Unknown`.
     [[nodiscard]] Match covers(const SpendPurpose &purpose, bool byController) const;
 
     static ManaConvertStatic parse(const ScriptAbility &ability);
