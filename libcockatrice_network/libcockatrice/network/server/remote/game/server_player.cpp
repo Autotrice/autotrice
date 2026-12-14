@@ -2106,7 +2106,9 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve & /*cmd*/, ResponseConta
         return Response::RespContextError;
     }
 
-    const ResolveRecord &record = paused ? game->getPendingResolve()->paused->record : game->lastResolveRecord();
+    const std::shared_ptr<resolvepause::PausedResolve> pausedState =
+        paused ? game->getPendingResolve()->paused : nullptr;
+    const ResolveRecord &record = pausedState ? pausedState->record : game->lastResolveRecord();
     if (record.casterPlayerId != playerId && !isJudge()) {
         Event_GameLogNotice event;
         event.set_notice_type(Event_GameLogNotice::UNDO_RESOLVE_FAILED);
