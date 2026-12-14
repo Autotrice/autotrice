@@ -62,6 +62,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Grouped in movecard_suite (movecard_rng.cpp defines RNG_Abstract *rng).
 
 namespace
 {
@@ -310,18 +311,17 @@ protected:
     }
 };
 
-TEST_F(MonarchDrawTest, ThoughtReflectionLeavesTheDrawToTheMonarch)
+TEST_F(MonarchDrawTest, ThoughtReflectionDoublesTheMonarchDraw)
 {
     startGame();
     put(players[0], "Test Reflection", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
     const int library = size(players[0], ZoneNames::DECK);
     game->setActivePhase(kEndStep);
-    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
-    EXPECT_EQ(size(players[0], ZoneNames::DECK), library);
-    expectOneRefusalNaming("Test Reflection");
-    // Every other player sees the same single notice.
-    EXPECT_EQ(uis[1]->count(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 2);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), library - 2);
+    EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
+    EXPECT_EQ(refusals(), 0);
 }
 
 TEST_F(MonarchDrawTest, OpponentsThoughtReflectionDoesNotStopTheDraw)
@@ -406,7 +406,7 @@ TEST_F(MonarchDrawTest, EmptyLibraryWithoutReplacementStillAnnounces)
 TEST_F(MonarchDrawTest, OneNoticeWhenTheEndStepIsSkippedOrReentered)
 {
     startGame();
-    put(players[0], "Test Reflection", ZoneNames::TABLE);
+    put(players[0], "Test Dredger", ZoneNames::GRAVE);
     // The turn ends without the end step being entered: one notice from nextTurn.
     game->nextTurn();
     EXPECT_EQ(refusals(), 1);

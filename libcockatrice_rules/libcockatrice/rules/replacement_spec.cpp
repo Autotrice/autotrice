@@ -794,6 +794,59 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
     return ok && out.add <= 1000;
 }
 
+/// F2-8: a permanent's `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar>` line whose
+/// body is `DB$ Draw | NumCards$ N` (and an optional `DB$ LoseLife | Defined$ You | LifeAmount$ M` sub-ability).
+static bool parseDrawAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DrawAmount &out)
+{
+    static const QSet<QString> lineKeys = {
+        "Event", "ActiveZones", "ValidPlayer", "ReplaceWith", "NotFirstCardInDrawStep", "Hellbent", "Description"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Draw") || !onlyKeys(r, lineKeys) ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    if (r.has(QStringLiteral("NotFirstCardInDrawStep"))) {
+        if (r.param(QStringLiteral("NotFirstCardInDrawStep")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        out.notFirstInDrawStep = true;
+    }
+    if (r.has(QStringLiteral("Hellbent"))) {
+        if (r.param(QStringLiteral("Hellbent")).trimmed() != QLatin1String("True")) {
+            return false;
+        }
+        out.hellbent = true;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "NumCards", "SubAbility"};
+    const QString defined = body.param(QStringLiteral("Defined")).trimmed();
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("Draw") ||
+        !onlyKeys(body, bodyKeys) || (!defined.isEmpty() && defined != QLatin1String("You"))) {
+        return false;
+    }
+    bool ok = false;
+    const int numCards = body.param(QStringLiteral("NumCards")).trimmed().toInt(&ok);
+    if (!ok || numCards < 1 || numCards > 100) {
+        return false;
+    }
+    out.numCards = numCards;
+    if (body.has(QStringLiteral("SubAbility"))) {
+        const ScriptAbility sub =
+            ScriptAbility::parse(face.svars.value(body.param(QStringLiteral("SubAbility")).trimmed()));
+        static const QSet<QString> subKeys = {"Defined", "LifeAmount"};
+        const QString subDefined = sub.param(QStringLiteral("Defined")).trimmed();
+        bool lifeOk = false;
+        const int lifeAmount = sub.param(QStringLiteral("LifeAmount")).trimmed().toInt(&lifeOk);
+        if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("LoseLife") ||
+            !onlyKeys(sub, subKeys) || (!subDefined.isEmpty() && subDefined != QLatin1String("You")) || !lifeOk ||
+            lifeAmount < 1 || lifeAmount > 100 || sub.has(QStringLiteral("SubAbility"))) {
+            return false;
+        }
+        out.loseLife = lifeAmount;
+    }
+    return true;
+}
+
 /// F2-7: "If damage would be dealt to CARDNAME (while it has a +1/+1 counter on it), prevent that damage and remove a /
 /// that many +1/+1 counter(s) from it." Nothing but these parameters: a source filter or another part of the body
 /// leaves the line unsupported.
@@ -1149,6 +1202,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseLifeGainAmount(face, line, spec.lifeGain)) {
         spec.kind = LifeGainAmountLine;
+        return spec;
+    }
+
+    if (parseDrawAmount(face, line, spec.drawAmount)) {
+        spec.kind = DrawAmountLine;
         return spec;
     }
 

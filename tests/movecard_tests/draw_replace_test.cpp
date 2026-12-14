@@ -1,0 +1,758 @@
+/** @file draw_replace_test.cpp
+ *  @brief F2-8: Draw replacements for every server-made draw and Dredge refusal.
+ *         Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    QList<int> d20 = {20, 1, 1};
+    unsigned int rand(int min, int max) override
+    {
+        if (min == 1 && max == 20 && !d20.isEmpty()) {
+            return static_cast<unsigned int>(d20.takeFirst());
+        }
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &container) override
+    {
+        for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(event.GetExtension(Event_GameLogNotice::ext));
+            }
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                const auto &req = event.GetExtension(Event_PromptRequest::ext);
+                if (req.prompt().options_size() > 0) {
+                    prompts.append(req);
+                }
+            }
+        }
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+
+    QList<Event_GameLogNotice> notices;
+    QList<Event_PromptRequest> prompts;
+    int noticeCount(Event_GameLogNotice::NoticeType type) const
+    {
+        int n = 0;
+        for (const auto &notice : notices) {
+            if (notice.notice_type() == type) {
+                ++n;
+            }
+        }
+        return n;
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    using Server::addRoom;
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"reflection", "Name:Test Reflection\nManaCost:4 U U U\nTypes:Enchantment\n"
+                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
+                   "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
+    {"spock", "Name:Test Scholar\nManaCost:2 U U\nTypes:Creature Human\nPT:2/4\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
+              "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
+    {"insight", "Name:Test Insight\nManaCost:2 U U\nTypes:Enchantment\n"
+                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | NotFirstCardInDrawStep$ True | "
+                "ReplaceWith$ DrawTwo\n"
+                "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
+    {"scrivener", "Name:Test Scrivener\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/1\n"
+                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Hellbent$ True | "
+                  "ReplaceWith$ DrawTwo\n"
+                  "SVar:DrawTwo:DB$ Draw | NumCards$ 2 | SubAbility$ DBLoseLife\n"
+                  "SVar:DBLoseLife:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"},
+    {"dredger", "Name:Test Dredger\nManaCost:2 B\nTypes:Creature Imp\nPT:1/2\nK:Dredge:5\n"},
+    {"maniac", "Name:Test Maniac\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
+               "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    {"learn", "Name:Test Learn\nManaCost:1 G\nTypes:Sorcery\nA:SP$ Learn\n"},
+    {"lesson", "Name:Test Lesson\nManaCost:2\nTypes:Sorcery Lesson\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"cycler", "Name:Test Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:0\n"},
+    {"connive", "Name:Test Connive\nManaCost:1 U\nTypes:Sorcery\n"
+                "A:SP$ Connive | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select creature\n"},
+    {"remdraw", "Name:Test Remember Draw\nManaCost:2 U\nTypes:Sorcery\n"
+                "A:SP$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBExile\n"
+                "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Hand | Destination$ Exile\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name :
+         {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight", "Test Scrivener",
+          "Test Dredger", "Test Maniac", "Test Learn", "Test Cycler", "Test Connive", "Test Remember Draw"}) {
+        deck.addCard(name, "main");
+    }
+    deck.addCard("Test Reflection", "main");
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    deck.addCard("Test Lesson", "side");
+    return deck.writeToString_Native().toStdString();
+}
+
+class DrawReplaceTest : public ::testing::Test
+{
+protected:
+    static constexpr int kDrawStep = 2;
+    static constexpr int kMain1 = 3;
+    static constexpr int kEndStep = 10;
+
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room *room = nullptr;
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        room = new Server_Room(0, 0, "Main", "", "", "", false, "", {}, &server);
+        server.addRoom(room);
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, room);
+        room->addGame(game);
+        for (int i = 0; i < 2; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        game->setActivePhase(kMain1);
+        for (auto *ui : uis) {
+            ui->notices.clear();
+            ui->prompts.clear();
+        }
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static int size(Server_Player *player, const char *name)
+    {
+        return static_cast<int>(zone(player, name)->getCards().size());
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void leaveInLibrary(Server_Player *player, int left)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(player->drawCards(ges, size(player, ZoneNames::DECK) - left), Response::RespOk);
+        ASSERT_EQ(size(player, ZoneNames::DECK), left);
+    }
+
+    static void emptyHand(Server_Player *player)
+    {
+        GameEventStorage ges;
+        for (Server_Card *c : zone(player, ZoneNames::HAND)->getCards()) {
+            CardToMove move;
+            move.set_card_id(c->getId());
+            ASSERT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::EXILE), 0, 0),
+                Response::RespOk);
+        }
+        ASSERT_EQ(size(player, ZoneNames::HAND), 0);
+    }
+
+    Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        const auto code = player->cmdResolveCard(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        const auto code = player->cmdUndoResolve(cmd, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    static Response::ResponseCode aim(Server_Player *caster, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return caster->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    Event_PromptRequest lastPrompt(const GameEventStorage &ges) const
+    {
+        Event_PromptRequest found = uis[0]->prompts.isEmpty() ? Event_PromptRequest() : uis[0]->prompts.last();
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
+                const auto &candidate = item->getGameEvent().GetExtension(Event_PromptRequest::ext);
+                if (candidate.prompt().options_size() > 0) {
+                    found = candidate;
+                }
+            }
+        }
+        return found;
+    }
+
+    static QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+    {
+        QList<Event_GameLogNotice> out;
+        for (const auto *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+                const auto &n = item->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+                if (n.notice_type() == type) {
+                    out.append(n);
+                }
+            }
+        }
+        return out;
+    }
+};
+
+TEST_F(DrawReplaceTest, DoubledDrawIsNotDoubledAgain)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 2);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(DrawReplaceTest, TwoReflectionsMakeFour)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    put(players[0], "Test Scholar");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 4);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 4);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(DrawReplaceTest, ManualDrawIsLiteral)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    put(players[0], "Test Scholar");
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    Command_DrawCards cmd;
+    cmd.set_number(1);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdDrawCards(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 1);
+}
+
+TEST_F(DrawReplaceTest, DredgeInGraveyardLeavesTheDrawManual)
+{
+    startGame();
+    put(players[0], "Test Dredger", ZoneNames::GRAVE);
+    ASSERT_GE(size(players[0], ZoneNames::DECK), 5);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    const auto refusals = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
+    ASSERT_EQ(refusals.size(), 1);
+    EXPECT_NE(QString::fromStdString(refusals[0].reason()).indexOf(QLatin1String("Test Dredger")), -1);
+}
+
+TEST_F(DrawReplaceTest, DredgeWithTooSmallLibraryIsIgnored)
+{
+    startGame();
+    put(players[0], "Test Dredger", ZoneNames::GRAVE);
+    leaveInLibrary(players[0], 4);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), 3);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), 4);
+}
+
+TEST_F(DrawReplaceTest, MonarchWithThoughtReflectionDrawsTwo)
+{
+    startGame(true);
+    {
+        GameEventStorage ges;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
+    }
+    put(players[0], "Test Reflection");
+    uis[0]->notices.clear();
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 2);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 1);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+}
+
+TEST_F(DrawReplaceTest, MonarchEmptyLibraryWithLaboratoryManiacIsNotALoss)
+{
+    startGame(true);
+    {
+        GameEventStorage ges;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
+    }
+    put(players[0], "Test Maniac");
+    leaveInLibrary(players[0], 0);
+    uis[0]->notices.clear();
+
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 0);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
+}
+
+TEST_F(DrawReplaceTest, LearnDrawIsReplaced)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Learn", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest mode = lastPrompt(ges);
+    ASSERT_EQ(mode.prompt().options_size(), 3); // fetch, rummage, neither
+    Command_PromptResponse pickMode;
+    pickMode.set_prompt_id(mode.prompt().prompt_id());
+    pickMode.add_option(1); // rummage
+    GameEventStorage second;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickMode, rc, second), Response::RespOk);
+    const Event_PromptRequest pickCard = lastPrompt(second);
+    ASSERT_GT(pickCard.prompt().options_size(), 0);
+    Command_PromptResponse choose;
+    choose.set_prompt_id(pickCard.prompt().prompt_id());
+    choose.add_option(0);
+    GameEventStorage third;
+    ASSERT_EQ(players[0]->cmdPromptResponse(choose, rc, third), Response::RespOk);
+
+    // Discarded 1, drew 2 via Thought Reflection -> net +1 card in hand, -2 in deck.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(DrawReplaceTest, LearnFetchWorksWithDredgeInGraveyard)
+{
+    startGame();
+    put(players[0], "Test Dredger", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Learn", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest mode = lastPrompt(ges);
+    ASSERT_GE(mode.prompt().options_size(), 2);
+    Command_PromptResponse pickMode;
+    pickMode.set_prompt_id(mode.prompt().prompt_id());
+    pickMode.add_option(0); // fetch
+    GameEventStorage second;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickMode, rc, second), Response::RespOk);
+    const Event_PromptRequest pickCard = lastPrompt(second);
+    ASSERT_EQ(pickCard.prompt().options_size(), 1);
+    Command_PromptResponse choose;
+    choose.set_prompt_id(pickCard.prompt().prompt_id());
+    choose.add_option(0);
+    GameEventStorage third;
+    ASSERT_EQ(players[0]->cmdPromptResponse(choose, rc, third), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+}
+
+TEST_F(DrawReplaceTest, LearnDiscardingDredgeCardLeavesDrawManual)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Dredger", ZoneNames::HAND);
+    ASSERT_GE(size(players[0], ZoneNames::DECK), 5);
+    Server_Card *spell = put(players[0], "Test Learn", ZoneNames::STACK);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest mode = lastPrompt(ges);
+    Command_PromptResponse pickMode;
+    pickMode.set_prompt_id(mode.prompt().prompt_id());
+    pickMode.add_option(1); // rummage
+    GameEventStorage second;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickMode, rc, second), Response::RespOk);
+    const Event_PromptRequest pickCard = lastPrompt(second);
+    ASSERT_EQ(pickCard.prompt().options_size(), 1);
+    Command_PromptResponse choose;
+    choose.set_prompt_id(pickCard.prompt().prompt_id());
+    choose.add_option(0);
+    GameEventStorage third;
+    ASSERT_EQ(players[0]->cmdPromptResponse(choose, rc, third), Response::RespOk);
+
+    // Discarded Test Dredger to graveyard, then refused the draw so library stayed intact.
+    EXPECT_EQ(size(players[0], ZoneNames::GRAVE), 2); // Test Learn + Test Dredger
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), 0);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    const auto partial = noticesOf(third, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(partial.size(), 1);
+    EXPECT_NE(QString::fromStdString(partial[0].reason()).indexOf(QLatin1String("Test Dredger")), -1);
+}
+
+TEST_F(DrawReplaceTest, ConniveWithOwnReflectionRefusesWhenLibraryHasMultipleCards)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Connive", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(DrawReplaceTest, CyclingDrawIsReplaced)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    Server_Card *cycler = put(players[0], "Test Cycler", ZoneNames::HAND);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::HAND);
+    cmd.set_card_id(cycler->getId());
+    cmd.set_cycle(true);
+    cmd.set_pay_cost(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+
+    // Discarded 1 cycler, drew 2 cards -> net +1 card in hand, -2 in deck.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
+    const auto cycled = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(cycled.size(), 1);
+    EXPECT_EQ(cycled[0].value(), 2);
+}
+
+TEST_F(DrawReplaceTest, CyclingWithDredgeLeavesTheDrawManual)
+{
+    startGame();
+    put(players[0], "Test Dredger", ZoneNames::GRAVE);
+    ASSERT_GE(size(players[0], ZoneNames::DECK), 5);
+    Server_Card *cycler = put(players[0], "Test Cycler", ZoneNames::HAND);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::HAND);
+    cmd.set_card_id(cycler->getId());
+    cmd.set_cycle(true);
+    cmd.set_pay_cost(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+
+    // Discarded 1 cycler, draw stayed manual -> 0 drawn.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore - 1);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    const auto cycled = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(cycled.size(), 1);
+    EXPECT_EQ(cycled[0].value(), 0);
+    EXPECT_NE(QString::fromStdString(cycled[0].reason()).indexOf(QLatin1String("Test Dredger")), -1);
+}
+
+TEST_F(DrawReplaceTest, TeferisInsightSkipsFirstDrawInDrawStepAndDoublesOthers)
+{
+    startGame();
+    put(players[0], "Test Insight");
+    put(players[0], "Test Reflection");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    // First draw in draw step: Reflection splits into 2; 1st draw is not doubled by Insight, 2nd draw IS -> 3 total.
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 3);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 3);
+}
+
+TEST_F(DrawReplaceTest, BloodScrivenerAppliesOnlyWhenHellbentAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Scrivener");
+    put(players[0], "Test Reflection");
+    emptyHand(players[0]);
+    const int lifeBefore = players[0]->getLifeTotal();
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    // Blood Scrivener first (lose 1, draw 2) then Reflection (draw 4 total, 1 life lost) dominates Reflection first (3
+    // draws).
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), 4);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 4);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), 0);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(DrawReplaceTest, ConniveWithOpponentsReflectionAutomates)
+{
+    startGame();
+    put(players[1], "Test Reflection");
+    Server_Card *bear = put(players[0], "Test Bear");
+    emptyHand(players[0]);
+    Server_Card *spell = put(players[0], "Test Connive", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), 0);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+}
+
+TEST_F(DrawReplaceTest, RememberedDrawIsReplaced)
+{
+    startGame();
+    put(players[0], "Test Reflection");
+    Server_Card *spell = put(players[0], "Test Remember Draw", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+    const int exileBefore = size(players[0], ZoneNames::EXILE);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Draws 2 via Thought Reflection, then Remembered exiles both drawn cards -> hand unchanged, deck -2, exile +2.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
+    EXPECT_EQ(size(players[0], ZoneNames::EXILE), exileBefore + 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::EXILE), exileBefore);
+}
+
+TEST_F(DrawReplaceTest, EmptyLibraryWithThoughtReflectionStillAnnouncesLoss)
+{
+    startGame(true);
+    {
+        GameEventStorage ges;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
+    }
+    put(players[0], "Test Reflection");
+    leaveInLibrary(players[0], 0);
+    uis[0]->notices.clear();
+
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+}
+
+} // namespace

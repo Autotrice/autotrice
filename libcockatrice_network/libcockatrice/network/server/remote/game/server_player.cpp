@@ -97,6 +97,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -724,7 +726,11 @@ const Server_Card *drawReplacerNear(Server_Game *game, const rules::CardScriptLi
             const rules::CardFace *face = serverrules::faceOf(library, card);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 if (line.api == QLatin1String("Draw") || line.api == QLatin1String("DrawCards")) {
-                    return card;
+                    const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                    if (spec.kind != rules::ReplacementSpec::DrawAmountLine &&
+                        spec.kind != rules::ReplacementSpec::Inert) {
+                        return card;
+                    }
                 }
             }
         }
@@ -2266,9 +2272,31 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             token->setActiveFace(activeFace);
         }
     } else {
-        const int before = zones.value(ZoneNames::HAND)->getCards().size();
-        drawCards(ges, 1);
-        drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+        int draws = 1;
+        int loseLife = 0;
+        if (game->getAutomateCardEffects()) {
+            effectsupport::DrawCheckContext dctx;
+            dctx.isCycling = true;
+            const effectsupport::DrawReplacementPlan drawPlan =
+                effectsupport::planDrawReplacement(game, *library, this, 1, dctx);
+            if (drawPlan.refusedBy) {
+                gaplog::recordGap(game, QStringLiteral("refused:cycling-draw"), drawPlan.refusedBy->getName(), {},
+                                  drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("cycling"));
+                issues << drawPlan.refusalReason;
+                draws = 0;
+            } else {
+                draws = drawPlan.draws;
+                loseLife = drawPlan.loseLife;
+            }
+        }
+        if (draws > 0) {
+            const int before = zones.value(ZoneNames::HAND)->getCards().size();
+            drawCards(ges, draws);
+            drawn = zones.value(ZoneNames::HAND)->getCards().size() - before;
+        }
+        if (loseLife > 0) {
+            mutators::changeLife(this, ges, -loseLife);
+        }
     }
     event.set_notice_type(Event_GameLogNotice::CYCLED);
     event.set_zone_name(ZoneNames::GRAVE);

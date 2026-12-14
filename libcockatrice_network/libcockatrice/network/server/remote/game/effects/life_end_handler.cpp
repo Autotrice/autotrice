@@ -16,12 +16,13 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_life_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
-#include "../server_effect_statics.h"
 #include "../server_rules_support.h"
 
 #include <QMutexLocker>
@@ -279,40 +280,54 @@ private:
 class RememberedDrawEffect : public PlannedEffect
 {
 public:
-    RememberedDrawEffect(QList<Server_Player *> _players, int _amount) : players(std::move(_players)), amount(_amount)
+    RememberedDrawEffect(QList<Server_Player *> _players, QList<int> _amounts, QList<int> _lifeLosses)
+        : players(std::move(_players)), amounts(std::move(_amounts)), lifeLosses(std::move(_lifeLosses))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        for (Server_Player *p : players) {
+        for (int i = 0; i < players.size(); ++i) {
+            Server_Player *p = players.at(i);
+            const int amount = amounts.value(i);
+            const int loseLife = lifeLosses.value(i);
             const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
             if (!hand) {
                 continue;
             }
-            QSet<int> before;
-            for (const Server_Card *c : hand->getCards()) {
-                before.insert(c->getId());
-            }
-            p->drawCards(ges, amount);
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Draw;
-            step.playerId = p->getPlayerId();
-            for (const Server_Card *c : hand->getCards()) {
-                if (!before.contains(c->getId())) {
-                    step.drawnCardIds.append(c->getId());
+            if (amount > 0) {
+                QSet<int> before;
+                for (const Server_Card *c : hand->getCards()) {
+                    before.insert(c->getId());
+                }
+                p->drawCards(ges, amount);
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Draw;
+                step.playerId = p->getPlayerId();
+                for (const Server_Card *c : hand->getCards()) {
+                    if (!before.contains(c->getId())) {
+                        step.drawnCardIds.append(c->getId());
+                    }
+                }
+                if (!step.drawnCardIds.isEmpty()) {
+                    undoSteps.append(step);
+                    p->noteDrawEvents(step.drawnCardIds.size());
                 }
             }
-            if (!step.drawnCardIds.isEmpty()) {
-                undoSteps.append(step);
-                p->noteDrawEvents(step.drawnCardIds.size());
+            if (loseLife > 0) {
+                ResolveUndoStep lifeStep;
+                mutators::changeLife(p, ges, -loseLife, &lifeStep);
+                if (lifeStep.lifeDelta != 0) {
+                    undoSteps.append(lifeStep);
+                }
             }
         }
     }
 
 private:
     QList<Server_Player *> players;
-    int amount;
+    QList<int> amounts;
+    QList<int> lifeLosses;
 };
 
 class LifeEndHandler : public EffectHandler
@@ -508,26 +523,37 @@ private:
                             EffectPlan &out,
                             const QList<Server_Player *> &drawers)
     {
-        if (const Server_Card *replacer =
-                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::DrawEvent)) {
-            return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
-        }
         int amount = 0;
         if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
         }
         amount = qMax(0, amount); // "A minus B" below zero draws nothing
+        QList<int> drawCounts;
+        QList<int> lifeLosses;
+        for (const Server_Player *p : drawers) {
+            const effectsupport::DrawReplacementPlan drawPlan =
+                effectsupport::planDrawReplacement(ctx.game, *ctx.library, p, amount);
+            if (drawPlan.refusedBy) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
+                                  drawPlan.refusalReason, QStringLiteral("resolve"));
+                return drawPlan.refusalReason;
+            }
+            drawCounts.append(drawPlan.draws);
+            lifeLosses.append(drawPlan.loseLife);
+        }
         if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
             ctx.remembered->produced = true;
-            for (const Server_Player *p : drawers) {
+            for (int idx = 0; idx < drawers.size(); ++idx) {
+                const Server_Player *p = drawers.at(idx);
                 const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int taken = deck ? qBound(0, amount, int(deck->getCards().size())) : 0;
+                const int taken = deck ? qBound(0, drawCounts.at(idx), int(deck->getCards().size())) : 0;
                 for (int i = 0; i < taken; ++i) {
                     ctx.remembered->cards.append(deck->getCards().at(i));
                 }
             }
         }
-        out.effects.append(std::make_shared<RememberedDrawEffect>(drawers, amount));
+        out.effects.append(
+            std::make_shared<RememberedDrawEffect>(drawers, std::move(drawCounts), std::move(lifeLosses)));
         return {};
     }
 
