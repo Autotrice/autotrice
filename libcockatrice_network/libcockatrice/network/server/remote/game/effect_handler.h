@@ -346,6 +346,7 @@ std::shared_ptr<const EffectHandler> makeProliferateHandler();
 /// DICE-AND-COINS (effects/dice_handler.cpp): RollDice and FlipCoin announce their roll.
 std::shared_ptr<const EffectHandler> makeDiceHandler();
 std::shared_ptr<const EffectHandler> makeAmassHandler();
+std::shared_ptr<const EffectHandler> makeEmpowerHandler();
 std::shared_ptr<const EffectHandler> makeManifestHandler();
 std::shared_ptr<const EffectHandler> makeIncubateHandler();
 std::shared_ptr<const EffectHandler> makeProtectionHandler();
