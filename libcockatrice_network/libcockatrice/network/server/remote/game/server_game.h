@@ -196,7 +196,8 @@ private:
     QList<TriggerEvent> pendingTriggerEvents;
     QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
     EnterPromptQueue enterPrompts;             ///< what permanents ask as they enter, and their held Entered events
-    QSet<QPair<const QObject *, int>> manualTappedOnMove; ///< cards moved onto battlefield already tapped by player drag
+    QSet<QPair<const QObject *, int>>
+        manualTappedOnMove; ///< cards moved onto battlefield already tapped by player drag
     friend class EnterBatch;
     int resolveDepth = 0;                      ///< resolves recorded less those undone: the number of the last record
     int commandResolveDepth = 0;               ///< resolveDepth when the command being processed started
