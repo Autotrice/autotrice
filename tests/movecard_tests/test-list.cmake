@@ -81,6 +81,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_attacking_test
   doubled_triggers_mutate_test
   enter_premove_resolve_test
+  empty_mana_pools_step_test
   f1_7_pause_multi_test
   dig_defined_player_test
   host_identity_test
@@ -429,6 +430,7 @@ set(MOVECARD_STANDARD_TESTS
   seek_make_card_test
   seek_to_zone_test
   selector_named_test
+  server_game_pimpl_test
   set_pt_test
   set_state_gate_test
   set_state_test

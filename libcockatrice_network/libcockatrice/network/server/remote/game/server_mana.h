@@ -38,13 +38,13 @@ QString producingReplacer(Server_Game *game,
 } // namespace manareplace
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
-/// PoolEmptied joins these in a later slice.
 struct ManaRecord
 {
     enum Kind
     {
         TapForMana,
         PayCost,
+        PoolEmptied,
     } kind = TapForMana;
     int cardId = -1;              ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     QString cardName;             ///< empty for a face-down spell, so notices don't name it
@@ -139,6 +139,10 @@ struct ManaRecord
     /// Trigger offer tokens (player id, stack card id) created by tapping for mana (e.g. City of Brass Taps trigger);
     /// withdrawn atomically if the mana action is undone.
     QList<QPair<int, int>> offeredTokens;
+    /// PersistentMana$ True mana spent by this action and the turn epoch it belonged to, so undo in the same turn
+    /// restores persistent retention as well.
+    rules::ManaPool persistentSpent;
+    int persistentEpoch = -1;
 };
 
 /// One selectable option in a NeedsChoice response, carrying which ability it activates and any secondary effects.
@@ -246,7 +250,7 @@ public:
     }
 
     /// Pool counter id for a mana letter (W U B R G C), or -1.
-    static int counterIdFor(Server_Player *player, QChar letter);
+    static int counterIdFor(const Server_Player *player, QChar letter);
 
     /// Reverses @p record (either kind). Empty string on success, else the reason nothing changed.
     static QString undo(Server_Game *game, Server_Player *player, const ManaRecord &record, GameEventStorage &ges);
