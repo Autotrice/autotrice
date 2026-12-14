@@ -1,0 +1,752 @@
+/** @file enter_premove_resolve_test.cpp
+ *  @brief S4-4: Pre-move automated entry planning and single-step undo.
+ *         Automated resolves (permanent spells, zone_handler / Reanimate, token creation, flicker) plan EnterBatch
+ *         and ask required entry prompts through PendingResolve BEFORE moving any card to TABLE, committing everything
+ *         in one GameEventStorage container and one ResolveRecord so cancel aborts cleanly and undo reverts in one
+ *         step. Manual Command_MoveCard continues moving to TABLE first with held triggers (Decision #1).
+ *         Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class CaptureUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QList<Event_GameLogNotice> notices;
+    QList<GameEventContainer> containers;
+
+    CaptureUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &gec) override
+    {
+        containers.append(gec);
+        for (const auto &item : gec.event_list()) {
+            if (item.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(item.GetExtension(Event_GameLogNotice::ext));
+            }
+        }
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+    int getPromptTimeoutSeconds() const override
+    {
+        return 5;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+              "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
+    {"envclone", "Name:Test Env Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                 "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Enchantment.Other\n"},
+    {"spirit", "Name:Test Color Spirit\nManaCost:2 W\nTypes:Creature Angel\nPT:2/2\n"
+                "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+                "K:etbCounter:P1P1:1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+                "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"shock",
+     "Name:Test Shock\nManaCost:no cost\nTypes:Land Island Swamp\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | ReplacementResult$ "
+     "Updated | Description$ As CARDNAME enters, you may pay 2 life.\n"
+     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
+    {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:0/0\nK:Devour:2\n"},
+    {"twodevour", "Name:Test Two Devour\nManaCost:3 R\nTypes:Creature Dragon\nPT:2/2\nK:Devour:1\nK:Devour:2\n"},
+    {"saga", "Name:Test Saga\nManaCost:2\nTypes:Enchantment Saga\nK:Chapter:3:DBOne,DBTwo,DBThree\n"
+             "SVar:DBOne:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+             "SVar:DBTwo:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+             "SVar:DBThree:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"season", "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+               "ReplaceWith$ DoubleCounters | Description$ twice\n"
+               "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\n"
+               "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature,Land | "
+                "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ any\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"untapper", "Name:Test Creature Untapper\nManaCost:2 G\nTypes:Enchantment\n"
+                 "R:Event$ Moved | ValidCard$ Creature.YouCtrl | Destination$ Battlefield | ReplaceWith$ ETBUntapped | "
+                 "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                 "SVar:ETBUntapped:DB$ Untap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+              "Battlefield | TargetMin$ 1 | TargetMax$ 3 | ValidTgts$ Creature,Land,Enchantment\n"},
+    {"raisecounters", "Name:Test Raise With Counters\nManaCost:2 B\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 "
+                      "| ValidTgts$ Creature | WithCountersType$ P1P1 | WithCountersAmount$ 2\n"},
+    {"hydra", "Name:Test Hydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:3\n"},
+    {"returndfc", "Name:Test Return DFC\nManaCost:2 W\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | TargetMin$ 1 | TargetMax$ 1 | "
+                  "ValidTgts$ Card | RememberChanged$ True | SubAbility$ DBReturn\n"
+                  "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                  "Transformed$ True | Tapped$ True\n"},
+    {"dfc", "Name:Test Seed\nManaCost:1 G\nTypes:Enchantment\n"
+            "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+            "Name:Test Sprout\nManaCost:no cost\nTypes:Creature Elemental\nPT:0/0\n"
+            "K:etbCounter:P1P1:2\n"
+            "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"},
+    {"flicker", "Name:Test Flicker\nManaCost:1 W\nTypes:Instant\n"
+                "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | TargetMin$ 1 | TargetMax$ 1 | "
+                "ValidTgts$ Creature | RememberChanged$ True | SubAbility$ DBReturn\n"
+                "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
+    {"makecolor", "Name:Test Make Chooser Token\nManaCost:2 W\nTypes:Sorcery\n"
+                  "A:SP$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit_chooser | TokenOwner$ You\n"},
+    {"maketapped", "Name:Test Make Tapped Token\nManaCost:2 G\nTypes:Sorcery\n"
+                   "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_2_2_bear | TokenTapped$ True | TokenOwner$ You\n"},
+};
+
+const char *kTokenScripts[][2] = {
+    {"w_1_1_spirit_chooser", "Name:Spirit\nManaCost:no cost\nColors:white\nTypes:Creature Spirit\nPT:1/1\n"
+                             "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+                             "K:etbCounter:P1P1:1\n"
+                             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                             "Execute$ TrigGain | TriggerDescription$ enters\n"
+                             "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const auto &[path, text] : kScripts) {
+        Q_UNUSED(path);
+        const QString name = QString(text).section('\n', 0, 0).mid(5);
+        deck.addCard(name, "main");
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class EnterPremoveResolveTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    CaptureUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kTokenScripts) {
+            server.library.addTokenScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new CaptureUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    Response::ResponseCode send(const GameCommand &command, int playerIndex = 0)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[playerIndex]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    void drag(Server_Card *card, const char *toZone)
+    {
+        const int player = card->getZone()->getPlayer()->getPlayerId();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player);
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(player);
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ASSERT_EQ(send(command, player), Response::RespOk);
+    }
+
+    Server_Card *aim(const char *spellName, const QList<Server_Card *> &targets, int playerIndex = 0)
+    {
+        Server_Card *spell = put(players[playerIndex], spellName, ZoneNames::STACK);
+        for (const Server_Card *target : targets) {
+            Command_CreateArrow arrow;
+            arrow.set_start_player_id(players[playerIndex]->getPlayerId());
+            arrow.set_start_zone(ZoneNames::STACK);
+            arrow.set_start_card_id(spell->getId());
+            arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+            arrow.set_target_zone(target->getZone()->getName().toStdString());
+            arrow.set_target_card_id(target->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(players[playerIndex]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+        }
+        return spell;
+    }
+
+    void resolve(const Server_Card *card, int playerIndex = 0)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card ? card->getId() : 12345);
+        ASSERT_EQ(send(command, playerIndex), Response::RespOk);
+    }
+
+    Response::ResponseCode resolveRaw(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    void answer(const QStringList &labels)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        QSet<int> used;
+        for (const QString &label : labels) {
+            bool found = false;
+            for (int i = 0; i < pending->spec.options.size() && !found; ++i) {
+                if (pending->spec.options[i].label == label && !used.contains(i)) {
+                    cmd->add_option(i);
+                    used.insert(i);
+                    found = true;
+                }
+            }
+            EXPECT_TRUE(found) << label.toStdString();
+        }
+        ASSERT_EQ(send(command, pending->responderId), Response::RespOk);
+    }
+
+    void cancel()
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        cmd->set_cancel(true);
+        ASSERT_EQ(send(command, pending->responderId), Response::RespOk);
+    }
+
+    void letItTimeOut()
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        const int promptId = pending->promptId;
+        for (int i = 0; i < 10 && game->getPendingResolve() && game->getPendingResolve()->promptId == promptId; ++i) {
+            QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection);
+        }
+    }
+
+    void undo()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(command), Response::RespOk);
+    }
+
+    static int counter(const Server_Card *card, const QString &type)
+    {
+        return card->getCounters().value(card->counterIdForType(type), 0);
+    }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> found;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                found.append(card);
+            }
+        }
+        return found;
+    }
+
+    QList<Event_GameLogNotice> noticesOf(int player, Event_GameLogNotice::NoticeType type) const
+    {
+        QList<Event_GameLogNotice> out;
+        for (const auto &n : uis[player]->notices) {
+            if (n.notice_type() == type) {
+                out.append(n);
+            }
+        }
+        return out;
+    }
+};
+
+// 1. Permanent spell: prompts via PendingResolve BEFORE leaving STACK; cancel/timeout abort cleanly with zero board
+// changes; answering commits move + copy + choice + counters + triggers in one GameEventStorage and one ResolveRecord.
+TEST_F(EnterPremoveResolveTest, PermanentSpellPromptsPreMoveCancelAbortsAndUndoRevertsInOneStep)
+{
+    startGame();
+    put(players[1], "Test Color Spirit");
+    Server_Card *clone = put(players[0], "Test Clone", ZoneNames::STACK);
+
+    resolve(clone);
+
+    // Pre-move: still on STACK, NOT on TABLE yet, no ResolveRecord yet.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    // Cancel aborts cleanly before any board change.
+    cancel();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    // Timeout also aborts cleanly.
+    resolve(clone);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    letItTimeOut();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+
+    // Resolve again and answer Copy -> CR 616.1f re-evaluates ChooseColor while STILL on STACK.
+    resolve(clone);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    uis[0]->containers.clear();
+    answer({"Test Color Spirit"});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+
+    // Final answer commits move + copy + choice + etbCounter + ETB trigger in ONE container and ONE ResolveRecord.
+    uis[0]->containers.clear();
+    answer({"Blue"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(uis[0]->containers.size(), 1);
+    EXPECT_FALSE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_EQ(clone->getCopyOf(), QStringLiteral("Test Color Spirit"));
+    EXPECT_EQ(clone->getChosenColor(), QStringLiteral("Blue"));
+    EXPECT_EQ(counter(clone, QStringLiteral("P1P1")), 1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+
+    // Single-step undo reverts the entire entry in one step.
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_TRUE(clone->getCopyOf().isEmpty());
+    EXPECT_TRUE(clone->getChosenColor().isEmpty());
+    EXPECT_EQ(counter(clone, QStringLiteral("P1P1")), 0);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// 2. Permanent spell Devour: asks before moving, cancel leaves fodder intact, undo reverts sacrifice + counters + move.
+TEST_F(EnterPremoveResolveTest, PermanentSpellDevourPreMoveAndSingleStepUndo)
+{
+    startGame();
+    Server_Card *fodder = put(players[0], "Test Bear");
+    Server_Card *devourer = put(players[0], "Test Devourer", ZoneNames::STACK);
+
+    resolve(devourer);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(devourer));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(fodder));
+
+    cancel();
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(devourer));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(fodder));
+
+    resolve(devourer);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Bear"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(devourer));
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(fodder));
+    EXPECT_EQ(counter(devourer, QStringLiteral("P1P1")), 2);
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(devourer));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(fodder));
+    EXPECT_EQ(counter(devourer, QStringLiteral("P1P1")), 0);
+}
+
+// 3. Permanent spell Clone -> Saga under Season: commits copy + doubled lore + chapters in one ResolveRecord.
+TEST_F(EnterPremoveResolveTest, PermanentSpellCloneSagaWithDoublerSingleStepUndo)
+{
+    startGame();
+    put(players[0], "Test Season");
+    put(players[1], "Test Saga");
+    Server_Card *clone = put(players[0], "Test Env Clone", ZoneNames::STACK);
+
+    resolve(clone);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    answer({"Test Saga"});
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_EQ(clone->getCopyOf(), QStringLiteral("Test Saga"));
+    EXPECT_EQ(counter(clone, QStringLiteral("lore")), 2);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_EQ(counter(clone, QStringLiteral("lore")), 0);
+}
+
+// 4. Decision #3: Permanent spell Clone copying an unreadable ETB replacement commits copy and leaves unreadable ETB
+// manual with notice + gap.
+TEST_F(EnterPremoveResolveTest, PermanentSpellCloneUnreadableEtbFallbackRecordsGapAndLeavesManual)
+{
+    startGame();
+    put(players[1], "Test Two Devour");
+    Server_Card *clone = put(players[0], "Test Clone", ZoneNames::STACK);
+
+    resolve(clone);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Two Devour"});
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_EQ(clone->getCopyOf(), QStringLiteral("Test Two Devour"));
+    EXPECT_FALSE(clone->getEtbReplacementApplied());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(clone));
+}
+
+// 5. zone_handler (Reanimate): asks Shock/Clone prompts BEFORE moving from GRAVE to TABLE; cancel aborts cleanly;
+// answering commits in one ResolveRecord for single-step undo.
+TEST_F(EnterPremoveResolveTest, ZoneHandlerReanimatePromptsPreMoveAndUndoesInOneStep)
+{
+    startGame();
+    put(players[2], "Test Watcher");
+    Server_Card *shock = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *raise = aim("Test Raise", {shock});
+
+    resolve(raise);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // Pre-move: Test Shock is STILL in GRAVE, Test Raise is STILL on STACK.
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(shock));
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(shock));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(raise));
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+
+    cancel();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(shock));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(raise));
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    resolve(raise);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    uis[0]->containers.clear();
+    answer({"Pay 2 life"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(uis[0]->containers.size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(shock));
+    EXPECT_FALSE(shock->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    EXPECT_EQ(offers(players[2]).size(), 1);
+
+    // One undo reverts life, trigger, card move back to GRAVE, and Test Raise back to STACK.
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(shock));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(raise));
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+}
+
+// 6. zone_handler batch: WithCounters$ + Season entering together in one batch (Season does not double Hydra).
+TEST_F(EnterPremoveResolveTest, ZoneHandlerBatchWithCountersExcludesEnteringDoubler)
+{
+    startGame();
+    Server_Card *season = put(players[0], "Test Season", ZoneNames::GRAVE);
+    Server_Card *hydra = put(players[0], "Test Hydra", ZoneNames::GRAVE);
+    Server_Card *raise = aim("Test Raise", {season, hydra});
+
+    resolve(raise);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(counter(hydra, QStringLiteral("P1P1")), 3);
+}
+
+// 7. zone_handler Flicker (Transformed$ True): asks back-face ChooseColor BEFORE exiling/moving; cancel aborts;
+// answering commits flicker + choice + counters + untap override in ONE ResolveRecord and single-step undo reverts.
+TEST_F(EnterPremoveResolveTest, ZoneHandlerFlickerTransformedPreMoveAndSingleStepUndo)
+{
+    startGame();
+    put(players[0], "Test Creature Untapper");
+    Server_Card *dfc = put(players[0], "Test Seed");
+    Server_Card *spell = aim("Test Return DFC", {dfc});
+
+    resolve(spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // Pre-move: dfc has NOT transformed or moved yet; spell is still on STACK.
+    EXPECT_TRUE(dfc->getActiveFace().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(dfc));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+
+    cancel();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(dfc->getActiveFace().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    resolve(spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"White"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(dfc->getActiveFace(), QStringLiteral("Test Sprout"));
+    EXPECT_EQ(dfc->getChosenColor(), QStringLiteral("White"));
+    EXPECT_EQ(counter(dfc, QStringLiteral("P1P1")), 2);
+    EXPECT_FALSE(dfc->getTapped());
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(dfc->getActiveFace().isEmpty());
+    EXPECT_TRUE(dfc->getChosenColor().isEmpty());
+    EXPECT_EQ(counter(dfc, QStringLiteral("P1P1")), 0);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+}
+
+// 8. Token creation (DB$ Token): asks ETB ChooseColor BEFORE creating the token; cancel aborts cleanly; answering
+// commits token + choice + counters + trigger in ONE ResolveRecord and single-step undo reverts all of it.
+TEST_F(EnterPremoveResolveTest, TokenCreationPromptsPreMoveAndUndoesInOneStep)
+{
+    startGame();
+    put(players[2], "Test Watcher");
+    Server_Card *spell = put(players[0], "Test Make Chooser Token", ZoneNames::STACK);
+
+    resolve(spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    // Pre-move: no token created yet; spell still on STACK; watcher has no triggers yet.
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+
+    cancel();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    resolve(spell);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Red"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *token = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    EXPECT_EQ(token->getChosenColor(), QStringLiteral("Red"));
+    EXPECT_EQ(counter(token, QStringLiteral("P1P1")), 1);
+    EXPECT_EQ(offers(players[2]).size(), 1);
+
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+}
+
+// 9. Token creation with TokenTapped$ True under EntersUntappedLine enters untapped without asking.
+TEST_F(EnterPremoveResolveTest, TokenTappedOverriddenByUntapper)
+{
+    startGame();
+    put(players[0], "Test Creature Untapper");
+    Server_Card *spell = put(players[0], "Test Make Tapped Token", ZoneNames::STACK);
+
+    resolve(spell);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    Server_Card *bear = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getDestroyOnZoneChange()) {
+            bear = c;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+// 10. Decision #1: Manual Command_MoveCard continues moving to TABLE first with held triggers, and automation off
+// keeps everything manual.
+TEST_F(EnterPremoveResolveTest, ManualMoveKeepsPostMoveTimingAndAutomationOffRefusesResolve)
+{
+    startGame();
+    put(players[2], "Test Watcher");
+    Server_Card *chooser = put(players[0], "Test Color Spirit", ZoneNames::HAND);
+    drag(chooser, ZoneNames::TABLE);
+    // Manual move placed chooser on TABLE first, holding its triggers while prompt waits.
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(chooser));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+    cancel();
+    EXPECT_EQ(offers(players[2]).size(), 1);
+
+    delete game;
+    game = nullptr;
+    startGame(false, false);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolveRaw(players[0], bear, ges), Response::RespFunctionNotAllowed);
+}
+
+} // namespace

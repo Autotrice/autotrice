@@ -440,6 +440,9 @@ TEST_F(EnterBatchTest, ACloneWaitingForItsAnswerDoesNotChangeTheOthersEntry)
     Server_Card *crowd = put(players[0], "Test Crowd", ZoneNames::GRAVE);
     Server_Card *clone = put(players[0], "Test Clone", ZoneNames::GRAVE);
     resolve(aim("Test Raise", {clone, crowd}));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(optionLabels(), QStringList{"Test Bear"});
+    answer({"Test Bear"});
     EXPECT_EQ(plusCounters(crowd), 1);
 }
 
@@ -451,12 +454,12 @@ TEST_F(EnterBatchTest, ACloneEnteringWithAPayLifeLandIsAskedFirstAndTheLandAfter
     Server_Card *clone = put(players[0], "Test Clone", ZoneNames::GRAVE);
     resolve(aim("Test Raise", {shock, clone}));
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(game->getPendingResolve()->enterCopy);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
     answer({"Test Bear"});
-    EXPECT_EQ(clone->getCopyOf(), QString("Test Bear"));
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->enterTapUnlessLife, 2);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
     answer({"Enter tapped"});
+    EXPECT_EQ(clone->getCopyOf(), QString("Test Bear"));
     EXPECT_TRUE(shock->getTapped());
 }
 

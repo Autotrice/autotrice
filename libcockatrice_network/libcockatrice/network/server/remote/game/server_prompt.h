@@ -152,6 +152,12 @@ public:
         return next >= answers.size();
     }
 
+    /// True when buffered answers remain unused after an effect finished planning.
+    bool hasUnusedAnswers() const
+    {
+        return next < answers.size();
+    }
+
     PromptSpec needed;
     /// Set while planning once an amount counted cards inside a library: later questions hide their amounts.
     bool readLibraryCards = false;
