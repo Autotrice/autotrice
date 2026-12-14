@@ -1563,21 +1563,76 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                                             const QList<ResolveUndoStep> &newSteps,
                                             const QHash<const Server_Card *, resolvepause::SavedCardRef> &stepRemaps)
 {
+    resolvepause::SavedCardRef cur{pre.playerId, pre.zone, pre.cardId};
+    bool moved = false;
     if (const auto it = stepRemaps.constFind(pre.ptr); it != stepRemaps.constEnd()) {
-        return *it;
+        cur = *it;
+        moved = true;
     }
     for (const ResolveUndoStep &undoStep : newSteps) {
         if (undoStep.kind == ResolveUndoStep::LeaveBattlefield) {
             for (const ResolveSnapshotCard &snap : undoStep.leftBattlefield) {
-                if (snap.playerId == pre.playerId && snap.cardId == pre.cardId && pre.zone == ZoneNames::TABLE) {
-                    return {snap.ownerId, snap.destinationZone, snap.movedCardId};
+                if (snap.playerId == cur.playerId && snap.cardId == cur.cardId && cur.zone == ZoneNames::TABLE) {
+                    cur = {snap.ownerId, snap.destinationZone, snap.movedCardId};
+                    moved = true;
+                    break;
+                }
+            }
+        } else if (undoStep.kind == ResolveUndoStep::Handler) {
+            const QString destZone = undoStep.data.value(QStringLiteral("zone")).toString();
+            if (destZone.isEmpty()) {
+                continue;
+            }
+            if (undoStep.data.contains(QStringLiteral("fromId"))) {
+                const int originPlayer = undoStep.data.value(QStringLiteral("originPlayer"), undoStep.playerId).toInt();
+                const QString originZone = undoStep.data.value(QStringLiteral("origin")).toString();
+                const int fromId = undoStep.data.value(QStringLiteral("fromId")).toInt();
+                if (originPlayer == cur.playerId && originZone == cur.zone && fromId == cur.cardId) {
+                    cur = {undoStep.data.value(QStringLiteral("holder"), undoStep.playerId).toInt(), destZone,
+                           undoStep.cardId};
+                    moved = true;
+                }
+            } else if (undoStep.handler == QLatin1String("ChangeZone") && undoStep.playerId == cur.playerId &&
+                       undoStep.cardId == cur.cardId && cur.zone == ZoneNames::GRAVE) {
+                cur = {undoStep.data.value(QStringLiteral("holder"), undoStep.playerId).toInt(), destZone,
+                       undoStep.cardId};
+                moved = true;
+            } else if (undoStep.handler == QLatin1String("ChangeZoneAll") &&
+                       undoStep.data.value(QStringLiteral("mode")).toString() == QLatin1String("cards") &&
+                       undoStep.data.value(QStringLiteral("from")).toString() == cur.zone) {
+                const QVariantList cards = undoStep.data.value(QStringLiteral("cards")).toList();
+                const bool gainControl = undoStep.data.value(QStringLiteral("gainControl")).toBool();
+                for (int i = 0; i + 2 < cards.size(); i += 3) {
+                    if (cards.at(i).toInt() == cur.playerId && cards.at(i + 1).toInt() == cur.cardId) {
+                        cur = {gainControl ? undoStep.playerId : cur.playerId, destZone, cards.at(i + 1).toInt()};
+                        moved = true;
+                        break;
+                    }
                 }
             }
         }
     }
+    if (moved) {
+        return cur;
+    }
     if (pre.playerId >= 0 && pre.cardId >= 0) {
         if (Server_Card *still = findCardByRef(game, {pre.playerId, pre.zone, pre.cardId})) {
             return cardRefOf(still);
+        }
+        if (pre.ptr) {
+            for (Server_AbstractPlayer *p : game->getPlayers()) {
+                auto *player = qobject_cast<Server_Player *>(p);
+                if (!player || player->getConceded()) {
+                    continue;
+                }
+                for (const Server_CardZone *zone : player->getZones()) {
+                    for (const Server_Card *card : zone->getCards()) {
+                        if (card == pre.ptr) {
+                            return cardRefOf(card);
+                        }
+                    }
+                }
+            }
         }
     }
     return {};
@@ -5887,12 +5942,12 @@ QString runResolveSegment(SegmentContext &seg,
     bool flashbackExile = false;
     bool adventureExile = false;        // FACES-S: an adventure half that resolved is exiled "on an adventure"
     Server_Player *spellOwner = caster; // CAST-OTHERS: a card cast from another player's exile goes back to them
-    if (!pausing && !card->isOfferedTrigger()) {
-        if (!spellPlaced && !card->getDestroyOnZoneChange()) {
-            if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
-                return reason;
-            }
+    if (!card->isOfferedTrigger() && !spellPlaced && !card->getDestroyOnZoneChange()) {
+        if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
+            return reason;
         }
+    }
+    if (!pausing && !card->isOfferedTrigger()) {
         spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
         // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
@@ -6807,22 +6862,21 @@ QString resumeSegment(Server_Game *game,
     Server_Card *sourcePermanent =
         st.sourceCardId >= 0 ? findCardByRef(game, {st.sourcePlayerId, st.sourceZone, st.sourceCardId}) : nullptr;
 
+    const auto restoreTargetList = [&](const QList<SavedTarget> &saved) {
+        QList<Target> out;
+        for (const SavedTarget &each : saved) {
+            if (const Target restored = restoreSavedTarget(game, each); restored.card || restored.player) {
+                out.append(restored);
+            }
+        }
+        return out;
+    };
     QHash<int, QList<Target>> restoredTargets;
     for (auto it = st.linkTargets.cbegin(); it != st.linkTargets.cend(); ++it) {
-        QList<Target> list;
-        for (const SavedTarget &each : it.value()) {
-            list.append(restoreSavedTarget(game, each));
-        }
-        restoredTargets.insert(it.key(), list);
+        restoredTargets.insert(it.key(), restoreTargetList(it.value()));
     }
-    QList<Target> restoredLatest;
-    for (const SavedTarget &each : st.latestTargets) {
-        restoredLatest.append(restoreSavedTarget(game, each));
-    }
-    QList<Target> restoredParent;
-    for (const SavedTarget &each : st.parentTargets) {
-        restoredParent.append(restoreSavedTarget(game, each));
-    }
+    QList<Target> restoredLatest = restoreTargetList(st.latestTargets);
+    QList<Target> restoredParent = restoreTargetList(st.parentTargets);
 
     SegmentContext seg{game,
                        caster,
@@ -6959,8 +7013,13 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     }
     Server_Player *spellOwner = caster;
     if (!spell->isOfferedTrigger() && !spell->getDestroyOnZoneChange()) {
-        (void)findOwner(game, spell, caster, spellOwner);
+        if (const QString ownerReason = findOwner(game, spell, caster, spellOwner);
+            !ownerReason.isEmpty() || !spellOwner) {
+            pending.paused->record.noSpell = true;
+            return;
+        }
     }
+    pending.paused->record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
     const PauseResumeState *st = pending.paused && pending.paused->resume ? pending.paused->resume.get() : nullptr;
     const QList<Server_Player *> players = livePlayers(game);
     effectsupport::MoveVerdict spellVerdict;

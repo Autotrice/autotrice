@@ -1502,7 +1502,7 @@ void checkChain(const CardFace &face,
             const bool pausesConditionHere = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
                                              !targetMovedGate && isPausingLink;
             const bool pausedMovedTarget = flow.plain && !ability.has(QStringLiteral("Optional")) && !remembered &&
-                                           targetMovedGate && !flow.board.isEmpty() &&
+                                           targetMovedGate && flow.targetMoved &&
                                            !ability.has(QStringLiteral("ValidTgts")) && isPausingLink;
             if ((disturbed || xMayChange || pausedMovedTarget) &&
                 !((guardedWhenReached(face, ability,
@@ -1510,8 +1510,9 @@ void checkChain(const CardFace &face,
                                           !ability.has(QStringLiteral("ValidTgts"))) &&
                    !remembered && !targetMovedGate) ||
                   pausesConditionHere)) {
-                reasons.append(QStringLiteral("condition:after-") +
-                               ((afterBoard || pausedMovedTarget) ? flow.board : flow.earlier));
+                reasons.append(
+                    QStringLiteral("condition:after-") +
+                    ((afterBoard || (pausedMovedTarget && !flow.board.isEmpty())) ? flow.board : flow.earlier));
             }
             if (gate.sacrificed && !flow.sacRecorded) {
                 reasons.append(QStringLiteral("defined:Sacrificed"));

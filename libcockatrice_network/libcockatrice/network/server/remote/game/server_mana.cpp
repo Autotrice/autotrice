@@ -75,6 +75,8 @@ void applyUpgrades(Server_Game *game,
             ability.amount = half->amount;
             ability.commanderIdentity = half->commanderIdentity;
             ability.chosenColor = half->chosenColor;
+            ability.anyDifferent = half->anyDifferent;
+            ability.doublePool = half->doublePool;
             ability.counted = half->counted;
             ability.count = half->count;
             ability.eachColor = half->eachColor;
@@ -1139,7 +1141,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     if (ability.taps) {
         // MANA-PRODUCE-GATE: an `Event$ ProduceMana` line that could apply replaces the mana; nothing is tapped.
-        const QString replacer = manareplace::producingReplacer(game, library, card, player, amount);
+        const QString replacer = manareplace::producingReplacer(
+            game, library, card, player, ability.doublePool ? std::nullopt : std::optional<int>(amount));
         if (!replacer.isEmpty()) {
             return refused(QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(replacer), true);
         }
@@ -1166,7 +1169,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (!ability.xCounter.isEmpty()) {
         // STORAGE-MANA: X is read from `choice` (ManaAbility::xCounter says how); nothing given asks.
         xHeld = card->getCounters().value(card->counterIdForType(ability.xCounter), 0);
-        if (xHeld < 1) {
+        if (!ability.xAddsBase && xHeld < 1) {
             return refused(
                 QStringLiteral("%1 has no %2 counters to remove").arg(card->getName(), ability.xCounter.toLower()));
         }
@@ -1177,11 +1180,14 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (named) {
             picks.removeFirst();
         }
-        const bool ask = picks.isEmpty() && (letters.size() > 1 || (!named && xHeld > 1));
+        const int minX = ability.xAddsBase ? 0 : 1;
+        const bool ask =
+            picks.isEmpty() && (letters.size() > 1 || (!named && (ability.xAddsBase ? xHeld >= 1 : xHeld > 1)));
         xRemoved = named ? number : (picks.size() > 1 ? static_cast<int>(picks.size()) : xHeld);
-        if (xRemoved < 1 || xRemoved > xHeld) {
-            return refused(QStringLiteral("remove from 1 to %1 counters, not %2").arg(xHeld).arg(xRemoved));
+        if (xRemoved < minX || xRemoved > xHeld) {
+            return refused(QStringLiteral("remove from %1 to %2 counters, not %3").arg(minX).arg(xHeld).arg(xRemoved));
         }
+        const int totalAdded = ability.xAddsBase ? (amount + xRemoved) : xRemoved;
         if (ask) {
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
@@ -1191,10 +1197,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                 opt.abilityIndex = abilityIndex;
                 opt.abilityKey = isGranted(ability) ? ability.source : QString();
                 opt.mana = QString(c);
-                opt.amount = xRemoved;
+                opt.amount = totalAdded;
                 r.detailedOptions.append(opt);
             }
-            r.amount = xRemoved;
+            r.amount = totalAdded;
             r.abilityIndex = abilityIndex;
             r.abilityKey = isGranted(ability) ? ability.source : QString();
             r.restricted = ability.restricted;
@@ -1202,18 +1208,19 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             return r;
         }
         if (picks.isEmpty()) {
-            picks = QStringList(xRemoved, letters);
+            picks = QStringList(totalAdded, letters);
         } else if (picks.size() == 1) {
-            picks = QStringList(xRemoved, picks.first());
-        } else if (picks.size() != xRemoved) {
-            return refused(QStringLiteral("choose %1 mana, got %2").arg(xRemoved).arg(picks.size()));
+            picks = QStringList(totalAdded, picks.first());
+        } else if (picks.size() != (ability.xAddsBase ? totalAdded : xRemoved) &&
+                   !(ability.xAddsBase && picks.size() == xRemoved)) {
+            return refused(QStringLiteral("choose %1 mana, got %2").arg(totalAdded).arg(picks.size()));
         }
         for (const QString &pick : picks) {
             if (pick.size() != 1 || !letters.contains(pick)) {
                 return refused(QStringLiteral("%1 is not one of %2").arg(pick, letters));
             }
         }
-        produced = picks.join(QString());
+        produced = ability.xAddsBase ? QString(totalAdded, letters.at(0)) : picks.join(QString());
     } else if (ability.choose && amount > 0) {
         QStringList picks;
         if (options.size() == 1) {
@@ -1246,14 +1253,25 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             return r;
         } else if (choice.size() == amount) {
             picks = choice;
-        } else if (choice.size() == 1) {
+        } else if (choice.size() == 1 && !ability.anyDifferent) {
             picks = QStringList(amount, choice.first());
         } else {
-            return refused(QStringLiteral("choose %1 mana, got %2").arg(amount).arg(choice.size()));
+            return refused(ability.anyDifferent
+                               ? QStringLiteral("choose %1 different colors, got %2").arg(amount).arg(choice.size())
+                               : QStringLiteral("choose %1 mana, got %2").arg(amount).arg(choice.size()));
         }
         for (const QString &pick : picks) {
             if (pick.size() != 1 || !options.contains(pick)) {
                 return refused(QStringLiteral("%1 is not one of %2").arg(pick, options));
+            }
+        }
+        if (ability.anyDifferent) {
+            QSet<QString> seen;
+            for (const QString &pick : picks) {
+                if (seen.contains(pick)) {
+                    return refused(QStringLiteral("choose %1 different colors").arg(amount));
+                }
+                seen.insert(pick);
             }
         }
         produced = picks.join(QString());
@@ -1270,6 +1288,15 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (manaPlan.status != rules::PaymentPlan::Forced) {
             return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
         }
+    }
+    if (ability.doublePool) {
+        const rules::ManaPool total = CostPayer::countersOf(player);
+        QString doubled;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const int remaining = qMax(0, total.at(i) - manaPlan.payment.spend.at(i));
+            doubled.append(QString(remaining, rules::ManaPool::letter(i)));
+        }
+        produced = doubled;
     }
     // MANA-QW: each "one mana of any type that permanent produced" bonus. With one kind produced there is nothing to
     // choose; with two or more the player picks (BONUS-PICK).
@@ -1384,7 +1411,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.exhaustKey = ability.source;
         record.exhaustZoneChanges = card->getZoneChanges();
     }
-    if (ability.exerts && !card->getExerted()) {
+    if ((ability.exerts || ability.doesntUntap) && !card->getExerted()) {
         // Already exerted: the cost is paid and nothing more happens (CR 701.43a), so there is nothing to undo.
         record.exertSet = true;
         record.exertZoneChanges = card->getZoneChanges();
@@ -1437,9 +1464,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.amount = produced.size();
     r.restricted = ability.restricted;
     r.restriction = ability.restriction;
-    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exerts || !ability.sacValid.isEmpty() ||
-                  !ability.tapValid.isEmpty() || ability.exhaust || ability.activationLimit > 0 ||
-                  !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty();
+    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exerts || ability.doesntUntap ||
+                  !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || ability.exhaust ||
+                  ability.activationLimit > 0 || !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() ||
+                  !ability.counterCostType.isEmpty() || ability.doublePool;
     r.produced = produced;
     r.record = record;
     return r;
@@ -1697,8 +1725,9 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
                 !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.taps ||
-                !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts || ability.activationLimit > 0 ||
-                !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty()) {
+                !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts || ability.doesntUntap ||
+                ability.activationLimit > 0 || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() ||
+                ability.anyDifferent || ability.doublePool) {
                 continue; // life, damage, mana, a sacrifice, another permanent or a once-only use is never spent by the
                           // auto-payer
             }
