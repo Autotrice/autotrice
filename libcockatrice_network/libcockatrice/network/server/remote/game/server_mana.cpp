@@ -2425,7 +2425,8 @@ void considerCostStatic(CostChanges &out,
         if (forAbility || controller != caster || !zoneListHas(QStringLiteral("Battlefield"), sourceZone)) {
             return;
         }
-        const rules::ValidSelector covered = rules::ValidSelector::parse(s.param(QStringLiteral("ValidCard")).trimmed());
+        const rules::ValidSelector covered =
+            rules::ValidSelector::parse(s.param(QStringLiteral("ValidCard")).trimmed());
         const rules::CardFacts facts = serverrules::factsOf(library, spell, true, spell == source, false, source);
         if (!covered.isSupported() || covered.matches(facts) != rules::Match::No) {
             veto();
