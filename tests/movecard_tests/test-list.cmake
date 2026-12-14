@@ -104,6 +104,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_damage_undo_test
   combat_no_damage_test
   combat_restrictions_test
+  combat_rules_rest_test
   combat_selector_props_test
   combat_test
   combat_triggers_test
@@ -280,6 +281,7 @@ set(MOVECARD_STANDARD_TESTS
   madness_more_test
   madness_test
   mana_activation_limit_test
+  mana_any_color_test
   mana_eachcolor_test
   mana_defined_player_test
   mana_effect_test

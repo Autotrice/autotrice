@@ -1,6 +1,7 @@
 #include "cost_payment.h"
 
 #include <QMap>
+#include <algorithm>
 #include <climits>
 
 namespace rules
@@ -162,6 +163,115 @@ int lifeOf(const Cost &cost)
     return life;
 }
 
+/// What @p alt still asks for once the literal part of @p spend (convoked creatures) has paid its own colour first and
+/// generic mana after; @p spend is left with the mana. A literal unit with nothing to pay stays out of both.
+Alt takeLiteral(Alt alt, ManaPool &spend, const ManaPool &literal, ManaPool &used)
+{
+    ManaPool here;
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        here.at(i) = qBound(0, literal.at(i), spend.at(i));
+        const int own = qMin(here.at(i), alt.fixed.at(i));
+        alt.fixed.at(i) -= own;
+        spend.at(i) -= here.at(i);
+        used.at(i) = own;
+    }
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        const int more = qMin(here.at(i) - used.at(i), alt.generic);
+        if (more > 0) {
+            used.at(i) += more;
+            alt.generic -= more;
+        }
+    }
+    return alt;
+}
+
+constexpr int kTypeSets = 1 << ManaPool::TypeCount;
+
+/// How much of @p pool may pay some type in the set @p types.
+int supplyFor(const ManaPool &pool, int types, const ManaConversion &conversion)
+{
+    int supply = 0;
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        supply += ((conversion.also[i] | (1 << i)) & types) != 0 ? pool.at(i) : 0;
+    }
+    return supply;
+}
+
+int needOf(const ManaPool &fixed, int types)
+{
+    int need = 0;
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        need += (types & (1 << i)) != 0 ? fixed.at(i) : 0;
+    }
+    return need;
+}
+
+/// The mana @p pool can't come up with for @p alt: 0 when it pays it (Hall's condition over every set of types).
+/// @p missing names the types short, or generic.
+int shortBy(const Alt &alt, const ManaPool &pool, const ManaConversion &conversion, QStringList *missing = nullptr)
+{
+    int worst = 0;
+    int worstTypes = 0;
+    for (int types = 1; types < kTypeSets; ++types) {
+        const int gap = needOf(alt.fixed, types) - supplyFor(pool, types, conversion);
+        if (gap > worst) {
+            worst = gap;
+            worstTypes = types;
+        }
+    }
+    const int total = alt.manaCount() - pool.total();
+    if (missing) {
+        for (int i = 0; i < ManaPool::TypeCount; ++i) {
+            if ((worstTypes & (1 << i)) != 0 && alt.fixed.at(i) > 0) {
+                missing->append(QStringLiteral("short:") + ManaPool::letter(i));
+            }
+        }
+        if (total > worst) {
+            missing->append(QStringLiteral("short:generic"));
+        }
+    }
+    return qMax(worst, total);
+}
+
+/// Every way to pay @p alt in full from @p pool is one way: that one. Nothing when there are more (or none).
+std::optional<ManaPool> onlySpend(const Alt &alt, const ManaPool &pool, const ManaConversion &conversion)
+{
+    // Drop what isn't needed, type by type, as long as the rest still pays; what is left is one minimal payment.
+    ManaPool spend = pool;
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        int slack = qMin(spend.at(i), spend.total() - alt.manaCount());
+        for (int types = 1; types < kTypeSets; ++types) {
+            if (((conversion.also[i] | (1 << i)) & types) != 0) {
+                slack = qMin(slack, supplyFor(spend, types, conversion) - needOf(alt.fixed, types));
+            }
+        }
+        spend.at(i) -= qMax(0, slack);
+    }
+    // Any other payment can be reached by trading one mana at a time, so it is the only one when no trade works.
+    for (int out = 0; out < ManaPool::TypeCount; ++out) {
+        for (int in = 0; in < ManaPool::TypeCount; ++in) {
+            if (out == in || spend.at(out) == 0 || spend.at(in) >= pool.at(in)) {
+                continue;
+            }
+            ManaPool other = spend;
+            other.at(out) -= 1;
+            other.at(in) += 1;
+            if (shortBy(alt, other, conversion) == 0) {
+                return std::nullopt;
+            }
+        }
+    }
+    return spend;
+}
+
+/// The type a `ManaConversion$` word names, or -1.
+int typeNamed(const QString &word)
+{
+    static const QStringList names = {QStringLiteral("White"), QStringLiteral("Blue"),  QStringLiteral("Black"),
+                                      QStringLiteral("Red"),   QStringLiteral("Green"), QStringLiteral("C")};
+    return word == QLatin1String("Colorless") ? ManaPool::TypeCount - 1 : static_cast<int>(names.indexOf(word));
+}
+
 ManaPool nonNegative(const ManaPool &pool)
 {
     ManaPool p = pool;
@@ -224,6 +334,76 @@ int &ManaPool::at(int index)
     }
 }
 
+void ManaConversion::allowAnyColor()
+{
+    for (int &types : also) {
+        types |= (1 << (ManaPool::TypeCount - 1)) - 1;
+    }
+}
+
+void ManaConversion::allowAnyType()
+{
+    for (int &types : also) {
+        types |= kTypeSets - 1;
+    }
+}
+
+void ManaConversion::merge(const ManaConversion &other)
+{
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        also[i] |= other.also[i];
+        literal.at(i) += other.literal.at(i);
+    }
+}
+
+bool ManaConversion::isIdentity() const
+{
+    for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        if ((also[i] & ~(1 << i)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<ManaConversion> ManaConversion::parse(const QString &text)
+{
+    ManaConversion result;
+    const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &word : words) {
+        const QStringList sides = word.split(QStringLiteral("->"));
+        if (sides.size() != 2) {
+            return std::nullopt;
+        }
+        const int from = typeNamed(sides[0]);
+        const int to = typeNamed(sides[1]);
+        ManaConversion all;
+        if (sides[1] == QLatin1String("AnyColor")) {
+            all.allowAnyColor();
+        } else if (sides[1] == QLatin1String("AnyType")) {
+            all.allowAnyType();
+        } else if (to >= 0) {
+            for (int i = 0; i < ManaPool::TypeCount; ++i) {
+                all.allow(i, to);
+            }
+        } else {
+            return std::nullopt;
+        }
+        if (from < 0 && sides[0] != QLatin1String("AnyType")) {
+            return std::nullopt;
+        }
+        for (int i = 0; i < ManaPool::TypeCount; ++i) {
+            if (from < 0 || from == i) {
+                result.also[i] |= all.also[i];
+            }
+        }
+    }
+    if (words.isEmpty()) {
+        return std::nullopt;
+    }
+    return result;
+}
+
 QString ManaPool::toString() const
 {
     QStringList parts;
@@ -240,7 +420,11 @@ bool ManaPool::operator==(const ManaPool &other) const
     return w == other.w && u == other.u && b == other.b && r == other.r && g == other.g && c == other.c;
 }
 
-PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax, const QList<CostModifier> &modifiers)
+PaymentPlan planPayment(const Cost &cost,
+                        const ManaPool &pool,
+                        int commanderTax,
+                        const QList<CostModifier> &modifiers,
+                        const ManaConversion &conversion)
 {
     PaymentPlan plan;
     Cost effective = cost;
@@ -276,7 +460,46 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
     bool ambiguous = false;
     int bestShortfall = INT_MAX;
     QStringList bestReasons;
+    const bool converts = !conversion.isIdentity();
+    for (const Alt &printed : needs.alts) {
+        if (!converts) {
+            break;
+        }
+        // Pay with mana that counts as other types: the same question, asked of what each type may pay.
+        ManaPool mana = available;
+        ManaPool literal;
+        const Alt alt = takeLiteral(printed, mana, conversion.literal, literal);
+        QStringList missing;
+        const int shortfall = shortBy(alt, mana, conversion, &missing);
+        if (shortfall > 0) {
+            if (shortfall < bestShortfall) {
+                bestShortfall = shortfall;
+                bestReasons = missing;
+            }
+            continue;
+        }
+        const std::optional<ManaPool> only = onlySpend(alt, mana, conversion);
+        if (!only) {
+            ambiguous = true;
+            continue;
+        }
+        PaymentChoice choice;
+        choice.spend = *only;
+        choice.life = baseLife + alt.life;
+        for (int i = 0; i < ManaPool::TypeCount; ++i) {
+            choice.spend.at(i) += literal.at(i);
+        }
+        const bool known = std::any_of(spends.cbegin(), spends.cend(), [&choice](const PaymentChoice &c) {
+            return c.spend == choice.spend && c.life == choice.life;
+        });
+        if (!known) {
+            spends.append(choice);
+        }
+    }
     for (const Alt &alt : needs.alts) {
+        if (converts) {
+            break;
+        }
         const ManaPool &fixed = alt.fixed;
         ManaPool rest;
         int shortfall = 0;
@@ -346,7 +569,10 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
     return plan;
 }
 
-QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const PaymentChoice &chosen)
+QString checkPayment(const Cost &effectiveCost,
+                     const ManaPool &pool,
+                     const PaymentChoice &chosen,
+                     const ManaConversion &conversion)
 {
     const QStringList unsupported = unsupportedOf(effectiveCost);
     if (!unsupported.isEmpty()) {
@@ -394,7 +620,16 @@ QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const Paym
     for (const Alt &alt : sameCount) {
         int missing = 0;
         QStringList types;
-        for (int i = 0; i < ManaPool::TypeCount; ++i) {
+        if (!conversion.isIdentity()) {
+            ManaPool mana = chosen.spend;
+            ManaPool literal;
+            const Alt left = takeLiteral(alt, mana, conversion.literal, literal);
+            missing = shortBy(left, mana, conversion, &types);
+            for (QString &type : types) {
+                type.remove(QStringLiteral("short:"));
+            }
+        }
+        for (int i = 0; i < ManaPool::TypeCount && conversion.isIdentity(); ++i) {
             const int deficit = alt.fixed.at(i) - chosen.spend.at(i);
             if (deficit > 0) {
                 missing += deficit;
