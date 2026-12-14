@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -31,6 +32,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -92,14 +94,23 @@ const char *kScripts[][2] = {
              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3\n"},
     {"stifle", "Name:Test Emblem Counter\nManaCost:1 U\nTypes:Instant\n"
                "A:SP$ Counter | TargetType$ Activated,Triggered | ValidTgts$ Card,Emblem\n"},
+    {"card_counter", "Name:Test Card Counter\nManaCost:1 U\nTypes:Instant\n"
+                     "A:SP$ Counter | TargetType$ Activated,Triggered | ValidTgts$ Card\n"},
+    {"emblem_only_counter", "Name:Test Emblem Only Counter\nManaCost:1 U\nTypes:Instant\n"
+                            "A:SP$ Counter | TargetType$ Activated,Triggered | ValidTgts$ Emblem\n"},
 };
+
+const char *kEmblemTokenScript = "Name:Test Emblem\nTypes:Emblem\n"
+                                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 1\n";
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 15; ++i) {
+    for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Emblem Counter", "main");
+        deck.addCard("Test Card Counter", "main");
+        deck.addCard("Test Emblem Only Counter", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -121,6 +132,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("test_emblem", kEmblemTokenScript);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -202,6 +214,42 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    Server_Card *makeTokenEmblem(Server_Player *player,
+                                 const QString &scriptKey,
+                                 const QStringList &manualTypes,
+                                 const char *zoneName = ZoneNames::COMMAND)
+    {
+        Server_CardZone *targetZone = zone(player, zoneName);
+        if (!targetZone) {
+            return nullptr;
+        }
+        GameEventStorage ges;
+        Server_Card *emblem = player->createTokenCard(targetZone, {QStringLiteral("Test Emblem"), QString()},
+                                                      targetZone->getCards().size(), 0, QString(), true, ges);
+        if (!scriptKey.isEmpty()) {
+            emblem->setTokenScript(scriptKey);
+        }
+        if (!manualTypes.isEmpty()) {
+            emblem->setManualTypes(manualTypes);
+        }
+        ges.sendToGame(game);
+        return emblem;
+    }
+
+    Server_Card *putAbilityOnStack(Server_Player *player, Server_Card *source)
+    {
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        if (!stack) {
+            return nullptr;
+        }
+        GameEventStorage ges;
+        Server_Card *ability = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
+                                                       stack->getCards().size(), 0, QString(), true, ges, false,
+                                                       QString(), QString(), AbilityTokenMark{source, 0, -1});
+        ges.sendToGame(game);
+        return ability;
     }
 
     Server_Card *activate(Server_Player *player, Server_Card *source, int index = 0)
@@ -297,6 +345,99 @@ TEST_F(ValidSelectorPlayerEmblemServerTest, AutomationOffRefusesCounterCardEmble
 
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], counter, ges), Response::RespOk);
+}
+
+TEST_F(ValidSelectorPlayerEmblemServerTest, FactsOfIdentifiesEmblemAndExcludesCardAndPermanent)
+{
+    startGame(true, true);
+    Server_Card *scriptEmblem = makeTokenEmblem(players[0], QStringLiteral("test_emblem"), {}, ZoneNames::COMMAND);
+    Server_Card *manualEmblem = makeTokenEmblem(players[0], {}, {QStringLiteral("Emblem")}, ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(scriptEmblem, nullptr);
+    ASSERT_NE(manualEmblem, nullptr);
+    ASSERT_NE(bear, nullptr);
+
+    const rules::ValidSelector emblemSel = rules::ValidSelector::parse(QStringLiteral("Emblem"));
+    const rules::ValidSelector emblemYouCtrlSel = rules::ValidSelector::parse(QStringLiteral("Emblem.YouCtrl"));
+    const rules::ValidSelector cardOrEmblemSel = rules::ValidSelector::parse(QStringLiteral("Card,Emblem"));
+    const rules::ValidSelector cardSel = rules::ValidSelector::parse(QStringLiteral("Card"));
+    const rules::ValidSelector permSel = rules::ValidSelector::parse(QStringLiteral("Permanent"));
+    const rules::ValidSelector creatureSel = rules::ValidSelector::parse(QStringLiteral("Creature"));
+
+    for (Server_Card *emblem : {scriptEmblem, manualEmblem}) {
+        const rules::CardFacts yourFacts = serverrules::factsOf(server.library, emblem, true);
+        EXPECT_TRUE(yourFacts.isEmblem);
+        EXPECT_EQ(emblemSel.matches(yourFacts), rules::Match::Yes);
+        EXPECT_EQ(emblemYouCtrlSel.matches(yourFacts), rules::Match::Yes);
+        EXPECT_EQ(cardOrEmblemSel.matches(yourFacts), rules::Match::Yes);
+        // CR 114.5: an emblem is neither a card nor a permanent.
+        EXPECT_EQ(cardSel.matches(yourFacts), rules::Match::No);
+        EXPECT_EQ(permSel.matches(yourFacts), rules::Match::No);
+        EXPECT_EQ(creatureSel.matches(yourFacts), rules::Match::No);
+
+        const rules::CardFacts oppFacts = serverrules::factsOf(server.library, emblem, false);
+        EXPECT_TRUE(oppFacts.isEmblem);
+        EXPECT_EQ(emblemSel.matches(oppFacts), rules::Match::Yes);
+        EXPECT_EQ(emblemYouCtrlSel.matches(oppFacts), rules::Match::No);
+        EXPECT_EQ(cardSel.matches(oppFacts), rules::Match::No);
+        EXPECT_EQ(permSel.matches(oppFacts), rules::Match::No);
+    }
+
+    const rules::CardFacts bearFacts = serverrules::factsOf(server.library, bear, false);
+    EXPECT_FALSE(bearFacts.isEmblem);
+    EXPECT_EQ(emblemSel.matches(bearFacts), rules::Match::No);
+    EXPECT_EQ(cardSel.matches(bearFacts), rules::Match::Yes);
+    EXPECT_EQ(permSel.matches(bearFacts), rules::Match::Yes);
+}
+
+TEST_F(ValidSelectorPlayerEmblemServerTest, CounterTargetsActualEmblemAndRejectsCardOnlySelector)
+{
+    startGame(true, true);
+    Server_Card *scriptEmblem = makeTokenEmblem(players[1], QStringLiteral("test_emblem"), {}, ZoneNames::COMMAND);
+    ASSERT_NE(scriptEmblem, nullptr);
+    Server_Card *emblemAbility = putAbilityOnStack(players[1], scriptEmblem);
+    ASSERT_NE(emblemAbility, nullptr);
+
+    // ValidTgts$ Card must reject an emblem's ability (CR 114.5).
+    Server_Card *cardOnlyCounter = put(players[0], "Test Card Counter", ZoneNames::STACK);
+    ASSERT_NE(cardOnlyCounter, nullptr);
+    ASSERT_EQ(arrow(players[0], cardOnlyCounter, players[1], emblemAbility), Response::RespOk);
+    GameEventStorage rejectGes;
+    EXPECT_NE(resolve(players[0], cardOnlyCounter, rejectGes), Response::RespOk);
+    rejectGes.sendToGame(game);
+    EXPECT_FALSE(noticeText(rejectGes).isEmpty());
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+
+    // ValidTgts$ Emblem matches and counters the emblem's ability, and undoes cleanly.
+    Server_Card *emblemOnlyCounter = put(players[0], "Test Emblem Only Counter", ZoneNames::STACK);
+    ASSERT_NE(emblemOnlyCounter, nullptr);
+    ASSERT_EQ(arrow(players[0], emblemOnlyCounter, players[1], emblemAbility), Response::RespOk);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], emblemOnlyCounter, resolveGes), Response::RespOk);
+    resolveGes.sendToGame(game);
+    EXPECT_TRUE(noticeText(resolveGes).isEmpty()) << noticeText(resolveGes).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    undoGes.sendToGame(game);
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2);
+
+    // ValidTgts$ Card,Emblem also counters an emblem with manualTypes containing "Emblem".
+    Server_Card *manualEmblem = makeTokenEmblem(players[2], {}, {QStringLiteral("Emblem")});
+    ASSERT_NE(manualEmblem, nullptr);
+    Server_Card *manualAbility = putAbilityOnStack(players[2], manualEmblem);
+    ASSERT_NE(manualAbility, nullptr);
+    Server_Card *cardOrEmblemCounter = put(players[0], "Test Emblem Counter", ZoneNames::STACK);
+    ASSERT_NE(cardOrEmblemCounter, nullptr);
+    ASSERT_EQ(arrow(players[0], cardOrEmblemCounter, players[2], manualAbility), Response::RespOk);
+    GameEventStorage manualGes;
+    ASSERT_EQ(resolve(players[0], cardOrEmblemCounter, manualGes), Response::RespOk);
+    manualGes.sendToGame(game);
+    EXPECT_TRUE(noticeText(manualGes).isEmpty()) << noticeText(manualGes).toStdString();
+    EXPECT_EQ(zone(players[2], ZoneNames::STACK)->getCards().size(), 0);
 }
 
 } // namespace
