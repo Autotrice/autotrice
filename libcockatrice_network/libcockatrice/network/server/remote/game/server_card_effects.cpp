@@ -3289,15 +3289,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     prompts.refusal = reason;
                                     return;
                                 }
-                                if (const Server_Card *replacer =
-                                        blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                                if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                                        game, library, players, rules::ReplacementSpec::AddCounterEvent, nullptr, {},
+                                        {}, false, false, nameOf(card), earlier.api, QStringLiteral("resolve"));
+                                    !gate.allowed()) {
                                     halted = true;
-                                    const QString reason =
-                                        QStringLiteral("%1 changes how counters are put; resolve it by hand")
-                                            .arg(nameOf(replacer));
-                                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
-                                                      earlier.api, reason, QStringLiteral("resolve"));
-                                    prompts.refusal = reason;
+                                    prompts.refusal = gate.reason;
                                     return;
                                 }
                                 int rawAdded = 0;
@@ -4133,7 +4130,8 @@ QString runResolveSegment(SegmentContext &seg,
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
     // spell/ability).
-    auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true) {
+    auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
+                             const QString &damageApi = {}) {
         QStringList sourceKeywords = face.keywords;
         if (source) {
             const rules::CardFacts facts = serverrules::factsOf(library, source, sourceMine, false);
@@ -4152,9 +4150,11 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
         }
-        if (const Server_Card *replacer =
-                blockingReplacer(library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true)) {
-            return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
+        if (const effectsupport::EventGateResult gate =
+                effectsupport::eventGate(game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {},
+                                         true, true, nameOf(card), damageApi, QStringLiteral("resolve"));
+            !gate.allowed()) {
+            return gate.reason;
         }
         return QString();
     };
@@ -4772,9 +4772,10 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         auto blocked = [&](int events) -> QString {
-            const Server_Card *replacer = blockingReplacer(library, players, events);
-            return replacer ? QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer))
-                            : QString();
+            const effectsupport::EventGateResult gate =
+                effectsupport::eventGate(game, library, players, events, nullptr, {}, {}, false, false, nameOf(card),
+                                         api, QStringLiteral("resolve"));
+            return gate.allowed() ? QString() : gate.reason;
         };
         if ((api == QLatin1String("Discard") && handChangedByOther) ||
             (api == QLatin1String("Sacrifice") && !boardChangedBy.isEmpty())) {
@@ -5286,6 +5287,12 @@ QString runResolveSegment(SegmentContext &seg,
             if (!target.card) {
                 return QStringLiteral("this spell targets a spell, not a player");
             }
+            if (const effectsupport::EventGateResult gate =
+                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, target.card,
+                                             {}, {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
             const QString destination = link.has(QStringLiteral("Destination"))
                                             ? link.param(QStringLiteral("Destination")).trimmed()
                                             : QStringLiteral("Graveyard");
@@ -5415,7 +5422,7 @@ QString runResolveSegment(SegmentContext &seg,
                        from != QLatin1String("OriginalHost")) {
                 return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
             }
-            const QString refusal = damageRefusal(namedSource, namedSourceMine);
+            const QString refusal = damageRefusal(namedSource, namedSourceMine, api);
             if (!refusal.isEmpty()) {
                 return refusal;
             }

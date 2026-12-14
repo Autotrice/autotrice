@@ -409,6 +409,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   replacement_choice_test
+  replacement_gate_retire_test
   replacement_order_test
   replacement_other_redirect_test
   resolve_pause_test

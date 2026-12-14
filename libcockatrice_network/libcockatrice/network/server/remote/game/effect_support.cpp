@@ -1048,10 +1048,12 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     countersEvenIfUnpreventable(r) && someDamageUnpreventable()) {
                     return permanent;
                 }
-                const bool blocks = spec.kind == rules::ReplacementSpec::Unsupported ||
-                                    (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
-                                    (!appliesDamageAmount && spec.kind == rules::ReplacementSpec::DamageAmountLine) ||
-                                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                const bool blocks =
+                    spec.kind == rules::ReplacementSpec::Unsupported ||
+                    (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
+                    (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
+                                              spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
+                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
                     return permanent;
@@ -1064,15 +1066,18 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never
-                // blocks. DAMAGE-AMOUNT: an Effect's amount line is never applied, so it always blocks.
-                const bool blocks =
-                    ((spec.kind == rules::ReplacementSpec::Unsupported ||
+                // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
+                // moveVerdict), RememberedEntersWithCounters, and Inert lines can avoid blocking from an Effect; every
+                // other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never applied from an
+                // Effect and must refuse rather than being silently ignored.
+                const bool effectApplied =
+                    (appliesPrevention &&
+                     (spec.kind == rules::ReplacementSpec::Unsupported ||
                       spec.kind == rules::ReplacementSpec::DamagePrevention) &&
-                     !spec.prevention.supported()) ||
-                    spec.kind == rules::ReplacementSpec::DamageAmountLine ||
-                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine || // never applied from an Effect
-                    (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
+                     spec.prevention.supported()) ||
+                    (!redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect) ||
+                    spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters || spec.isInert();
+                const bool blocks = !effectApplied;
                 if (blocks && (spec.events & events) && !spec.selfOnly && spec.matchesMove(origin, destination)) {
                     return source.card;
                 }
@@ -1106,6 +1111,34 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
 {
     return firstBlocker(library, players, events, affected, origin, destination, true, appliesPrevention,
                         appliesDamageAmount);
+}
+
+EventGateResult eventGate(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const QList<Server_Player *> &players,
+                          int events,
+                          const Server_Card *affected,
+                          const QString &origin,
+                          const QString &destination,
+                          bool appliesPrevention,
+                          bool appliesDamageAmount,
+                          const QString &gapSource,
+                          const QString &gapApi,
+                          const QString &gapSite)
+{
+    EventGateResult out;
+    const Server_Card *replacer = blockingReplacer(library, players, events, affected, origin, destination,
+                                                   appliesPrevention, appliesDamageAmount);
+    if (!replacer) {
+        return out;
+    }
+    out.blockedBy = replacer;
+    out.reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+    if (game && !gaplog::QuietProbe::active()) {
+        const QString cardName = gapSource.isEmpty() ? nameOf(replacer) : gapSource;
+        gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
+    }
+    return out;
 }
 
 namespace

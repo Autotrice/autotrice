@@ -242,14 +242,12 @@ public:
         if (!recruit && ctx.isLeaving && ctx.isLeaving(subject)) {
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
-        if (!recruit) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                const QString reason =
-                    QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
-                return reason;
+        if (!recruit && ctx.library) {
+            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                    ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, nullptr, {}, {},
+                    false, false, nameOf(ctx.spell), link.api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
             }
         }
         const effectsupport::DrawReplacementPlan drawPlan =
