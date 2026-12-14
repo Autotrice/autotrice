@@ -41,6 +41,11 @@ namespace effecthandlers
 std::shared_ptr<const EffectHandler> makeFlashbackGrantHandler();
 } // namespace effecthandlers
 
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makeStoreSvarHandler(); // dice_handler.cpp
+}
+
 EffectHandlerRegistry::EffectHandlerRegistry()
 {
     // One line per built-in family; each family's handler lives in its own file under effects/.
@@ -54,6 +59,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
     add(effecthandlers::makeDiceHandler());
+    add(effecthandlers::makeStoreSvarHandler());
     add(effecthandlers::makeAmassHandler());
     add(effecthandlers::makeEmpowerHandler());
     add(effecthandlers::makeManifestHandler());

@@ -10,11 +10,13 @@
 // links planned after it (`LifeAmount$ Result`, `NumAtt$ +X`, `SVar$Result/Minus.1`) read the number rolled.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_game.h"
 #include "../server_player.h"
-
+#include "../server_rules_support.h"
 #include "server_response_containers.h"
 
+#include <QRegularExpression>
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
@@ -109,6 +111,92 @@ public:
 };
 
 } // namespace
+
+namespace
+{
+
+// StoreSVar: writes `Type$ Number | Expression$ N` or `Type$ CountSVar | Expression$ Name/Plus.N` (Minus, Times) into
+// the plan context's SVars, so the links planned after it read the stored number. Nothing happens on the board, and the
+// stored value is plan-time only, so there is nothing to undo. Support side: rules/effect_registry.cpp.
+class StoreSvarHandler : public EffectHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("StoreSVar");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("StoreSVar")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        const QString name = link.param(QStringLiteral("SVar")).trimmed();
+        static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        if (!nameRe.match(name).hasMatch()) {
+            return QStringLiteral("this SVar store has no valid SVar name; resolve it by hand");
+        }
+        const QString type = link.param(QStringLiteral("Type")).trimmed();
+        const QString expr = link.param(QStringLiteral("Expression")).trimmed();
+        int value = 0;
+        if (type == QLatin1String("Number")) {
+            bool ok = false;
+            value = expr.toInt(&ok);
+            if (!ok) {
+                return QStringLiteral("this stored number is not a plain integer; resolve it by hand");
+            }
+        } else if (type == QLatin1String("CountSVar")) {
+            static const QRegularExpression opRe(
+                QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(\\d+)$"));
+            const QRegularExpressionMatch m = opRe.match(expr);
+            int base = 0;
+            bool opOk = false;
+            const int operand = m.hasMatch() ? m.captured(3).toInt(&opOk) : 0;
+            if (!m.hasMatch() || !opOk || !effectsupport::evalAmount(m.captured(1), ctx, &base)) {
+                return QStringLiteral("this stored number can't be worked out; resolve it by hand");
+            }
+            value = m.captured(2) == QLatin1String("Plus")    ? base + operand
+                    : m.captured(2) == QLatin1String("Minus") ? base - operand
+                                                              : base * operand;
+        } else {
+            return QStringLiteral("this SVar store is not automated; resolve it by hand");
+        }
+        QMap<QString, QString> map;
+        if (ctx.svars) {
+            map = *ctx.svars;
+        } else if (ctx.library && ctx.spell) {
+            if (const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, ctx.spell)) {
+                map = face->svars;
+            }
+        }
+        auto svars = std::make_shared<QMap<QString, QString>>(std::move(map));
+        svars->insert(name, QStringLiteral("Number$%1").arg(value));
+        ctx.svars = svars.get();
+        ctx.rolledSvars = svars;
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
+} // namespace
+
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makeStoreSvarHandler();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeStoreSvarHandler()
+{
+    return std::make_shared<StoreSvarHandler>();
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeDiceHandler()
 {

@@ -522,6 +522,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_selector_shares_server_test
   venture_test
   vote_test
+  w23_8_storesvar_test
   wheels_test
   x_paid_test
   zero_amount_looks_test
