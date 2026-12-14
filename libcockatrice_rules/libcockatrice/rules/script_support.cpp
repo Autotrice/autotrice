@@ -176,7 +176,8 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore");
+           api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
+           api == QLatin1String("Explore");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -891,7 +892,8 @@ void checkParams(const ScriptAbility &ability,
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
-            if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight")) {
+            if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight") &&
+                !(ability.api == QLatin1String("MoveCounter") && value.trimmed() == QLatin1String("Self"))) {
                 reasons.append(QStringLiteral("defined:%1.with-ValidTgts").arg(ability.api));
             }
             continue;

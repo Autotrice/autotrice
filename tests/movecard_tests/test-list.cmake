@@ -226,6 +226,7 @@ set(MOVECARD_STANDARD_TESTS
   exhaust_test
   evoke_test
   filter_mana_test
+  movecounter_extra_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
