@@ -101,6 +101,8 @@ const char *kScripts[][2] = {
                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You\n"},
     {"aladdin", "Name:Test Aladdin\nManaCost:2 R R\nTypes:Creature Human\nPT:1/1\n"
                 "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ LeavesPlay,LoseControl\n"},
+    {"aladdin_perm", "Name:Test Aladdin Perm\nManaCost:2 R R\nTypes:Creature Human\nPT:1/1\n"
+                     "A:AB$ GainControl | Cost$ T | ValidTgts$ Permanent | LoseControl$ LeavesPlay,LoseControl\n"},
     {"lord", "Name:Test Lord\nManaCost:1 W\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 2\n"},
     {"unsupported_control", "Name:Test Unsupported Control\nManaCost:3 U\nTypes:Sorcery\n"
@@ -110,8 +112,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Steal", "Test Steal Perm", "Test Borrow", "Test Threaten",
-                             "Test Mind Aura", "Test Aladdin", "Test Lord", "Test Unsupported Control"}) {
+    for (const char *name :
+         {"Test Bear", "Test Steal", "Test Steal Perm", "Test Borrow", "Test Threaten", "Test Mind Aura",
+          "Test Aladdin", "Test Aladdin Perm", "Test Lord", "Test Unsupported Control"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -521,6 +524,58 @@ TEST_F(ControlLayer2TimestampTest, AutomationOffAndUnsupportedControlStayManual)
     Server_Card *bear2 = put(players[1], "Test Bear");
     EXPECT_EQ(castAt(players[0], "Test Unsupported Control", bear2), Response::RespContextError);
     EXPECT_EQ(controllerOf(bear2), 1);
+}
+
+TEST_F(ControlLayer2TimestampTest, WhileSourceEndingOnControlAuraUpdatesEnchantedPermanentAndLayer7InSamePass)
+{
+    startGame();
+    put(players[0], "Test Lord");
+    Server_Card *aladdin = put(players[0], "Test Aladdin Perm");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *aura = put(players[1], "Test Mind Aura");
+    ASSERT_EQ(attachCmd(players[1], aura, bear), Response::RespOk);
+    EXPECT_EQ(controllerOf(bear), 1);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+
+    // P0 steals the Control Magic aura itself via a whileSource effect -> both aura and bear move to P0 and get +2/+2.
+    ASSERT_EQ(activateAt(players[0], aladdin, aura), Response::RespOk);
+    EXPECT_EQ(controllerOf(aura), 0);
+    EXPECT_EQ(controllerOf(bear), 0);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("4/4"));
+
+    // Aladdin leaves: in the same recomputeStatics pass, aura returns to P1, StaticAura controllerId updates to P1,
+    // bear returns to P1, and Layer 7 drops the +2/+2 buff.
+    ASSERT_EQ(moveCmd(players[0], aladdin, players[0], ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(controllerOf(aura), 1);
+    EXPECT_EQ(controllerOf(bear), 1);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}
+
+TEST_F(ControlLayer2TimestampTest, WhileSourceOverridingPermanentStealOnAuraLeavesUpdatesEnchantedPermanent)
+{
+    startGame();
+    put(players[0], "Test Lord");
+    Server_Card *aladdin = put(players[0], "Test Aladdin Perm");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *aura = put(players[1], "Test Mind Aura");
+    ASSERT_EQ(attachCmd(players[1], aura, bear), Response::RespOk);
+
+    // P2 steals P1's Test Mind Aura permanently (T1) -> P2 controls both aura and bear.
+    ASSERT_EQ(castAt(players[2], "Test Steal Perm", aura), Response::RespOk);
+    EXPECT_EQ(controllerOf(aura), 2);
+    EXPECT_EQ(controllerOf(bear), 2);
+
+    // P0 overrides with Aladdin's whileSource effect (T2 > T1) -> P0 controls aura and bear (4/4 via Test Lord).
+    ASSERT_EQ(activateAt(players[0], aladdin, aura), Response::RespOk);
+    EXPECT_EQ(controllerOf(aura), 0);
+    EXPECT_EQ(controllerOf(bear), 0);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("4/4"));
+
+    // Aladdin leaves: in the same pass, aura returns to P2 (not default P1), bear returns to P2, and buff drops.
+    ASSERT_EQ(moveCmd(players[0], aladdin, players[0], ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(controllerOf(aura), 2);
+    EXPECT_EQ(controllerOf(bear), 2);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
 
 } // namespace

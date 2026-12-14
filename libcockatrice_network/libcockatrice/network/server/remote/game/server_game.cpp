@@ -5045,7 +5045,7 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
     if (!automateCardEffects || !gameStarted) {
         return false;
     }
-    if (rules->evaluatingLayer2 || property("gainControlWhileSourceRunning").toBool()) {
+    if (rules->evaluatingLayer2) {
         return false;
     }
     rules->evaluatingLayer2 = true;

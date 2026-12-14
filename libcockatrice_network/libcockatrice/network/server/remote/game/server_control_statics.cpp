@@ -14,54 +14,61 @@
 
 void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
-    if (!game || game->isEvaluatingLayer2() || game->property("gainControlWhileSourceRunning").toBool()) {
+    if (!game || game->isEvaluatingLayer2()) {
         return;
     }
 
-    QList<ControlEffect> activeAuras;
-    for (Server_Player *player : serverrules::livePlayers(game)) {
-        for (Server_Card *source : serverrules::permanentsOf(player)) {
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &line : face->statics) {
-                const rules::ControlSpec spec = rules::ControlSpec::parse(line);
-                if (!rules::controlStaticRuns(spec)) {
+    // Re-scan active auras while Layer 2 moves permanents (e.g. a control effect ending on a Control Magic aura
+    // itself updates that aura's StaticAura controllerId so the enchanted permanent moves in the same pass).
+    constexpr int kMaxLayer2Iterations = 16;
+    for (int iteration = 0; iteration < kMaxLayer2Iterations; ++iteration) {
+        QList<ControlEffect> activeAuras;
+        for (Server_Player *player : serverrules::livePlayers(game)) {
+            for (Server_Card *source : serverrules::permanentsOf(player)) {
+                const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+                if (!face) {
                     continue;
                 }
-                Server_Card *target = source->getParentCard();
-                if (!target || !serverrules::exists(target) || target->getFaceDown() || !target->getZone() ||
-                    target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
-                    continue;
-                }
-                if (!spec.affected.isEmpty()) {
-                    const bool mine = target->getZone()->getPlayer() == player;
-                    if (!spec.affectedSelector.isSupported() ||
-                        spec.affectedSelector.matches(
-                            serverrules::factsOf(library, target, mine, false, true, source)) != rules::Match::Yes) {
+                for (const rules::ScriptAbility &line : face->statics) {
+                    const rules::ControlSpec spec = rules::ControlSpec::parse(line);
+                    if (!rules::controlStaticRuns(spec)) {
                         continue;
                     }
+                    Server_Card *target = source->getParentCard();
+                    if (!target || !serverrules::exists(target) || target->getFaceDown() || !target->getZone() ||
+                        target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
+                        continue;
+                    }
+                    if (!spec.affected.isEmpty()) {
+                        const bool mine = target->getZone()->getPlayer() == player;
+                        if (!spec.affectedSelector.isSupported() ||
+                            spec.affectedSelector.matches(serverrules::factsOf(library, target, mine, false, true,
+                                                                               source)) != rules::Match::Yes) {
+                            continue;
+                        }
+                    }
+                    quint64 timestamp = source->getTimestamp();
+                    if (timestamp == 0) {
+                        timestamp = game->nextTimestamp();
+                        source->setTimestamp(timestamp);
+                    }
+                    ControlEffect aura;
+                    aura.subject = target;
+                    aura.subjectZoneChanges = target->getZoneChanges();
+                    aura.timestamp = timestamp;
+                    aura.controllerId = player->getPlayerId();
+                    aura.kind = ControlEffect::Kind::StaticAura;
+                    aura.duration = serverrules::Duration::permanent();
+                    aura.staticSourceKey = reinterpret_cast<quintptr>(source);
+                    aura.staticSourceZc = source->getZoneChanges();
+                    activeAuras.append(aura);
                 }
-                quint64 timestamp = source->getTimestamp();
-                if (timestamp == 0) {
-                    timestamp = game->nextTimestamp();
-                    source->setTimestamp(timestamp);
-                }
-                ControlEffect aura;
-                aura.subject = target;
-                aura.subjectZoneChanges = target->getZoneChanges();
-                aura.timestamp = timestamp;
-                aura.controllerId = player->getPlayerId();
-                aura.kind = ControlEffect::Kind::StaticAura;
-                aura.duration = serverrules::Duration::permanent();
-                aura.staticSourceKey = reinterpret_cast<quintptr>(source);
-                aura.staticSourceZc = source->getZoneChanges();
-                activeAuras.append(aura);
             }
         }
-    }
 
-    game->syncStaticControlEffects(activeAuras);
-    game->evaluateLayer2(ges);
+        game->syncStaticControlEffects(activeAuras);
+        if (!game->evaluateLayer2(ges)) {
+            break;
+        }
+    }
 }

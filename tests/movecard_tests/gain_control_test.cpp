@@ -37,6 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -860,29 +861,6 @@ TEST_F(GainControlDurationTest, ASourceThatChangedHandsBeforeResolutionDoesNothi
     // Nothing lingers: Aladdin leaving later moves nothing.
     moveByCommand(players[2], aladdin, ZoneNames::GRAVE);
     EXPECT_EQ(tableSize(players[1]), 1);
-}
-
-TEST_F(GainControlDurationTest, TheReentryGuardBelongsToOneGame)
-{
-    startGame();
-    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
-    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
-    // Another game that is mid-check does not stop this game's check.
-    GameConfig config{.creatorInfo = users[0], .gameId = 2, .maxPlayers = 2, .automateCardEffects = true};
-    Server_Game other(config, &room);
-    other.setProperty("gainControlWhileSourceRunning", true);
-    // This game mid-check skips a nested check; the outer check runs again once the guard is cleared.
-    game->setProperty("gainControlWhileSourceRunning", true);
-    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
-    ASSERT_EQ(tableSize(players[0]), 1);
-    EXPECT_EQ(tableSize(players[1]), 0);
-    game->setProperty("gainControlWhileSourceRunning", QVariant());
-    GameEventStorage ges;
-    game->recomputeStatics(ges);
-    EXPECT_EQ(tableSize(players[0]), 0);
-    ASSERT_EQ(tableSize(players[1]), 1);
-    EXPECT_FALSE(game->property("gainControlWhileSourceRunning").toBool());
 }
 
 TEST_F(GainControlDurationTest, ALaterPermanentStealWinsAndItsUndoBringsTheEffectBack)
