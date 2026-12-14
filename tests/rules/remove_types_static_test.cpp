@@ -42,9 +42,8 @@ TEST(RemoveTypesStatic, ReadsEachRemoveKey)
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | "
                         "SVarCompare$ LT5")
                     .supported());
-    EXPECT_TRUE(
-        grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Enchantment | RemoveCardTypes$ True")
-            .supported());
+    EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Enchantment | RemoveCardTypes$ True")
+                    .supported());
     EXPECT_TRUE(grantOf("Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddType$ Zombie | "
                         "RemoveCreatureTypes$ True")
                     .supported());
@@ -68,6 +67,10 @@ TEST(RemoveTypesStatic, WhatItCannotReadStaysManual)
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | "
                          "RemoveCardTypes$ True")
                      .supported());
+    // A gate the server can't measure.
+    EXPECT_FALSE(grantOf("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
+                         "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3")
+                     .supported());
     // Another zone: nothing on the battlefield changes.
     EXPECT_FALSE(grantOf("Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ ChosenType | "
                          "RemoveCreatureTypes$ True")
@@ -78,11 +81,13 @@ TEST(RemoveTypesStatic, SupportCheckAcceptsTheReadableLines)
 {
     for (const char *line : {
              "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7",
-             "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ "
-             "Permanent.YouCtrl+YouDontOwn | PresentCompare$ LT3",
+             "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | IsPresent$ Permanent.YouCtrl | "
+             "PresentCompare$ LT3",
              "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Enchantment | RemoveCardTypes$ True",
              "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddType$ Zombie | "
              "RemoveCreatureTypes$ True",
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Spirit | "
+             "RemoveCreatureTypes$ True | Secondary$ True",
              "S:Mode$ Continuous | Affected$ Land | RemoveType$ Snow",
              "S:Mode$ Continuous | Affected$ Card.token+Self | RemoveType$ Legendary",
          }) {
@@ -95,15 +100,15 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    for (const char *rest : {" | RemoveAllAbilities$ True", " | SetName$ Humble Merchant", " | Goad$ True",
-                             " | RemoveSubTypes$ True"}) {
+    for (const char *rest :
+         {" | RemoveAllAbilities$ True", " | SetName$ Humble Merchant", " | Goad$ True", " | RemoveSubTypes$ True"}) {
         const auto result = supportOf(base + rest);
         EXPECT_TRUE(result.vetoed) << rest;
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
             << rest << ": " << why(result);
     }
-    EXPECT_TRUE(supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin")
-                    .vetoReasons.contains("type:Goblin"));
+    EXPECT_TRUE(
+        supportOf("S:Mode$ Continuous | Affected$ Creature | RemoveType$ Goblin").vetoReasons.contains("type:Goblin"));
 }
 
 // CR 613.6: an effect keeps the set of objects it started with through every layer. The server matches each layer

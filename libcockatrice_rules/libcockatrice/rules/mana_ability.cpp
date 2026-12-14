@@ -1,6 +1,9 @@
 #include "mana_ability.h"
 
+#include "animate_spec.h"
 #include "cost.h"
+#include "keyword_grant.h"
+#include "pt_static.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -631,11 +634,155 @@ bool TypeGrant::removesLandTypesOf(const ScriptAbility &ability)
            !ability.has(QStringLiteral("AddToughness"));
 }
 
+bool TypeRemoval::isKey(const QString &key)
+{
+    static const QSet<QString> keys = {"RemoveType", "RemoveCardTypes", "RemoveCreatureTypes", "RemoveArtifactTypes"};
+    return keys.contains(key);
+}
+
+bool TypeRemoval::isOn(const ScriptAbility &ability)
+{
+    for (const auto &param : ability.params) {
+        if (isKey(param.first)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void TypeRemoval::apply(QStringList &types, const QStringList &add, const QStringList &planeswalkerTypes) const
+{
+    static const QSet<QString> supertypes = {"Legendary", "Snow", "Basic", "World"};
+    const auto ownerOf = [&planeswalkerTypes](const QString &subtype) {
+        return planeswalkerTypes.contains(subtype) ? QStringLiteral("Planeswalker") : subtypeOwner(subtype);
+    };
+    QStringList kept;
+    QStringList removed;
+    for (const QString &type : types) {
+        if (isCardTypeWord(type)) {
+            const bool drop = words.contains(type) || (cardTypes && !supertypes.contains(type));
+            (drop ? removed : kept).append(type);
+            continue;
+        }
+        const QString owner = ownerOf(type);
+        if (!(creatureTypes && owner == QLatin1String("Creature")) &&
+            !(artifactTypes && owner == QLatin1String("Artifact"))) {
+            kept.append(type);
+        }
+    }
+    for (const QString &type : add) {
+        if (!kept.contains(type)) {
+            kept.append(type);
+        }
+    }
+    // CR 205.1a: the subtypes of a card type that was removed go too, unless another card type it has shares them
+    // (creature types are also Kindred's).
+    const auto lost = [&kept, &removed](const QString &owner) {
+        if (owner != QLatin1String("Creature")) {
+            return removed.contains(owner) && !kept.contains(owner);
+        }
+        bool had = false;
+        for (const char *word : {"Creature", "Kindred", "Tribal"}) {
+            if (kept.contains(QLatin1String(word))) {
+                return false;
+            }
+            had = had || removed.contains(QLatin1String(word));
+        }
+        return had;
+    };
+    types.clear();
+    for (const QString &type : kept) {
+        if (isCardTypeWord(type) || add.contains(type) || !lost(ownerOf(type))) {
+            types.append(type);
+        }
+    }
+}
+
+namespace
+{
+/// True when no term of the selector reads a type, so a type change on the same line can't alter what it affects.
+bool selectorTestsNoType(const QString &selector)
+{
+    static const QSet<QString> bases = {"Card", "Permanent"};
+    static const QSet<QString> props = {"Self",    "Other",      "Enchanted", "EnchantedBy", "EquippedBy",
+                                        "YouCtrl", "OppCtrl",    "tapped",    "untapped",    "attacking",
+                                        "token",   "YouDontOwn", "YouOwn"};
+    for (const QString &term : selector.split(QLatin1Char(','))) {
+        const QString base = term.section(QLatin1Char('.'), 0, 0).trimmed();
+        if (!bases.contains(base)) {
+            return false;
+        }
+        for (const QString &prop : term.section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
+            if (!props.contains(prop.trimmed()) && !prop.trimmed().startsWith(QLatin1String("counters_"))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// REMOVE-TYPES: reads the Remove keys of @p ability into @p grant. The line runs as a whole or not at all, so what
+/// else it does has to be readable too.
+void parseTypeRemoval(const ScriptAbility &ability,
+                      const QMap<QString, QString> &svars,
+                      const QString &selector,
+                      TypeGrant &grant)
+{
+    if (ability.has(QStringLiteral("RemoveLandTypes"))) {
+        grant.unsupported.append(QStringLiteral("param:RemoveLandTypes")); // two masks on one line: not read
+    }
+    ScriptAbility rest = ability; // the line without its removals, for the readers of its other parts
+    rest.params.clear();
+    for (const auto &param : ability.params) {
+        const QString &key = param.first;
+        const QString value = param.second.trimmed();
+        if (!TypeRemoval::isKey(key)) {
+            rest.params.append(param);
+        } else if (key == QLatin1String("RemoveType")) {
+            for (const QString &raw : value.split(QLatin1Char('&'))) {
+                const QString word = raw.trimmed();
+                if (isCardTypeWord(word)) {
+                    grant.removal.words.append(word);
+                } else {
+                    grant.unsupported.append(QStringLiteral("type:") + word);
+                }
+            }
+        } else if (value != QLatin1String("True")) {
+            grant.unsupported.append(QStringLiteral("param:") + key);
+        } else if (key == QLatin1String("RemoveCardTypes")) {
+            grant.removal.cardTypes = true;
+        } else if (key == QLatin1String("RemoveCreatureTypes")) {
+            grant.removal.creatureTypes = true;
+        } else {
+            grant.removal.artifactTypes = true;
+        }
+    }
+    for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
+        if (ability.has(QLatin1String(key))) {
+            grant.unsupported.append(QStringLiteral("param:") + QLatin1String(key));
+        }
+    }
+    const KeywordGrant keywords = KeywordGrant::parse(rest, svars);
+    const PtStatic pt = PtStatic::parse(rest, svars);
+    if (keywords.present && !keywords.supported()) {
+        grant.unsupported.append(QStringLiteral("param:AddKeyword"));
+    }
+    if (pt.kind == PtStatic::Unsupported) {
+        grant.unsupported.append(QStringLiteral("removal:power-toughness"));
+    }
+    // CR 613.6: the line keeps affecting the cards it started with in the later layers (keywords, P/T), but those are
+    // matched again on the changed types.
+    if ((keywords.present || pt.kind != PtStatic::None) && !selectorTestsNoType(selector)) {
+        grant.unsupported.append(QStringLiteral("removal:selector-tests-types"));
+    }
+}
+} // namespace
+
 TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     TypeGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !ability.has(QStringLiteral("AddType"))) {
+        !(ability.has(QStringLiteral("AddType")) || TypeRemoval::isOn(ability))) {
         return result;
     }
     if (ability.has(QStringLiteral("AffectedZone")) &&
@@ -644,15 +791,16 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     }
     result.present = true;
     // All but Station: other readers (KeywordGrant, PtStatic).
-    static const QSet<QString> allowed = {
-        "Affected",     "AffectedDefined", "AddType",      "AffectedZone", "EffectZone", "AddKeyword", "AddPower",
-        "AddToughness", "SetPower",        "SetToughness", "Station",      "AddAbility", "AddTrigger", "AddSVar"};
+    static const QSet<QString> allowed = {"Secondary",    "Affected",   "AffectedDefined", "AddType",
+                                          "AffectedZone", "EffectZone", "AddKeyword",      "AddPower",
+                                          "AddToughness", "SetPower",   "SetToughness",    "Station",
+                                          "AddAbility",   "AddTrigger", "AddSVar"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
             param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
-            !StaticCondition::isGateKey(param.first) && !stationGrant) {
+            !StaticCondition::isGateKey(param.first) && !stationGrant && !TypeRemoval::isKey(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }
@@ -682,6 +830,10 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         QString attached;
         if (defined == QLatin1String("Self") && !hasAffected) {
             selector = QStringLiteral("Card.Self");
+        } else if (defined == QLatin1String("Self") && !affected.contains(QLatin1Char(','))) {
+            // The source itself, while it matches the filter (see continuousAffectedSelector).
+            selector =
+                affected + (affected.contains(QLatin1Char('.')) ? QStringLiteral("+Self") : QStringLiteral(".Self"));
         } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
                    !affected.contains(QLatin1Char(','))) {
             attached =
@@ -701,6 +853,9 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
         for (const QString &part : result.affected.unsupported) {
             result.unsupported.append(QStringLiteral("valid:") + part);
         }
+    }
+    if (TypeRemoval::isOn(ability)) {
+        parseTypeRemoval(ability, svars, selector, result);
     }
     static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
                                        QStringLiteral("Mountain"), QStringLiteral("Forest")};

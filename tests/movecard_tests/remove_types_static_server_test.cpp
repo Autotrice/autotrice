@@ -7,53 +7,51 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
-#include "game/server_granted_abilities.h"
-#include "game/server_keyword_statics.h"
-#include "game/server_pt_statics.h"
-#include "game/server_rules_support.h"
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
+#include "game/server_pt_statics.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
 
 RNG_Abstract *rng = nullptr;
 
@@ -110,14 +108,14 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"god", "Name:Test God\nManaCost:3 B\nTypes:Legendary Enchantment Creature God\nPT:5/7\nK:Indestructible\n"
             "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT5\n"
             "SVar:X:Count$Devotion.Black\n"},
     {"shrine", "Name:Test Shrine\nManaCost:B B B B\nTypes:Enchantment\n"},
-    {"sweep", "Name:Test Sweep\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Permanent.tapped+YouCtrl\n"},
+    {"sweep",
+     "Name:Test Sweep\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Permanent.tapped+YouCtrl\n"},
     {"construct", "Name:Test Construct\nManaCost:3\nTypes:Legendary Artifact Creature Construct Equipment\nPT:3/3\n"},
     {"stars", "Name:Test Stars\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
               "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Enchantment | RemoveCardTypes$ True\n"},
@@ -130,7 +128,8 @@ const char *kScripts[][2] = {
     {"wings", "Name:Test Wings\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:4\n"
               "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddType$ Angel\n"},
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
-    {"thaw", "Name:Test Thaw\nManaCost:3 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveType$ Snow\n"},
+    {"thaw",
+     "Name:Test Thaw\nManaCost:3 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveType$ Snow\n"},
     {"tundra", "Name:Test Glacier\nManaCost:no cost\nTypes:Snow Land Desert\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U B\nTypes:Legendary Planeswalker Kaito\nLoyalty:4\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Ninja | "
@@ -153,7 +152,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
 
 class RemoveTypesStaticTest : public ::testing::Test
 {
@@ -321,8 +319,7 @@ protected:
     int count(const char *selector, bool typesMutable = false)
     {
         const QList<Server_Player *> all = {players[0], players[1]};
-        const rules::BoardView board =
-            serverrules::buildBoard(all, server.library, players[0], nullptr, typesMutable);
+        const rules::BoardView board = serverrules::buildBoard(all, server.library, players[0], nullptr, typesMutable);
         const rules::ValidSelector valid = rules::ValidSelector::parse(selector);
         int n = 0;
         for (const rules::CardFacts &facts : board.battlefield) {
@@ -426,12 +423,12 @@ TEST_F(RemoveTypesStaticTest, CreatureTypeRemovalsApplyInTimestampOrder)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *wings = put(players[0], "Test Wings", ZoneNames::TABLE);
-    Server_Card *mantle = put(players[0], "Test Mantle", ZoneNames::TABLE);
-    Server_Card *shroud = put(players[0], "Test Shroud", ZoneNames::TABLE);
     attach(players[0], wings, bear);
     EXPECT_EQ(typesOf(bear), (QStringList{"Creature", "Bear", "Angel"}));
+    Server_Card *mantle = put(players[0], "Test Mantle", ZoneNames::TABLE);
     attach(players[0], mantle, bear);
     EXPECT_EQ(typesOf(bear), (QStringList{"Creature", "Zombie"})); // the earlier Angel goes too
+    Server_Card *shroud = put(players[0], "Test Shroud", ZoneNames::TABLE);
     attach(players[0], shroud, bear);
     EXPECT_EQ(typesOf(bear), (QStringList{"Creature", "Spirit"})); // the later one wins
     EXPECT_EQ(count("Creature.Zombie"), 0);
