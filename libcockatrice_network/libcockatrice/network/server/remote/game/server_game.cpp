@@ -2009,6 +2009,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
 
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
+    followBuffTargets(eotBuffs);
     for (const EndOfTurnBuff &buff : buffs) {
         eotBuffs.removeOne(buff);
     }
@@ -2016,17 +2017,48 @@ void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 
 void Server_Game::pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey)
 {
+    // S5-1: the card is between zones: still the old object, with its old id and zone-change count. Where it ends up (on
+    // another player's battlefield it is the same object, CR 400.7) is looked up by followBuffTargets.
+    auto *card = reinterpret_cast<Server_Card *>(cardKey);
+    const auto moves = [&](int onPlayer, int withId, const QPointer<QObject> &object, int zoneChanges) {
+        return zoneChanges >= 0 // it already moved once in this command, so its place is out of date
+                   ? card && object == card && zoneChanges == card->getZoneChanges()
+                   : onPlayer == playerId && withId == cardId;
+    };
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
-        if (eotBuffs[i].targetPlayerId == playerId && eotBuffs[i].targetCardId == cardId) {
-            if (cardKey != 0 && !eotBuffs[i].addTriggers.isEmpty() && departedTriggerBuffs.size() < 32) {
-                departedTriggerBuffs.append({cardKey, eotBuffs[i]});
+        EndOfTurnBuff &buff = eotBuffs[i];
+        if (card && buff.mustBlockAttackerCardId != -1 &&
+            moves(buff.mustBlockAttackerPlayerId, buff.mustBlockAttackerCardId, buff.mustBlockAttackerCard,
+                  buff.mustBlockAttackerZoneChanges)) {
+            if (buff.recordedAttackerCardId < 0) {
+                buff.recordedAttackerPlayerId = playerId;
+                buff.recordedAttackerCardId = cardId;
             }
-            if (eotBuffs[i].duration.card) {
-                eotBuffs[i].targetCardId = EndOfTurnBuff::kOffBattlefield; // PUMP-PERPETUAL: stays with the card
-            } else {
-                eotBuffs.removeAt(i);
-            }
+            buff.mustBlockAttackerCard = card;
+            buff.mustBlockAttackerZoneChanges = card->getZoneChanges();
+            buff.mustBlockAttackerCardId = EndOfTurnBuff::kOffBattlefield;
         }
+        if (!moves(buff.targetPlayerId, buff.targetCardId, buff.targetCard, buff.targetZoneChanges)) {
+            continue;
+        }
+        buff.targetPlayerId = playerId;
+        buff.targetCardId = cardId;
+        if (card && !buff.addTriggers.isEmpty() && departedTriggerBuffs.size() < 32) {
+            departedTriggerBuffs.append({cardKey, buff});
+        }
+        if (!card && !buff.duration.card) {
+            eotBuffs.removeAt(i);
+            continue;
+        }
+        if (!buff.duration.card) {
+            if (buff.recordedCardId < 0) {
+                buff.recordedPlayerId = playerId;
+                buff.recordedCardId = cardId;
+            }
+            buff.targetCard = card;
+            buff.targetZoneChanges = card->getZoneChanges();
+        }
+        buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
     }
 }
 
@@ -2047,6 +2079,9 @@ bool Server_Game::delayedOfferPending(int effectId) const
 
 void Server_Game::pruneEffectStatics()
 {
+    for (EffectStatic &entry : effectStatics) {
+        serverrules::recordObjects(this, entry); // S5-1: at the end of the command that made it
+    }
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
         if (effectStatics[i].exileLink || effectStatics[i].exiledWith) {
             // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object)
@@ -2322,24 +2357,12 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     if (!automateCardEffects || !gameStarted) {
         return;
     }
-    // PUMP-PERPETUAL: follow each perpetual buff's card to wherever it is now.
-    for (EndOfTurnBuff &buff : eotBuffs) {
-        const auto *card = qobject_cast<Server_Card *>(buff.duration.card.data());
-        if (!card) {
-            continue;
-        }
-        Server_CardZone *zone = card->getZone();
-        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer();
-        if (onTable) {
-            buff.targetPlayerId = zone->getPlayer()->getPlayerId();
-        }
-        buff.targetCardId = onTable ? card->getId() : EndOfTurnBuff::kOffBattlefield;
-    }
+    followBuffTargets(eotBuffs);
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
         if (eotBuffs[i].targetCardId == EndOfTurnBuff::kOffBattlefield) {
             if (!eotBuffs[i].duration.card) {
-                eotBuffs.removeAt(i); // the card object is gone (a token that left)
+                eotBuffs.removeAt(i); // on no battlefield (a token that left)
             }
             continue;
         }
@@ -2808,6 +2831,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
     };
     // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
     const auto dropBuffs = [&](const QList<DurationMoment> &moments) {
+        followBuffTargets(eotBuffs); // what left is not counted as ending now
         const int before = int(eotBuffs.size());
         eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
                                       [&](const EndOfTurnBuff &buff) { return lapsesAt(buff.duration, moments); }),

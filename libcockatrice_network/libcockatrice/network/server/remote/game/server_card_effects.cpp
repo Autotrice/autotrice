@@ -1659,7 +1659,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (entry->delayed && entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
-                    if (Server_Card *live = serverrules::findCardByObject(game, object.card)) {
+                    if (Server_Card *live = serverrules::rememberedCard(game, object)) {
                         delayedCards.append(live);
                     }
                 }
@@ -7242,6 +7242,48 @@ QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep 
         }
     }
     return {};
+}
+
+namespace
+{
+/// Points (@p playerId, @p cardId) at the battlefield @p object is on, if it still is the object it was at
+/// @p zoneChanges (any count when negative); kOffBattlefield when it is on none. False once it can't be that object.
+bool followObject(const QObject *object, int zoneChanges, int &playerId, int &cardId)
+{
+    const auto *card = qobject_cast<const Server_Card *>(object);
+    const bool same = card && (zoneChanges < 0 || card->getZoneChanges() == zoneChanges);
+    const Server_CardZone *zone = same ? card->getZone() : nullptr;
+    const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer();
+    if (onTable) {
+        playerId = zone->getPlayer()->getPlayerId();
+    }
+    cardId = onTable ? card->getId() : EndOfTurnBuff::kOffBattlefield;
+    return same;
+}
+} // namespace
+
+void followBuffTargets(QList<EndOfTurnBuff> &buffs)
+{
+    for (int i = buffs.size() - 1; i >= 0; --i) {
+        EndOfTurnBuff &buff = buffs[i];
+        if (buff.duration.card) {
+            followObject(buff.duration.card.data(), -1, buff.targetPlayerId, buff.targetCardId);
+        } else if (buff.targetZoneChanges >= 0) {
+            if (!followObject(buff.targetCard.data(), buff.targetZoneChanges, buff.targetPlayerId, buff.targetCardId) ||
+                buff.targetCardId == EndOfTurnBuff::kOffBattlefield) {
+                buffs.removeAt(i);
+                continue;
+            }
+            buff.targetCard.clear();
+            buff.targetZoneChanges = -1;
+        }
+        if (buff.mustBlockAttackerZoneChanges >= 0) {
+            followObject(buff.mustBlockAttackerCard.data(), buff.mustBlockAttackerZoneChanges,
+                         buff.mustBlockAttackerPlayerId, buff.mustBlockAttackerCardId);
+            buff.mustBlockAttackerCard.clear();
+            buff.mustBlockAttackerZoneChanges = -1;
+        }
+    }
 }
 
 QMap<QPair<int, int>, int>

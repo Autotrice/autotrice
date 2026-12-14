@@ -85,8 +85,18 @@ struct ResolveSnapshotCard
 /// Kept by Server_Game, never in the card, so a card changing zones or the turn ending drops it cleanly.
 struct EndOfTurnBuff
 {
-    int targetPlayerId = -1; ///< the battlefield the card was on
+    /// The battlefield the permanent is on and its id there (card id -1: the buff is on the player).
+    int targetPlayerId = -1;
     int targetCardId = -1;
+    /// S5-1: the permanent itself (a Server_Card) and its zone-change count, recorded while it moves off that battlefield
+    /// (Server_Game::pruneEotBuffsOf; -1: not moving). followBuffTargets then points the buff at the battlefield the
+    /// same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
+    QPointer<QObject> targetCard;
+    int targetZoneChanges = -1;
+    /// S5-1: where the permanent was before it first changed hands under this buff, which is how the undo step of the
+    /// effect names it (-1: it never did).
+    int recordedPlayerId = -1;
+    int recordedCardId = -1;
     int addPower = 0;
     int addToughness = 0;
     QStringList addKeywords;
@@ -104,6 +114,11 @@ struct EndOfTurnBuff
     /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
     int mustBlockAttackerPlayerId = -1;
     int mustBlockAttackerCardId = -1;
+    /// S5-1: the same four for the attacker. The card id is kOffBattlefield once it is a new object.
+    QPointer<QObject> mustBlockAttackerCard;
+    int mustBlockAttackerZoneChanges = -1;
+    int recordedAttackerPlayerId = -1;
+    int recordedAttackerCardId = -1;
     /// API-SMALL-1: Fog. All combat damage this turn is prevented. A game-wide buff (card id -1, keyed to the player
     /// whose effect made it), ended with the other buffs at the turn's end.
     bool combatFog = false;
@@ -159,16 +174,32 @@ struct EndOfTurnBuff
     QStringList addAbilities;
     QString grantProviderId;
     static constexpr int kOffBattlefield = -2;
+    /// Whether @p o is on the same permanent (or player). Ids are never used twice, so the place it is at now and the
+    /// one it was recorded under name the same object.
+    bool sameSubjectAs(const EndOfTurnBuff &o) const
+    {
+        if (duration.card || o.duration.card) {
+            return duration.card == o.duration.card;
+        }
+        return (targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId) ||
+               (recordedCardId >= 0 && recordedPlayerId == o.targetPlayerId && recordedCardId == o.targetCardId) ||
+               (o.recordedCardId >= 0 && o.recordedPlayerId == targetPlayerId && o.recordedCardId == targetCardId);
+    }
+    /// The same for the attacker a must-block buff names.
+    bool sameAttackerAs(const EndOfTurnBuff &o) const
+    {
+        return (mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
+                mustBlockAttackerCardId == o.mustBlockAttackerCardId) ||
+               (recordedAttackerCardId >= 0 && recordedAttackerPlayerId == o.mustBlockAttackerPlayerId &&
+                recordedAttackerCardId == o.mustBlockAttackerCardId) ||
+               (o.recordedAttackerCardId >= 0 && o.recordedAttackerPlayerId == mustBlockAttackerPlayerId &&
+                o.recordedAttackerCardId == mustBlockAttackerCardId);
+    }
     bool operator==(const EndOfTurnBuff &o) const
     {
-        // A perpetual buff is re-pointed as its card moves, so it is matched by the card, not by where it was.
-        const bool sameSubject = (duration.card || o.duration.card)
-                                     ? duration.card == o.duration.card
-                                     : targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId;
-        return sameSubject && addPower == o.addPower && addToughness == o.addToughness &&
+        return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
                addKeywords == o.addKeywords && removeKeywords == o.removeKeywords && goadedBy == o.goadedBy &&
-               detainedBy == o.detainedBy && mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
-               mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
+               detainedBy == o.detainedBy && sameAttackerAs(o) && combatFog == o.combatFog &&
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
                exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
                setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
@@ -180,6 +211,11 @@ struct EndOfTurnBuff
                overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
+
+/// S5-1: points the buffs whose permanent (or must-block attacker) moved since the last call at the battlefield that
+/// object is on now, and drops the ones whose permanent is gone or a new object (CR 400.7). A perpetual buff follows
+/// its card through every zone.
+void followBuffTargets(QList<EndOfTurnBuff> &buffs);
 
 /// An attachment on a permanent that stayed on the battlefield when its parent was destroyed.
 struct ResolveDetachedAttachment

@@ -2,6 +2,7 @@
 #define SERVER_EFFECT_STATICS_H
 
 #include <QList>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include "effect_duration.h"
@@ -26,6 +27,10 @@ struct RememberedObject
     int cardId = -1;
     QString zone;         ///< ZoneNames of the zone it is watched in
     int zoneChanges = -1; ///< DELAYED-TRIGGER: the card's zone-change count when remembered (-1: not recorded)
+    /// S5-1: the same card, set by recordObjects. Null once the card is deleted, so that another card
+    /// made at its address is not taken for it. @ref recorded: whether it was set at all.
+    QPointer<QObject> object = {};
+    bool recorded = false;
 };
 
 /**
@@ -68,7 +73,10 @@ struct EffectStatic
     bool armed = true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
     bool fired = false;    ///< its offer was made; it offers nothing more
     bool oneOff = false;   ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
+    /// S5-1: every entry has it: recordObjects fills it in from the ids when the maker didn't.
     const Server_Card *sourceCard = nullptr;
+    QPointer<QObject> sourceObject = {}; ///< the same card, null once it is deleted (see RememberedObject::object)
+    bool sourceRecorded = false;         ///< whether sourceObject was set
     /// `UntilHostLeavesPlayOrEOT`: sourceCard's zone-change count when the effect was made (-1: not tied to its host).
     /// The effect then ends as soon as that object is no longer on a battlefield, and at end of turn anyway.
     int hostZoneChanges = -1;
@@ -104,7 +112,7 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
 
 /// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its
 /// source object anywhere, a host-bound effect only while that object stays on a battlefield (under anyone's control),
-/// and any other effect looks the card up by id.
+/// and any other effect follows the card too, or looks it up by id when the object isn't there.
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
 
 /// An active effect static with its card and script resolved.
@@ -122,7 +130,17 @@ struct EffectStaticSource
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
 };
 
-/// Whether the card @p object names is still in its watched zone of a live player.
+/// Records the live cards @p entry names by identity (sourceObject, RememberedObject::object) and the zone-change count
+/// of a remembered card that has none yet. Does nothing for what is recorded already. Called by
+/// Server_Game::pruneEffectStatics, so at the end of the command that made the entry.
+void recordObjects(Server_Game *game, EffectStatic &entry);
+
+/// The card @p object names wherever it is now, or nullptr: deleted, or held by no live player. It may have changed
+/// zones since; rememberedObjectPresent tells.
+Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object);
+
+/// Whether the card @p object names is still in its watched zone of a live player, under anyone's control and without
+/// having left it meanwhile (CR 400.7).
 bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object);
 
 /// Marks @p facts for the effect @p source being judged: the card is remembered by it or not. Leaves the property

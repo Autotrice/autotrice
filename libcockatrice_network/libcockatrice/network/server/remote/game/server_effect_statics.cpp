@@ -34,21 +34,40 @@ Server_Card *findCardInAnyZone(Server_Game *game, int playerId, int cardId)
     return nullptr;
 }
 
-bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
+void recordObjects(Server_Game *game, EffectStatic &entry)
 {
-    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        const Server_CardZone *zone = player ? player->getZones().value(object.zone, nullptr) : nullptr;
-        if (!zone || player->getConceded()) {
-            continue;
-        }
-        for (const Server_Card *card : zone->getCards()) {
-            if (card == object.card && card->getId() == object.cardId) {
-                return true;
-            }
+    if (!entry.sourceRecorded) {
+        Server_Card *source = entry.sourceCard ? findCardByObject(game, entry.sourceCard)
+                                               : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        if (source) {
+            entry.sourceCard = source;
+            entry.sourceObject = source;
+            entry.sourceRecorded = true;
         }
     }
-    return false;
+    for (RememberedObject &object : entry.remembered) {
+        Server_Card *card = object.recorded ? nullptr : findCardByObject(game, object.card);
+        if (!card) {
+            continue;
+        }
+        object.object = card;
+        object.recorded = true;
+        if (object.zoneChanges < 0 && card->getId() == object.cardId && card->getZone()->getName() == object.zone) {
+            object.zoneChanges = card->getZoneChanges();
+        }
+    }
+}
+
+Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object)
+{
+    return object.recorded && object.object.isNull() ? nullptr : findCardByObject(game, object.card);
+}
+
+bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
+{
+    const Server_Card *card = rememberedCard(game, object);
+    return card && card->getZone()->getName() == object.zone &&
+           (object.zoneChanges >= 0 ? card->getZoneChanges() == object.zoneChanges : card->getId() == object.cardId);
 }
 
 namespace
@@ -60,7 +79,7 @@ bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
     if (object.zone != QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
         return false;
     }
-    const Server_Card *card = findCardByObject(game, object.card);
+    const Server_Card *card = rememberedCard(game, object);
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     return zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
            card->getZoneChanges() - object.zoneChanges == 1;
@@ -100,7 +119,8 @@ void markTriggerRemembered(rules::CardFacts &facts,
                                  : subject && subject->getZone() ? subject->getZone()->getName()
                                                                  : QString();
             facts.isRemembered =
-                facts.isRemembered || (subject && object.card == subject && object.zone == zone &&
+                facts.isRemembered || (subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
+                                       object.zone == zone &&
                                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
         }
         return;
@@ -221,15 +241,18 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
 
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
 {
+    const bool deleted = entry.sourceRecorded && entry.sourceObject.isNull();
+    Server_Card *source = deleted ? nullptr : findCardByObject(game, entry.sourceCard);
     if (entry.hostZoneChanges >= 0) {
-        Server_Card *host = findCardByObject(game, entry.sourceCard);
-        const Server_CardZone *zone = host ? host->getZone() : nullptr;
+        const Server_CardZone *zone = source ? source->getZone() : nullptr;
         const bool holds = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
-                           host->getZoneChanges() == entry.hostZoneChanges;
-        return holds ? host : nullptr;
+                           source->getZoneChanges() == entry.hostZoneChanges;
+        return holds ? source : nullptr;
     }
-    return entry.delayed ? findCardByObject(game, entry.sourceCard)
-                         : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+    if (source || entry.delayed) {
+        return source;
+    }
+    return findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
 }
 
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -264,10 +287,9 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     }
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.exileLink && !entry.remembered.isEmpty() && rememberedObjectPresent(game, entry.remembered.first())) {
+            const Server_Card *source = effectSourceCard(game, entry);
             lines.append(QStringLiteral("%1: %2 stays exiled until it leaves the battlefield")
-                             .arg(findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId)
-                                      ? findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId)->getName()
-                                      : QStringLiteral("(source)"),
+                             .arg(source ? source->getName() : QStringLiteral("(source)"),
                                   entry.remembered.first().card->getName()));
         }
     }
