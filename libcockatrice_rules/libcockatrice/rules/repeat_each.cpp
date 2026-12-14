@@ -395,7 +395,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("RememberChosen")) {
                 // the chosen cards collect across the iterations for the links after the RepeatEach
-            } else if (key == QLatin1String("Defined") && isRememberedForm(value)) {
+            } else if ((key == QLatin1String("Defined") ||
+                        (sub.api == QLatin1String("Token") && key == QLatin1String("TokenOwner"))) &&
+                       isRememberedForm(value)) {
+                // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
@@ -500,7 +503,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
     if (playerId >= 0) {
         for (ScriptAbility &sub : out) {
             for (auto &pair : sub.params) {
-                if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController")) &&
+                if ((pair.first == QLatin1String("Defined") || pair.first == QLatin1String("ChoiceController") ||
+                     pair.first == QLatin1String("TokenOwner")) &&
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&
