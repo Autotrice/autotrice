@@ -6,6 +6,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/earlier_targets.h"
+#include "effects/entering_amount.h"
 #include "effects/guarded_effect.h"
 #include "effects/link_condition_gate.h"
 #include "effects/minigame_expand.h"
@@ -20,6 +21,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_etb_counters.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -1967,6 +1969,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         bool trueArm;
     };
     QHash<int, BranchTag> branchTags; // chain index -> the Branch gate it belongs to
+    QHash<int, std::pair<int, int>> repeatPass; // chain index -> its RepeatEach and the pass: all passes are one part
+    int repeatGroups = 0;
+    const auto tagPass = [&](int from, int to, int group, int pass) {
+        for (int i = from; i < to; ++i) {
+            repeatPass.insert(i, {group, pass});
+        }
+    };
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates;
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments; // UnlessCost$ payments, in plan order
     QMap<int, rules::ManaPool> unlessPoolLeft; // payer id -> pool after the payments planned so far
@@ -2177,7 +2186,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     eachCard = ordered;
                 }
+                const int repeatGroup = repeatGroups++;
+                int pass = 0;
                 for (const auto &entry : eachCard) {
+                    const int passFrom = int(chain.size());
                     rules::CardFacts cardFacts;
                     bool wantsPower = false;
                     bool wantsCmc = false;
@@ -2209,6 +2221,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             return;
                         }
                     }
+                    tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
                 }
             } else {
                 QList<Server_Player *> each;
@@ -2232,7 +2245,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         "this counts cards an earlier part of the effect may change; resolve it by hand");
                     return;
                 }
+                const int repeatGroup = repeatGroups++;
+                int pass = 0;
                 for (Server_Player *p : each) {
+                    const int passFrom = int(chain.size());
                     const auto stat = [&](const QString &name) {
                         if (name.contains(QLatin1Char('$'))) {
                             // REPEAT-COUNTS: a count of this player's cards, read with them as the targeted player.
@@ -2271,6 +2287,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             return;
                         }
                     }
+                    tagPass(passFrom, int(chain.size()), repeatGroup, pass++);
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
@@ -3795,8 +3812,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     };
     std::shared_ptr<resolvepause::PausedResolve> pausing; // F1-6: set when the resolve stops before its last link
     QString pauseRefusal;                                 // the refusal when it turns out it can't
+    QList<int> linkStarts; // where each link's steps begin
     for (int linkIndex = 0; linkIndex < supportedLinks.size(); ++linkIndex) {
         flushGuard();
+        linkStarts.append(int(steps.size()));
         {
             const auto tagIt = branchTags.constFind(linkIndex);
             const int group = tagIt == branchTags.constEnd() ? -1 : tagIt->group;
@@ -4351,7 +4370,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         .arg(QString::fromStdString(p->getUserInfo()->name()));
                 }
             }
-            steps.append({Step::Life, affected, api == QLatin1String("GainLife") ? amount : -amount});
+            const int sign = api == QLatin1String("GainLife") ? 1 : -1;
+            steps.append({Step::Life, affected, sign * amount});
+            steps.last().lateAmount = guardedeffect::afterEnteringReader(
+                supportedLinks, linkIndex, QStringLiteral("LifeAmount"), sign, handlerContext);
+            steps.last().guardLabel = QStringLiteral("the %1 step").arg(api);
             ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll") && !targeted) {
             const QString valid = link.param(QStringLiteral("ValidCards"));
@@ -5163,6 +5186,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     flushGuard(); // F1-5: the last link's steps get their guard
+    const int plannedLinkSteps = int(steps.size()); // the lethal pass and what follows it come after these
 
     if (!definedRefusal.isEmpty()) {
         return definedRefusal;
@@ -5384,7 +5408,43 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             game, library, step, [&](Server_Card *permanent) { return dealt.value(permanent, 0); }, ges, record.steps,
             notices);
     };
+    int tokensNotedTo = stepsBefore;
+    const auto noteCreatedTokens = [&]() {
+        for (; tokensNotedTo < record.steps.size(); ++tokensNotedTo) {
+            const ResolveUndoStep &created = record.steps[tokensNotedTo];
+            if (created.kind != ResolveUndoStep::CreateTokens) {
+                continue;
+            }
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(created.playerId, nullptr));
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (int tokenId : created.createdTokenIds) {
+                if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
+                    game->noteEntered(token);
+                }
+            }
+        }
+    };
+    // What one part of the resolve put onto the battlefield gets its enters replacements before the next part runs.
+    // The passes of one RepeatEach are one part. Cards still waiting from before this resolve: all of it waits.
+    const bool settlesParts = game->enteredCards().isEmpty();
+    int settledEntries = 0;
+    int partLink = -1;
+    int stepIndex = -1;
     for (const Step &plannedStep : steps) {
+        ++stepIndex;
+        const auto nextStart = std::upper_bound(linkStarts.cbegin(), linkStarts.cend(), stepIndex);
+        const int link = int(nextStart - linkStarts.cbegin()) - 1;
+        if (settlesParts && link != partLink && stepIndex < plannedLinkSteps) {
+            const auto before = repeatPass.constFind(partLink);
+            const auto now = repeatPass.constFind(link);
+            const bool nextPass = before != repeatPass.constEnd() && now != repeatPass.constEnd() &&
+                                  before->first == now->first && before->second != now->second;
+            partLink = link;
+            if (!nextPass) {
+                noteCreatedTokens();
+                settleEarlierEntries(game, library, settledEntries, ges);
+            }
+        }
         Step step = plannedStep; // F1-5: a late amount replaces the planned one for this run only
         {
             // F1-5: the step's own condition and amount are read now, against the board as the earlier steps left it
@@ -5927,18 +5987,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // TOKEN-ETB: every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
     // entered the battlefield, so the command handler offers its enters triggers like a card's (noteEntered does
     // nothing when automation is off).
-    for (int i = stepsBefore; i < record.steps.size(); ++i) {
-        const ResolveUndoStep &created = record.steps[i];
-        if (created.kind != ResolveUndoStep::CreateTokens) {
-            continue;
-        }
-        auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(created.playerId, nullptr));
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (int tokenId : created.createdTokenIds) {
-            if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
-                game->noteEntered(token);
-            }
-        }
+    noteCreatedTokens();
+    if (settledEntries > 0) {
+        game->recomputeStatics(ges); // the enters triggers see the battlefield as the whole resolve left it
     }
 
     // The chosen chapter of a Read ahead Saga: the lore counters just put on it skip the chapters before it.

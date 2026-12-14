@@ -38,4 +38,16 @@ void applyEtbCounters(Server_Game *game,
                       GameEventStorage &ges,
                       const QSet<const Server_Card *> &enteringSet);
 
+/**
+ * Between two parts of one resolve: gives what the earlier part put onto the battlefield its enters replacements now,
+ * so the next part sees the tapped state and counters it entered with (CR 608.2c, 614.1c). Those cards are then one
+ * batch: what enters later sees them as already there (enteringWith). The enters triggers still wait for the end of the
+ * command. @p settled counts the entered cards already dealt with. Nothing happens while one of the others has a choice
+ * to make as it enters (a clone, Devour, a land that asks for life): all of it then waits for the end of the command.
+ */
+void settleEarlierEntries(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          int &settled,
+                          GameEventStorage &ges);
+
 #endif
