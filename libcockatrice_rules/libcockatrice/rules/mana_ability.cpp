@@ -37,7 +37,7 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
-    if (!out.xCounter.isEmpty()) {
+    if (!out.xCounter.isEmpty() && !out.xAddsBase) {
         // STORAGE-MANA: the amount is the X paid, so only `Amount$ X` of one fixed letter or a choice of colours.
         const bool paidX = amountText == QLatin1String("X") &&
                            svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
@@ -71,6 +71,14 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
         if (rest == QStringList{QStringLiteral("Any")}) {
             out.choose = true;
             out.options = kColors;
+        } else if (rest == QStringList{QStringLiteral("AnyDifferent")}) {
+            if (out.counted || amount < 2 || amount > kColors.size()) {
+                out.unsupported << QStringLiteral("produced:%1").arg(produced);
+            } else {
+                out.choose = true;
+                out.options = kColors;
+                out.anyDifferent = true;
+            }
         } else if (rest == QStringList{QStringLiteral("ColorIdentity")}) {
             out.choose = true;
             out.commanderIdentity = true;
@@ -91,6 +99,13 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
         // CHARM-CHOICE-TAIL: one mana of the colour the permanent's ChooseColor recorded, read at tap time.
         out.choose = true;
         out.chosenColor = true;
+    } else if (tokens == QStringList{QStringLiteral("Special"), QStringLiteral("DoubleManaInPool")}) {
+        if (out.counted || amount != 1 || !out.xCounter.isEmpty()) {
+            out.unsupported << QStringLiteral("produced:%1").arg(produced);
+        } else {
+            out.doublePool = true;
+            out.amount = 0;
+        }
     } else if (tokens.size() >= 3 && tokens.first() == QLatin1String("Special") &&
                tokens.at(1) == QLatin1String("EachColorAmong_Valid")) {
         out.eachColor = true;
@@ -301,10 +316,11 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
-    static const QSet<QString> apis = {"GainLife",   "LoseLife", "Draw",   "DealDamage",
-                                       "PutCounter", "Poison",   "Effect", "DelayedTrigger"};
+    static const QSet<QString> apis = {"GainLife",        "LoseLife", "Draw",   "DealDamage", "PutCounter",
+                                       "RemoveCounter",   "Mill",     "Poison", "Effect",     "DelayedTrigger",
+                                       "ImmediateTrigger"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
-                                          "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt"};
+                                          "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
     QString next = name;
     for (int depth = 0; !next.isEmpty(); ++depth) {
         if (depth > 8 || !face.svars.contains(next)) {
@@ -319,6 +335,11 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
             if (link.has(key)) {
                 return false;
             }
+        }
+        if (link.api == QLatin1String("RemoveCounter") &&
+            (link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
+             link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any"))) {
+            return false;
         }
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (defined.contains(QLatin1String("Targeted")) || (sacrificesSelf && text.contains(QLatin1String("Self")))) {
@@ -360,6 +381,56 @@ bool isSacrificeWhenEmpty(const ScriptAbility &ability, const QMap<QString, QStr
            sub.param(QStringLiteral("SacValid")).trimmed() == QLatin1String("Self") &&
            sub.param(QStringLiteral("ConditionPresent")).trimmed() ==
                QStringLiteral("Card.Self+counters_EQ0_%1").arg(counterType);
+}
+
+/// `SubAbility$` `DB$ Effect | ReplacementEffects$ DontUntap | RememberObjects$ Self | Duration$
+/// UntilTheEndOfYourNextUntap` (Cinder Marsh cycle): the permanent skips its controller's next untap step.
+bool isDontUntapEffect(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Effect") ||
+        !onlyParams(sub, {QStringLiteral("ReplacementEffects"), QStringLiteral("RememberObjects"),
+                          QStringLiteral("ExileOnMoved"), QStringLiteral("Duration")}) ||
+        sub.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Self") ||
+        (sub.has(QStringLiteral("ExileOnMoved")) &&
+         sub.param(QStringLiteral("ExileOnMoved")).trimmed() != QLatin1String("Battlefield")) ||
+        sub.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilTheEndOfYourNextUntap")) {
+        return false;
+    }
+    const QString replName = sub.param(QStringLiteral("ReplacementEffects")).trimmed();
+    if (replName.isEmpty() || replName.contains(QLatin1Char(',')) || !svars.contains(replName)) {
+        return false;
+    }
+    const ScriptAbility repl = ScriptAbility::parse(svars.value(replName));
+    const QString turnCtrl = repl.param(QStringLiteral("ValidStepTurnToController")).trimmed();
+    return repl.isValid() && repl.kind == QLatin1String("Event") && repl.api == QLatin1String("Untap") &&
+           onlyParams(repl, {QStringLiteral("ValidCard"), QStringLiteral("ValidStepTurnToController"),
+                             QStringLiteral("Layer")}) &&
+           repl.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.IsRemembered") &&
+           (turnCtrl == QLatin1String("Player.Activator") || turnCtrl == QLatin1String("You")) &&
+           repl.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen");
+}
+
+/// MANA-BATTERY: `SubAbility$` `DB$ Mana | Produced$ <same> | Amount$ X` (`X:Count$xPaid`) beside `SubCounter<X/...>`.
+bool parseBatterySubAbility(const ScriptAbility &ability, const QMap<QString, QString> &svars, const QString &xCounter)
+{
+    if (xCounter.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Mana") ||
+        !onlyParams(sub, {QStringLiteral("Produced"), QStringLiteral("Amount")})) {
+        return false;
+    }
+    if (sub.param(QStringLiteral("Amount")).trimmed() != QLatin1String("X") ||
+        svars.value(QStringLiteral("X")).trimmed() != QLatin1String("Count$xPaid")) {
+        return false;
+    }
+    const QString mainProd = ability.param(QStringLiteral("Produced")).trimmed();
+    const QString subProd = sub.param(QStringLiteral("Produced")).trimmed();
+    bool baseOk = false;
+    const int baseAmt = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed().toInt(&baseOk);
+    return mainProd.size() == 1 && kSymbols.contains(mainProd) && subProd == mainProd && baseOk && baseAmt >= 1;
 }
 
 /// The `ConditionCheckSVar$` / `ConditionSVarCompare$` gate of one half, as the condition reader takes it.
@@ -522,7 +593,11 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             mana.unsupported.removeDuplicates();
             return true;
         }
-        if (isSacrificeWhenEmpty(ability, face.svars, shape.counterType)) {
+        if (parseBatterySubAbility(ability, face.svars, shape.xCounter)) {
+            mana.xAddsBase = true;
+        } else if (shape.tap && !shape.sacSelf && isDontUntapEffect(ability, face.svars)) {
+            mana.doesntUntap = true;
+        } else if (isSacrificeWhenEmpty(ability, face.svars, shape.counterType)) {
             mana.sacrificesWhenEmpty = true;
         } else if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
             const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
