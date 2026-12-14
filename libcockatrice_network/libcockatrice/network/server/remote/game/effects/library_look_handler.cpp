@@ -16,6 +16,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "defined_choosers.h"
 
 #include <QHash>
 #include <QSet>
@@ -537,11 +538,27 @@ public:
         QList<Server_Player *> lookers;
         if (ctx.targeted) {
             if (!ctx.targetPlayer) {
-                return QStringLiteral("%1 needs a player target").arg(api);
+                const QString reason = QStringLiteral("%1 needs a player target").arg(api);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
             }
             lookers.append(ctx.targetPlayer);
         } else {
-            lookers = ctx.definedPlayers(defined);
+            rules::ScriptAbility who = link;
+            if (link.has(QStringLiteral("Defined"))) {
+                who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
+            }
+            const QString playerReason = effecthandlers::definedChoosers(who, ctx, lookers);
+            if (!playerReason.isEmpty() || lookers.isEmpty()) {
+                const QString reason =
+                    !playerReason.isEmpty()
+                        ? playerReason
+                        : QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(api);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), spellName, {}, api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
@@ -673,9 +690,10 @@ public:
                 QList<QList<bool>> surelyFits;
                 QList<QList<bool>> mayFit;
                 for (Server_Card *c : looked) {
-                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false);
+                    const bool mine = p == ctx.caster;
+                    rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, mine, false);
                     facts.ownerKnown = true; // a library is its owner's
-                    facts.youOwn = true;
+                    facts.youOwn = mine;
                     facts.xValue = selectorX;
                     QList<bool> sure;
                     QList<bool> may;

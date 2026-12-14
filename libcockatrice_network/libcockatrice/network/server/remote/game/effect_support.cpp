@@ -231,6 +231,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                applySpellChosenType(facts, ctx.remembered);
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
@@ -512,6 +513,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     if (ctx.targetCard) {
         rules::CardFacts target = serverrules::factsOf(library, ctx.targetCard, ctx.targetController == ctx.caster);
+        // A guarded step that runs after an earlier link moved the target reads what it last was on the battlefield.
+        if (ctx.targetLastKnown &&
+            (!ctx.targetCard->getZone() || ctx.targetCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            target = *ctx.targetLastKnown;
+        }
         if (ctx.targetCard->getFaceDown()) {
             target.typesKnown = false;
             target.powerKnown = false;
@@ -609,6 +615,22 @@ QString bindSelectorX(rules::ValidSelector &selector, const QString &valid, cons
     }
     selector.bindX(value);
     return {};
+}
+
+std::function<std::optional<int>(const QString &)> chosenColorAmount(const QString &text, const EffectPlanContext &ctx)
+{
+    const QMap<QString, QString> *svars = svarsOf(ctx);
+    if (!svars || !ctx.library) {
+        return {};
+    }
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(text.trimmed(), *svars);
+    if (!expr.isSupported() || !expr.usesChosenColor() || expr.usesLibraryCards()) {
+        return {};
+    }
+    return [expr, board = boardFor(ctx, false)](const QString &letter) mutable {
+        board.chosenColor = letter;
+        return expr.evaluate(board);
+    };
 }
 
 bool amountOf(const rules::ScriptAbility &link,

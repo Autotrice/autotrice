@@ -414,6 +414,20 @@ QStringList maxTotalCmcReasons(const ScriptAbility &ability, const QMap<QString,
     return {QStringLiteral("param:ChangeZone.MaxTotalTargetCMC")};
 }
 
+/// `TargetsWithDifferentCMC$ True` on a targeted card move: the targets must all have different mana values.
+QStringList targetsWithDifferentCmcReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("TargetsWithDifferentCMC"))) {
+        return {};
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        targetsPlayersOnly(ability) ||
+        ability.param(QStringLiteral("TargetsWithDifferentCMC")).trimmed() != QLatin1String("True")) {
+        return {QStringLiteral("param:ChangeZone.TargetsWithDifferentCMC")};
+    }
+    return {};
+}
+
 /// `AtRandom$ True` on an untargeted hand or graveyard pick: the server picks the cards at random, so nothing a player
 /// chooses (`Chooser$`, `Reorder$`, `Optional$`, `Imprint$`, a player target) may be combined with it. `DefinedPlayer$`
 /// only names whose zone it is (definedPlayerReasons checks the player), so it may be combined with it.
@@ -1036,7 +1050,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "FaceDownToughness",
                                           "FaceDownSetType",
                                           "ThisDefinedAndTgts",
-                                          "MaxTotalTargetCMC"};
+                                          "MaxTotalTargetCMC",
+                                          "TargetsWithDifferentCMC"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // `ThisDefinedAndTgts$ Self`: the source moves with the targets; the server reads the same verdict from the spec.
     if (ZoneMoveSpec::parse(ability).unsupported.contains(QStringLiteral("zone-param:ThisDefinedAndTgts"))) {
@@ -1053,6 +1068,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
     reasons.append(maxTotalCmcReasons(ability, svars));
+    reasons.append(targetsWithDifferentCmcReasons(ability));
     reasons.append(graveyardCounterReasons(ability, svars)); // CHANGEZONE-V2
     reasons.append(forgetOtherReasons(ability));
     // `ForgetOtherTargets$ True` (a flicker's own link): the same drop as ForgetOtherRemembered, read only beside

@@ -342,26 +342,64 @@ public:
         // DIG-VALIDTGTS: a targeting link digs the targeted player's library; with no target left it must not fall
         // back to the caster's.
         if (link.has(QStringLiteral("ValidTgts")) && effecthandlers::targetedPlayers(ctx).isEmpty()) {
-            return QStringLiteral("there is no targeted player; resolve it by hand");
+            const QString reason = QStringLiteral("there is no targeted player; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
         if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController") &&
             !ctx.targetedController) {
-            return QStringLiteral("there is no single targeted permanent's controller; resolve it by hand");
+            const QString reason =
+                QStringLiteral("there is no single targeted permanent's controller; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
         // The revealing players are read like a DefinedPlayer$ (defined_choosers.h): live players, in seat order.
         rules::ScriptAbility who = link;
         if (link.has(QStringLiteral("Defined"))) {
             who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
         }
-        const QString reason =
-            effecthandlers::planForChoosers(who, ctx, [&](Server_Player *player, const EffectPlanContext &inner) {
-                return planOne(link, player, inner, out);
-            });
-        if (reason.isEmpty() && ctx.remembered &&
+        QList<Server_Player *> choosers;
+        if (const QString playerReason = effecthandlers::definedChoosers(who, ctx, choosers);
+            !playerReason.isEmpty() || choosers.isEmpty()) {
+            const QString reason =
+                !playerReason.isEmpty()
+                    ? playerReason
+                    : QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        bool stopped = false;
+        EffectPlanContext inner = ctx;
+        inner.ask = [&](const PromptSpec &spec, QStringList &keys) {
+            if (ctx.ask(spec, keys)) {
+                return true;
+            }
+            stopped = true;
+            return false;
+        };
+        inner.askRevealingDraw = [&](const PromptSpec &spec, QStringList &keys) {
+            if (ctx.askRevealingDraw(spec, keys)) {
+                return true;
+            }
+            stopped = true;
+            return false;
+        };
+        for (Server_Player *player : choosers) {
+            if (const QString reason = planOne(link, player, inner, out); !reason.isEmpty()) {
+                return reason;
+            }
+            if (stopped) {
+                break;
+            }
+        }
+        if (ctx.remembered &&
             (link.has(QStringLiteral("RememberFound")) || link.has(QStringLiteral("RememberRevealed")))) {
             ctx.remembered->produced = true;
         }
-        return reason;
+        return {};
     }
 
     /// One player's reveal from their own library.

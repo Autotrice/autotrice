@@ -3,6 +3,8 @@
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_rules_support.h"
@@ -21,6 +23,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <memory>
 #include <optional>
 
@@ -255,6 +258,18 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     return fresh;
 }
 
+/// The facts the link's target has while the link is planned, for a guarded step that reads them after an earlier link
+/// moved the target away (CR 608.2h: what it last was on the battlefield, pumps and counters included).
+inline std::optional<rules::CardFacts> lastKnownTarget(const EffectPlanContext &planning)
+{
+    const Server_Card *card = planning.targetCard;
+    if (!card || !planning.library || card->getFaceDown() || !card->getZone() ||
+        card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return std::nullopt;
+    }
+    return serverrules::factsOf(*planning.library, card, planning.targetController == planning.caster);
+}
+
 /// True when @p text reads power or toughness, which static abilities may tie to the board: the guard then brings the
 /// derived values up to date before it reads them.
 inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QString> &svars)
@@ -275,7 +290,8 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
                                                                          : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(QStringLiteral("ConditionCheckSVar")), *svars) ||
                          readsPowerOrToughness(link.param(QStringLiteral("ConditionSVarCompare")), *svars);
-    return [link, svars, statics, planning](GameEventStorage &ges) {
+    const auto lastKnown = lastKnownTarget(planning);
+    return [link, svars, statics, planning, lastKnown](GameEventStorage &ges) {
         rules::ConditionCompare cmp; // Forge default: GE 1
         if (link.has(QStringLiteral("ConditionSVarCompare")) &&
             !rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
@@ -285,6 +301,7 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.targetLastKnown = lastKnown;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
         int left = 0;
@@ -330,11 +347,13 @@ inline AmountReader amountReader(const rules::ScriptAbility &link,
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     const bool statics = readsPowerOrToughness(link.param(key), *svars);
-    return [link, key, fallback, sign, svars, statics, planning](GameEventStorage &ges, int &out) {
+    const auto lastKnown = lastKnownTarget(planning);
+    return [link, key, fallback, sign, svars, statics, planning, lastKnown](GameEventStorage &ges, int &out) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
         EffectPlanContext fresh = freshContext(planning);
+        fresh.targetLastKnown = lastKnown;
         fresh.svars = svars.get();
         fresh.players = serverrules::livePlayers(planning.game);
         int value = 0;
