@@ -207,6 +207,85 @@ public:
             }
             target = {ctx.targetCard, ctx.targetController};
         }
+        if (move && link.has(QStringLiteral("ValidDefined"))) {
+            // Source$ Self, one fixed kind, CounterNum$ Any: the player splits the counters over the named permanents.
+            if (!self.card || ctx.targeted) {
+                return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
+            }
+            if (ctx.isLeaving && ctx.isLeaving(self.card)) {
+                return QStringLiteral("%1 is leaving the battlefield; move its counters by hand").arg(nameOf(self.card));
+            }
+            const QString kind = Server_Card::normalizeCounterType(link.param(QStringLiteral("CounterType")).trimmed());
+            const int have = self.card->getCounter(self.card->counterIdForType(kind));
+            if (have <= 0) {
+                return {}; // nothing to move
+            }
+            QList<EffectTarget> subjects;
+            if (const QString why = definedresolver::resolveCards(
+                    rules::DefinedSpec::parse(QStringLiteral("Valid ") +
+                                              link.param(QStringLiteral("ValidDefined")).trimmed()),
+                    ctx, ZoneNames::TABLE, subjects);
+                !why.isEmpty()) {
+                return why;
+            }
+            QList<EffectTarget> receivers;
+            for (const EffectTarget &t : subjects) {
+                if (t.card && t.controller && t.card != self.card && t.card->counterIdForType(kind) >= 0 &&
+                    !(ctx.isLeaving && ctx.isLeaving(t.card))) {
+                    receivers.append(t);
+                }
+            }
+            if (receivers.isEmpty()) {
+                return {};
+            }
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickAmounts;
+            spec.min = 0;
+            spec.max = have;
+            spec.text = QStringLiteral("Choose how many %1 counters to move from %2 onto each permanent")
+                            .arg(kind, nameOf(self.card));
+            for (const EffectTarget &t : receivers) {
+                PromptOption option;
+                option.key = QStringLiteral("c%1:%2").arg(t.controller->getPlayerId()).arg(t.card->getId());
+                option.label = nameOf(t.card);
+                option.playerId = t.controller->getPlayerId();
+                option.zoneName = ZoneNames::TABLE;
+                option.cardId = t.card->getId();
+                option.max = have;
+                option.suggested = 0;
+                spec.options.append(option);
+            }
+            QStringList amounts;
+            if (!ctx.ask || !ctx.ask(spec, amounts)) {
+                return {}; // asked: the resolver reports the question
+            }
+            for (int i = 0; i < receivers.size() && i < amounts.size(); ++i) {
+                const int n = qMin(amounts[i].toInt(), have);
+                if (n <= 0) {
+                    continue;
+                }
+                const EffectTarget &t = receivers[i];
+                if (ctx.library) {
+                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, t.card)) {
+                        return QStringLiteral("%1 changes how counters are put on %2; move them by hand")
+                            .arg(nameOf(replacer), nameOf(t.card));
+                    }
+                }
+                const int lands = ctx.library ? effectsupport::replacedCounterCount(
+                                                    *ctx.library, ctx.players, t.card,
+                                                    qobject_cast<const Server_Player *>(t.controller), kind, n,
+                                                    ctx.caster)
+                                              : n;
+                if (lands <= 0) {
+                    continue;
+                }
+                out.effects.append(std::make_shared<CounterPickEffect>(
+                    self.controller, self.card, t.controller, t.card, QMap<QString, int>{{kind, n}},
+                    QMap<QString, int>{{kind, lands}}));
+            }
+            return {};
+        }
         Permanent from;
         Permanent to;
         if (move) {

@@ -84,7 +84,8 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
                                                 "TargetMin",   "TargetMax",  "RememberRemoved", "UpTo"};
     static const QSet<QString> moveAllowed = {
         "CounterType", "CounterNum", "Defined",     "Source",         "ValidTgts",    "TargetMin",
-        "TargetMax",   "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController"};
+        "TargetMax",   "NonZero",    "RememberPut", "RememberAmount", "TargetUnique", "TargetsWithSameController",
+        "ValidDefined"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
     const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
@@ -180,6 +181,20 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         reasons.append(QStringLiteral("param:MoveCounter.TargetUnique"));
     }
     if (twoTargets || parentTarget) {
+        return reasons;
+    }
+    if (ability.has(QStringLiteral("ValidDefined"))) {
+        // Source$ Self, CounterNum$ Any of one fixed kind, spread over the permanents ValidDefined$ names: the player
+        // says how many go to each.
+        const bool fixedKind = !counterType.isEmpty() && counterType != QLatin1String("Any") &&
+                               counterType != QLatin1String("All") && counterType != QLatin1String("EachNotOn");
+        if (targeted || !sourceSelf || ability.has(QStringLiteral("Defined")) || !anyNum || !fixedKind ||
+            ability.has(QStringLiteral("NonZero")) || ability.has(QStringLiteral("RememberPut")) ||
+            ability.has(QStringLiteral("RememberAmount")) ||
+            !DefinedSpec::parse(QStringLiteral("Valid ") + ability.param(QStringLiteral("ValidDefined")).trimmed())
+                 .isSupported()) {
+            reasons.append(QStringLiteral("targets:MoveCounter"));
+        }
         return reasons;
     }
     if (ability.has(QStringLiteral("Source")) && !sourceSelf) {

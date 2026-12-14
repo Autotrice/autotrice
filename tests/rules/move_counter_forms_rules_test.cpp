@@ -83,7 +83,14 @@ TEST(MoveCounterForms, ManyGiversOrReceiversStayManual)
     EXPECT_FALSE(reasonsOf("DB$ MoveCounter | ValidSource$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1 | "
                            "CounterNum$ All")
                      .isEmpty());
-    EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidDefined$ Creature.Other | CounterType$ P1P1 | "
+    // ValidDefined$ with Source$ Self and one fixed kind is automated (the player splits the counters); other
+    // shapes of it stay manual.
+    EXPECT_TRUE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidDefined$ Creature.Other | CounterType$ P1P1 | "
+                          "CounterNum$ Any")
+                    .isEmpty());
+    EXPECT_FALSE(reasonsOf("DB$ MoveCounter | Source$ Self | ValidDefined$ Creature.Other | CounterType$ Any | "
                            "CounterNum$ Any")
+                     .isEmpty());
+    EXPECT_FALSE(reasonsOf("DB$ MoveCounter | ValidDefined$ Creature.Other | CounterType$ P1P1 | CounterNum$ Any")
                      .isEmpty());
 }
