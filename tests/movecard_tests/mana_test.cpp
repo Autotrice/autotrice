@@ -1105,6 +1105,30 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     EXPECT_EQ(pool(players[0], "x"), 1);
 }
 
+/// DanFLewis/cockatrice-commander#1154 (Underground River): with a damage replacement on the battlefield the painful
+/// ability is left to the player, and a plain "tap for mana" (no ability chosen) used to quietly add {C}: the coloured
+/// half was never offered and nothing said why. It now steps aside the same way, naming the permanent.
+TEST_F(ManaTest, PainlandTappedWithoutAnAbilityStepsAsideWhenDamageIsReplaced)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+
+    GameEventStorage ask;
+    const Tapped choice = tap(players[0], pain, ask, -1);
+    ASSERT_EQ(choice.code, Response::RespOk);
+    EXPECT_TRUE(choice.response.needs_choice()) << "{C}, {W} and {U} are all offered";
+    EXPECT_FALSE(pain->getTapped());
+
+    put(players[1], "Test Furnace");
+    GameEventStorage blocked;
+    const Tapped refused = tap(players[0], pain, blocked, -1);
+    EXPECT_NE(refused.code, Response::RespOk);
+    EXPECT_FALSE(pain->getTapped()) << "no {C} is added in place of the colour the player may want";
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_TRUE(QString::fromStdString(refused.response.reason()).contains("Test Furnace"))
+        << refused.response.reason();
+}
+
 TEST_F(ManaTest, VergeChecksIsPresentUpdatesAutoPayAndReflector)
 {
     startGame();
