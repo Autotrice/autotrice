@@ -306,11 +306,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             continue;
         }
         if (key == QLatin1String("TargetMax") || key == QLatin1String("TargetMin")) {
-            const bool many = key == QLatin1String("TargetMax") ? value != QLatin1String("1")
-                                                                 : value != QLatin1String("0") && value != QLatin1String("1");
-            if (many) {
-                refuse(spec, QStringLiteral("targets:many"));
-            }
+            continue; // targetCountReasons, below
+        } else if (isAnimate && ability.has(QStringLiteral("ValidTgts")) && value == QLatin1String("True") &&
+                   (key == QLatin1String("TargetUnique") || key == QLatin1String("TargetsForEachPlayer") ||
+                    key == QLatin1String("TargetsWithSameController") ||
+                    key == QLatin1String("TargetsWithDifferentControllers"))) {
+            continue; // checked when the targets are read (readLinkTargets)
         } else if (passive.contains(key)) {
             continue;
         } else if (key == QLatin1String("Triggers")) {
@@ -478,6 +479,14 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("target:ambiguous"));
         } else if (!hasDefined && !hasValidTgts) {
             spec.defineSelf = true; // Forge defaults to the host card
+        }
+        for (const QString &reason : targetCountReasons(ability, svars)) {
+            refuse(spec, reason);
+        }
+        // "Their power becomes their mana value" is one number per target; only one is worked out.
+        if (mayTakeSeveralTargets(ability) && ((spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
+                                               (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()))) {
+            refuse(spec, QStringLiteral("targets:many"));
         }
     }
     return spec;

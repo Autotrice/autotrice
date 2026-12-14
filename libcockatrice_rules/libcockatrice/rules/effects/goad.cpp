@@ -1,7 +1,7 @@
 // Goad: the support side. The resolve side is game/effects/goad_handler.cpp in the network library.
 //
 // "Goad target creature" (CR 701.15): until the goader's next turn the creature attacks each combat if able and
-// attacks a player other than the goader if able. One targeted creature, or the permanents a Defined$ form names
+// attacks a player other than the goader if able. The targeted creatures, or the permanents a Defined$ form names
 // (defined_spec.h: Self, Targeted, Remembered, ChosenCard, Imprinted, Valid <selector>...); the default duration, or
 // Duration$ Permanent (the goad lasts while the permanent stays on the battlefield). AsLongAsInPlay,
 // AsLongAsControl and the like stay manual.
@@ -16,14 +16,14 @@ namespace rules
 namespace
 {
 
-QStringList checkGoad(const ScriptAbility &ability, bool playerChosen)
+QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Duration");
     });
-    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("Duration")) &&
         ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Permanent")) {
         reasons.append(QStringLiteral("param:Goad.Duration"));
@@ -47,7 +47,10 @@ QStringList checkGoad(const ScriptAbility &ability, bool playerChosen)
 void registerGoadChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkGoad;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkGoad(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkGoad;
     check.changesBoard = true;
     registry.add(QStringLiteral("Goad"), check);
 }

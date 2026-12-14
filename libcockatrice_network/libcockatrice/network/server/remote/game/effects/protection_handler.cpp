@@ -1,7 +1,7 @@
 // Protection (gain protection from a colour until end of turn): the resolve side. The support side is
 // libcockatrice/rules/effects/protection.cpp.
 //
-// The grant is an until-end-of-turn buff (EndOfTurnBuff::addKeywords "Protection:Card.<Color>") on one permanent,
+// The grant is an until-end-of-turn buff (EndOfTurnBuff::addKeywords "Protection:Card.<Color>") on each permanent,
 // cleared by the turn-ended hook with the other buffs. `Gains$ Choice` asks the caster for one colour (PickMode);
 // fixed colours (`Gains$ red`, `Gains$ black,red`) grant each. The server does not enforce protection: combat and
 // targeting already see the keyword and send the damage or the target to the players by hand. Undo removes the buff.
@@ -31,25 +31,25 @@ QString keywordFor(const QString &color)
 class GrantProtectionEffect : public PlannedEffect
 {
 public:
-    GrantProtectionEffect(Server_Game *_game, EndOfTurnBuff _buff) : game(_game), buff(std::move(_buff))
+    GrantProtectionEffect(Server_Game *_game, QList<EndOfTurnBuff> _buffs) : game(_game), buffs(std::move(_buffs))
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEotBuffs({buff});
+        game->addEotBuffs(buffs);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = {buff};
+        undoStep.playerId = buffs.first().targetPlayerId;
+        undoStep.cardId = buffs.first().targetCardId;
+        undoStep.addedBuffs = buffs;
         undoSteps.append(undoStep);
     }
 
 private:
     Server_Game *game;
-    EndOfTurnBuff buff;
+    QList<EndOfTurnBuff> buffs;
 };
 
 class ProtectionHandler : public EffectHandler
@@ -65,26 +65,41 @@ public:
         return {QStringLiteral("Protection")};
     }
 
+    /// One choice of color, and every target gains protection from it.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
+        QList<QPair<Server_AbstractPlayer *, Server_Card *>> subjects; // (controller, card)
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
+            for (const EffectTarget &target : ctx.targets) {
+                subjects.append({target.controller, target.card});
+            }
+            if (subjects.isEmpty()) {
+                subjects.append({ctx.targetController, ctx.targetCard});
+            }
         } else {
-            card = ctx.sourcePermanent;
+            Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
                 return QStringLiteral("the permanent to protect is not on the battlefield; do it by hand");
             }
-            controller = card->getZone()->getPlayer();
+            subjects.append({card->getZone()->getPlayer(), card});
         }
-        if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; give it protection by hand").arg(nameOf(card));
+        QStringList names;
+        for (const auto &[controller, card] : subjects) {
+            if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+                return QStringLiteral("%1 is leaving the battlefield; give it protection by hand")
+                    .arg(card ? nameOf(card) : QString());
+            }
+            names.append(nameOf(card));
         }
+        const QString who = names.join(QStringLiteral(", "));
         const QString gains = link.param(QStringLiteral("Gains")).trimmed();
         QStringList keywords;
         if (gains == QLatin1String("Choice")) {
@@ -105,8 +120,8 @@ public:
                 onlyColors = onlyColors && choice.keyword.startsWith(QLatin1String("Protection:Card.")) &&
                              choice.key != QLatin1String("colorless");
             }
-            prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(nameOf(card))
-                                     : QStringLiteral("Choose a quality for protection (%1)").arg(nameOf(card));
+            prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(who)
+                                     : QStringLiteral("Choose a quality for protection (%1)").arg(who);
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {};
@@ -127,18 +142,22 @@ public:
             return QStringLiteral("no color was chosen; give protection by hand");
         }
         EndOfTurnBuff buff;
-        buff.targetPlayerId = controller->getPlayerId();
-        buff.targetCardId = card->getId();
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = keywords;
-        out.effects.append(std::make_shared<GrantProtectionEffect>(ctx.game, buff));
+        QList<EndOfTurnBuff> buffs;
+        for (const auto &[controller, card] : subjects) {
+            buff.targetPlayerId = controller->getPlayerId();
+            buff.targetCardId = card->getId();
+            buffs.append(buff);
+        }
+        out.effects.append(std::make_shared<GrantProtectionEffect>(ctx.game, buffs));
         return {};
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff == step.addedBuffs.value(0)) {
+            if (step.addedBuffs.contains(buff)) {
                 return {};
             }
         }

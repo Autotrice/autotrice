@@ -258,6 +258,25 @@ std::optional<int> CostPart::loyaltyDelta() const
     return std::nullopt;
 }
 
+bool CostPart::isLoyaltyX() const
+{
+    return kind == QLatin1String("SubCounter") && selector == QLatin1String("LOYALTY") && amountIsX;
+}
+
+bool Cost::hasLoyaltyX() const
+{
+    int loyaltyParts = 0;
+    bool x = false;
+    for (const CostPart &p : parts) {
+        if (p.selector == QLatin1String("LOYALTY") &&
+            (p.kind == QLatin1String("SubCounter") || p.kind == QLatin1String("AddCounter"))) {
+            ++loyaltyParts;
+            x = p.isLoyaltyX();
+        }
+    }
+    return loyaltyParts == 1 && x;
+}
+
 std::optional<int> Cost::loyaltyDelta() const
 {
     std::optional<int> delta;
@@ -344,8 +363,8 @@ QStringList Cost::unsupportedReasons() const
             add(QStringLiteral("cost:unknown"));
         } else if (p.kind == QLatin1String("PayLife") && !p.amountIsX && p.amountText.toInt() > 0) {
             continue; // v1
-        } else if (p.loyaltyDelta().has_value()) {
-            continue; // PW-LOYALTY: CostPayer moves the loyalty counters itself
+        } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
+            continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
         } else {
             add(QStringLiteral("cost:") + p.kind);
         }

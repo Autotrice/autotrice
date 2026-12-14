@@ -75,12 +75,13 @@ std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScr
 /// anyTypeChangingStatic).
 QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// One type grant that applies to a card: its types, and whether it first removes the land subtypes
-/// (`RemoveLandTypes$ True`, Blood Moon, "enchanted land is an Island").
+/// One type grant that applies to a card: its types, and what it removes first: the land subtypes
+/// (`RemoveLandTypes$ True`, Blood Moon, "enchanted land is an Island") or the types of a rules::TypeRemoval.
 struct TypeGrantStep
 {
     QStringList types;
     bool removesLand = false;
+    rules::TypeRemoval removal;
 };
 
 /// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
@@ -97,10 +98,10 @@ bool losesIntrinsicAbilities(const rules::CardScriptLibrary &library, const Serv
 
 /// A plain type grant, reading `RemoveLandTypes$ True` beside `AddType$` (Blood Moon, Conversion, "enchanted land is
 /// an Island") as part of it: @p removesLandTypes says the land subtypes go before the grant's types are added.
-/// Other Remove keys (RemoveCardTypes, RemoveAllAbilities ...) still leave the grant unsupported.
-rules::TypeGrant typeGrantOf(const rules::ScriptAbility &ability,
-                             const QMap<QString, QString> &svars,
-                             bool *removesLandTypes = nullptr);
+/// `removal` holds the RemoveType, RemoveCardTypes, RemoveCreatureTypes and RemoveArtifactTypes keys; any other Remove
+/// key (RemoveAllAbilities ...) leaves the grant unsupported.
+rules::TypeGrant
+typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars, bool *removesLandTypes = nullptr);
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
@@ -161,10 +162,12 @@ rules::Match phaseGateHolds(Server_Game *game,
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);
 
-/// CR 702.131: number of permanents @p player controls (live battlefield cards excluding phased-out and ability tokens).
+/// CR 702.131: number of permanents @p player controls (live battlefield cards excluding phased-out and ability
+/// tokens).
 int countControlledPermanents(const Server_Player *player);
 
-/// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend permanent.
+/// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend
+/// permanent.
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
 } // namespace serverrules

@@ -1,8 +1,10 @@
 #ifndef COCKATRICE_RULES_TARGET_SPEC_H
 #define COCKATRICE_RULES_TARGET_SPEC_H
 
+#include "card_script.h"
 #include "valid_selector.h"
 
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -61,6 +63,19 @@ struct CounterKinds
         return unsupported.isEmpty() && (spell || activated || triggered);
     }
 };
+
+/**
+ * Why the `TargetMin$` / `TargetMax$` of a link that acts on each of its targets can't be read; empty when they can. A
+ * bound is an integer, or an amount the server works out from the face's @p svars as it reads the targets (`X`,
+ * `Count$Valid Creature`). An impossible pair (a maximum below 1 or below the minimum) is `targets:many`; an amount the
+ * server can't count, or one that reads the targets themselves (`TargetedObjects$Amount`, also as the `X` of the
+ * link's cost), is `expr:<api>.<key>`. Amounts of a trigger's event are judged where the trigger is known
+ * (script_support.cpp).
+ */
+QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars);
+
+/// True when the link may take more than one target.
+bool mayTakeSeveralTargets(const ScriptAbility &ability);
 
 } // namespace rules
 

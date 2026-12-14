@@ -4,11 +4,12 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
-#include "../server_game.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../server_mutators.h"
+#include "damage_counter_removal.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -162,6 +163,10 @@ public:
         for (const FightEffect::Fighter &fighter : fighters) {
             if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId()) > 0) {
                 return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(fighter.card));
+            }
+            if (damagecounters::lineActive(*ctx.library, fighter.card)) {
+                return QStringLiteral("%1 loses counters instead of taking damage; resolve the fight by hand")
+                    .arg(nameOf(fighter.card));
             }
         }
         for (int i = 0; i < 2; ++i) {

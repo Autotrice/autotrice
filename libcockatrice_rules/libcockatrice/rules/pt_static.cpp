@@ -1,6 +1,7 @@
 #include "pt_static.h"
 
 #include "keyword_grant.h"
+#include "mana_ability.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -138,7 +139,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         const bool stationGrant = key == QLatin1String("AddStaticAbility") && !result.defining;
         // CDA-CONDITION: a defining static may also carry a `Condition$` gate, read the same as an additive one.
         const bool gate = StaticCondition::isGateKey(key);
-        if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant) {
+        // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
+        const bool typeRemoval =
+            TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();
+        if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval) {
             return result;
         }
     }

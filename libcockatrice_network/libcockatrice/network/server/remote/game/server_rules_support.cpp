@@ -129,7 +129,25 @@ std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScr
 namespace
 {
 thread_local bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
+
+/// Creature types belong to creatures and Kindred cards (CR 205.3m).
+bool hasCreatureTypes(const QStringList &types)
+{
+    return types.contains(QLatin1String("Creature")) || types.contains(QLatin1String("Kindred")) ||
+           types.contains(QLatin1String("Tribal"));
 }
+
+/// The grants over @p facts: the types, and Changeling, which a removal of the creature types ends.
+void applyTypeGrantsTo(rules::CardFacts &facts, const QList<TypeGrantStep> &steps)
+{
+    applyTypeGrants(facts.types, steps);
+    for (const TypeGrantStep &step : steps) {
+        if (step.removal.creatureTypes || (step.removal.touchesCardTypes() && !hasCreatureTypes(facts.types))) {
+            facts.changeling = false;
+        }
+    }
+}
+} // namespace
 
 rules::TypeGrant
 typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars, bool *removesLandTypes)
@@ -154,7 +172,21 @@ void applyTypeGrants(QStringList &types, const QList<TypeGrantStep> &steps, bool
     if (losesAbilities) {
         *losesAbilities = false;
     }
+    // subtypeOwner knows no planeswalker types: on a planeswalker that is no creature, the subtypes it takes for
+    // creature types are those (Kaito). Read before any step changes the card types.
+    QStringList planeswalkerTypes;
+    if (types.contains(QLatin1String("Planeswalker")) && !hasCreatureTypes(types)) {
+        for (const QString &type : types) {
+            if (!rules::isCardTypeWord(type) && rules::subtypeOwner(type) == QLatin1String("Creature")) {
+                planeswalkerTypes.append(type);
+            }
+        }
+    }
     for (const TypeGrantStep &step : steps) {
+        if (step.removal.any()) {
+            step.removal.apply(types, step.types, planeswalkerTypes);
+            continue;
+        }
         if (step.removesLand) {
             // CR 305.7: "is a [basic land type]" replaces the land subtypes; an earlier grant's are cleared with them.
             rules::applyTypeChange(types, false, false, false, step.types, true);
@@ -215,7 +247,8 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddType"))) {
+                if (ability.api != QLatin1String("Continuous") ||
+                    !(ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
                     continue;
                 }
                 bool removesLand = false;
@@ -232,7 +265,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                                                  source->getParentCard() == card, source);
                 // A selector sees the types the grants before this one gave (Conversion's `Affected$ Mountain` meets
                 // a land an earlier grant made a Mountain). Later grants stay hidden, so the read cannot cycle.
-                applyTypeGrants(facts.types, granted);
+                applyTypeGrantsTo(facts, granted);
                 if (grant.affected.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
@@ -253,8 +286,10 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 if (grant.chosenType && !source->getChosenType().isEmpty() &&
                     !cardTypes.contains(source->getChosenType())) {
                     types.append(source->getChosenType());
+                } else if (grant.chosenType && grant.removal.any()) {
+                    continue; // nothing chosen to become yet: it keeps its types
                 }
-                granted.append({types, removesLand});
+                granted.append({types, removesLand, grant.removal});
             }
         }
     }
@@ -747,7 +782,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // MANA-S7: types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
     if (facts.typesKnown && !card->getFaceDown()) {
         // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes first.
-        applyTypeGrants(facts.types, typeGrantsOf(library, card));
+        applyTypeGrantsTo(facts, typeGrantsOf(library, card));
     }
     // SET-COLOR-STATIC: layer 5 statics first, then (later timestamp) the colours an Animate set.
     if (!card->getFaceDown()) {
@@ -1115,13 +1150,13 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             for (const rules::ScriptAbility &ability : face->statics) {
                 // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
                 // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
-                // does not.
+                // does not. A removal never does either: whether it applies now can be unknown (its gate).
                 if (rules::changesTypes(ability)) {
                     const rules::TypeGrant grant = typeGrantOf(ability, face->svars);
                     static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
                                                           "Instant",  "Kindred", "Land",     "Planeswalker",
                                                           "Sorcery",  "Tribal"};
-                    bool subtypesOnly = grant.supported();
+                    bool subtypesOnly = grant.supported() && !grant.removal.any();
                     for (const QString &type : grant.types) {
                         subtypesOnly = subtypesOnly && !cardTypes.contains(type);
                     }
