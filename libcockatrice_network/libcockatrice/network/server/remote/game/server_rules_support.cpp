@@ -577,9 +577,7 @@ void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef
     }
 }
 
-void fillTypeRefFromFacts(const rules::CardFacts &src,
-                          bool cardMutable,
-                          rules::CardFacts::CreatureTypeRef &out)
+void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::CardFacts::CreatureTypeRef &out)
 {
     out.known = src.typesKnown;
     out.typesMutable = src.typesMutable || cardMutable;
@@ -959,8 +957,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     fillNameRefFromFacts(facts, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(facts, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
                 } else {
-                    const rules::CardFacts host =
-                        buildFacts(library, hostCard, false, false, false, nullptr, false);
+                    const rules::CardFacts host = buildFacts(library, hostCard, false, false, false, nullptr, false);
                     fillNameRefFromFacts(host, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(host, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
                 }
@@ -1213,9 +1210,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: a phased-out permanent is not counted or matched
                 }
-                rules::CardFacts facts = buildFacts(library, card, mine, card == source,
-                                                    source && source->getParentCard() == card, source, true,
-                                                    &typesMutable);
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, source && source->getParentCard() == card, source,
+                               true, &typesMutable);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();

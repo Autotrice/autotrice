@@ -309,8 +309,8 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
 {
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",        "Enchanted",   "Equipped",             "YourGraveyard",
-                                           "Graveyard",   "Battlefield", "NonToken",             "OtherYourBattlefield",
+    static const QSet<QString> nameRefs = {"Self",        "Enchanted",   "Equipped", "YourGraveyard",
+                                           "Graveyard",   "Battlefield", "NonToken", "OtherYourBattlefield",
                                            "Room.YouCtrl"};
     static const QSet<QString> typeRefs = {"Self", "Enchanted", "Equipped"};
     if (prop == QLatin1String("sharesNameWith")) {
@@ -1067,7 +1067,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 m = namedMatch(card, name);
             } else if (SharesKind sk = SharesKind::None; true) {
                 if (QString sref; parseSharesProp(prop, sk, sref)) {
-                    m = sk == SharesKind::SharesName       ? matchSharesName(card, sref)
+                    m = sk == SharesKind::SharesName         ? matchSharesName(card, sref)
                         : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
                                                              : matchSharesCreatureType(card, sref);
                 } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
