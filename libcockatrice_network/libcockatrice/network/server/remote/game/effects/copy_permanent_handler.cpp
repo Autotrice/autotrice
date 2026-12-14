@@ -843,6 +843,11 @@ public:
         return {QStringLiteral("CopyPermanent"), QStringLiteral("Clone")};
     }
 
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace =
@@ -866,6 +871,26 @@ public:
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (ctx.targets.size() > 1 && !spec.validTgts.isEmpty()) {
+            if (spec.api != rules::CopySpec::Api::CopyPermanent || spec.targetsController() || spec.attacking) {
+                return QStringLiteral("this %1 is done by hand").arg(link.api);
+            }
+            // The tokens of each target in turn, as if it were the only one: its own number of copies and its own
+            // replacements. The cap on tokens counts them together (ctx.tokensPlanned).
+            for (const EffectTarget &target : ctx.targets) {
+                EffectPlanContext one = ctx;
+                one.targets = {target};
+                one.targetPlayer = target.player;
+                one.targetCard = target.card;
+                one.targetController = target.controller;
+                one.targetedController = target.controller;
+                one.targetedOwner = nullptr; // no form of Controller$ reads it
+                if (const QString reason = plan(link, one, out); !reason.isEmpty()) {
+                    return reason;
+                }
+            }
+            return {};
         }
         if (spec.numCopiesIsExpr) {
             // COPY-COUNT: worked out once here; every form below reads spec.numCopies.

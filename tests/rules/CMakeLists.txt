@@ -181,3 +181,4 @@ cockatrice_add_test(NAME triggered_player_defined_test SOURCES triggered_player_
 cockatrice_add_test(NAME static_trigger_support_test SOURCES static_trigger_support_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_event_phase_test SOURCES trigger_event_phase_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_exceptions_rules_test SOURCES copy_exceptions_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME target_count_test SOURCES target_count_test.cpp LIBS libcockatrice_rules)

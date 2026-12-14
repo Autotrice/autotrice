@@ -1,7 +1,7 @@
 // CopyPermanent and Clone: the support side. The resolve side is game/effects/copy_permanent_handler.cpp in the
 // network library. The parsing is rules::CopySpec (COPY-S1a).
 //
-// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`), of one targeted permanent, of a
+// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`), of each targeted permanent, of a
 // trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), or of each card
 // in a `Mode$ ChangesZoneAll` trigger's own batch (`Defined$ TriggeredCards`: one token copy per matching card,
 // controlled by the caster; `Controller$` is not supported with it), making a
@@ -74,9 +74,6 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
         reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
-    }
-    if (spec.targetMin > 1 || spec.targetMax > 1) {
-        reasons.append(QStringLiteral("targets:many"));
     }
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
