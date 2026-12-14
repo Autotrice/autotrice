@@ -54,12 +54,11 @@ TEST(ManaRidersSpecTest, DontUntapWrongDurationOrTargetStaysManual)
 
 TEST(ManaRidersSpecTest, ManaBatteryWithSubAbilityXIsSupported)
 {
-    const char *script =
-        "Name:Test Battery\nManaCost:4\nTypes:Artifact\n"
-        "A:AB$ PutCounter | Cost$ 2 T | CounterType$ CHARGE | CounterNum$ 1\n"
-        "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
-        "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ X\n"
-        "SVar:X:Count$xPaid\n";
+    const char *script = "Name:Test Battery\nManaCost:4\nTypes:Artifact\n"
+                         "A:AB$ PutCounter | Cost$ 2 T | CounterType$ CHARGE | CounterNum$ 1\n"
+                         "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
+                         "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ X\n"
+                         "SVar:X:Count$xPaid\n";
 
     const CardFace face = CardScript::parse(QString::fromLatin1(script)).faces[0];
     const QList<ManaAbility> abilities = manaAbilities(face);
@@ -74,45 +73,40 @@ TEST(ManaRidersSpecTest, ManaBatteryWithSubAbilityXIsSupported)
 
 TEST(ManaRidersSpecTest, ManaBatteryColorMismatchOrMissingPaidXStaysManual)
 {
-    const char *mismatch =
-        "Name:Test Bad Battery\nTypes:Artifact\n"
-        "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
-        "SVar:DBMana:DB$ Mana | Produced$ U | Amount$ X\n"
-        "SVar:X:Count$xPaid\n";
+    const char *mismatch = "Name:Test Bad Battery\nTypes:Artifact\n"
+                           "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
+                           "SVar:DBMana:DB$ Mana | Produced$ U | Amount$ X\n"
+                           "SVar:X:Count$xPaid\n";
     EXPECT_FALSE(parseMana(mismatch)[0].isSupported());
 
-    const char *noX =
-        "Name:Test Bad Battery 2\nTypes:Artifact\n"
-        "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
-        "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ 2\n";
+    const char *noX = "Name:Test Bad Battery 2\nTypes:Artifact\n"
+                      "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
+                      "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ 2\n";
     EXPECT_FALSE(parseMana(noX)[0].isSupported());
 }
 
 TEST(ManaRidersSpecTest, RemoveCounterImmediateTriggerAndMillRidersAreSupported)
 {
-    const char *temple =
-        "Name:Test Temple\nTypes:Land\n"
-        "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBSub\n"
-        "SVar:DBSub:DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1\n";
+    const char *temple = "Name:Test Temple\nTypes:Land\n"
+                         "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBSub\n"
+                         "SVar:DBSub:DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1\n";
     const QList<ManaAbility> templeAbilities = parseMana(temple);
     ASSERT_EQ(templeAbilities.size(), 1);
     EXPECT_TRUE(templeAbilities[0].isSupported()) << templeAbilities[0].unsupported.join(",").toStdString();
     EXPECT_EQ(templeAbilities[0].riderSvar, QStringLiteral("DBSub"));
 
-    const char *agent =
-        "Name:Test Agent\nManaCost:1 G W U\nTypes:Creature\nPT:4/4\n"
-        "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBImm\n"
-        "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigMill\n"
-        "SVar:TrigMill:DB$ Mill | NumCards$ 2\n";
+    const char *agent = "Name:Test Agent\nManaCost:1 G W U\nTypes:Creature\nPT:4/4\n"
+                        "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBImm\n"
+                        "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigMill\n"
+                        "SVar:TrigMill:DB$ Mill | NumCards$ 2\n";
     const QList<ManaAbility> agentAbilities = parseMana(agent);
     ASSERT_EQ(agentAbilities.size(), 1);
     EXPECT_TRUE(agentAbilities[0].isSupported()) << agentAbilities[0].unsupported.join(",").toStdString();
     EXPECT_EQ(agentAbilities[0].riderSvar, QStringLiteral("DBImm"));
 
-    const char *miller =
-        "Name:Test Miller\nTypes:Artifact\n"
-        "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBMill\n"
-        "SVar:DBMill:DB$ Mill | NumCards$ 2\n";
+    const char *miller = "Name:Test Miller\nTypes:Artifact\n"
+                         "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBMill\n"
+                         "SVar:DBMill:DB$ Mill | NumCards$ 2\n";
     EXPECT_TRUE(parseMana(miller)[0].isSupported());
 
     const char *upToRemove =
@@ -137,22 +131,19 @@ TEST(ManaRidersSpecTest, ComboAnyDifferentAndDoubleManaInPool)
     EXPECT_TRUE(vesselAbilities[0].restricted);
     EXPECT_TRUE(vesselAbilities[0].restriction.isReadable());
 
-    const char *badDifferent =
-        "Name:Test Bad Diff\nTypes:Artifact\n"
-        "A:AB$ Mana | Cost$ T | Amount$ 6 | Produced$ Combo AnyDifferent\n";
+    const char *badDifferent = "Name:Test Bad Diff\nTypes:Artifact\n"
+                               "A:AB$ Mana | Cost$ T | Amount$ 6 | Produced$ Combo AnyDifferent\n";
     EXPECT_FALSE(parseMana(badDifferent)[0].isSupported());
 
-    const char *cube =
-        "Name:Test Cube\nManaCost:2\nTypes:Artifact\n"
-        "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool\n";
+    const char *cube = "Name:Test Cube\nManaCost:2\nTypes:Artifact\n"
+                       "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool\n";
     const QList<ManaAbility> cubeAbilities = parseMana(cube);
     ASSERT_EQ(cubeAbilities.size(), 1);
     EXPECT_TRUE(cubeAbilities[0].isSupported()) << cubeAbilities[0].unsupported.join(",").toStdString();
     EXPECT_TRUE(cubeAbilities[0].doublePool);
     EXPECT_TRUE(cubeAbilities[0].hasManaCost);
 
-    const char *badCube =
-        "Name:Test Bad Cube\nTypes:Artifact\n"
-        "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool | Amount$ 2\n";
+    const char *badCube = "Name:Test Bad Cube\nTypes:Artifact\n"
+                          "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool | Amount$ 2\n";
     EXPECT_FALSE(parseMana(badCube)[0].isSupported());
 }

@@ -316,8 +316,8 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
-    static const QSet<QString> apis = {"GainLife",      "LoseLife", "Draw",   "DealDamage",     "PutCounter",
-                                       "RemoveCounter", "Mill",     "Poison", "Effect",         "DelayedTrigger",
+    static const QSet<QString> apis = {"GainLife",        "LoseLife", "Draw",   "DealDamage", "PutCounter",
+                                       "RemoveCounter",   "Mill",     "Poison", "Effect",     "DelayedTrigger",
                                        "ImmediateTrigger"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt",  "UpTo"};
@@ -383,8 +383,8 @@ bool isSacrificeWhenEmpty(const ScriptAbility &ability, const QMap<QString, QStr
                QStringLiteral("Card.Self+counters_EQ0_%1").arg(counterType);
 }
 
-/// `SubAbility$` `DB$ Effect | ReplacementEffects$ DontUntap | RememberObjects$ Self | Duration$ UntilTheEndOfYourNextUntap`
-/// (Cinder Marsh cycle): the permanent skips its controller's next untap step.
+/// `SubAbility$` `DB$ Effect | ReplacementEffects$ DontUntap | RememberObjects$ Self | Duration$
+/// UntilTheEndOfYourNextUntap` (Cinder Marsh cycle): the permanent skips its controller's next untap step.
 bool isDontUntapEffect(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));

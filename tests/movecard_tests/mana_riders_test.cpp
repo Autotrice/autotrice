@@ -104,38 +104,31 @@ const char *kScripts[][2] = {
      "ExileOnMoved$ Battlefield | Duration$ UntilTheEndOfYourNextUntap\n"
      "SVar:DontUntap:Event$ Untap | ValidCard$ Card.IsRemembered | ValidStepTurnToController$ Player.Activator | "
      "Layer$ CantHappen | Description$ EFFECTSOURCE doesn't untap during your next untap step.\n"},
-    {"battery",
-     "Name:Test Battery\nManaCost:4\nTypes:Artifact\n"
-     "A:AB$ PutCounter | Cost$ 2 T | CounterType$ CHARGE | CounterNum$ 1\n"
-     "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
-     "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ X\n"
-     "SVar:X:Count$xPaid\n"},
-    {"temple",
-     "Name:Test Temple\nTypes:Land\n"
-     "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBSub\n"
-     "SVar:DBSub:DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1\n"},
-    {"agent",
-     "Name:Test Agent\nManaCost:1 G W U\nTypes:Creature\nPT:4/4\n"
-     "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBImm\n"
-     "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigMill\n"
-     "SVar:TrigMill:DB$ Mill | NumCards$ 2\n"},
-    {"miller",
-     "Name:Test Miller\nManaCost:2\nTypes:Artifact\n"
-     "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBMill\n"
-     "SVar:DBMill:DB$ Mill | NumCards$ 2\n"},
-    {"vessel",
-     "Name:Test Vessel\nManaCost:4\nTypes:Artifact\n"
-     "A:AB$ Mana | Cost$ T | Amount$ 2 | Produced$ Combo AnyDifferent\n"},
+    {"battery", "Name:Test Battery\nManaCost:4\nTypes:Artifact\n"
+                "A:AB$ PutCounter | Cost$ 2 T | CounterType$ CHARGE | CounterNum$ 1\n"
+                "A:AB$ Mana | Cost$ T SubCounter<X/CHARGE> | Produced$ B | SubAbility$ DBMana\n"
+                "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ X\n"
+                "SVar:X:Count$xPaid\n"},
+    {"temple", "Name:Test Temple\nTypes:Land\n"
+               "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBSub\n"
+               "SVar:DBSub:DB$ RemoveCounter | Defined$ Self | CounterType$ TIME | CounterNum$ 1\n"},
+    {"agent", "Name:Test Agent\nManaCost:1 G W U\nTypes:Creature\nPT:4/4\n"
+              "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBImm\n"
+              "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigMill\n"
+              "SVar:TrigMill:DB$ Mill | NumCards$ 2\n"},
+    {"miller", "Name:Test Miller\nManaCost:2\nTypes:Artifact\n"
+               "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBMill\n"
+               "SVar:DBMill:DB$ Mill | NumCards$ 2\n"},
+    {"vessel", "Name:Test Vessel\nManaCost:4\nTypes:Artifact\n"
+               "A:AB$ Mana | Cost$ T | Amount$ 2 | Produced$ Combo AnyDifferent\n"},
     {"beacon",
      "Name:Test Beacon\nTypes:Land\n"
      "A:AB$ Mana | Cost$ T | Produced$ C\n"
      "A:AB$ Mana | Cost$ 1 T | Produced$ Combo AnyDifferent | Amount$ 2 | RestrictValid$ Spell.Planeswalker\n"},
-    {"cube",
-     "Name:Test Cube\nManaCost:2\nTypes:Artifact\n"
-     "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool\n"},
-    {"ziggurat",
-     "Name:Test Ziggurat\nTypes:Land\n"
-     "A:AB$ Mana | Cost$ T | Produced$ U | RestrictValid$ Spell.Creature\n"},
+    {"cube", "Name:Test Cube\nManaCost:2\nTypes:Artifact\n"
+             "A:AB$ Mana | Cost$ 3 T | Produced$ Special DoubleManaInPool\n"},
+    {"ziggurat", "Name:Test Ziggurat\nTypes:Land\n"
+                 "A:AB$ Mana | Cost$ T | Produced$ U | RestrictValid$ Spell.Creature\n"},
 };
 
 std::string makeDeck()
