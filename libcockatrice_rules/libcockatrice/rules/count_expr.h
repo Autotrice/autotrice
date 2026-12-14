@@ -58,6 +58,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// `Count$Devotion.Chosen`: the one colour letter (`WUBRG`) the source permanent chose; empty when not chosen yet,
+    /// so the amount stays unknown.
+    QString chosenColor;
     /// K-TAIL: the mana spent to cast the spell or permanent being resolved, one count per type in `WUBRGC` order
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
@@ -254,6 +257,8 @@ public:
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
+    /// `Count$Devotion.Chosen`: the value depends on BoardView::chosenColor.
+    [[nodiscard]] bool usesChosenColor() const;
     [[nodiscard]] bool usesTriggeredCard() const;
     /// The expression reads the attacking creature of an attack or block trigger (`TriggeredAttacker$CardPower`).
     [[nodiscard]] bool usesTriggeredAttacker() const;

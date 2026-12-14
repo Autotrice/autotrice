@@ -98,6 +98,10 @@ struct ChooseDirectionSpec
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);
 
+/// CHOOSE-TYPE-SPELLS: `choose:spell-reader` for each later link of the chain after the ChooseType @p choose (by
+/// `SubAbility$`, in @p svars) that reads the chosen type but isn't one the server hands the spell's choice to.
+QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
+
 /**
  * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
  * is a plain `DB$ ChooseType` or `DB$ ChooseColor` that @ref ChooseSpec reads. Other `ETBReplacement:Other` lines

@@ -278,6 +278,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             spec.targetsController = value;
         } else if (key == QLatin1String("MaxTotalTargetCMC") && !spec.all && !value.trimmed().isEmpty()) {
             spec.maxTotalTargetCmc = value.trimmed();
+        } else if (key == QLatin1String("TargetsWithDifferentCMC") && !spec.all) {
+            isTrue(key, value, spec.targetsWithDifferentCmc);
         } else if (key == QLatin1String("WithCountersType") && !spec.all) {
             spec.withCountersType = value.toUpper();
         } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
