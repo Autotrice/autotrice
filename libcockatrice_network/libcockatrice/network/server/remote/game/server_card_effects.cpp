@@ -1764,7 +1764,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (entry->delayed && entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
-                    if (Server_Card *live = serverrules::findCardByObject(game, object.card)) {
+                    if (Server_Card *live = serverrules::rememberedCard(game, object)) {
                         delayedCards.append(live);
                     }
                 }
@@ -7325,6 +7325,64 @@ QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep 
         }
     }
     return {};
+}
+
+namespace
+{
+/// Points (@p playerId, @p cardId) at the battlefield @p card is on; kOffBattlefield when it is on none.
+void placeOf(const Server_Card *card, int &playerId, int &cardId)
+{
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer();
+    if (onTable) {
+        playerId = zone->getPlayer()->getPlayerId();
+    }
+    cardId = onTable ? card->getId() : EndOfTurnBuff::kOffBattlefield;
+}
+
+/// placeOf for an object recorded at @p zoneChanges as it left a battlefield, which is cleared once its move is over.
+/// Between two zones (a destroyed token stays there until it is deleted) nothing changes.
+void settle(QPointer<QObject> &object, int &zoneChanges, int &playerId, int &cardId)
+{
+    const auto *card = qobject_cast<const Server_Card *>(object.data());
+    if (card && !card->getZone()) {
+        return;
+    }
+    placeOf(card && card->getZoneChanges() == zoneChanges ? card : nullptr, playerId, cardId);
+    object.clear();
+    zoneChanges = -1;
+}
+} // namespace
+
+void followBuffTargets(QList<EndOfTurnBuff> &buffs)
+{
+    for (int i = buffs.size() - 1; i >= 0; --i) {
+        const EndOfTurnBuff &now = buffs.at(i);
+        if (!now.duration.card && now.targetZoneChanges < 0 && now.mustBlockAttackerZoneChanges < 0) {
+            continue;
+        }
+        EndOfTurnBuff buff = now;
+        if (buff.duration.card) {
+            placeOf(qobject_cast<const Server_Card *>(buff.duration.card.data()), buff.targetPlayerId,
+                    buff.targetCardId);
+        } else if (buff.targetZoneChanges >= 0) {
+            settle(buff.targetCard, buff.targetZoneChanges, buff.targetPlayerId, buff.targetCardId);
+            if (buff.targetZoneChanges < 0 && buff.targetCardId == EndOfTurnBuff::kOffBattlefield) {
+                buffs.removeAt(i);
+                continue;
+            }
+        }
+        if (buff.mustBlockAttackerZoneChanges >= 0) {
+            settle(buff.mustBlockAttackerCard, buff.mustBlockAttackerZoneChanges, buff.mustBlockAttackerPlayerId,
+                   buff.mustBlockAttackerCardId);
+        }
+        // Written only when something moved: a caller may be reading the list.
+        if (buff.targetPlayerId != now.targetPlayerId || buff.targetCardId != now.targetCardId ||
+            buff.targetZoneChanges != now.targetZoneChanges ||
+            buff.mustBlockAttackerZoneChanges != now.mustBlockAttackerZoneChanges) {
+            buffs[i] = buff;
+        }
+    }
 }
 
 QMap<QPair<int, int>, int>

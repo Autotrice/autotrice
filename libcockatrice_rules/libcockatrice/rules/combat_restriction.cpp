@@ -1,6 +1,7 @@
 #include "combat_restriction.h"
 
 #include "count_expr.h"
+#include "keyword_grant.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -124,6 +125,12 @@ CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordTex
         result.attacker = affected;
         result.blocker = affected;
         result.alsoCantBlock = true;
+    } else if (text == QLatin1String("CARDNAME must be blocked if able.")) {
+        result.kind = MustBeBlocked;
+        result.attacker = affected;
+    } else if (text == QLatin1String("All creatures able to block CARDNAME do so.")) {
+        result.kind = AllMustBlock;
+        result.attacker = affected;
     } else {
         return result;
     }
@@ -172,21 +179,32 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 }
             }
         }
-        result = fromHiddenKeyword(ability.param(QStringLiteral("AddHiddenKeyword")),
-                                   ValidSelector::parse(ability.param(QStringLiteral("Affected")).trimmed()));
+        QStringList affectedReasons;
+        const QString affected = continuousAffectedSelector(ability, affectedReasons);
+        result = fromHiddenKeyword(ability.param(QStringLiteral("AddHiddenKeyword")), ValidSelector::parse(affected));
         if (result.kind == None) {
             return result;
         }
-        static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddHiddenKeyword", "EffectZone"};
+        result.reasons.append(affectedReasons);
+        // "As long as ...": the server evaluates the gate when it judges the combat.
+        result.condition = StaticCondition::parseParams(ability);
+        result.reasons.append(result.condition.reasons);
+        if (result.condition.hasPresence && result.condition.presentSelector.usesDefender()) {
+            result.reasons.append(QStringLiteral("selector:DefenderCtrl")); // only CantBlockBy is judged per attack
+        }
+        static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AffectedZone", "AddHiddenKeyword",
+                                              "EffectZone"};
         for (const auto &[key, value] : ability.params) {
-            if (!isIgnoredParam(key) && key != QLatin1String("Secondary") && !allowed.contains(key)) {
+            if (!isIgnoredParam(key) && key != QLatin1String("Secondary") && !allowed.contains(key) &&
+                !StaticCondition::isGateKey(key) &&
+                !result.condition.reasons.contains(QStringLiteral("param:") + key)) {
                 result.reasons.append(QStringLiteral("param:") + key);
             }
         }
         const QString affectedZone =
             ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
-        if (!ability.has(QStringLiteral("Affected")) || affectedZone != QLatin1String("Battlefield")) {
-            result.reasons.append(QStringLiteral("param:Affected"));
+        if (affectedZone != QLatin1String("Battlefield")) {
+            result.reasons.append(QStringLiteral("param:AffectedZone"));
         }
         const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
         if (zone != QLatin1String("Battlefield") && zone != QLatin1String("Command")) {
@@ -249,6 +267,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = AttackCost;
         attackerKey = QStringLiteral("ValidCard");
         allowed |= {"ValidCard", "Cost", "Target"};
+    } else if (mode == QLatin1String("CantBlockUnless")) {
+        result.kind = BlockCost;
+        attackerKey = QStringLiteral("Attacker");
+        blockerKey = QStringLiteral("ValidCard");
+        allowed |= {"ValidCard", "Attacker", "Cost"};
     } else if (mode == QLatin1String("MinMaxBlocker")) {
         result.kind = BlockerCount;
         attackerKey = QStringLiteral("ValidCard");
@@ -307,6 +330,9 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     if (result.condition.conditional) {
         result.reasons.append(result.condition.reasons);
         allowed |= {"IsPresent", "PresentCompare", "PresentZone", "CheckSVar", "SVarCompare", "Condition"};
+    }
+    if (result.kind == BlockCost && result.condition.hasPresence && result.condition.presentSelector.usesDefender()) {
+        result.reasons.append(QStringLiteral("selector:DefenderCtrl")); // only CantBlockBy is judged per attack
     }
     if (result.kind == CantAttack) {
         allowed.insert(QStringLiteral("UnlessDefender"));
@@ -420,12 +446,15 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             result.reasons.append(QStringLiteral("defender:") + result.defender);
         }
     }
-    if (result.kind == AttackCost) {
+    if (result.kind == AttackCost || result.kind == BlockCost) {
         result.hasCost = ability.has(QStringLiteral("Cost"));
         if (result.hasCost) {
             result.cost = Cost::parse(ability.param(QStringLiteral("Cost")));
             result.reasons.append(result.cost.unknownTokens.isEmpty() ? QStringList()
                                                                       : QStringList{QStringLiteral("cost:unknown")});
+            if (result.kind == BlockCost && ability.param(QStringLiteral("Cost")).trimmed() == QLatin1String("X")) {
+                result.reasons.append(QStringLiteral("cost:unknown")); // an X the player must be told the value of
+            }
         } else {
             result.reasons.append(QStringLiteral("cost:missing"));
         }
@@ -442,6 +471,26 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (!result.hasMin && !result.hasMax) {
             result.reasons.append(QStringLiteral("count:missing"));
         }
+    }
+    return result;
+}
+
+CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    CombatRestriction result = parse(ability);
+    const QString var = ability.param(QStringLiteral("Cost")).trimmed();
+    if ((result.kind != AttackCost && result.kind != BlockCost) ||
+        (var != QLatin1String("X") && var != QLatin1String("Y") && var != QLatin1String("Z"))) {
+        return result;
+    }
+    // Counts of the board, the hand size (public; what is in the hand is not) or the source's own counters; an
+    // announced or chosen X is not known here.
+    const QString definition = svars.value(var).trimmed();
+    if ((definition.startsWith(QLatin1String("Count$Valid ")) || definition == QLatin1String(HandSizeX) ||
+         definition.startsWith(QLatin1String("Count$CardCounters."))) &&
+        CountExpr::parseAmount(var, svars).isSupported()) {
+        result.costVar = var;
+        result.reasons.removeAll(QStringLiteral("cost:unknown"));
     }
     return result;
 }
