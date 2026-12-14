@@ -104,6 +104,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     copyMods = {};
     etbReplacementApplied = false;
     etbCountersApplied = false;
+    enteredWith.clear();
     monstrous = false;
     ringBearer = false;
     phasedOut = false;

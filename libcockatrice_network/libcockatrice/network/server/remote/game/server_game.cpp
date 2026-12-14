@@ -1395,6 +1395,7 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     }
     move.facts.tokenKnown = true;
     move.facts.isToken = true;
+    move.token = {reinterpret_cast<quintptr>(card), card->getZoneChanges()}; // see refreshTokenMove
     editTurnHistory().addMove(move);
 }
 
@@ -1471,6 +1472,18 @@ QList<QPointer<QObject>> Server_Game::enteredCards() const
 
 void Server_Game::dropEnteredEvent(const QObject *card)
 {
+    // The card still enters together with the others, though its own entry goes on in a later command.
+    QList<QPair<QPointer<Server_ArrowTarget>, int>> batch;
+    QList<Server_Card *> members;
+    for (const QPointer<QObject> &entered : enteredCards()) {
+        if (auto *each = qobject_cast<Server_Card *>(entered.data())) {
+            batch.append({QPointer<Server_ArrowTarget>(each), each->getZoneChanges()});
+            members.append(each);
+        }
+    }
+    for (Server_Card *each : members) {
+        each->setEnteredWith(batch);
+    }
     for (int i = pendingTriggerEvents.size() - 1; i >= 0; --i) {
         if (pendingTriggerEvents[i].kind == rules::TriggerSpec::Event::Entered &&
             pendingTriggerEvents[i].subject == card) {
@@ -1556,6 +1569,24 @@ static bool entersUntappedByLine(const rules::CardScriptLibrary &library,
     return found;
 }
 
+/// A created token is noted in the turn history before its script and manual types are set (createTokenCard): fills in
+/// what @p token really was as it entered.
+static void refreshTokenMove(rules::TurnHistory &history,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Card *token)
+{
+    const QPair<quintptr, int> identity{reinterpret_cast<quintptr>(token), token->getZoneChanges()};
+    for (int i = history.moves.size() - 1; i >= 0; --i) { // the newest: an address can be used again
+        if (history.moves[i].token == identity) {
+            rules::CardFacts facts = serverrules::factsOf(library, token, true);
+            facts.tokenKnown = true;
+            facts.isToken = true;
+            history.moves[i].facts = facts;
+            return;
+        }
+    }
+}
+
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -1563,18 +1594,19 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         return;
     }
     // MTG 614.12: ETB replacements evaluate the battlefield before the move, excluding simultaneously entering cards.
-    QSet<const Server_Card *> enteringSet;
+    // enteringWith gives each card's batch.
     QList<QPointer<QObject>> entered; // those whose replacements have not been applied yet in this command
     for (TriggerEvent &event : pendingTriggerEvents) {
         if (event.kind != rules::TriggerSpec::Event::Entered) {
             continue;
         }
-        if (auto *c = qobject_cast<Server_Card *>(event.subject.data())) {
-            enteringSet.insert(c);
-        }
         if (!event.enterReplaced) {
             event.enterReplaced = true;
             entered.append(event.subject);
+            const auto *token = event.token ? qobject_cast<const Server_Card *>(event.subject.data()) : nullptr;
+            if (token && !token->getFaceDown()) {
+                refreshTokenMove(editTurnHistory(), *library, token);
+            }
         }
     }
     const QList<Server_Player *> live = serverrules::livePlayers(this);
@@ -1618,6 +1650,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (!face) {
             continue;
         }
+        const QSet<const Server_Card *> enteringSet = enteringWith(this, card);
         card->resetOnEnterBattlefield(); // a new permanent: no loyalty ability used, no activations counted
         // Another permanent's "X enter tapped" line (Kismet, Orb of Dreams, Thalia), read against that permanent's
         // controller.
@@ -1642,7 +1675,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
                 const int landing =
                     effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card, controller,
-                                                        QStringLiteral("loyalty"), startLoyalty, controller);
+                                                        QStringLiteral("loyalty"), startLoyalty, controller,
+                                                        enteringSet);
                 mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
                                                landing);
             }
@@ -1673,7 +1707,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                         mutators::setCardCounterByType(
                             ges, controller->getPlayerId(), table, card, counterType,
                             effectsupport::replacedCounterCount(*library, live, card, controller, counterType,
-                                                                spec.rememberedCounters.counterNum, controller));
+                                                                spec.rememberedCounters.counterNum, controller,
+                                                                enteringSet));
                     }
                 }
             }
@@ -1701,7 +1736,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                         mutators::setCardCounterByType(
                             ges, controller->getPlayerId(), table, card, et.counterType,
                             effectsupport::replacedCounterCount(*library, live, card, controller, et.counterType,
-                                                                et.counterCount, controller));
+                                                                et.counterCount, controller, enteringSet));
                     }
                     break;
                 case rules::ReplacementSpec::EnterTapped::ConditionPresent: {
@@ -1848,6 +1883,27 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (noUntap && !card->getDoesntUntap()) {
             controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
                                           QStringLiteral("1"));
+        }
+    }
+    if (!entered.isEmpty()) {
+        // CR 603.6: enters triggers look at the battlefield with everything that entered on it, so the statics come
+        // before the offers, and the facts noted when each card arrived are read again.
+        recomputeStatics(ges);
+        for (TriggerEvent &event : pendingTriggerEvents) {
+            const auto *card = event.kind == rules::TriggerSpec::Event::Entered
+                                   ? qobject_cast<const Server_Card *>(event.subject.data())
+                                   : nullptr;
+            const Server_CardZone *zone = card ? card->getZone() : nullptr;
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                card->getZoneChanges() != event.subjectZoneChanges) {
+                continue; // gone already: what it was when it arrived stands
+            }
+            TriggerEvent now = event;
+            now.facts = {};
+            captureEventCardFacts(now);
+            if (now.facts.typesKnown || now.facts.powerKnown || now.facts.cmcKnown) {
+                event.facts = now.facts;
+            }
         }
     }
     openDeferredEnterPrompt(ges);

@@ -24,6 +24,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_effect_statics.h"
+#include "../server_etb_counters.h"
 #include "../server_exile_links.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -435,7 +436,8 @@ int enterCounterCount(Server_Game *game, const Server_Card *card, const Server_P
             players.append(p);
         }
     }
-    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer);
+    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
+                                               enteringWith(game, card));
 }
 
 /// ENTER-COUNTERS: why a permanent entering the battlefield with counters is left to the player: a counter
@@ -535,7 +537,6 @@ public:
                 // it.
                 mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
-            game->applyEnterReplacements(ges); // enters tapped, as a card put onto the battlefield by hand does
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -651,7 +652,6 @@ public:
             if (tapped && !card->getTapped()) {
                 mutators::setCardTapped(owner, ges, card->getId(), true, false);
             }
-            game->applyEnterReplacements(ges);
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -875,7 +875,6 @@ public:
             if (tapped && !card->getTapped()) {
                 mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
-            game->applyEnterReplacements(ges);
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;

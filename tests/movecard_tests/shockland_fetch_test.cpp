@@ -18,6 +18,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -277,24 +278,27 @@ protected:
         EXPECT_EQ(from->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
     }
 
-    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    /// Runs the whole command: what a resolve puts onto the battlefield gets its enters replacements at the end of it.
+    Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card->getId());
+        game->clearTriggerEvents(); // the moves that set the game up
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
         ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
-    static Response::ResponseCode
+    Response::ResponseCode
     answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(promptId);
         for (unsigned o : options) {
-            cmd.add_option(o);
+            cmd->add_option(o);
         }
         ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player)

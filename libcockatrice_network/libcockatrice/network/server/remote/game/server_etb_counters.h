@@ -22,12 +22,20 @@ class CardScriptLibrary;
  * manual cast has no recorded X or kicker count) puts no counters on and leaves them to the players. Applied once
  * per entry; the counters leave with the card (Server_Card::resetState), which is also how an undo takes them back.
  */
+/**
+ * The permanents that enter the battlefield together with @p card, itself included (CR 614.12): what the command being
+ * processed has put there, and, when one of them waits or waited for an answer before entering, its whole batch. None
+ * of them changes how another enters, and none can be copied or sacrificed by another's enters replacement.
+ */
+QSet<const Server_Card *> enteringWith(const Server_Game *game, const Server_Card *card);
+
+/** @p enteringSet is enteringWith(@p card): amounts do not count them and their counter lines do not apply. */
 void applyEtbCounters(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       Server_Player *controller,
                       Server_Card *card,
                       const rules::CardFace &face,
                       GameEventStorage &ges,
-                      const QSet<const Server_Card *> &enteringSet = {});
+                      const QSet<const Server_Card *> &enteringSet);
 
 #endif

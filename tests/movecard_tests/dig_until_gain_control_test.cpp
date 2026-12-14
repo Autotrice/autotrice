@@ -467,8 +467,12 @@ TEST_F(DigUntilGainControlTest, EnterReplacementsSeeTheCasterAsController)
     game->clearTriggerEvents(); // the command ends: the dig is not simultaneous with it
     castAtOpponent("Test Take Field", 1);
     Server_Card *found = cards(players[1], ZoneNames::DECK).at(1);
+    game->clearTriggerEvents(); // the moves that set the game up
+    GameCommand command; // the whole command: enters replacements apply when the resolve is done
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(found));
     EXPECT_TRUE(found->getTapped());
 }

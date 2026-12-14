@@ -378,6 +378,7 @@ TEST_F(CounterWritersTest, DigWithCountersGetsTheReplacedAmount)
 {
     startGame();
     put(players[0], "Test Season", ZoneNames::TABLE);
+    game->clearTriggerEvents(); // the command ends: Season does not enter together with what is dug up
     Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
     Server_Card *spell = put(players[0], "Test Dig Counters", ZoneNames::STACK);
     const int pickedId = deck->getCards().at(1)->getId();

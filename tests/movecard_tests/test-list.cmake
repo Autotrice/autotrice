@@ -202,6 +202,7 @@ set(MOVECARD_STANDARD_TESTS
   disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
+  enter_batch_test
   enter_counters_replacement_test
   enters_tapped_counters_test
   enters_untapped_test
