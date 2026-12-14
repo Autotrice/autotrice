@@ -2406,6 +2406,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool choiceResolvedToNoOp = false;
     int rollsPlanned =
         0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
+    QMap<QString, QString> expandedSvars = face.svars;
     bool charmModeChosen = false; // a Charm answer spliced its mode chain in (its targets can't have had arrows yet)
     // F1-5: a Branch whose condition an earlier link may change is planned in both arms and measured once, when the
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
@@ -2732,7 +2733,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         } else if (link.api == QLatin1String("Repeat") && linkCheck.isEmpty()) { // ALTER-REPEAT
-            effectsupport::repeatPasses(link, {game, caster, &library, card, &face.svars, sourcePermanent}, players,
+            effectsupport::repeatPasses(link, {game, caster, &library, card, &expandedSvars, sourcePermanent}, players,
                                         &halted, &prompts.refusal,
                                         [&](const rules::ScriptAbility &pass) { self(self, pass, depth + 1); });
         } else if (link.api == QLatin1String("Branch") && linkCheck.isEmpty()) {
@@ -2849,7 +2850,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             charmContext.caster = caster;
             charmContext.library = &library;
             charmContext.spell = card;
-            charmContext.svars = &face.svars;
+            charmContext.svars = &expandedSvars;
             charmContext.readLibraryCards = &prompts.readLibraryCards;
             charmContext.sourcePermanent = sourcePermanent;
             charmContext.players = players;
@@ -3049,14 +3050,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (dice.amount > 1) {
                 rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
             }
+            if (!dice.resultSVar.isEmpty()) {
+                expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
+            }
             chain.append(rolled);
             const QString branch = dice.branchFor(result);
             if (!branch.isEmpty()) {
                 const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
                 if (!branchLink.isValid()) {
                     halted = true;
-                    prompts.refusal =
+                    const QString reason =
                         QStringLiteral("this roll's result effect (%1) can't be read; resolve it by hand").arg(branch);
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                      QStringLiteral("resolve"));
+                    prompts.refusal = reason;
                     return;
                 }
                 if (branchLink.has(QStringLiteral("ValidTgts"))) {
@@ -3182,7 +3189,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             rules::ScriptAbility toRun = link;
-            const rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &face.svars);
+            const rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
             // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
             if (run && linkCheck.isEmpty() && unless.isSupported() &&
                 unless.payer != rules::UnlessSpec::Payer::Targeted) {
@@ -3233,7 +3240,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     unlessContext.caster = caster;
                     unlessContext.library = &library;
                     unlessContext.spell = card;
-                    unlessContext.svars = &face.svars;
+                    unlessContext.svars = &expandedSvars;
                     unlessContext.readLibraryCards = &prompts.readLibraryCards;
                     unlessContext.sourcePermanent = sourcePermanent;
                     unlessContext.triggeredCard =
@@ -3245,34 +3252,82 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QString costText;
                     bool owedFree = false;
                     // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
-                    // resolve put on it (the age counter goes on first, and counts).
+                    // resolve put on it (the age counter goes on first, and counts, after counter replacements).
                     int perCounterTimes = 0;
                     if (!unless.perCounter.isEmpty() && !sourcePermanent) {
                         halted = true;
-                        prompts.refusal =
+                        const QString reason =
                             QStringLiteral("this permanent is no longer on the battlefield; resolve it by hand");
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = reason;
                         return;
                     }
                     if (!unless.perCounter.isEmpty()) {
                         const int counterId = sourcePermanent->counterIdForType(unless.perCounter);
                         perCounterTimes = counterId >= 0 ? sourcePermanent->getCounter(counterId) : 0;
+                        Server_Player *sourceController =
+                            sourcePermanent->getZone()
+                                ? qobject_cast<Server_Player *>(sourcePermanent->getZone()->getPlayer())
+                                : nullptr;
+                        if (!sourceController) {
+                            sourceController = caster;
+                        }
                         for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
                             if (earlier.api == QLatin1String("PutCounter") &&
                                 earlier.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() ==
                                     QLatin1String("Self") &&
                                 Server_Card::normalizeCounterType(earlier.param(QStringLiteral("CounterType"))) ==
                                     Server_Card::normalizeCounterType(unless.perCounter)) {
-                                perCounterTimes +=
-                                    qMax(0, earlier.param(QStringLiteral("CounterNum"), QStringLiteral("1")).toInt());
+                                if (counterId < 0) {
+                                    halted = true;
+                                    const QString reason =
+                                        QStringLiteral("%1 can't hold another kind of counter (%2); resolve it by hand")
+                                            .arg(nameOf(sourcePermanent), unless.perCounter);
+                                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                                      earlier.api, reason, QStringLiteral("resolve"));
+                                    prompts.refusal = reason;
+                                    return;
+                                }
+                                if (const Server_Card *replacer =
+                                        blockingReplacer(library, players, rules::ReplacementSpec::AddCounterEvent)) {
+                                    halted = true;
+                                    const QString reason =
+                                        QStringLiteral("%1 changes how counters are put; resolve it by hand")
+                                            .arg(nameOf(replacer));
+                                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                                      earlier.api, reason, QStringLiteral("resolve"));
+                                    prompts.refusal = reason;
+                                    return;
+                                }
+                                int rawAdded = 0;
+                                if (!effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext,
+                                                             &rawAdded, QStringLiteral("1")) ||
+                                    rawAdded <= 0) {
+                                    halted = true;
+                                    const QString reason =
+                                        QStringLiteral("this effect has no counter amount the server can read");
+                                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {},
+                                                      earlier.api, reason, QStringLiteral("resolve"));
+                                    prompts.refusal = reason;
+                                    return;
+                                }
+                                const int landing = effectsupport::replacedCounterCount(
+                                    library, players, sourcePermanent, sourceController,
+                                    earlier.param(QStringLiteral("CounterType")).trimmed(), rawAdded, caster);
+                                perCounterTimes += qMax(0, landing);
                             }
                         }
                     }
                     if (!unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
                                     costText, owedFree, perCounterTimes)) {
                         halted = true;
-                        prompts.refusal = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
-                                                         "resolve it by hand")
-                                              .arg(link.param(QStringLiteral("UnlessCost")).trimmed());
+                        const QString reason = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
+                                                              "resolve it by hand")
+                                                   .arg(link.param(QStringLiteral("UnlessCost")).trimmed());
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = reason;
                         return;
                     }
                     PromptSpec spec;
