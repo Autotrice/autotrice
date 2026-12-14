@@ -33,7 +33,8 @@ TEST(GainedAbilitiesParse, RunsOnReadableZonesAndSelectors)
           "GainsAbilitiesOf$ Creature.Other+counters_GE1_P1P1", "GainsAbilitiesOf$ Creature.Legendary+YouCtrl",
           "GainsAbilitiesOf$ Card.counters_GE1_BRAIN | GainsAbilitiesOfZones$ Exile",
           "GainsAbilitiesOf$ Land | GainsAbilitiesOfZones$ Battlefield,Graveyard",
-          "GainsAbilitiesOf$ Creature | IsPresent$ Swamp.YouCtrl"}) {
+          "GainsAbilitiesOf$ Creature | IsPresent$ Swamp.YouCtrl",
+          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Self"}) {
         EXPECT_EQ(reasonsOf(kGains + rest), "") << rest;
     }
     EXPECT_EQ(reasonsOf("S:Mode$ Continuous | Affected$ Creature.YouCtrl | GainsAbilitiesOf$ Land"), "");
@@ -53,7 +54,7 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
           "GainsAbilitiesOf$ Planeswalker.Other | GainsValidAbilities$ Activated.Loyalty",
           "GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor",
           "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature", "GainsAbilitiesOf$ Creature | AddPower$ 1",
-          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Self", "GainsAbilitiesOfDefined$ ChosenCard"}) {
+          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Targeted", "GainsAbilitiesOfDefined$ ChosenCard"}) {
         EXPECT_NE(reasonsOf(kGains + rest).find("static-param:Continuous.Gains"), std::string::npos)
             << rest << " -> " << reasonsOf(kGains + rest);
     }
