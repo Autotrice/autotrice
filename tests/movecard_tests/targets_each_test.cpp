@@ -1,7 +1,7 @@
 /** @file targets_each_test.cpp
  *  @brief Animate, Goad, GainControl, CopyPermanent and Protection acting on each of several targets with different
- *         controllers: two or more, fewer than the maximum, none, an illegal one, and one undo for all of it. Real Forge
- *         scripts where the card allows it (FORGE_CARDSFOLDER; those tests are skipped when it is unset).
+ *         controllers: two or more, fewer than the maximum, none, an illegal one, and one undo for all of it. Real
+ * Forge scripts where the card allows it (FORGE_CARDSFOLDER; those tests are skipped when it is unset).
  *  @ingroup Tests
  */
 
@@ -25,14 +25,14 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -145,9 +145,10 @@ const char *kScripts[][2] = {
     {"pumpall", "Name:Test Parade\nManaCost:G\nTypes:Instant\n"
                 "A:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | NumAtt$ 1 | SubAbility$ DBAnimate\n"
                 "SVar:DBAnimate:DB$ Animate | Defined$ Targeted | Types$ Elf\n"},
-    {"revolt", "Name:Test Revolt\nManaCost:R\nTypes:Sorcery\n"
-               "A:SP$ GainControl | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | LoseControl$ EOT | Untap$ True | "
-               "AddKWs$ Haste\n"},
+    {"revolt",
+     "Name:Test Revolt\nManaCost:R\nTypes:Sorcery\n"
+     "A:SP$ GainControl | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | LoseControl$ EOT | Untap$ True | "
+     "AddKWs$ Haste\n"},
     {"taunt", "Name:Test Taunt\nManaCost:R\nTypes:Instant\n"
               "A:SP$ Goad | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ X\nSVar:X:Count$xPaid\n"},
     {"theft", "Name:Test Theft\nManaCost:U\nTypes:Sorcery\n"
@@ -158,8 +159,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Phantasmal Form", "Warriors' Lesson", "Cyclopean Titan", "Hate Mirage", "Prismatic Boon",
-          "Test Watcher", "Test Weaken", "Test Raise", "Test Parade", "Test Revolt", "Test Theft", "Test Taunt"}) {
+         {"Phantasmal Form", "Warriors' Lesson", "Cyclopean Titan", "Hate Mirage", "Prismatic Boon", "Test Watcher",
+          "Test Weaken", "Test Raise", "Test Parade", "Test Revolt", "Test Theft", "Test Taunt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -341,7 +342,8 @@ protected:
 
     static QString pt(const rules::CardFacts &facts)
     {
-        return facts.powerKnown ? QStringLiteral("%1/%2").arg(facts.power).arg(facts.toughness) : QStringLiteral("none");
+        return facts.powerKnown ? QStringLiteral("%1/%2").arg(facts.power).arg(facts.toughness)
+                                : QStringLiteral("none");
     }
 
     static Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -406,7 +408,7 @@ protected:
 };
 
 #define NEED_SCRIPTS()                                                                                                 \
-    if (realScript("p/phantasmal_form.txt").isEmpty()) {                                                                  \
+    if (realScript("p/phantasmal_form.txt").isEmpty()) {                                                               \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
@@ -425,7 +427,7 @@ QStringList reasonsOf(const rules::CardScriptLibrary &library, const char *name)
 #define RESOLVE_OK(spell)                                                                                              \
     do {                                                                                                               \
         GameEventStorage resolveGes;                                                                                   \
-        ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();     \
+        ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk) << refusalOf(resolveGes).toStdString();    \
     } while (false)
 
 #define ARROW(spell, target) ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk)
@@ -433,11 +435,26 @@ QStringList reasonsOf(const rules::CardScriptLibrary &library, const char *name)
 TEST_F(TargetsEachTest, TheRealCardsAreAutomated)
 {
     NEED_SCRIPTS();
-    for (const char *name :
-         {"Anthousa, Setessan Hero", "Cyclopean Titan", "Dwarven Song", "Fendeep Summoner", "Heaven's Gate",
-          "Kamahl's Will", "Launch the Fleet", "Phantasmal Form", "Sea Kings' Blessing", "Sparkshaper Visionary",
-          "Sway of Illusion", "Sylvan Paradise", "Touch of Darkness", "Warriors' Lesson", "Death Kiss", "Sifa Grent", "Drake Stone", "Jace, Ingenious Mind-Mage", "Hate Mirage",
-          "Prismatic Boon"}) {
+    for (const char *name : {"Anthousa, Setessan Hero",
+                             "Cyclopean Titan",
+                             "Dwarven Song",
+                             "Fendeep Summoner",
+                             "Heaven's Gate",
+                             "Kamahl's Will",
+                             "Launch the Fleet",
+                             "Phantasmal Form",
+                             "Sea Kings' Blessing",
+                             "Sparkshaper Visionary",
+                             "Sway of Illusion",
+                             "Sylvan Paradise",
+                             "Touch of Darkness",
+                             "Warriors' Lesson",
+                             "Death Kiss",
+                             "Sifa Grent",
+                             "Drake Stone",
+                             "Jace, Ingenious Mind-Mage",
+                             "Hate Mirage",
+                             "Prismatic Boon"}) {
         EXPECT_EQ(reasonsOf(server.library, name).join(',').toStdString(), "") << name;
     }
     // How many opponents were attacked this turn is a count the server has no form of.

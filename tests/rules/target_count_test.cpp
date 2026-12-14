@@ -57,8 +57,7 @@ TEST(TargetCount, ACountThatCannotBeReadStaysManual)
 
 TEST(TargetCount, OneValuePerTargetOrOneCardForSeveralPlayersStaysManual)
 {
-    EXPECT_EQ(reasons("SP$ Animate | ValidTgts$ Creature | TargetMax$ 2 | Power$ Cost | Toughness$ 1"),
-              "targets:many");
+    EXPECT_EQ(reasons("SP$ Animate | ValidTgts$ Creature | TargetMax$ 2 | Power$ Cost | Toughness$ 1"), "targets:many");
     EXPECT_EQ(reasons("AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent | TargetMax$ 2"),
               "targets:many");
     EXPECT_NE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | TargetMax$ 2 | TokenAttacking$ True"), "");
@@ -69,7 +68,7 @@ TEST(TargetCount, APaidXThatIsTheNumberOfTargetsStaysManual)
 {
     CardFace face;
     face.svars.insert("X", "TargetedObjects$Amount");
-    face.abilities.append(
-        ScriptAbility::parse("AB$ Animate | Cost$ X G T | ValidTgts$ Land | TargetMin$ 0 | TargetMax$ 4 | Types$ Forest"));
+    face.abilities.append(ScriptAbility::parse(
+        "AB$ Animate | Cost$ X G T | ValidTgts$ Land | TargetMin$ 0 | TargetMax$ 4 | Types$ Forest"));
     EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"expr:Animate.Cost"});
 }
