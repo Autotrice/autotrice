@@ -260,8 +260,14 @@ public:
             if (!ctx.ask || !ctx.ask(spec, amounts)) {
                 return {}; // asked: the resolver reports the question
             }
-            for (int i = 0; i < receivers.size() && i < amounts.size(); ++i) {
-                const int n = qMin(amounts[i].toInt(), have);
+            // PickAmounts answers one amount per option, in option order (receivers[i] is options[i]); the prompt
+            // already holds each to [0, have] and their sum to [0, have]. A reply of another shape is not trusted.
+            if (amounts.size() != receivers.size()) {
+                return QStringLiteral("the answer no longer fits the permanents to move counters onto; do it by hand");
+            }
+            int remaining = have; // never take more than the permanent holds, whatever the answers add up to
+            for (int i = 0; i < receivers.size(); ++i) {
+                const int n = qMin(amounts[i].toInt(), remaining);
                 if (n <= 0) {
                     continue;
                 }
@@ -281,6 +287,7 @@ public:
                 if (lands <= 0) {
                     continue;
                 }
+                remaining -= n;
                 out.effects.append(std::make_shared<CounterPickEffect>(self.controller, self.card, t.controller, t.card,
                                                                        QMap<QString, int>{{kind, n}},
                                                                        QMap<QString, int>{{kind, lands}}));
