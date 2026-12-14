@@ -9,6 +9,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -263,11 +264,10 @@ public:
             for (int id : movedTable) {
                 if (Server_Card *card = tableZone->getCard(id)) {
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
-                    const int counters =
-                        library ? effectsupport::replacedCounterCount(*library, players, card, player,
-                                                                      result.withCountersType,
-                                                                      result.withCountersAmount, player)
-                                : result.withCountersAmount;
+                    const int counters = library ? effectsupport::replacedCounterCount(
+                                                       *library, players, card, player, result.withCountersType,
+                                                       result.withCountersAmount, player, enteringWith(game, card))
+                                                 : result.withCountersAmount;
                     if (counters > 0) {
                         (void)mutators::setCardCounterByType(ges, player->getPlayerId(), tableZone, card,
                                                              result.withCountersType, counters);
@@ -279,9 +279,6 @@ public:
             for (int id : movedTable) {
                 mutators::setCardTapped(player, ges, id, true, false);
             }
-        }
-        if (!movedTable.isEmpty() && game) {
-            game->applyEnterReplacements(ges);
         }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);

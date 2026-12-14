@@ -147,7 +147,6 @@ public:
                 if (tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(player, ges, cardId, true, false);
                 }
-                game->applyEnterReplacements(ges); // after `Tapped$`: no pay-life question for a tapped card
             }
         }
         const bool found = foundCount > 0;

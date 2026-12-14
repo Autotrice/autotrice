@@ -18,6 +18,23 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
+QSet<const Server_Card *> enteringWith(const Server_Game *game, const Server_Card *card)
+{
+    QSet<const Server_Card *> batch{card};
+    for (const QPointer<QObject> &entered : game->enteredCards()) {
+        if (const auto *each = qobject_cast<const Server_Card *>(entered.data())) {
+            batch.insert(each);
+        }
+    }
+    for (const auto &held : card->getEnteredWith()) {
+        const auto *each = qobject_cast<const Server_Card *>(held.first.data());
+        if (each && each->getZoneChanges() == held.second) {
+            batch.insert(each);
+        }
+    }
+    return batch;
+}
+
 void applyEtbCounters(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       Server_Player *controller,
@@ -39,7 +56,7 @@ void applyEtbCounters(Server_Game *game,
     ctx.library = &library;
     ctx.spell = card; // carries the X and kicker count the server recorded when it was cast
     ctx.sourcePermanent = card;
-    ctx.excludeFromBoard = card; // it counts what was on the battlefield before it entered
+    ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
     ctx.svars = &face.svars;
     ctx.players = serverrules::livePlayers(game);
     for (const QString &keyword : face.keywords) {
@@ -105,8 +122,8 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
-        amount =
-            effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount, controller);
+        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount,
+                                                     controller, enteringSet);
         const int counterId = card->counterIdForType(etb.type);
         Command_SetCardCounter cmd;
         cmd.set_zone(ZoneNames::TABLE);
@@ -137,8 +154,8 @@ void applyEtbCounters(Server_Game *game,
                 if (selector.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                const int amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller,
-                                                                        other.type, other.count, holderController);
+                const int amount = effectsupport::replacedCounterCount(
+                    library, ctx.players, card, controller, other.type, other.count, holderController, enteringSet);
                 if (amount <= 0) {
                     continue;
                 }
