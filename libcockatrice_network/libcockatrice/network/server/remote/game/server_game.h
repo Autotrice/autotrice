@@ -196,6 +196,8 @@ private:
     QList<TriggerEvent> pendingTriggerEvents;
     QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
     EnterPromptQueue enterPrompts;             ///< what permanents ask as they enter, and their held Entered events
+    QSet<QPair<const QObject *, int>> manualTappedOnMove; ///< cards moved onto battlefield already tapped by player drag
+    friend class EnterBatch;
     int resolveDepth = 0;                      ///< resolves recorded less those undone: the number of the last record
     int commandResolveDepth = 0;               ///< resolveDepth when the command being processed started
     bool resolveEntered = false;
@@ -789,6 +791,7 @@ public:
     void clearTriggerEvents()
     {
         pendingTriggerEvents.clear();
+        manualTappedOnMove.clear();
     }
     /// Hands over the events of the command being processed noted so far (for a command that offers some of them
     /// itself, such as confirming attackers) and forgets them.
@@ -833,6 +836,11 @@ public:
     void
     noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     void noteEntered(QObject *card);
+    /// True when @p card entered via a manual move already tapped on arrival (not by an automated card effect).
+    bool wasManuallyTappedOnMove(const QObject *card, int zoneChanges) const
+    {
+        return manualTappedOnMove.contains({card, zoneChanges});
+    }
     /// TRIGGER-MODES-4: a Room on a battlefield showing a door that was still locked has that door unlocked (recorded
     /// on the card) and a DoorUnlocked event is noted. Does nothing off the battlefield, for a card that is not a Room
     /// split card, for a showing half that is unknown or already unlocked, or with card effects not automated.

@@ -32,6 +32,7 @@ set(HEADERS
     game/server_player.h
     game/server_pt_statics.h
     game/server_enter_copy.h
+    game/server_enter_event.h
     game/server_etb_counters.h
     game/server_saga.h
     game/server_trigger_offers.h
@@ -161,6 +162,7 @@ add_library(
   game/server_rules_capabilities.cpp
   game/server_spectator.cpp
   game/server_enter_copy.cpp
+  game/server_enter_event.cpp
   game/server_etb_counters.cpp
   game/server_mutators.cpp
   game/server_saga.cpp
