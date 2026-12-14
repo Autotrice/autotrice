@@ -643,9 +643,41 @@ void offerTriggers(Server_Game *game,
     };
 
     QList<Candidate> candidates;
-    QHash<QString, int> dealtOnceCandidate; // DamageDealtOnce: the candidate of a watcher, trigger, batch and source
-    QHash<QString, int> onceCandidate; // DamageDoneOnce: the candidate of a watcher, trigger, batch and damaged thing
+    QHash<QString, QList<int>>
+        dealtOnceCandidate; // DamageDealtOnce: candidates (and doubled copies) of a watcher, trigger, batch and source
+    QHash<QString, QList<int>>
+        onceCandidate; // DamageDoneOnce: candidates (and doubled copies) of a watcher, trigger, batch and target
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
+    auto watcherFactsOf = [&](const Watcher &watcher) {
+        if (watcher.card) {
+            return serverrules::factsOf(*library, watcher.card.data(), true);
+        }
+        if (watcher.leaverCard >= 0) {
+            return events[watcher.leaverEvent].batch.value(watcher.leaverCard).facts;
+        }
+        return events[watcher.leaverEvent].facts;
+    };
+    auto watcherMatchesStatic = [](const Doubler &st, const Watcher &watcher, const rules::CardFacts &watcherFacts) {
+        rules::CardFacts watched = watcherFacts;
+        watched.youControl = watcher.controller == st.controller;
+        watched.isSource = watcher.card && watcher.card.data() == st.card;
+        watched.sourceChosenKnown = true; // `ChosenType` is the static's own choice
+        watched.sourceChosenType = st.card->getChosenType();
+        watched.sourceChosenColor = st.card->getChosenColor();
+        return st.spec.validCard.matches(watched) == rules::Match::Yes;
+    };
+    auto causeMatchesStatic = [](const Doubler &st, rules::CardFacts cause, int causeController,
+                                 const QObject *causeCard, bool attacking = false) {
+        cause.youControl = causeController == st.controller->getPlayerId();
+        cause.isSource = st.card && causeCard == st.card;
+        cause.sourceChosenKnown = true;
+        cause.sourceChosenType = st.card->getChosenType();
+        cause.sourceChosenColor = st.card->getChosenColor();
+        if (attacking) {
+            cause.attacking = true;
+        }
+        return st.spec.validCause.matches(cause) == rules::Match::Yes;
+    };
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
         // What the event kind needs is in its rules::TriggerEventRule (R/triggers/<mode>.cpp), not here.
@@ -880,6 +912,7 @@ void offerTriggers(Server_Game *game,
                     context.attackAlone = event.attackAlone;
                     // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
                     // watcher sees them.
+                    context.declared.clear();
                     for (const auto &other : event.declared) {
                         if (other.controllerId != event.controllerId ||
                             (event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget &&
@@ -951,24 +984,17 @@ void offerTriggers(Server_Game *game,
                     // DisableTriggers: a zone change a static covers causes no trigger of a permanent it covers. Judged
                     // before any doubling or once-per-event bookkeeping, so a disabled trigger leaves no trace and
                     // never gains an extra copy. A ChangesZoneAll batch loses only the cards the static covers.
+                    const bool isBatch = event.kind == rules::TriggerSpec::Event::ChangesZoneAll;
+                    const bool isMove = isBatch || event.kind == rules::TriggerSpec::Event::Entered ||
+                                        event.kind == rules::TriggerSpec::Event::Dies ||
+                                        event.kind == rules::TriggerSpec::Event::ZoneChanged;
+                    const QString table = ZoneNames::TABLE;
+                    const QString origin = event.kind == rules::TriggerSpec::Event::Dies ? table : event.originZone;
+                    const QString destination =
+                        event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
                     QSet<int> disabledBatch;
                     if (!disablers.isEmpty() && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
-                        rules::CardFacts watcherFacts;
-                        if (watcher.card) {
-                            watcherFacts = serverrules::factsOf(*library, watcher.card.data(), true);
-                        } else if (watcher.leaverCard >= 0) {
-                            watcherFacts = events[watcher.leaverEvent].batch.value(watcher.leaverCard).facts;
-                        } else {
-                            watcherFacts = events[watcher.leaverEvent].facts;
-                        }
-                        const bool isBatch = event.kind == rules::TriggerSpec::Event::ChangesZoneAll;
-                        const bool isMove = isBatch || event.kind == rules::TriggerSpec::Event::Entered ||
-                                            event.kind == rules::TriggerSpec::Event::Dies ||
-                                            event.kind == rules::TriggerSpec::Event::ZoneChanged;
-                        const QString table = ZoneNames::TABLE;
-                        const QString origin = event.kind == rules::TriggerSpec::Event::Dies ? table : event.originZone;
-                        const QString destination =
-                            event.kind == rules::TriggerSpec::Event::Entered ? table : event.destinationZone;
+                        const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
                         for (const Doubler &disabler : disablers) {
                             using PMode = rules::PanharmoniconStatic::Mode;
                             const bool covers =
@@ -976,35 +1002,19 @@ void offerTriggers(Server_Game *game,
                                 (disabler.spec.mode == PMode::Dying && origin == table &&
                                  destination == QLatin1String(ZoneNames::GRAVE));
                             if (!isMove || !covers || !watcherFacts.typesKnown ||
-                                (disabler.spec.watcherOnBattlefield && (!watcher.card || watcher.zone != table))) {
+                                (disabler.spec.watcherOnBattlefield && (!watcher.card || watcher.zone != table)) ||
+                                !watcherMatchesStatic(disabler, watcher, watcherFacts)) {
                                 continue;
                             }
-                            rules::CardFacts watched = watcherFacts;
-                            watched.youControl = watcher.controller == disabler.controller;
-                            watched.isSource = watcher.card && watcher.card.data() == disabler.card;
-                            watched.sourceChosenKnown = true;
-                            watched.sourceChosenType = disabler.card->getChosenType();
-                            watched.sourceChosenColor = disabler.card->getChosenColor();
-                            if (disabler.spec.validCard.matches(watched) != rules::Match::Yes) {
-                                continue;
-                            }
-                            auto causeCovered = [&](rules::CardFacts cause, int causeController, bool isSelf) {
-                                cause.youControl = causeController == disabler.controller->getPlayerId();
-                                cause.isSource = isSelf;
-                                cause.sourceChosenKnown = true;
-                                cause.sourceChosenType = watched.sourceChosenType;
-                                cause.sourceChosenColor = watched.sourceChosenColor;
-                                return disabler.spec.validCause.matches(cause) == rules::Match::Yes;
-                            };
                             if (isBatch) {
                                 for (int b = 0; b < event.batch.size(); ++b) {
                                     const ZoneBatchCard &entry = event.batch[b];
-                                    if (causeCovered(entry.facts, entry.controllerId,
-                                                     entry.card && entry.card.data() == disabler.card)) {
+                                    if (causeMatchesStatic(disabler, entry.facts, entry.controllerId,
+                                                           entry.card.data())) {
                                         disabledBatch.insert(b);
                                     }
                                 }
-                            } else if (causeCovered(subjectFacts, subjectController, subject == disabler.card)) {
+                            } else if (causeMatchesStatic(disabler, subjectFacts, subjectController, subject)) {
                                 disabledBatch.insert(-1); // the single cause
                             }
                         }
@@ -1036,7 +1046,9 @@ void offerTriggers(Server_Game *game,
                                                 .arg(quintptr(event.damagedCard.data()));
                         const auto seen = onceCandidate.constFind(key);
                         if (seen != onceCandidate.constEnd()) {
-                            candidates[*seen].amount += event.eventAmount;
+                            for (int idx : *seen) {
+                                candidates[idx].amount += event.eventAmount;
+                            }
                             continue;
                         }
                         dealtKey = key; // recorded into onceCandidate once the candidate is appended below
@@ -1051,7 +1063,9 @@ void offerTriggers(Server_Game *game,
                                                 .arg(quintptr(event.subject.data()));
                         const auto seen = dealtOnceCandidate.constFind(key);
                         if (seen != dealtOnceCandidate.constEnd()) {
-                            candidates[*seen].amount += event.eventAmount;
+                            for (int idx : *seen) {
+                                candidates[idx].amount += event.eventAmount;
+                            }
                             continue;
                         }
                         dealtKey = key; // recorded only once the candidate is appended below
@@ -1098,13 +1112,16 @@ void offerTriggers(Server_Game *game,
                         }
                         offeredOnce.insert(key);
                     }
-                    if (!dealtKey.isEmpty()) {
-                        if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
-                            onceCandidate.insert(dealtKey, int(candidates.size()));
-                        } else {
-                            dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
+                    auto recordOnceIndex = [&](int idx) {
+                        if (dealtKey.isEmpty()) {
+                            return;
                         }
-                    }
+                        if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
+                            onceCandidate[dealtKey].append(idx);
+                        } else {
+                            dealtOnceCandidate[dealtKey].append(idx);
+                        }
+                    };
                     QList<int> matchedBatch;
                     if (rule->subjectIsBatch) {
                         // Defined$ TriggeredCards: the batch cards this trigger's own ValidCards$ selector matched.
@@ -1118,48 +1135,82 @@ void offerTriggers(Server_Game *game,
                     }
                     candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount,
                                        matchedBatch, opponentsAttacked});
+                    recordOnceIndex(int(candidates.size()) - 1);
                     // Panharmonicon: each static whose mode covers this event and whose ValidCard (the watcher) and
-                    // ValidCause (the card that caused it) match adds one more offer.
-                    if (!watcher.granted && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
-                        rules::CardFacts watcherFacts;
-                        bool watcherKnown = true;
-                        if (watcher.card) {
-                            watcherFacts = serverrules::factsOf(*library, watcher.card.data(), true);
-                        } else if (watcher.leaverCard >= 0) {
-                            watcherFacts = events[watcher.leaverEvent].batch.value(watcher.leaverCard).facts;
-                        } else {
-                            watcherFacts = events[watcher.leaverEvent].facts;
-                        }
-                        watcherKnown = watcherFacts.typesKnown;
-                        for (const Doubler &doubler : doublers) {
-                            using PMode = rules::PanharmoniconStatic::Mode;
-                            const PMode pm = doubler.spec.mode;
-                            const bool covers = pm == PMode::Any ||
-                                                (pm == PMode::Entered && event.kind == rules::TriggerSpec::Event::Entered) ||
-                                                (pm == PMode::Dying && event.kind == rules::TriggerSpec::Event::Dies) ||
-                                                (pm == PMode::Attacks && event.kind == rules::TriggerSpec::Event::Attacks) ||
-                                                (pm == PMode::Drawn && event.kind == rules::TriggerSpec::Event::Drawn);
-                            if (!covers || !watcherKnown) {
-                                continue;
-                            }
-                            rules::CardFacts watched = watcherFacts;
-                            watched.youControl = watcher.controller == doubler.controller;
-                            watched.isSource = watcher.card && watcher.card.data() == doubler.card;
-                            watched.sourceChosenKnown = true; // `ChosenType` is the doubler's own choice
-                            watched.sourceChosenType = doubler.card->getChosenType();
-                            watched.sourceChosenColor = doubler.card->getChosenColor();
-                            bool causeOk = true;
-                            if (pm == PMode::Entered || pm == PMode::Dying || pm == PMode::Attacks) {
-                                rules::CardFacts cause = subjectFacts;
-                                cause.youControl = subjectController == doubler.controller->getPlayerId();
-                                cause.isSource = subject == doubler.card;
-                                cause.sourceChosenKnown = true;
-                                cause.sourceChosenType = watched.sourceChosenType;
-                                cause.sourceChosenColor = watched.sourceChosenColor;
-                                causeOk = doubler.spec.validCause.matches(cause) == rules::Match::Yes;
-                            }
-                            if (causeOk && doubler.spec.validCard.matches(watched) == rules::Match::Yes) {
-                                candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId())});
+                    // ValidCause (the card that caused it) match adds one more offer. Supported statics cover permanent
+                    // abilities (battlefield watchers and permanents that just left it, never graveyard/exile/cycled).
+                    const bool permanentWatcher =
+                        watcher.effectId < 0 &&
+                        (watcher.card ? watcher.zone == table
+                                      : (watcher.leaverEvent >= 0 &&
+                                         events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::Cycled));
+                    if (!doublers.isEmpty() && permanentWatcher) {
+                        const rules::CardFacts watcherFacts = watcherFactsOf(watcher);
+                        if (watcherFacts.typesKnown) {
+                            const bool isDeclared =
+                                event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
+                                event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget;
+                            for (const Doubler &doubler : doublers) {
+                                using PMode = rules::PanharmoniconStatic::Mode;
+                                const PMode pm = doubler.spec.mode;
+                                const bool covers =
+                                    pm == PMode::Any ||
+                                    (pm == PMode::Entered && isMove && destination == table && origin != table) ||
+                                    (pm == PMode::Dying && isMove && origin == table &&
+                                     destination == QLatin1String(ZoneNames::GRAVE)) ||
+                                    (pm == PMode::Attacks &&
+                                     (event.kind == rules::TriggerSpec::Event::Attacks || isDeclared)) ||
+                                    (pm == PMode::Drawn && event.kind == rules::TriggerSpec::Event::Drawn);
+                                if (!covers) {
+                                    continue;
+                                }
+                                bool causeOk = true;
+                                if (pm == PMode::Entered || pm == PMode::Dying) {
+                                    if (isBatch) {
+                                        causeOk = false;
+                                        for (int b : matchedBatch) {
+                                            const ZoneBatchCard &entry = event.batch[b];
+                                            if (causeMatchesStatic(doubler, entry.facts, entry.controllerId,
+                                                                   entry.card.data())) {
+                                                causeOk = true;
+                                                break;
+                                            }
+                                        }
+                                    } else {
+                                        causeOk =
+                                            causeMatchesStatic(doubler, subjectFacts, subjectController, subject);
+                                    }
+                                } else if (pm == PMode::Attacks) {
+                                    if (isDeclared && !event.declared.isEmpty()) {
+                                        causeOk = false;
+                                        for (const auto &other : event.declared) {
+                                            if (other.controllerId != event.controllerId ||
+                                                (event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget &&
+                                                 (other.defenderPlayerId != event.defenderPlayerId ||
+                                                  other.defenderCardId != event.defenderCardId))) {
+                                                continue;
+                                            }
+                                            rules::CardFacts seen = other.facts;
+                                            seen.youControl = other.controllerId == watcher.controller->getPlayerId();
+                                            seen.isSource = watcher.card && watcher.card.data() == other.card.data();
+                                            seen.attacking = true;
+                                            if (spec.validCard.matches(seen) == rules::Match::Yes &&
+                                                causeMatchesStatic(doubler, other.facts, other.controllerId,
+                                                                   other.card.data(), true)) {
+                                                causeOk = true;
+                                                break;
+                                            }
+                                        }
+                                    } else {
+                                        causeOk = causeMatchesStatic(doubler, subjectFacts, subjectController, subject,
+                                                                     true);
+                                    }
+                                }
+                                if (causeOk && watcherMatchesStatic(doubler, watcher, watcherFacts)) {
+                                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1,
+                                                       dealtAmount, matchedBatch, opponentsAttacked});
+                                    recordOnceIndex(int(candidates.size()) - 1);
+                                }
                             }
                         }
                     }
@@ -1235,7 +1286,20 @@ void offerTriggers(Server_Game *game,
             watchers.append({subject, -1, hidden ? QStringLiteral("a face-down card") : subject->getName(),
                              hidden ? QString() : subject->getProviderId(), hidden ? QString() : subject->getActiveFace(),
                              owner});
-            candidates.append({e, int(watchers.size()) - 1, -1, rankOf(owner->getPlayerId()), ordinal++});
+            const int wardOrdinal = ordinal++;
+            const int watcherIdx = int(watchers.size()) - 1;
+            candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
+            if (!doublers.isEmpty()) {
+                const rules::CardFacts subjectFacts = serverrules::factsOf(*library, subject, true);
+                if (subjectFacts.typesKnown) {
+                    for (const Doubler &doubler : doublers) {
+                        if (doubler.spec.mode == rules::PanharmoniconStatic::Mode::Any &&
+                            watcherMatchesStatic(doubler, watchers[watcherIdx], subjectFacts)) {
+                            candidates.append({e, watcherIdx, -1, rankOf(owner->getPlayerId()), wardOrdinal});
+                        }
+                    }
+                }
+            }
         }
     }
     // Every offer, enters triggers included, goes through this APNAP ordering and the flood caps below. Intended.
