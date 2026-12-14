@@ -3563,7 +3563,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rangeContext.caster = caster;
                     rangeContext.library = &library;
                     rangeContext.spell = card;
-                    rangeContext.svars = &face.svars;
+                    rangeContext.svars = &expandedSvars;
                     rangeContext.readLibraryCards = &prompts.readLibraryCards;
                     rangeContext.sourcePermanent = sourcePermanent;
                     rangeContext.players = players;
@@ -3579,7 +3579,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 targetRange(link, range.min, range.max, maxOverride, minOverride);
                 ranges.append(range);
             }
-            const bool allowX = hasComputableX(face.svars);
+            const bool allowX = hasComputableX(expandedSvars);
             std::optional<int> targetX;
             if (allowX) {
                 EffectPlanContext xCtx;
@@ -3587,7 +3587,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 xCtx.caster = caster;
                 xCtx.library = &library;
                 xCtx.spell = card;
-                xCtx.svars = &face.svars;
+                xCtx.svars = &expandedSvars;
                 xCtx.readLibraryCards = &prompts.readLibraryCards;
                 xCtx.sourcePermanent = sourcePermanent;
                 xCtx.players = players;
@@ -3617,7 +3617,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (const LinkRange &range : ranges) {
                     const rules::ScriptAbility &link = supportedLinks.at(range.index);
                     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-                    const bool allowXHere = hasComputableX(face.svars);
+                    const bool allowXHere = hasComputableX(expandedSvars);
                     QList<Target> candidates;
                     bool unknownSeen = false;
                     collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
@@ -3824,7 +3824,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             break;
         }
         const rules::ScriptAbility withUnless = supportedLinks.at(index);
-        const rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &face.svars);
+        const rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &expandedSvars);
         if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
             continue;
         }
@@ -3848,7 +3848,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.caster = caster;
             unlessContext.library = &library;
             unlessContext.spell = card;
-            unlessContext.svars = &face.svars;
+            unlessContext.svars = &expandedSvars;
             unlessContext.readLibraryCards = &prompts.readLibraryCards;
             unlessContext.sourcePermanent = sourcePermanent;
             unlessContext.triggeredCard =

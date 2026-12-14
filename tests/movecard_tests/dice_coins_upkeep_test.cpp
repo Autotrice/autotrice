@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -132,6 +133,15 @@ const char *kScripts[][2] = {
                      "T:Mode$ RolledDie | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n"},
     {"plain_roll", "Name:Test Plain Roll\nManaCost:R\nTypes:Sorcery\nA:SP$ RollDice | Sides$ 6\n"},
+    {"roll_counter_unless", "Name:Test Roll Counter Unless\nManaCost:1 U\nTypes:Instant\n"
+                            "A:SP$ RollDice | Sides$ 6 | ResultSVar$ R | SubAbility$ DBCounter\n"
+                            "SVar:DBCounter:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ R\n"},
+    {"roll_counter_unless_sum", "Name:Test Roll Counter Sum\nManaCost:1 U\nTypes:Instant\n"
+                                "A:SP$ RollDice | Sides$ 6 | ResultSVar$ Sum | SubAbility$ DBCounter\n"
+                                "SVar:DBCounter:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Sum\n"},
+    {"roll_target_max_x", "Name:Test Roll Target Max\nManaCost:2 R\nTypes:Sorcery\n"
+                          "A:SP$ RollDice | Sides$ 6 | ResultSVar$ X | SubAbility$ DBDmg\n"
+                          "SVar:DBDmg:DB$ Destroy | ValidTgts$ Creature.powerLEX | TargetMin$ 1 | TargetMax$ X\n"},
 };
 
 std::string makeDeck()
@@ -139,7 +149,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Aging Wall", "Test Counter Doubler", "Test Counter Reducer", "Test Counter Blocker", "Test Roll Unless",
-          "Test Attraction Roll", "Test Roll Custom Side", "Test Coin Choice", "Test Die Watcher", "Test Plain Roll"}) {
+          "Test Attraction Roll", "Test Roll Custom Side", "Test Coin Choice", "Test Die Watcher", "Test Plain Roll",
+          "Test Roll Counter Unless", "Test Roll Counter Sum", "Test Roll Target Max"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -279,6 +290,23 @@ protected:
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
+    }
+
+    Response::ResponseCode arrowCmd(Server_Player *from,
+                                    Server_Card *source,
+                                    Server_Player *to,
+                                    Server_Card *target,
+                                    const char *targetZone = ZoneNames::TABLE)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(targetZone);
+        cmd->set_target_card_id(target->getId());
+        return send(from, command);
     }
 
     void answerPrompt(Server_Player *player, int option)
@@ -522,6 +550,78 @@ TEST_F(DiceCoinsUpkeepTest, AutomationOffRefusesAndOffersNothing)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], roll, ges), Response::RespOk);
     EXPECT_TRUE(rollsIn(ges).isEmpty());
+}
+
+TEST_F(DiceCoinsUpkeepTest, RollDiceResultSVarDrivesCounterUnlessCostAndUndoes)
+{
+    startGame();
+    testRng.nextRoll = 3;
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *counterR = put(players[0], "Test Roll Counter Unless", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(counterR, nullptr);
+    ASSERT_EQ(arrowCmd(players[0], counterR, players[1], bear, ZoneNames::STACK), Response::RespOk);
+    floatMana(players[1], 'C', 4);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counterR, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("{3}")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    EXPECT_FALSE(game->getPendingResolve()->spec.text.contains(QStringLiteral("{R}")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answerPrompt(players[1], 0); // pay {3}
+    EXPECT_EQ(pool(players[1], 'C'), 1);
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().contains(bear));
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(pool(players[1], 'C'), 4);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(counterR));
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().contains(bear));
+
+    Server_Card *counterSum = put(players[0], "Test Roll Counter Sum", ZoneNames::STACK);
+    ASSERT_NE(counterSum, nullptr);
+    ASSERT_EQ(arrowCmd(players[0], counterSum, players[1], bear, ZoneNames::STACK), Response::RespOk);
+    GameEventStorage sumGes;
+    ASSERT_EQ(resolve(players[0], counterSum, sumGes), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr)
+        << "Sum ResultSVar must open UnlessPay prompt instead of countering unconditionally";
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("{3}")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answerPrompt(players[1], 1); // decline
+    EXPECT_EQ(pool(players[1], 'C'), 4);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bear));
+
+    GameEventStorage undoSumGes;
+    ASSERT_EQ(undoResolve(players[0], undoSumGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(counterSum));
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().contains(bear));
+}
+
+TEST_F(DiceCoinsUpkeepTest, RollDiceResultSVarDrivesTargetMaxAndTargetX)
+{
+    startGame();
+    testRng.nextRoll = 2;
+    Server_Card *bear1 = put(players[1], "Test Bear");
+    Server_Card *bear2 = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Roll Target Max", ZoneNames::STACK);
+    ASSERT_NE(bear1, nullptr);
+    ASSERT_NE(bear2, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowCmd(players[0], spell, players[1], bear1), Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], spell, players[1], bear2), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bear1));
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bear2));
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(bear1));
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(bear2));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
 }
 
 } // namespace
