@@ -86,8 +86,52 @@ ScriptAbility effectStaticLine(const QString &svarValue)
             value.replace(effectSource, QStringLiteral("Self"));
         }
     }
+    if (line.has(QStringLiteral("MayPlay"))) {
+        // `EffectZone$ Command` spells out where an effect's own permission applies from: there is nothing to check.
+        line.params.removeIf([](const auto &pair) {
+            return pair.first == QLatin1String("EffectZone") && pair.second.trimmed() == QLatin1String("Command");
+        });
+    }
     return CombatRestriction::parse(renamed).kind != CombatRestriction::None ? renamed : line;
 }
+
+namespace
+{
+
+/// Whether the gate of a stored play permission can be measured later without knowing the effect's source, its
+/// remembered cards or its target: only counts of the table and of this turn's events.
+bool gateReadsTableOnly(const ScriptAbility &ability,
+                        const StaticCondition &condition,
+                        const QMap<QString, QString> &svars)
+{
+    if (!condition.isSupported() || condition.presentSelfOnly || !condition.unmeasurable(svars).isEmpty()) {
+        return false;
+    }
+    static const QRegularExpression needsMore(
+        QStringLiteral("Self|Remembered|Imprinted|Chosen|Target|Triggered|CardCounters|EffectSource|\\bCount\\$Card"));
+    static const QSet<QString> keys = {"CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
+                                       "IsPresent", "PresentCompare"};
+    for (const auto &[key, value] : ability.params) {
+        if (!keys.contains(key)) {
+            continue;
+        }
+        QString text = value.trimmed();
+        for (int hop = 0; hop < 4; ++hop) {
+            if (text.contains(needsMore)) {
+                return false;
+            }
+            // `GE3`, `GEY`, `X`: follow the SVar the value names, with or without a comparison before it.
+            const QString name = svars.contains(text) ? text : text.mid(2);
+            if (!svars.contains(name)) {
+                break;
+            }
+            text = svars.value(name);
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 namespace
 {
@@ -404,8 +448,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     static const QSet<QString> allowed = {
         "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable"};
+        "TargetMin",       "TargetMax", "EffectOwner",        "Stackable",    "TgtZone"};
     spec.reasons = checkLinkParams(link, allowed, false);
+    // `TgtZone$ Graveyard`: the remembered target is a card in a graveyard (EffectStaticHandler::targetZonesFor).
+    if (link.has(QStringLiteral("TgtZone")) &&
+        (link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard") ||
+         !link.has(QStringLiteral("ValidTgts")))) {
+        spec.reasons.append(QStringLiteral("param:Effect.TgtZone"));
+    }
     if (link.has(QStringLiteral("Defined")) &&
         link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
@@ -433,7 +483,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.rememberObjects = QStringLiteral("Targeted");
     }
     static const QSet<QString> rememberForms = {"Targeted",        "Self",         "Remembered", "RememberedCard",
-                                                "TriggeredPlayer", "TriggeredCard"};
+                                                "TriggeredPlayer", "TriggeredCard", "ChosenCard", "Imprinted"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
@@ -641,6 +691,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.untilEndOfCombat = true; // dropped as the game leaves the combat phase, or at end of turn without one
     } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
         spec.untilHostLeaves = true; // an end-of-turn effect that also ends with its source: see EffectStatic
+    } else if (duration == QLatin1String("AsLongAsControl")) {
+        spec.whileControlled = true; // only a play permission is tied to its source: checked with the statics below
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
@@ -655,6 +707,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (spec.untilEndOfNextTurn) {
             spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // only a play permission can
+        }
+        if (spec.whileControlled) {
+            spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // no trigger or replacement lasts so
         }
         if (duration == QLatin1String("UntilYourNextEndStep")) {
             spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // no trigger or replacement lasts so
@@ -708,8 +763,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (permission.zone == QLatin1String("Library")) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
             }
-            if (permission.condition.conditional) {
-                // A stored grant is not re-judged against the board: a gated effect permission stays manual.
+            // The gate is judged each time the permissions are listed, from the table alone: one that reads the
+            // source of the effect, the remembered cards or the target can't be, so it stays manual.
+            if (permission.condition.conditional && !gateReadsTableOnly(ability, permission.condition, svars)) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-condition"));
             }
             // `ExiledWithSource` names the same remembered cards, from the exiling source's point of view.
@@ -798,7 +854,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // CAST-AFFINITY: `MayPlaySource` means this link's own permission, and the note beside it lasts for this turn only.
     if (!spec.castKeywords.isEmpty() &&
         (spec.mayPlay.isEmpty() || spec.permanent || spec.untilNextTurn || spec.untilEndOfNextTurn ||
-         duration == QLatin1String("UntilYourNextEndStep"))) {
+         spec.whileControlled || duration == QLatin1String("UntilYourNextEndStep"))) {
         spec.reasons.append(QStringLiteral("static:CastKeyword"));
     }
     if (spec.untilEndOfNextTurn && spec.mayPlay.size() != spec.statics.size()) {
@@ -807,6 +863,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (duration == QLatin1String("UntilYourNextEndStep") &&
         (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
         spec.reasons.append(QStringLiteral("duration:UntilYourNextEndStep")); // only permissions last to the end step
+    }
+    if (spec.whileControlled &&
+        (spec.mayPlay.size() != spec.statics.size() || !spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
+        spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // only permissions end with the control
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early

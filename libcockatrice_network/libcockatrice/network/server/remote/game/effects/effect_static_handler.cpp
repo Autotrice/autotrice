@@ -80,6 +80,8 @@ struct MayPlayGrant
 {
     rules::PlayPermissionStatic spec;
     serverrules::PlayDuration duration = serverrules::PlayDuration::ThisTurn;
+    std::shared_ptr<const serverrules::PlayGate> gate; ///< the static's own condition, judged when it is listed
+    const Server_Card *whileControlled = nullptr;      ///< `Duration$ AsLongAsControl`: the source it is tied to
 };
 
 class EffectStaticEffect : public PlannedEffect
@@ -233,6 +235,15 @@ private:
                 g.limitGroup = groups[i];
                 g.ignoreColor = m.spec.ignoreColor;
                 g.ignoreType = m.spec.ignoreType;
+                g.exileAfter = m.spec.exileAfter;
+                g.gate = m.gate;
+                if (m.whileControlled) {
+                    g.sourceCardId = m.whileControlled->getId();
+                    g.sourcePlayerId = entry.controllerId; // it ends as the source leaves this player's battlefield
+                    g.sourceZone = ZoneNames::TABLE;
+                    g.source = const_cast<Server_Card *>(m.whileControlled);
+                    g.sourceZoneChanges = m.whileControlled->getZoneChanges();
+                }
                 g.card = const_cast<Server_Card *>(card);
                 out.append(g);
             }
@@ -263,6 +274,15 @@ public:
         return {QStringLiteral("Effect")};
     }
 
+    /// `TgtZone$ Graveyard`: the card the effect remembers is chosen in a graveyard.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        if (link.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard")) {
+            return {QString::fromLatin1(ZoneNames::GRAVE)};
+        }
+        return targetZones();
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::CardFace *spellFace = ctx.spell ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
@@ -281,6 +301,16 @@ public:
             (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
              ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
             return {};
+        }
+        // "For as long as you control this creature": already over when the source isn't there (CR 611.2b).
+        if (spec.whileControlled) {
+            if (!fromAbility) {
+                return QStringLiteral("a spell isn't something you control once it resolved; apply this effect by hand");
+            }
+            const Server_CardZone *where = ctx.sourcePermanent ? ctx.sourcePermanent->getZone() : nullptr;
+            if (!where || where->getName() != QLatin1String(ZoneNames::TABLE) || where->getPlayer() != ctx.caster) {
+                return {};
+            }
         }
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
@@ -338,7 +368,7 @@ public:
                 continue;
             }
             MayPlayGrant grant;
-            grant.spec = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(svars->value(name)));
+            grant.spec = rules::PlayPermissionStatic::parse(rules::effectStaticLine(svars->value(name)));
             // VALID-TAIL: `cmcLEX` in the grant's selector reads SVar X from this resolve, as it is now.
             const QString xReason = effectsupport::bindSelectorX(grant.spec.affected, name, ctx);
             if (!xReason.isEmpty()) {
@@ -348,8 +378,16 @@ public:
                              : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
                                  ? serverrules::PlayDuration::UntilYourNextEndStep
                              : spec.untilNextTurn ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent     ? serverrules::PlayDuration::WhileSource
+                             : spec.permanent || spec.whileControlled
+                                 ? serverrules::PlayDuration::WhileSource
                                                   : serverrules::PlayDuration::ThisTurn;
+            if (grant.spec.condition.conditional) {
+                auto gate = std::make_shared<serverrules::PlayGate>();
+                gate->condition = std::make_shared<const rules::StaticCondition>(grant.spec.condition);
+                gate->svars = *svars;
+                grant.gate = gate;
+            }
+            grant.whileControlled = spec.whileControlled ? ctx.sourcePermanent : nullptr;
             mayPlay.append(grant);
         }
         entry.replacements = spec.replacements;
@@ -405,6 +443,24 @@ public:
                 return QStringLiteral("the permanent this effect remembers has left the battlefield; apply it by hand");
             }
             cards.append(self);
+        } else if (spec.rememberObjects == QLatin1String("ChosenCard")) {
+            // The card a ChooseCard link of this resolve picked; a choice of an earlier resolve is not this one's.
+            if (!ctx.remembered || !ctx.remembered->chosenProduced) {
+                return QStringLiteral("no card was chosen for this effect to remember; apply it by hand");
+            }
+            cards = ctx.remembered->chosen;
+        } else if (spec.rememberObjects == QLatin1String("Imprinted")) {
+            // What the links before this one imprinted, beside what the source already had.
+            if (ctx.sourcePermanent) {
+                cards = ctx.sourcePermanent->getImprintedCards();
+            }
+            if (ctx.remembered) {
+                for (Server_Card *card : ctx.remembered->imprinted) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
         } else { // Remembered, RememberedCard: what an earlier link of this resolve remembered
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral(
@@ -457,7 +513,187 @@ public:
     }
 };
 
+const QString kFlashbackFamily = QStringLiteral("FlashbackGrant");
+
+/// FLASHBACK-GRANT: the cards in the graveyards that @p link's ValidCards$ takes, as they are now. @p unknown is set
+/// when one can't be judged.
+QList<Server_Card *> flashbackCards(const rules::ScriptAbility &link,
+                                    const QList<Server_Player *> &players,
+                                    const rules::CardScriptLibrary &library,
+                                    const Server_Player *caster,
+                                    const Server_Card *source,
+                                    bool &unknown)
+{
+    const rules::ValidSelector selector =
+        rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
+    QList<Server_Card *> out;
+    for (Server_Player *owner : players) {
+        const Server_CardZone *yard = owner->getZones().value(ZoneNames::GRAVE, nullptr);
+        for (Server_Card *card : yard ? yard->getCards() : QList<Server_Card *>()) {
+            const bool yours = owner == caster;
+            rules::CardFacts facts = serverrules::factsOf(library, card, yours, card == source, false, source);
+            facts.ownerKnown = true; // in a graveyard "YouCtrl" and "YouOwn" both mean the owner
+            facts.youOwn = yours;
+            facts.offBattlefield = true;
+            const rules::Match match = selector.matches(facts);
+            unknown = unknown || match == rules::Match::Unknown;
+            if (match == rules::Match::Yes) {
+                out.append(card);
+            }
+        }
+    }
+    return out;
+}
+
+class FlashbackGrantEffect : public PlannedEffect
+{
+public:
+    FlashbackGrantEffect(const EffectPlanContext &ctx, const rules::ScriptAbility &_link, const Server_Card *_source)
+        : game(ctx.game), players(ctx.players), library(ctx.library), caster(ctx.caster), link(_link), source(_source)
+    {
+        for (const EffectTarget &target : ctx.targets) {
+            if (target.card) {
+                targets.append({target.card, target.card->getZoneChanges()});
+            }
+        }
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<Server_Card *> cards;
+        if (link.api == QLatin1String("PumpAll")) {
+            bool unknown = false;
+            cards = flashbackCards(link, players, *library, caster, source, unknown);
+        } else {
+            for (const auto &[card, zoneChanges] : targets) {
+                if (card->getZoneChanges() == zoneChanges) {
+                    cards.append(card);
+                }
+            }
+        }
+        QStringList keys;
+        for (Server_Card *card : cards) {
+            const Server_CardZone *zone = card->getZone();
+            const rules::CardFace *face = serverrules::faceOf(*library, card);
+            // A card without a mana cost has a Flashback nobody can pay (CR 118.6): it isn't offered.
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::GRAVE) || card->getFaceDown() || !face ||
+                !rules::hasPayableManaCost(face->manaCost)) {
+                continue;
+            }
+            serverrules::PlayPermission g;
+            g.playerId = zone->getPlayer()->getPlayerId();
+            g.cardPlayerId = g.playerId;
+            g.zone = zone->getName();
+            g.cardId = card->getId();
+            g.sourcePlayerId = caster->getPlayerId();
+            g.sourceCardId = source ? source->getId() : -1;
+            g.duration = serverrules::PlayDuration::ThisTurn;
+            g.epoch = game->getTurnHistoryEpoch();
+            g.exileAfter = true;
+            g.card = card;
+            g.cardZoneChanges = card->getZoneChanges();
+            const QString key = grantKey(g);
+            bool had = false; // the same source gave it the same card earlier this turn: that grant isn't this one's
+            for (const serverrules::PlayPermission &existing : game->getPlayBook().all()) {
+                had = had || (grantKey(existing) == key && existing.epoch == g.epoch && existing.exileAfter);
+            }
+            if (!had) {
+                game->getPlayBook().add(g);
+                keys.append(key);
+            }
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFlashbackFamily;
+        step.playerId = caster->getPlayerId();
+        step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Player *> players;
+    const rules::CardScriptLibrary *library;
+    Server_Player *caster;
+    rules::ScriptAbility link;
+    const Server_Card *source;
+    QList<QPair<Server_Card *, int>> targets;
+};
+
+/// FLASHBACK-GRANT: `PumpZone$ Graveyard | KW$ Flashback` on a Pump (its targets) or a PumpAll (every matching card):
+/// the cards may be cast from their graveyard this turn, and the spell is exiled afterwards.
+class FlashbackGrantHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFlashbackFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Pump"), QStringLiteral("PumpAll")};
+    }
+
+    bool handles(const rules::ScriptAbility &link) const override
+    {
+        return rules::isFlashbackPump(link);
+    }
+
+    /// Every other pump keeps the built-in targeting (no list of its own).
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        return handles(link) ? QStringList{QString::fromLatin1(ZoneNames::GRAVE)} : QStringList();
+    }
+
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (!ctx.caster || !ctx.library) {
+            return QStringLiteral("nobody controls this effect; apply it by hand");
+        }
+        const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        if (link.api == QLatin1String("PumpAll")) {
+            bool unknown = false;
+            flashbackCards(link, ctx.players, *ctx.library, ctx.caster, source, unknown);
+            if (unknown) {
+                return QStringLiteral("which graveyard cards gain flashback is not known; apply it by hand");
+            }
+        } else if (!ctx.targeted) {
+            return QStringLiteral("this effect needs a target card in a graveyard; apply it by hand");
+        }
+        out.effects.append(std::make_shared<FlashbackGrantEffect>(ctx, link, source));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {}; // a permission that already ended leaves nothing to take back
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    {
+        for (const QString &key :
+             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+            game->getPlayBook().remove(grantOfKey(key));
+        }
+    }
+};
+
 } // namespace
+
+// Declared in effect_handler.cpp, which registers it.
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makeFlashbackGrantHandler()
+{
+    return std::make_shared<FlashbackGrantHandler>();
+}
+} // namespace effecthandlers
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeEffectStaticHandler()
 {

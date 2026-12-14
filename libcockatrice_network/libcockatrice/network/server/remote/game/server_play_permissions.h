@@ -2,8 +2,10 @@
 #define COCKATRICE_SERVER_PLAY_PERMISSIONS_H
 
 #include <QByteArray>
+#include <memory>
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -20,6 +22,7 @@ namespace rules
 {
 class CardScriptLibrary;
 struct ManaConversion;
+struct StaticCondition;
 }
 
 /**
@@ -44,6 +47,14 @@ enum class PlayDuration
     UntilYourNextEndStep = 5,   ///< ends as the permitted player's next end step begins (PlayPermission::lapseEpoch)
 };
 
+/// What a stored grant's static asks of the table each time the permissions are listed ("if you control a Wizard"). The
+/// grant itself stays stored while the gate fails.
+struct PlayGate
+{
+    std::shared_ptr<const rules::StaticCondition> condition;
+    QMap<QString, QString> svars; ///< of the face the static is written on
+};
+
 /// One permission, derived or stored.
 struct PlayPermission
 {
@@ -63,6 +74,12 @@ struct PlayPermission
     bool ignoreColor = false;     ///< MayPlayIgnoreColor$ True: mana is spent on it as though it were of any color
     bool ignoreType = false;      ///< MayPlayIgnoreType$ True: ... of any type
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
+    /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
+    bool exileAfter = false;
+    int cardZoneChanges = -1; ///< with card: its Server_Card::getZoneChanges() when granted; a later visit doesn't count
+    QPointer<QObject> source; ///< WhileSource grants: the source itself, so one that came back doesn't keep them
+    int sourceZoneChanges = -1;
+    std::shared_ptr<const PlayGate> gate; ///< null: not gated
 };
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
@@ -160,6 +177,8 @@ private:
     void noteSpendCasts();
     QList<SpendAllowance> spendOffers; ///< cards still in the zone they may be played from
     QList<SpendAllowance> castSpends;  ///< spells cast with such a permission
+    /// FLASHBACK-GRANT: cards every permission of which exiles the spell afterwards (anyType is unused).
+    QList<SpendAllowance> exileOffers;
     QList<CastKeyword> castKeywords;
     int lastCastKeyword = 0;
     QHash<int, QByteArray> sent;    ///< last state broadcast per player; delivery dedupe only

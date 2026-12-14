@@ -8,12 +8,70 @@
 namespace rules
 {
 
+bool isFlashbackPump(const ScriptAbility &ability)
+{
+    return (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
+           ability.param(QStringLiteral("PumpZone")).trimmed() == QLatin1String("Graveyard") &&
+           ability.param(QStringLiteral("KW")).trimmed() == QLatin1String("Flashback");
+}
+
+bool hasPayableManaCost(const QString &manaCost)
+{
+    const QString cost = manaCost.trimmed();
+    return !cost.isEmpty() && cost.compare(QLatin1String("no cost"), Qt::CaseInsensitive) != 0;
+}
+
+namespace
+{
+
+/// FLASHBACK-GRANT: "each instant and sorcery card in your graveyard has flashback" (`AffectedZone$ Graveyard |
+/// AddKeyword$ Flashback`). Only this exact form is taken over; anything else (another keyword beside it, a printed
+/// cost, a selector or a gate that can't be read) is not present here and keeps the reasons of the keyword grants.
+PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
+{
+    static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddKeyword", "EffectZone", "Secondary"};
+    static const QSet<QString> gates = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
+                                        "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
+    PlayPermissionStatic result;
+    if (ability.param(QStringLiteral("AddKeyword")).trimmed() != QLatin1String("Flashback") ||
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard") ||
+        ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
+            QLatin1String("Battlefield")) {
+        return result;
+    }
+    bool gated = false;
+    for (const auto &pair : ability.params) {
+        gated = gated || gates.contains(pair.first);
+        if (!isIgnoredParam(pair.first) && !allowed.contains(pair.first) && !gates.contains(pair.first)) {
+            return result;
+        }
+    }
+    if (gated) {
+        result.condition = StaticCondition::parseParams(ability);
+    }
+    result.affected = ValidSelector::parse(ability.param(QStringLiteral("Affected")).trimmed());
+    if (ability.param(QStringLiteral("Affected")).trimmed().isEmpty() || !result.affected.unsupported.isEmpty() ||
+        !result.condition.isSupported()) {
+        return PlayPermissionStatic();
+    }
+    result.zone = QStringLiteral("Graveyard");
+    result.effectZone = QStringLiteral("Battlefield");
+    result.exileAfter = true;
+    result.flashback = true;
+    result.present = true;
+    return result;
+}
+
+} // namespace
+
 PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
 {
     PlayPermissionStatic result;
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
-        !ability.has(QStringLiteral("MayPlay"))) {
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
         return result;
+    }
+    if (!ability.has(QStringLiteral("MayPlay"))) {
+        return parseFlashbackStatic(ability);
     }
     result.present = true;
     if (ability.param(QStringLiteral("MayPlay")).trimmed() != QLatin1String("True")) {
@@ -52,6 +110,9 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             } else {
                 result.reasons.append(QStringLiteral("mayplay:param.") + key);
             }
+        } else if (key == QLatin1String("ReplaceGraveyard") &&
+                   ability.param(key).trimmed() == QLatin1String("Exile")) {
+            result.exileAfter = true; // "if that spell would be put into your graveyard, exile it instead"
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
             result.ignoreType = true; // spend mana as though of any type
         } else if (key == QLatin1String("MayPlayIgnoreColor")) {
