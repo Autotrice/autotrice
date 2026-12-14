@@ -158,4 +158,5 @@ set(RULES_GROUPED_TESTS
     triggered_player_defined_test
     static_trigger_support_test
     cast_restriction_forms_test
+    gain_control_mass_spec_test
 )
