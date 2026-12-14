@@ -4008,6 +4008,7 @@ QString runResolveSegment(SegmentContext &seg,
     const bool conditionLapsed = seg.conditionLapsed;
     bool choiceResolvedToNoOp = seg.choiceResolvedToNoOp;
     QString definedRefusal = seg.definedRefusal;
+    RememberedCards *rememberedForPlayers = nullptr; // W23-6: set once the segment's remembered cards exist
     auto definedPlayers = [&](const QString &defined) {
         EffectPlanContext playersContext;
         playersContext.game = game;
@@ -4015,6 +4016,7 @@ QString runResolveSegment(SegmentContext &seg,
         playersContext.spell = card;
         playersContext.sourcePermanent = sourcePermanent;
         playersContext.players = players;
+        playersContext.remembered = rememberedForPlayers;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
         playersContext.targetedOwner = targetedOwner;
@@ -4434,6 +4436,7 @@ QString runResolveSegment(SegmentContext &seg,
     };
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     handlerContext.remembered = &remembered;
+    rememberedForPlayers = &remembered;
     handlerContext.chosenPlayer = chosenPlayer;
     handlerContext.targetedController = targetedController;
     handlerContext.targetedOwner = targetedOwner;
@@ -5280,6 +5283,10 @@ QString runResolveSegment(SegmentContext &seg,
                 step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
             }
             bool anyLeaves = false;
+            const bool rememberDestroyedTargets =
+                api == QLatin1String("Destroy") &&
+                link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
+            remembered.produced = remembered.produced || rememberDestroyedTargets;
             for (const Target &each : subjects) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
@@ -5307,6 +5314,9 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
                 anyLeaves = true;
+                if (rememberDestroyedTargets && !remembered.cards.contains(each.card)) {
+                    remembered.cards.append(each.card); // W23-6: only cards that really leave (not regenerated/indestructible)
+                }
             }
             if (anyLeaves) {
                 steps.append(step);

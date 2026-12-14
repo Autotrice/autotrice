@@ -60,7 +60,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
         {"DestroyAll", {"ValidCards", "NoRegen", "RememberDestroyed"}},
-        {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax"}},
+        {"Destroy", {"ValidTgts", "Defined", "NoRegen", "TargetMin", "TargetMax", "RememberDestroyed"}},
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
@@ -122,7 +122,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
          {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded",
-          "RevealNumber"}},
+          "RememberDiscardingPlayers", "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice",
          {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
@@ -708,6 +708,10 @@ void checkParams(const ScriptAbility &ability,
                (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
                 triggerScope.hasTriggeredTargetCard) ||
                // DRAW-TARGETED-AND-YOU: "you and target opponent each draw"; the targeted player and the caster.
+               // W23-6: the players an earlier Discard | RememberDiscardingPlayers$ True saw discard (checkChain wants
+               // that producer).
+               (who == QLatin1String("Remembered") && ability.api == QLatin1String("Draw") &&
+                !ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("TargetedAndYou") && ability.api == QLatin1String("Draw") &&
                 ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
@@ -835,7 +839,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if ((key == QLatin1String("RememberSacrificed") || key == QLatin1String("RememberDiscarded") ||
-             key == QLatin1String("RememberDestroyed")) &&
+             key == QLatin1String("RememberDestroyed") || key == QLatin1String("RememberDiscardingPlayers")) &&
             allowed.contains(key) && value.trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
@@ -1347,6 +1351,7 @@ struct ChainFlow
     QString board;
     bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool remembersPlayers = false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
@@ -1895,6 +1900,15 @@ void checkChain(const CardFace &face,
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner") &&
         !flow.remembers) {
         reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
+    }
+    if (ability.api == QLatin1String("Draw") &&
+        PlayerSpec::parse(ability.param(QStringLiteral("Defined"))).kind == PlayerSpec::Kind::RememberedPlayers &&
+        !flow.remembersPlayers) {
+        reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
+    }
+    if (ability.api == QLatin1String("Discard") &&
+        ability.param(QStringLiteral("RememberDiscardingPlayers")).trimmed() == QLatin1String("True")) {
+        flow.remembersPlayers = true;
     }
     // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
     // Remembered-without-producer check sits here instead.

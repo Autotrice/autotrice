@@ -404,6 +404,7 @@ set(MOVECARD_STANDARD_TESTS
   reducecost_relative_test
   regenerate_test
   registered_condition_svar_test
+  remember_discard_draw_test
   remember_tokens_test
   remembered_play_test
   remove_counter_remember_test

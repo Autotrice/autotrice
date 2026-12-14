@@ -66,6 +66,11 @@ struct RememberedCards
     bool produced = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
+    /// W23-6: the players who really discarded at least one card in a `RememberDiscardingPlayers$ True` Discard of
+    /// this resolve (`Draw | Defined$ Remembered`). playersProduced says such a Discard ran, even if nobody discarded.
+    /// Planning-time only, like the cards: not kept across a pause (a later segment refuses instead).
+    QList<Server_Player *> players;
+    bool playersProduced = false;
     /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them
     /// while the later links are planned, so each library pick leaves these out.
     QSet<const Server_Card *> movedFromLibrary;

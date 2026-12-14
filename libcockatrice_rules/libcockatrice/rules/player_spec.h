@@ -22,6 +22,9 @@ struct PlayerSpec
         ChosenPlayer,                ///< the player an earlier ChoosePlayer picked
         Promised,                    ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
         RememberedPlayer,            ///< the player this RepeatEach iteration is on (repeat_each.h)
+        /// `Remembered`: the players an earlier `Discard | RememberDiscardingPlayers$ True` of the same resolve saw
+        /// discard at least one card (Draw only; the parser requires the producer).
+        RememberedPlayers,
         TargetedController,          ///< whose zone the link's single target is in
         TargetedOwner,               ///< `TargetedOwner`: the owner of the link's single targeted card
         TargetedPlayer,              ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
