@@ -78,15 +78,15 @@ struct CastKeyword
     QString keyword;
 };
 
-/// MANA-CONVERT: how mana may be spent on a card a player may play (MayPlayIgnoreColor$/MayPlayIgnoreType$). Noted while
-/// the permission is in force, because the permission ends when the card leaves its zone, and kept for the spell cast
-/// with it: what its source does after the cast no longer matters.
+/// MANA-CONVERT: how mana may be spent on a card a player may play (MayPlayIgnoreColor$/MayPlayIgnoreType$). Noted
+/// while the permission is in force, because the permission ends when the card leaves its zone, and kept for the spell
+/// cast with it: what its source does after the cast no longer matters.
 struct SpendAllowance
 {
     int playerId = -1;
     QString zone; ///< where the card may be played from
     QPointer<QObject> card;
-    int zoneChanges = 0; ///< the card's count while it sat in @ref zone; the spell is exactly one change later
+    int zoneChanges = 0;  ///< the card's count while it sat in @ref zone; the spell is exactly one change later
     bool anyType = false; ///< else any color
 };
 

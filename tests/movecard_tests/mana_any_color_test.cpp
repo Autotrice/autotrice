@@ -105,9 +105,10 @@ const char *kScripts[][2] = {
                "| ValidCard$ Creature.YouCtrl | ValidSA$ Spell | ManaConversion$ AnyType->AnyType\n"},
     {"cauldron", "Name:Test Cauldron\nManaCost:2\nTypes:Artifact\nS:Mode$ ManaConvert | ValidPlayer$ You | ValidCard$ "
                  "Creature.YouCtrl+inZoneBattlefield | ValidSA$ Activated | ManaConversion$ AnyType->AnyColor\n"},
-    {"refractor", "Name:Test Refractor\nManaCost:3\nTypes:Artifact\nS:Mode$ ManaConvert | ValidPlayer$ You | ValidCard$ "
-                  "Card.Self | ValidSA$ Activated | ManaConversion$ AnyType->AnyColor\n"
-                  "A:AB$ Mana | Cost$ G T | Produced$ R\n"},
+    {"refractor",
+     "Name:Test Refractor\nManaCost:3\nTypes:Artifact\nS:Mode$ ManaConvert | ValidPlayer$ You | ValidCard$ "
+     "Card.Self | ValidSA$ Activated | ManaConversion$ AnyType->AnyColor\n"
+     "A:AB$ Mana | Cost$ G T | Produced$ R\n"},
     {"plainfilter", "Name:Test Plain Filter\nManaCost:3\nTypes:Artifact\nA:AB$ Mana | Cost$ G T | Produced$ R\n"},
     {"dawn", "Name:Test Dawn\nManaCost:1 W W\nTypes:Enchantment\nS:Mode$ ManaConvert | ValidPlayer$ You | "
              "ManaConversion$ White->AnyColor nonWhite<-C\n"},
@@ -147,9 +148,11 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name :
-         {"Test Lattice", "Test Orrery", "Test Glasses", "Test Vizier", "Test Cauldron", "Test Refractor",
-          "Test Plain Filter", "Test Dawn", "Test Drake", "Test Bolt", "Test Giant", "Test Pumper", "Test Engine",
-          "Test Seer", "Test Convoker", "Test Steal Type", "Test Crypt", "Test Type Crypt", "Test Plain Crypt", "Test Raider Crypt", "Test Ziggurat"}) {
+         {"Test Lattice",    "Test Orrery",       "Test Glasses",    "Test Vizier",      "Test Cauldron",
+          "Test Refractor",  "Test Plain Filter", "Test Dawn",       "Test Drake",       "Test Bolt",
+          "Test Giant",      "Test Pumper",       "Test Engine",     "Test Seer",        "Test Convoker",
+          "Test Steal Type", "Test Crypt",        "Test Type Crypt", "Test Plain Crypt", "Test Raider Crypt",
+          "Test Ziggurat"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {

@@ -5,9 +5,9 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
-#include "server_effect_statics.h"
 #include "server_combat.h"
 #include "server_counter.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -31,9 +31,9 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
-#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/mana_convert_spec.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -195,8 +195,8 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 continue;
             }
             for (const rules::ScriptAbility &s : face->statics) {
-                // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be read)
-                // could make an ability's own mana cost unpayable.
+                // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be
+                // read) could make an ability's own mana cost unpayable.
                 const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
                 bool changes = convert.present && convert.conversion.isIdentity();
                 // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
@@ -252,7 +252,8 @@ rules::ManaConversion boardSpendConversion(Server_Game *game,
                 rules::SpendPurpose seen = purpose; // from the host's side
                 seen.facts.youControl = byController;
                 seen.facts.isSource = subject == host;
-                const rules::Match answer = spec.isSupported() ? spec.covers(seen, byController) : rules::Match::Unknown;
+                const rules::Match answer =
+                    spec.isSupported() ? spec.covers(seen, byController) : rules::Match::Unknown;
                 if (answer == rules::Match::Yes) {
                     conversion.merge(spec.conversion);
                 } else if (answer == rules::Match::Unknown) {
@@ -3558,8 +3559,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QStringList unreadConversions;
     if (library) {
         const Server_Card *subject = spell->isOfferedAbility() ? spell->getOfferedTriggerSource() : spell;
-        conversion = boardSpendConversion(game, *library, player, purpose, subject, &unreadConversions,
-                                          &result.costMayChange);
+        conversion =
+            boardSpendConversion(game, *library, player, purpose, subject, &unreadConversions, &result.costMayChange);
         if (purpose.kind == rules::SpendPurpose::Spell) {
             conversion.merge(serverrules::castSpendConversion(game, player->getPlayerId(), spell));
         }

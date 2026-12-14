@@ -77,8 +77,8 @@ struct ManaConversion
     {
         return from == to || (also[from] & (1 << to)) != 0;
     }
-    /// `ManaConversion$`: space-separated `<AnyType|White|..|C>-><AnyColor|AnyType|White|..>` words; nothing when a word
-    /// is anything else.
+    /// `ManaConversion$`: space-separated `<AnyType|White|..|C>-><AnyColor|AnyType|White|..>` words; nothing when a
+    /// word is anything else.
     static std::optional<ManaConversion> parse(const QString &text);
 };
 
@@ -124,14 +124,21 @@ struct PaymentPlan
  * one way (one mana type left, or the pool total equals the cost); otherwise NeedsChoice with nothing chosen.
  * @p conversion widens what each type of mana may pay; the spend in the plan is the real mana.
  */
-PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax, const QList<CostModifier> &modifiers = {}, const ManaConversion &conversion = {});
+PaymentPlan planPayment(const Cost &cost,
+                        const ManaPool &pool,
+                        int commanderTax,
+                        const QList<CostModifier> &modifiers = {},
+                        const ManaConversion &conversion = {});
 
 /**
  * Checks a payment the caster picked. Empty when @p chosen comes from @p pool and pays @p effectiveCost
  * exactly (mana and life); otherwise one line naming the problem (not in the pool, overpaid, underpaid,
  * wrong colour, wrong life, unsupported cost).
  */
-QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const PaymentChoice &chosen, const ManaConversion &conversion = {});
+QString checkPayment(const Cost &effectiveCost,
+                     const ManaPool &pool,
+                     const PaymentChoice &chosen,
+                     const ManaConversion &conversion = {});
 
 /// `BeholdExile<N/valid>` (CR 701.4): choose N matching permanents you control or cards in your hand and exile them.
 struct BeholdExileCost

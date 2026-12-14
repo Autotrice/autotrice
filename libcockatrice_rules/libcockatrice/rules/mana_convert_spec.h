@@ -26,13 +26,13 @@ struct ManaConvertStatic
 {
     bool present = false;
     ManaConversion conversion;
-    bool restricts = false;    ///< the line also limits how mana may be spent: payments need the player's eye
-    bool youOnly = false;      ///< ValidPlayer$ You; else every player
-    bool spells = true;        ///< covers casting spells
-    bool activated = true;     ///< covers activating abilities
-    bool specialCosts = true;  ///< neither ValidSA$ nor ValidCard$: any other cost too (morph, foretell)
-    bool hasSelector = false;  ///< ValidCard$ was given
-    ValidSelector affected;    ///< ValidCard$: the spell, or the ability's source
+    bool restricts = false;   ///< the line also limits how mana may be spent: payments need the player's eye
+    bool youOnly = false;     ///< ValidPlayer$ You; else every player
+    bool spells = true;       ///< covers casting spells
+    bool activated = true;    ///< covers activating abilities
+    bool specialCosts = true; ///< neither ValidSA$ nor ValidCard$: any other cost too (morph, foretell)
+    bool hasSelector = false; ///< ValidCard$ was given
+    ValidSelector affected;   ///< ValidCard$: the spell, or the ability's source
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
