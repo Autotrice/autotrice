@@ -29,7 +29,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -491,19 +490,46 @@ TEST_F(UnpromptedAfterTest, EachOpponentDiscardsAtRandom)
     }
 }
 
-TEST_F(UnpromptedAfterTest, ChosenDiscardStaysRefused)
+/// A chosen discard behind a fetch (F1-6 resolve pause): the fetch runs, the spell waits on the stack, the caster is
+/// asked which card to discard (the fetched card included), the pick is discarded, and one undo takes back both steps.
+TEST_F(UnpromptedAfterTest, ChosenDiscardAsksAfterTheFetch)
 {
     startGame();
     clearHand(players[0]);
-    put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
     put(players[0], "Test Golem", ZoneNames::GRAVE);
     Server_Card *spell = put(players[0], "Test Chosen", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    (void)resolve(players[0], spell);
-    // Refused: nothing was fetched or discarded, and the spell is still there to finish by hand.
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    // The fetch has happened and the spell is still on the stack, waiting for the discard.
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Chosen"), 1);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+    EXPECT_EQ(pending->spec.options.size(), 2) << "the bear and the fetched golem";
+    int bearOption = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == bear->getId()) {
+            bearOption = i;
+        }
+    }
+    ASSERT_GE(bearOption, 0);
+    ASSERT_EQ(answer(game, {bearOption}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Chosen"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Chosen"), 1);
+    // One undo restores everything.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 0);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 1);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // only the golem put there
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Chosen"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Chosen"), 1);
 }
 
