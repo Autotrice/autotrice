@@ -2419,6 +2419,19 @@ void considerCostStatic(CostChanges &out,
         veto();
         return;
     }
+    if (s.api == QLatin1String("OptionalCost")) {
+        // STATIC-OPTIONAL-COST: "you may pay N life; <colour> costs {C} less if you did" (Defiler cycle). Whether the
+        // life is paid is the payer's choice, so a spell the static covers is not priced automatically.
+        if (forAbility || controller != caster || !zoneListHas(QStringLiteral("Battlefield"), sourceZone)) {
+            return;
+        }
+        const rules::ValidSelector covered = rules::ValidSelector::parse(s.param(QStringLiteral("ValidCard")).trimmed());
+        const rules::CardFacts facts = serverrules::factsOf(library, spell, true, spell == source, false, source);
+        if (!covered.isSupported() || covered.matches(facts) != rules::Match::No) {
+            veto();
+        }
+        return;
+    }
     if (!rules::CostModifier::isCostModifier(s)) {
         return;
     }

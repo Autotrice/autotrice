@@ -2006,6 +2006,35 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         }
         return;
     }
+    if (ability.api == QLatin1String("OptionalCost")) {
+        // STATIC-OPTIONAL-COST: the Defiler cycle ("you may pay N life as you cast <colour> permanent spells; they cost
+        // one less of that colour"). The server can't know whether the payer pays the life, so it keeps auto-pay off
+        // for a spell the static covers (considerCostStatic) and the payer prices it by hand. Any other additional
+        // cost shape stays manual under the plain `static:OptionalCost` reason.
+        static const QStringList kColors = {QStringLiteral("W"), QStringLiteral("U"), QStringLiteral("B"),
+                                            QStringLiteral("R"), QStringLiteral("G")};
+        static const QStringList kAllowed = {"Mode",        "ValidCard",  "ValidSA",   "Activator",  "Cost",
+                                             "ReduceColor", "EffectZone", "Secondary", "Description"};
+        static const QRegularExpression payLife(QStringLiteral("^PayLife<[1-9][0-9]*>$"));
+        bool shaped = ability.param(QStringLiteral("Cost")).trimmed().contains(payLife) &&
+                      kColors.contains(ability.param(QStringLiteral("ReduceColor")).trimmed()) &&
+                      ability.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
+                      ability.param(QStringLiteral("Activator")).trimmed() == QLatin1String("You") &&
+                      ValidSelector::parse(ability.param(QStringLiteral("ValidCard")).trimmed()).isSupported();
+        for (const auto &[key, value] : ability.params) {
+            if (!kAllowed.contains(key) && !key.startsWith(QLatin1String("AI"))) {
+                shaped = false;
+            }
+        }
+        if (ability.has(QStringLiteral("EffectZone")) &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+            shaped = false;
+        }
+        if (!shaped) {
+            reasons.append(QStringLiteral("static:OptionalCost"));
+        }
+        return;
+    }
     if (ability.api == QLatin1String("UnspentMana")) {
         // "You don't lose unspent [colour] mana as steps and phases end": the server never empties mana pools on its
         // own (counters persist until spent or changed by hand), so retention already holds. Only the known shape is
