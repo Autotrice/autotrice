@@ -9,8 +9,8 @@
 
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 

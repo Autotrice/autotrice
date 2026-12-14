@@ -1,6 +1,6 @@
 /** @file gained_abilities_test.cpp
- *  @brief GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` statics (Necrotic Ooze, Experiment Kraj, Mirran Safehouse), granted
- *         lines marked `Secondary$` and granted lines with an activation gate, on real Forge cards (FORGE_CARDSFOLDER).
+ *  @brief GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` statics (Necrotic Ooze, Experiment Kraj, Mirran Safehouse),
+ * granted lines marked `Secondary$` and granted lines with an activation gate, on real Forge cards (FORGE_CARDSFOLDER).
  *  @ingroup Tests
  */
 
@@ -108,8 +108,9 @@ public:
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Necrotic Ooze", "Experiment Kraj", "Mirran Safehouse", "Guul Draz Assassin", "Bottle Gnomes", "Llanowar Elves",
-                             "Reassembling Skeleton", "Gated Gnomes", "Gate Giver"}) {
+    for (const char *name :
+         {"Necrotic Ooze", "Experiment Kraj", "Mirran Safehouse", "Guul Draz Assassin", "Bottle Gnomes",
+          "Llanowar Elves", "Reassembling Skeleton", "Gated Gnomes", "Gate Giver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -137,10 +138,10 @@ protected:
         if (folder.isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
         }
-        for (const char *file : {"n/necrotic_ooze.txt", "e/experiment_kraj.txt", "m/mirran_safehouse.txt",
-                                 "g/guul_draz_assassin.txt", "b/bottle_gnomes.txt", "l/llanowar_elves.txt",
-                                 "r/reassembling_skeleton.txt", "p/possessed_aven.txt", "t/trazyn_the_infinite.txt",
-                                 "r/robaran_mercenaries.txt", "d/dark_impostor.txt"}) {
+        for (const char *file :
+             {"n/necrotic_ooze.txt", "e/experiment_kraj.txt", "m/mirran_safehouse.txt", "g/guul_draz_assassin.txt",
+              "b/bottle_gnomes.txt", "l/llanowar_elves.txt", "r/reassembling_skeleton.txt", "p/possessed_aven.txt",
+              "t/trazyn_the_infinite.txt", "r/robaran_mercenaries.txt", "d/dark_impostor.txt"}) {
             QFile f(folder + "/" + file);
             ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << "FORGE_CARDSFOLDER missing " << file;
             server.library.addScript(file, QString::fromUtf8(f.readAll()));

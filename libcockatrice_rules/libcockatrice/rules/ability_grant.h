@@ -88,7 +88,8 @@ bool grantedCostPayable(const QString &costText);
 ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
 
 /// Whether the activate path runs @p line (an `AB$`, not mana) for a permanent it isn't printed on: no zone, loyalty or
-/// per-turn limit, every activation gate readable and a cost the payer reads. The chain is checkAbilityChain's to judge.
+/// per-turn limit, every activation gate readable and a cost the payer reads. The chain is checkAbilityChain's to
+/// judge.
 bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line);
 
 /**

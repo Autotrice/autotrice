@@ -52,9 +52,8 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
           "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
           "GainsAbilitiesOf$ Planeswalker.Other | GainsValidAbilities$ Activated.Loyalty",
           "GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor",
-          "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature",
-          "GainsAbilitiesOf$ Creature | AddPower$ 1", "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Self",
-          "GainsAbilitiesOfDefined$ ChosenCard"}) {
+          "GainsAbilitiesOf$ Creature | GainsTriggerAbsOf$ Creature", "GainsAbilitiesOf$ Creature | AddPower$ 1",
+          "GainsAbilitiesOf$ Creature.YouCtrl+!sharesNameWith Self", "GainsAbilitiesOfDefined$ ChosenCard"}) {
         EXPECT_NE(reasonsOf(kGains + rest).find("static-param:Continuous.Gains"), std::string::npos)
             << rest << " -> " << reasonsOf(kGains + rest);
     }
@@ -66,14 +65,16 @@ TEST(GrantRestParse, SetColorBesideAGrantRuns)
 {
     const QString tail = QStringLiteral(" | AddAbility$ Kill | Condition$ Threshold\n"
                                         "SVar:Kill:AB$ Destroy | Cost$ 2 B T | ValidTgts$ Creature.Blue\n");
-    const QString head = QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 1 | ");
+    const QString head =
+        QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 1 | ");
     EXPECT_EQ(reasonsOf(head + "SetColor$ Black" + tail), "");
     EXPECT_NE(reasonsOf(head + "SetColor$ Plaid" + tail), "");
 }
 
 TEST(GrantRestParse, SecondaryMarkerOnAGrantedLineIsDropped)
 {
-    const QString grant = QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ Shrink\nSVar:Shrink:");
+    const QString grant =
+        QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | AddAbility$ Shrink\nSVar:Shrink:");
     const QString line = QStringLiteral("AB$ Pump | Cost$ B T | ValidTgts$ Creature | NumAtt$ -2 | NumDef$ -2");
     EXPECT_EQ(reasonsOf(grant + line + " | Secondary$ True"), "");
     EXPECT_NE(reasonsOf(grant + line + " | Secondary$ Phyrexian Dragon Engine"), "") << "a name is not the marker";
@@ -91,7 +92,8 @@ TEST(GrantRestParse, ActivationGatesAndLimitsOfAGrantedLine)
 
 TEST(GrantRestParse, IndexedLineNamesAPrintedAbility)
 {
-    const rules::CardFace face = faceOf("A:AB$ Draw | Cost$ T | NumCards$ 1\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n");
+    const rules::CardFace face =
+        faceOf("A:AB$ Draw | Cost$ T | NumCards$ 1\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n");
     EXPECT_EQ(rules::grantedAbilityLine(face, "#1").api, "GainLife");
     for (const char *bad : {"#2", "#-1", "#", "#G", "Missing"}) {
         EXPECT_FALSE(rules::grantedAbilityLine(face, bad).isValid()) << bad;

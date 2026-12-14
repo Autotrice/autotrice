@@ -173,7 +173,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
 /// (GRANTED-ABILITIES-REST).
 struct GainedAbility
 {
-    const Server_Card *grantor = nullptr; ///< the static's source, not the card the ability is printed on
+    const Server_Card *grantor = nullptr;  ///< the static's source, not the card the ability is printed on
     const rules::CardFace *face = nullptr; ///< the face the ability is printed on
     QString svar;                          ///< `#<n>`: the face's n-th printed ability (`#<letter>`: a basic type's)
     QString key;                           ///< `G:<controllerId>:<sourceCardId>:<face name>#<n>`

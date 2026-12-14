@@ -71,11 +71,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.present = true;
 
     static const QSet<QString> allowed = {
-        "Affected",   "AffectedDefined", "AddAbility",   "AddTrigger",     "AddStaticAbility", "AddSVar",
-        "AddKeyword", "AddPower",        "AddToughness", "AddType",        "AffectedZone",     "EffectZone",
-        "CheckSVar",  "SVarCompare",     "IsPresent",    "PresentCompare", "PresentZone",      "Condition",
-        "Station",    "SetPower",        "SetToughness", "SetColor",
-        // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second presence).
+        "Affected", "AffectedDefined", "AddAbility", "AddTrigger", "AddStaticAbility", "AddSVar", "AddKeyword",
+        "AddPower", "AddToughness", "AddType", "AffectedZone", "EffectZone", "CheckSVar", "SVarCompare", "IsPresent",
+        "PresentCompare", "PresentZone", "Condition", "Station", "SetPower", "SetToughness", "SetColor",
+        // STATIC-CONDITIONS: the rest of the gate StaticCondition reads (whose zone, a second count, a second
+        // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
         "PresentZone2", "PresentPlayer2"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
@@ -231,7 +231,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
     static const QSet<QString> allowed = {"Affected", "AffectedDefined", "EffectZone", "GainsAbilitiesOf",
                                           "GainsAbilitiesOfZones"};
     for (const auto &param : ability.params) {
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) && !StaticCondition::isGateKey(param.first)) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !StaticCondition::isGateKey(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }
@@ -259,8 +260,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         }
     }
     static const QSet<QString> readable = {"Battlefield", "Graveyard", "Exile"};
-    for (const QString &raw :
-         ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield")).split(QLatin1Char(','))) {
+    for (const QString &raw : ability.param(QStringLiteral("GainsAbilitiesOfZones"), QStringLiteral("Battlefield"))
+                                  .split(QLatin1Char(','))) {
         const QString zone = raw.trimmed();
         if (readable.contains(zone)) {
             result.zones.append(zone);
