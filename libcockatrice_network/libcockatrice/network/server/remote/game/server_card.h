@@ -68,7 +68,8 @@ struct TriggerEventRecord
     int activator = -1;
     /// The controller of the triggering card (Defined$ TriggeredCardController).
     int cardController = -1;
-    /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$ TriggeredDefendingPlayer).
+    /// The player an attacker is attacking, or the controller of the planeswalker it attacks (Defined$
+    /// TriggeredDefendingPlayer).
     int defendingPlayer = -1;
     /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
     int attackerController = -1;
@@ -79,16 +80,17 @@ struct TriggerEventRecord
     /// record).
     QPointer<Server_ArrowTarget> damagedCard;
     int damagedCardZoneChanges = -1;
-    /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they were
-    /// when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the card
-    /// was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on resolve
-    /// or decline); R: no (server-only, like every field here); U: yes (the whole record is in the card snapshot).
+    /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they
+    /// were when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the
+    /// card was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on
+    /// resolve or decline); R: no (server-only, like every field here); U: yes (the whole record is in the card
+    /// snapshot).
     std::optional<rules::CardFacts> cardLki;
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
-    /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for a
-    /// Ward offer's spell). cardPtr() is null once the card has changed zone since: it is a different object then.
-    /// Z: n/a (on the offer token); R: no; U: yes (with the whole record).
+    /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for
+    /// a Ward offer's spell). cardPtr() is null once the card has changed zone since: it is a different object then. Z:
+    /// n/a (on the offer token); R: no; U: yes (with the whole record).
     int cardZoneChanges = -1;
 
     /// LKI-TRIGGERED: the event card as the object it became in the zone it moved to (Defined$ TriggeredNewCard*): for
@@ -137,22 +139,24 @@ struct CardRulesState
 {
     /// Name of the face showing when it is not the front face (a split half, an MDFC back, a transformed side).
     /// Empty is the front face or a single-faced card; cardRef.name never changes. Z: on leaving the stack and the
-    /// battlefield; R: active_face (face-up cards); U: no, kept live (restoreCardState re-sends it as an attribute event).
+    /// battlefield; R: active_face (face-up cards); U: no, kept live (restoreCardState re-sends it as an attribute
+    /// event).
     QString activeFace;
     /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
     /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
     bool summoningSick = false;
-    /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent once.
-    /// Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
+    /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent
+    /// once. Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
     bool hasteReported = false;
-    /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute event).
+    /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
+    /// event).
     int damage = 0;
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
     /// R: copy_of; U: yes.
     QString copyOf;
-    /// AU1-LKI: what copyOf was when the last reset ran, and the zoneChanges it ran at (the count before the move), so a
-    /// card that left the battlefield is still known as the copy it was (CR 603.10a). Z: set by every reset;
-    /// R: no; U: yes (restore() copies the struct).
+    /// AU1-LKI: what copyOf was when the last reset ran, and the zoneChanges it ran at (the count before the move), so
+    /// a card that left the battlefield is still known as the copy it was (CR 603.10a). Z: set by every reset; R: no;
+    /// U: yes (restore() copies the struct).
     QString departedCopyOf;
     int departedZoneChanges = -1;
     /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
@@ -163,7 +167,7 @@ struct CardRulesState
     {
         QStringList addTypes;
         QStringList addKeywords;
-        bool setsColor = false;  ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
+        bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
@@ -197,6 +201,13 @@ struct CardRulesState
         }
     };
     CopyMods copyMods;
+    /// A Clone with `Duration$ UntilEndOfTurn`: the copy ends at the turn's cleanup, going back to what the card was
+    /// before (copyOf, copyMods and annotation recorded here). Z: any reset; R: no; U: yes (restore() copies the
+    /// struct).
+    bool tempCopy = false;
+    QString tempBeforeCopyOf;
+    QString tempBeforeNote;
+    CopyMods tempBeforeMods;
     /// ETB-COPY: the server dealt with this card's "enters as a copy" replacement. Z: any reset; R: no; U: yes.
     bool etbReplacementApplied = false;
     /// The card's `etbCounter` keywords were applied for this entry. Z: any reset; R: no; U: yes.
@@ -256,12 +267,13 @@ struct CardRulesState
     /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
-    /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears it).
+    /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears
+    /// it).
     int suspendCastBy = -1;
-    /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled instead
-    /// of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any zone
-    /// change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play undo
-    /// moves the card back, which clears it).
+    /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled
+    /// instead of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any
+    /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
+    /// undo moves the card back, which clears it).
     bool exileInsteadOfGrave = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
@@ -289,9 +301,10 @@ struct CardRulesState
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
-    /// DICE-AND-COINS, server-only, on the resolving spell or ability: the results the planner already rolled for it, by roll
-    /// number, so planning again after a prompt answer keeps them instead of re-rolling. Z: any zone change; R: no (server-only,
-    /// the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the spell has left the stack).
+    /// DICE-AND-COINS, server-only, on the resolving spell or ability: the results the planner already rolled for it,
+    /// by roll number, so planning again after a prompt answer keeps them instead of re-rolling. Z: any zone change; R:
+    /// no (server-only, the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the
+    /// spell has left the stack).
     QMap<int, int> rolledResults;
     /// FIZZLE-SINGLE-TARGET: targets of this stack object that were legal when their arrows were drawn and then left
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
@@ -320,7 +333,8 @@ struct CardRulesState
     /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
     /// while the resolver runs, so the token leaving the stack then is not a decline. Z: activationCounted on leaving
     /// the stack (not while resolving); R: no; U: yes.
-    /// `resolving` is transient and never touched by a zone change; U: no, kept live (it belongs to the resolver running now, not to the card's history).
+    /// `resolving` is transient and never touched by a zone change; U: no, kept live (it belongs to the resolver
+    /// running now, not to the card's history).
     int activationCountedEpoch = -1;
     bool activationCounted = false;
     QString activationCountedEffectKey;
@@ -330,15 +344,15 @@ struct CardRulesState
     /// never changes whether a permanent exists; the Phases handler's own undo clears what it set).
     bool phasedOut = false;
     bool phasedOutIndirectly = false;
-    /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its controller's
-    /// next untap step", so the controller's next untap-all clears it instead of keeping it. A manual doesn't-untap
-    /// toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the doesnt_untap
-    /// attribute (the mark is on the card, this only says it is one-shot); U: yes (restore() with the snapshot; the
-    /// Pump step's own undo puts the attribute back).
+    /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its
+    /// controller's next untap step", so the controller's next untap-all clears it instead of keeping it. A manual
+    /// doesn't-untap toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the
+    /// doesnt_untap attribute (the mark is on the card, this only says it is one-shot); U: yes (restore() with the
+    /// snapshot; the Pump step's own undo puts the attribute back).
     bool doesntUntapOnce = false;
-    /// OPT-ATTACK-COST: the permanent was exerted (an OptionalAttackCost offer was resolved) and has not yet skipped its
-    /// controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R: exerted;
-    /// U: yes.
+    /// OPT-ATTACK-COST: the permanent was exerted (an OptionalAttackCost offer was resolved) and has not yet skipped
+    /// its controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R:
+    /// exerted; U: yes.
     bool exerted = false;
     /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
     /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
@@ -427,8 +441,9 @@ private:
     bool ptOverride;
     QString annotation;
     bool destroyOnZoneChange;
-    QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
-    QStringList manualTypes; ///< Explicit/agreed types for a manual token without a unique tokenScript (server-only); empty otherwise.
+    QString tokenScript;     ///< Token script file name this card was made from (server-only); empty otherwise.
+    QStringList manualTypes; ///< Explicit/agreed types for a manual token without a unique tokenScript (server-only);
+                             ///< empty otherwise.
     bool doesntUntap;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
@@ -446,7 +461,8 @@ private:
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
     int offeredTrigger = -1;
-    QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger == kImmediateTriggerOffer)
+    QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger ==
+                                ///< kImmediateTriggerOffer)
     QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
     // TRIG-CTX: what the trigger event was about (player, spell mana value, owner, amount, card, spell), in one
     // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
@@ -843,14 +859,16 @@ public:
     {
         return rules.paidDiscarded;
     }
-    void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed, std::optional<QList<rules::CardFacts>> discarded)
+    void setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
+                      std::optional<QList<rules::CardFacts>> discarded)
     {
         rules.paidSacrificed = std::move(sacrificed);
         rules.paidDiscarded = std::move(discarded);
     }
     std::optional<int> getRolledResult(int rollNumber) const
     {
-        return rules.rolledResults.contains(rollNumber) ? std::optional<int>(rules.rolledResults.value(rollNumber)) : std::nullopt;
+        return rules.rolledResults.contains(rollNumber) ? std::optional<int>(rules.rolledResults.value(rollNumber))
+                                                        : std::nullopt;
     }
     void setRolledResult(int rollNumber, int value)
     {
@@ -968,7 +986,8 @@ public:
     static int canonicalCounterId(const QString &normalizedType);
     /// The name of a canonical id (100..125), or an empty string.
     static QString canonicalCounterType(int id);
-    /// The name counter @p id was registered under, or an empty string for unnamed counters (ids 0..99 and unknown ids).
+    /// The name counter @p id was registered under, or an empty string for unnamed counters (ids 0..99 and unknown
+    /// ids).
     QString getCounterType(int id) const;
     /// The id counters named @p type use on this card: canonical, one already in use, or a free dynamic id.
     /// Returns -1 for an empty or unusable name.
@@ -978,7 +997,8 @@ public:
     /// Like setCounter, but for the counter named @p type. Fills id and type on @p event.
     [[nodiscard]] bool setCounterByType(const QString &type, int value, Event_SetCardCounter *event = nullptr);
     /// Sets counter @p id, remembering @p type as its name (used when copying or restoring counters).
-    [[nodiscard]] bool setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event = nullptr);
+    [[nodiscard]] bool
+    setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event = nullptr);
     /**
      * @brief Increments a card counter with overflow-safe arithmetic.
      * @param counterId The counter ID to modify.
@@ -1083,6 +1103,34 @@ public:
     void setCopyMods(const CardRulesState::CopyMods &mods)
     {
         rules.copyMods = mods;
+    }
+    bool isTempCopy() const
+    {
+        return rules.tempCopy;
+    }
+    /// Marks the copy as lasting until end of turn, remembering what the card was before it.
+    void setTempCopy(const QString &beforeCopyOf, const CardRulesState::CopyMods &beforeMods, const QString &beforeNote)
+    {
+        rules.tempCopy = true;
+        rules.tempBeforeCopyOf = beforeCopyOf;
+        rules.tempBeforeMods = beforeMods;
+        rules.tempBeforeNote = beforeNote;
+    }
+    void clearTempCopy()
+    {
+        rules.tempCopy = false;
+    }
+    const QString &getTempBeforeCopyOf() const
+    {
+        return rules.tempBeforeCopyOf;
+    }
+    const QString &getTempBeforeNote() const
+    {
+        return rules.tempBeforeNote;
+    }
+    const CardRulesState::CopyMods &getTempBeforeMods() const
+    {
+        return rules.tempBeforeMods;
     }
     bool getEtbReplacementApplied() const
     {
