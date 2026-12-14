@@ -19,7 +19,12 @@ QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, 
     const bool all = ability.api == QLatin1String("PumpAll");
     static const QSet<QString> one = {"ValidTgts", "TgtZone", "TargetMin", "TargetMax", "KW", "PumpZone", "Duration"};
     static const QSet<QString> every = {"ValidCards", "KW", "PumpZone", "Duration"};
-    QStringList out = checkLinkParams(ability, all ? every : one, playerChosen, svars);
+    // The keyword and zone are judged here (isFlashbackPump); the built-in pump table would refuse both.
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &p) {
+        return p.first == QLatin1String("KW") || p.first == QLatin1String("PumpZone");
+    });
+    QStringList out = checkLinkParams(rest, all ? every : one, playerChosen, svars);
     const QString duration = ability.param(QStringLiteral("Duration")).trimmed();
     if (!duration.isEmpty() && duration != QLatin1String("EOT") && duration != QLatin1String("EndOfTurn") &&
         duration != QLatin1String("UntilEndOfTurn")) {

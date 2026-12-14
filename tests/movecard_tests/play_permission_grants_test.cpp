@@ -445,7 +445,7 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     EXPECT_TRUE(card(yard + "AddKeyword$ Flashback").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback:R").isEmpty());
     EXPECT_FALSE(card(yard + "AddKeyword$ Flashback & Trample").isEmpty());
-    EXPECT_TRUE(card(yard + "MayPlay$ True | ReplaceGraveyard$ Library").contains("mayplay:param.ReplaceGraveyard"));
+    EXPECT_TRUE(card(yard + "MayPlay$ True | ReplaceGraveyard$ Library").contains("static:MayPlay:mayplay:param.ReplaceGraveyard"));
 
     auto effect = [&](const QString &link, const QString &gate) {
         return card("A:AB$ Effect | Cost$ T | StaticAbilities$ STPlay | " + link +
@@ -483,7 +483,11 @@ TEST_F(PlayPermissionGrantsTest, TargetedFlashbackIsOfferedToItsOwnerThisTurnOnl
     EXPECT_FALSE(maySee(me, sorcery));
 
     echo = zone(me, ZoneNames::STACK)->getCards().first();
-    if (zone(me, ZoneNames::STACK)->getCards().size() == 1) {
+    bool aimed = false; // the undone spell may keep its arrow
+    for (const auto *arrow : me->getArrows()) {
+        aimed = aimed || arrow->getStartCard() == echo;
+    }
+    if (!aimed) {
         aim(me, echo, sorcery);
     }
     ASSERT_EQ(resolve(me, echo), Response::RespOk);
