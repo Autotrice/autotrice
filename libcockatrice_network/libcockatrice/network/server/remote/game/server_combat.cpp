@@ -1383,6 +1383,20 @@ QString describe(Server_Game *game, const Plan &plan)
     return parts.isEmpty() ? QStringLiteral("no damage") : parts.join(QStringLiteral("; "));
 }
 
+/// BANDING (CR 702.22): `Banding` or `Bands with other` among the keywords. In a blocked attack a banding creature
+/// moves the damage assignment away from the default: with a banding attacker the defending player divides the
+/// attacker's damage, with a banding blocker the attacking player divides the blocker's damage. Either way the default
+/// division is wrong, so the damage stays manual.
+bool hasBandingKeyword(const QStringList &keywords)
+{
+    for (const QString &keyword : keywords) {
+        if (keyword == QLatin1String("Banding") || keyword.startsWith(QLatin1String("Bands with other"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Whether the card is an attacker or a blocker in the combat.
 bool inCombat(const CombatState &state, int playerId, int cardId)
 {
@@ -1588,6 +1602,22 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             continue;
         }
         const QStringList keywords = combatKeywordsOf(library, card);
+
+        // BANDING: the other player divides the damage of a blocked band; that choice isn't automated.
+        if (attack.blocked) {
+            bool banding = hasBandingKeyword(keywords);
+            for (const auto &blocker : attack.blockers) {
+                const Server_Card *blockerCard = tableCard(game, blocker.first, blocker.second);
+                banding |= blockerCard && hasBandingKeyword(combatKeywordsOf(library, blockerCard));
+            }
+            if (banding) {
+                refuse(QStringLiteral("%1's combat involves banding, so the other player assigns its damage; send "
+                                      "the damage by hand")
+                           .arg(nameOf(card)),
+                       pid, cid);
+                continue;
+            }
+        }
 
         // Each blocker that deals damage in this step deals all of it to the attacker it blocks.
         QList<QPair<int, const Server_Card *>> blockers; // (player id, card) still on the battlefield
