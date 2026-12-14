@@ -7,6 +7,9 @@
 // `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`, `Player`,
 // `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) are refused here: the Mana check carries no trigger
 // scope. checkAbilityLink lifts `TriggeredPlayer` alone, only where the trigger scope has hasTriggeredPlayer.
+// `Produced$ Chosen` (MANA-CHOSEN): one colour, the one the source permanent has chosen by the time the link runs (a
+// ChooseColor link before it in the chain stores it); read as the mana is added, so a colour chosen earlier in the same
+// chain counts. Nothing chosen adds nothing, with a notice.
 // Other forms and conditions stay manual.
 
 #include "../count_expr.h"
@@ -44,7 +47,7 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
                 fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
             }
         }
-    } else if (tokens != QStringList{QStringLiteral("Any")}) {
+    } else if (tokens != QStringList{QStringLiteral("Any")} && tokens != QStringList{QStringLiteral("Chosen")}) {
         for (const QString &t : tokens) {
             fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
         }

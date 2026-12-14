@@ -791,6 +791,13 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
             game->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
         }
     }
+    if (checked.record.exertSet) {
+        // MANA-EXERT: the permanent skips its controller's next untap step (Server_Game::holdUntapRestricted).
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
+            card->setExerted(true);
+        }
+    }
     if (checked.record.limitIndex >= 0) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
@@ -1317,6 +1324,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.exhaustKey = ability.source;
         record.exhaustZoneChanges = card->getZoneChanges();
     }
+    if (ability.exerts && !card->getExerted()) {
+        // Already exerted: the cost is paid and nothing more happens (CR 701.43a), so there is nothing to undo.
+        record.exertSet = true;
+        record.exertZoneChanges = card->getZoneChanges();
+    }
     if (ability.activationLimit > 0 && limitIndex >= 0) {
         record.limitIndex = limitIndex;
         record.limitEpoch = game->getTurnEpoch();
@@ -1365,7 +1377,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.amount = produced.size();
     r.restricted = ability.restricted;
     r.restriction = ability.restriction;
-    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.sacValid.isEmpty() ||
+    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exerts || !ability.sacValid.isEmpty() ||
                   !ability.tapValid.isEmpty() || ability.exhaust || ability.activationLimit > 0 ||
                   !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty();
     r.produced = produced;
@@ -1508,7 +1520,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             // MANA-TAPX: so does `T tapXType<1/Valid>`.
             // STORAGE-MANA: `{1}, remove X counters` asks before it removes anything, so it stays in too.
             if (plainTapOnly &&
-                ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exhaust || a.activationLimit > 0)) {
+                ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exerts || a.exhaust || a.activationLimit > 0)) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));
@@ -1625,7 +1637,7 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
                 !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.taps ||
-                !ability.riderSvar.isEmpty() || ability.exhaust || ability.activationLimit > 0 ||
+                !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts || ability.activationLimit > 0 ||
                 !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty()) {
                 continue; // life, damage, mana, a sacrifice, another permanent or a once-only use is never spent by the
                           // auto-payer
@@ -1830,6 +1842,14 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         // EXHAUST-MANA: undo gives the use back. A sacrificed permanent returns as a new object with nothing used.
         if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
             card->unexhaust(record.exhaustKey, record.exhaustZoneChanges);
+        }
+    }
+    if (record.exertSet) {
+        // MANA-EXERT: undo takes the exert back, unless the permanent has been through a zone since (a new object).
+        if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
+            if (card->getZoneChanges() == record.exertZoneChanges && card->getExerted()) {
+                card->setExerted(false);
+            }
         }
     }
     if (record.limitIndex >= 0) {
