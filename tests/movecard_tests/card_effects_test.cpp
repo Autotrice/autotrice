@@ -160,8 +160,9 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | ValidTgts$ Creature\n"},
     {"jab", "Name:Test Jab\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Opponent | NumDmg$ 2\n"},
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
-    {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
-               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
+    {"mantle",
+     "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
     {"churn", "Name:Test Churn\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Mill | ValidTgts$ Player | NumCards$ 2\n"},
     {"inspiration",
      "Name:Test Inspiration\nManaCost:3 U\nTypes:Instant\n"
@@ -196,8 +197,9 @@ const char *kScripts[][2] = {
              "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"sneer", "Name:Test Sneer\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose\n"},
-    {"cull", "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
-             "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
+    {"cull",
+     "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
     {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
                 "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ RevealDiscardAll\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
@@ -222,10 +224,11 @@ const char *kScripts[][2] = {
     {"cobbler", "Name:Test Cobbler\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
                 "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
                 "SVar:TrigDig:DB$ Dig | DigNum$ X\n"},
-    {"shrouded", "Name:Test Shrouded\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
-                 "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
-                 "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
-                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
+    {"shrouded",
+     "Name:Test Shrouded\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
+     "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
     {"flamegale", "Name:Test Flame\nManaCost:R\nTypes:Instant\n"
                   "T:Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\nAlternateMode:Split\n\nALTERNATE\n\n"
@@ -248,8 +251,9 @@ const char *kScripts[][2] = {
                 "S:Mode$ Continuous | Affected$ Elf.Other+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Human\nPT:1/1\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Vigilance\n"},
-    {"mood", "Name:Test Mood\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
-             "S:Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4\n"},
+    {"mood",
+     "Name:Test Mood\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
+     "S:Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4\n"},
     {"uncounted", "Name:Test Uncounted\nManaCost:2 R\nTypes:Creature Elemental\nPT:*/*\n"
                   "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
                   "SVar:X:Count$ValidHand Card.OppCtrl\n"},
@@ -270,7 +274,7 @@ const char *kScripts[][2] = {
               "SVar:X:Count$Valid Land.YouCtrl\n"},
     {"oddity", "Name:Test Oddity\nManaCost:2 G\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X\n"
-               "SVar:X:Count$CardCounters.TEST\n"},
+               "SVar:X:Count$NoSuchCountExpression\n"},
     {"sprawl", "Name:Test Sprawl\nManaCost:5\nTypes:Creature Elemental\nPT:*/*\n"
                "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
                "SVar:X:Count$Domain\n"},
@@ -283,12 +287,14 @@ const char *kScripts[][2] = {
     {"ashen", "Name:Test Ashen\nManaCost:1 R\nTypes:Creature Elemental\nPT:1/1\n"
               "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exiled\n"
               "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
-    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
-                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
-                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
-    {"oppvoid", "Name:Test Oppvoid\nManaCost:2\nTypes:Enchantment\n"
-                "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.OppOwn | Destination$ Graveyard | "
-                "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+     "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"oppvoid",
+     "Name:Test Oppvoid\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.OppOwn | Destination$ Graveyard | "
+     "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"anchor", "Name:Test Anchor\nManaCost:1\nTypes:Creature Spirit\nPT:1/1\n"
                "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Exiled | Optional$ True\n"
                "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
@@ -324,11 +330,12 @@ const char *kScripts[][2] = {
                   "ReplaceWith$ LandTapped\n"
                   "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl | "
                   "ConditionCompare$ LT2\n"},
-    {"islandcheck", "Name:Test Islandcheck\nTypes:Land\n"
-                    "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
-                    "ReplaceWith$ LandTapped\n"
-                    "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Island.YouCtrl,Swamp.YouCtrl | "
-                    "ConditionCompare$ EQ0\n"},
+    {"islandcheck",
+     "Name:Test Islandcheck\nTypes:Land\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+     "ReplaceWith$ LandTapped\n"
+     "SVar:LandTapped:DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Island.YouCtrl,Swamp.YouCtrl | "
+     "ConditionCompare$ EQ0\n"},
     {"fastland", "Name:Test Fastland\nTypes:Land\n"
                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
                  "ReplaceWith$ LandTapped\n"
@@ -351,10 +358,11 @@ const char *kScripts[][2] = {
                   "ReplaceWith$ DBTap\n"
                   "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You | "
                   "StackDescription$ enters tapped.\n"},
-    {"revealland", "Name:Test Revealland\nTypes:Land\n"
-                   "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
-                   "ReplaceWith$ DBTap\n"
-                   "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You\n"},
+    {"revealland",
+     "Name:Test Revealland\nTypes:Land\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | "
+     "ReplaceWith$ DBTap\n"
+     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Reveal<1/Island> | UnlessPayer$ You\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"sloth", "Name:Test Sloth\nManaCost:2\nTypes:Creature Sloth\nPT:3/3\n"
               "R:Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen | "
@@ -383,33 +391,40 @@ const char *kScripts[][2] = {
     {"wither", "Name:Test Wither\nManaCost:1 B\nTypes:Instant\n"
                "A:SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 5\n"},
     {"oilrain", "Name:Test Oilrain\nManaCost:2 W\nTypes:Sorcery\n"
-               "A:SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ OIL | CounterNum$ 1\n"},
+                "A:SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ OIL | CounterNum$ 1\n"},
     {"toxin", "Name:Test Toxin\nManaCost:B\nTypes:Sorcery\n"
-               "A:SP$ PutCounter | Defined$ You | CounterType$ POISON | CounterNum$ 1\n"},
+              "A:SP$ PutCounter | Defined$ You | CounterType$ POISON | CounterNum$ 1\n"},
     {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:5\n"},
-    {"leech", "Name:Test Leech\nManaCost:R\nTypes:Instant\nK:Lifelink\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
-    {"fang", "Name:Test Fang\nManaCost:R\nTypes:Instant\nK:Deathtouch\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
-    {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ Player | NumDmg$ 2\n"},
-    {"scorch", "Name:Test Scorch\nManaCost:R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature.OppCtrl | NumDmg$ 1\n"},
+    {"leech",
+     "Name:Test Leech\nManaCost:R\nTypes:Instant\nK:Lifelink\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n"},
+    {"fang",
+     "Name:Test Fang\nManaCost:R\nTypes:Instant\nK:Deathtouch\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature | ValidPlayers$ "
+              "Player | NumDmg$ 2\n"},
+    {"scorch",
+     "Name:Test Scorch\nManaCost:R\nTypes:Sorcery\nA:SP$ DamageAll | ValidCards$ Creature.OppCtrl | NumDmg$ 1\n"},
     {"pinch", "Name:Test Pinch\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ 2\n"},
     {"volley", "Name:Test Volley\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
-                "SVar:X:Count$Valid Creature.YouCtrl\n"},
+               "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
-              "SVar:X:Count$Chroma.Red\n"},
+             "SVar:X:Count$Chroma.Red\n"},
     {"siphon", "Name:Test Siphon\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
-                "SVar:X:PlayerCountOpponents$Amount\n"},
+               "SVar:X:PlayerCountOpponents$Amount\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
-    {"muster", "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
+    {"muster",
+     "Name:Test Muster\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 3\n"},
     {"pair", "Name:Test Pair\nManaCost:3\nTypes:Sorcery\n"
              "A:SP$ Token | TokenScript$ w_1_1_test, c_a_rock_test | TokenAmount$ 2 | TokenTapped$ True\n"},
     {"study", "Name:Test Study\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
               "SVar:DBMake:DB$ Token | TokenScript$ w_1_1_test\n"},
     {"gift", "Name:Test Gift Spirit\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ Token | ValidTgts$ Opponent | TokenScript$ w_1_1_test | TokenOwner$ Targeted\n"},
-    {"condlow", "Name:Test Cond Low\nManaCost:1\nTypes:Sorcery\n"
-                "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$1\n"},
-    {"condhigh", "Name:Test Cond High\nManaCost:1\nTypes:Sorcery\n"
-                 "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$5\n"},
+    {"condlow",
+     "Name:Test Cond Low\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$1\n"},
+    {"condhigh",
+     "Name:Test Cond High\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$5\n"},
     {"ghost", "Name:Test Ghost\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
               "SVar:DBMake:DB$ Token | TokenScript$ no_such_script\n"},
     {"census", "Name:Test Census\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ X\n"
@@ -447,8 +462,9 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 12 | AddAbility$ EvendoMana\n"
                "SVar:EvendoMana:AB$ Mana | Cost$ G T | Produced$ G | Amount$ X\n"
                "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    {"reanimland", "Name:Test Reanimate Land\nManaCost:1 G\nTypes:Sorcery\n"
-                   "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Land | TgtZone$ Graveyard\n"},
+    {"reanimland",
+     "Name:Test Reanimate Land\nManaCost:1 G\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Land | TgtZone$ Graveyard\n"},
     {"plow", "Name:Test Plow\nManaCost:W\nTypes:Instant\n"
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ X\n"},
@@ -461,18 +477,21 @@ const char *kScripts[][2] = {
     {"zapdraw", "Name:Test Zap Draw\nManaCost:1 R\nTypes:Instant\n"
                 "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
-    {"plowshares", "Name:Test Plowshares\nManaCost:W\nTypes:Instant\n"
-                   "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBGain\n"
-                   "SVar:DBGain:DB$ GainLife | Defined$ TargetedController | LifeAmount$ X\n"
-                   "SVar:X:Targeted$CardPower\n"},
-    {"offer", "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
-              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
-              "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
+    {"plowshares",
+     "Name:Test Plowshares\nManaCost:W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ TargetedController | LifeAmount$ X\n"
+     "SVar:X:Targeted$CardPower\n"},
+    {"offer",
+     "Name:Test Offer\nManaCost:U\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.nonCreature | SubAbility$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenAmount$ 2 | TokenScript$ c_a_rock_test | TokenOwner$ TargetedController\n"},
     {"giftrock", "Name:Test GiftRock\nManaCost:1 W\nTypes:Sorcery\n"
                  "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ Opponent\n"},
-    {"kinbearer", "Name:Test Kinbearer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
-                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | Execute$ TrigRock\n"
-                  "SVar:TrigRock:DB$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TriggeredCardController\n"},
+    {"kinbearer",
+     "Name:Test Kinbearer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | Execute$ TrigRock\n"
+     "SVar:TrigRock:DB$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TriggeredCardController\n"},
     {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
     {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
 };
