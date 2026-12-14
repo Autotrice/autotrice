@@ -56,7 +56,8 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedParsesSupportedForms)
     EXPECT_TRUE(any.supported()) << any.unsupported.join(",").toStdString();
     EXPECT_EQ(any.player, TriggerSpec::PlayerFilter::Any);
 
-    const TriggerSpec grave = specOf("Mode$ TokenCreated | ValidPlayer$ Opponent | TriggerZones$ Graveyard | Execute$ X");
+    const TriggerSpec grave =
+        specOf("Mode$ TokenCreated | ValidPlayer$ Opponent | TriggerZones$ Graveyard | Execute$ X");
     EXPECT_TRUE(grave.supported()) << grave.unsupported.join(",").toStdString();
     EXPECT_EQ(grave.player, TriggerSpec::PlayerFilter::Opponent);
     EXPECT_TRUE(grave.watchesFrom("grave"));
@@ -151,7 +152,8 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedAndOnceRulesMatch)
 
 TEST(TokenCreatedExpendSpecTest, ManaExpendParsesAndMatchesThresholdCrossings)
 {
-    const TriggerSpec four = specOf("Mode$ ManaExpend | Amount$ 4 | Player$ You | TriggerZones$ Battlefield | Execute$ X");
+    const TriggerSpec four =
+        specOf("Mode$ ManaExpend | Amount$ 4 | Player$ You | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_EQ(four.event, TriggerSpec::Event::ManaExpend);
     EXPECT_TRUE(four.supported()) << four.unsupported.join(",").toStdString();
     EXPECT_EQ(four.expendAmount, 4);
@@ -162,8 +164,8 @@ TEST(TokenCreatedExpendSpecTest, ManaExpendParsesAndMatchesThresholdCrossings)
     EXPECT_EQ(eight.expendAmount, 8);
     EXPECT_EQ(eight.player, TriggerSpec::PlayerFilter::Opponent);
 
-    EXPECT_TRUE(specOf("Mode$ ManaExpend | Player$ You | Execute$ X")
-                    .unsupported.contains("trigger-param:ManaExpend.Amount"));
+    EXPECT_TRUE(
+        specOf("Mode$ ManaExpend | Player$ You | Execute$ X").unsupported.contains("trigger-param:ManaExpend.Amount"));
     EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ 0 | Player$ You | Execute$ X")
                     .unsupported.contains("trigger-param:ManaExpend.Amount"));
     EXPECT_TRUE(specOf("Mode$ ManaExpend | Amount$ X | Player$ You | Execute$ X")
@@ -197,11 +199,11 @@ TEST(TokenCreatedExpendSpecTest, ManaExpendParsesAndMatchesThresholdCrossings)
 
 TEST(TokenCreatedExpendSpecTest, CheckSupportAutomatesFullTriggerChains)
 {
-    const FaceSupport bat = supportOf(
-        "Name:Test Token Watcher\nManaCost:3 B\nTypes:Creature Bat\nPT:2/3\n"
-        "T:Mode$ TokenCreated | ValidPlayer$ You | ValidToken$ Card.token+YouCtrl | Execute$ TrigDrain | "
-        "TriggerZones$ Battlefield\n"
-        "SVar:TrigDrain:DB$ LoseLife | LifeAmount$ 1 | Defined$ Opponent\n");
+    const FaceSupport bat =
+        supportOf("Name:Test Token Watcher\nManaCost:3 B\nTypes:Creature Bat\nPT:2/3\n"
+                  "T:Mode$ TokenCreated | ValidPlayer$ You | ValidToken$ Card.token+YouCtrl | Execute$ TrigDrain | "
+                  "TriggerZones$ Battlefield\n"
+                  "SVar:TrigDrain:DB$ LoseLife | LifeAmount$ 1 | Defined$ Opponent\n");
     ASSERT_EQ(bat.abilities.size(), 1);
     EXPECT_TRUE(bat.abilities[0].supported) << bat.abilities[0].reasons.join(",").toStdString();
 
@@ -212,10 +214,10 @@ TEST(TokenCreatedExpendSpecTest, CheckSupportAutomatesFullTriggerChains)
     ASSERT_EQ(story.abilities.size(), 1);
     EXPECT_TRUE(story.abilities[0].supported) << story.abilities[0].reasons.join(",").toStdString();
 
-    const FaceSupport expend = supportOf(
-        "Name:Test Expend Watcher\nManaCost:1 R\nTypes:Creature\nPT:2/2\n"
-        "T:Mode$ ManaExpend | Amount$ 4 | Player$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
-        "SVar:TrigGain:DB$ GainLife | LifeAmount$ 3\n");
+    const FaceSupport expend =
+        supportOf("Name:Test Expend Watcher\nManaCost:1 R\nTypes:Creature\nPT:2/2\n"
+                  "T:Mode$ ManaExpend | Amount$ 4 | Player$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                  "SVar:TrigGain:DB$ GainLife | LifeAmount$ 3\n");
     ASSERT_EQ(expend.abilities.size(), 1);
     EXPECT_TRUE(expend.abilities[0].supported) << expend.abilities[0].reasons.join(",").toStdString();
 }

@@ -867,8 +867,7 @@ void offerTriggers(Server_Game *game,
                 context.rolledResult = event.kind == rules::TriggerSpec::Event::RolledDie ? event.eventAmount : -1;
                 context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.expendBefore = event.expendBefore;
-                context.expendAfter =
-                    event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
+                context.expendAfter = event.kind == rules::TriggerSpec::Event::ManaExpend ? event.eventAmount : 0;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.

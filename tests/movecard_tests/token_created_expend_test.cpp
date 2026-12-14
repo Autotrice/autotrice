@@ -102,21 +102,18 @@ const char *kTokenScripts[][2] = {
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"make_three_spirits",
-     "Name:Test Three Spirits\nManaCost:2 W\nTypes:Sorcery\n"
-     "A:SP$ Token | TokenAmount$ 3 | TokenScript$ w_1_1_spirit | TokenOwner$ You\n"},
+    {"make_three_spirits", "Name:Test Three Spirits\nManaCost:2 W\nTypes:Sorcery\n"
+                           "A:SP$ Token | TokenAmount$ 3 | TokenScript$ w_1_1_spirit | TokenOwner$ You\n"},
     {"make_two_batches",
      "Name:Test Two Batches\nManaCost:2 W\nTypes:Sorcery\n"
      "A:SP$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit | TokenOwner$ You | SubAbility$ DBMore\n"
      "SVar:DBMore:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit | TokenOwner$ You\n"},
-    {"make_treasure",
-     "Name:Test Make Treasure\nManaCost:1 R\nTypes:Sorcery\n"
-     "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_treasure | TokenOwner$ You\n"},
-    {"token_watcher",
-     "Name:Test Token Drain\nManaCost:3 B\nTypes:Creature Bat\nPT:2/3\n"
-     "T:Mode$ TokenCreated | ValidPlayer$ You | ValidToken$ Card.token+YouCtrl | "
-     "TriggerZones$ Battlefield | Execute$ TrigDrain\n"
-     "SVar:TrigDrain:DB$ LoseLife | LifeAmount$ 1 | Defined$ Opponent\n"},
+    {"make_treasure", "Name:Test Make Treasure\nManaCost:1 R\nTypes:Sorcery\n"
+                      "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_treasure | TokenOwner$ You\n"},
+    {"token_watcher", "Name:Test Token Drain\nManaCost:3 B\nTypes:Creature Bat\nPT:2/3\n"
+                      "T:Mode$ TokenCreated | ValidPlayer$ You | ValidToken$ Card.token+YouCtrl | "
+                      "TriggerZones$ Battlefield | Execute$ TrigDrain\n"
+                      "SVar:TrigDrain:DB$ LoseLife | LifeAmount$ 1 | Defined$ Opponent\n"},
     {"story_watcher",
      "Name:Test Story Watcher\nManaCost:1 W\nTypes:Artifact\n"
      "T:Mode$ TokenCreatedOnce | ValidToken$ Creature.YouOwn | TriggerZones$ Battlefield | Execute$ TrigStory\n"
@@ -130,23 +127,18 @@ const char *kScripts[][2] = {
      "T:Mode$ TokenCreated | ValidPlayer$ You | ValidToken$ Treasure | "
      "IsPresent$ Treasure.token+YouCtrl | PresentCompare$ GE2 | TriggerZones$ Battlefield | Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | LifeAmount$ 5\n"},
-    {"expend_four",
-     "Name:Test Expend Four\nManaCost:1 G\nTypes:Creature Raccoon\nPT:2/2\n"
-     "T:Mode$ ManaExpend | Amount$ 4 | Player$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
-     "SVar:TrigGain:DB$ GainLife | LifeAmount$ 3\n"},
-    {"expend_six",
-     "Name:Test Expend Six\nManaCost:3 R\nTypes:Creature Bird\nPT:4/4\n"
-     "T:Mode$ ManaExpend | Amount$ 6 | Player$ You | TriggerZones$ Battlefield | Execute$ TrigHurt\n"
-     "SVar:TrigHurt:DB$ LoseLife | LifeAmount$ 2 | Defined$ Opponent\n"},
-    {"cost_two_spell",
-     "Name:Test Two Spell\nManaCost:1 R\nTypes:Sorcery\n"
-     "A:SP$ GainLife | LifeAmount$ 1\n"},
-    {"cost_six_spell",
-     "Name:Test Six Spell\nManaCost:4 R R\nTypes:Sorcery\n"
-     "A:SP$ GainLife | LifeAmount$ 1\n"},
-    {"cost_four_ability",
-     "Name:Test Mana Sink\nManaCost:1\nTypes:Artifact\n"
-     "A:AB$ GainLife | Cost$ 4 | LifeAmount$ 1\n"},
+    {"expend_four", "Name:Test Expend Four\nManaCost:1 G\nTypes:Creature Raccoon\nPT:2/2\n"
+                    "T:Mode$ ManaExpend | Amount$ 4 | Player$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                    "SVar:TrigGain:DB$ GainLife | LifeAmount$ 3\n"},
+    {"expend_six", "Name:Test Expend Six\nManaCost:3 R\nTypes:Creature Bird\nPT:4/4\n"
+                   "T:Mode$ ManaExpend | Amount$ 6 | Player$ You | TriggerZones$ Battlefield | Execute$ TrigHurt\n"
+                   "SVar:TrigHurt:DB$ LoseLife | LifeAmount$ 2 | Defined$ Opponent\n"},
+    {"cost_two_spell", "Name:Test Two Spell\nManaCost:1 R\nTypes:Sorcery\n"
+                       "A:SP$ GainLife | LifeAmount$ 1\n"},
+    {"cost_six_spell", "Name:Test Six Spell\nManaCost:4 R R\nTypes:Sorcery\n"
+                       "A:SP$ GainLife | LifeAmount$ 1\n"},
+    {"cost_four_ability", "Name:Test Mana Sink\nManaCost:1\nTypes:Artifact\n"
+                          "A:AB$ GainLife | Cost$ 4 | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
