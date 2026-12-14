@@ -38,6 +38,67 @@ bool isGrantableKeyword(const QString &keyword)
     return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword);
 }
 
+struct AddColorSpec
+{
+    bool present = false;
+    QStringList unsupported;
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty();
+    }
+};
+
+AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    AddColorSpec result;
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddColor"))) {
+        return result;
+    }
+    result.present = true;
+    static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
+                                        QStringLiteral("Red"), QStringLiteral("Green")};
+    const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
+    if (text != QLatin1String("All") && text != QLatin1String("ChosenColor")) {
+        bool any = false;
+        for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            any = true;
+            if (!known.contains(name)) {
+                result.unsupported.append(QStringLiteral("color:") + name);
+            }
+        }
+        if (!any) {
+            result.unsupported.append(QStringLiteral("color:"));
+        }
+    }
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        // AffectedZone loop reports the zone reason.
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") +
+                                  ability.param(QStringLiteral("AffectedZone")).trimmed());
+    }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
+    }
+    if (ability.has(QStringLiteral("AffectedDefined"))) {
+        continuousAffectedSelector(ability, result.unsupported);
+    } else if (!ability.has(QStringLiteral("Affected"))) {
+        result.unsupported.append(QStringLiteral("static:Continuous.no-Affected"));
+    }
+    const StaticCondition condition = StaticCondition::parse(ability);
+    if (condition.conditional) {
+        if (!condition.isSupported()) {
+            result.unsupported.append(condition.reasons);
+        } else {
+            result.unsupported.append(condition.unmeasurable(svars));
+        }
+    }
+    result.unsupported.removeDuplicates();
+    return result;
+}
+
 } // namespace
 
 /// Mode$ Continuous: additive and characteristic-defining P/T, keyword and type grants.
@@ -53,6 +114,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
     const ColorStatic color = ColorStatic::parse(ability, face.svars);
     const bool colorOk = color.supported();
+    const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
@@ -112,6 +174,13 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
+    TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    const bool standaloneAddColor =
+        hasAddColor && !color.present && pt.kind == PtStatic::None && !grant.present && !typeGrant.present &&
+        !abilityGrant.present && !block.present && !goad.present && !gainsRun && !controlRuns &&
+        !ability.has(QStringLiteral("CharacteristicDefining")) && !ability.has(QStringLiteral("AdjustLandPlays"));
+    const AddColorSpec addColor = standaloneAddColor ? parseAddColor(ability, face.svars) : AddColorSpec{};
+    const bool addColorOk = addColor.supported();
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "AddPower", "AddToughness"};
     // The generic AffectedDefined / AddKeyword reasons only stand when nothing more specific explains the refusal:
     // a readable AffectedDefined or a keyword grant that fails for another key is that key's problem.
@@ -119,7 +188,6 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     bool genericAffectedDefined = false;
     bool genericAddKeyword = false;
     bool genericAddType = false;
-    TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
     // CONT-GRANTS: `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
     // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
     const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
@@ -146,6 +214,18 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         } else if (gainsRun) {
             continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
+        } else if (key == QLatin1String("AddColor") && standaloneAddColor) {
+            if (!addColorOk) {
+                for (const QString &why : addColor.unsupported) {
+                    if (!why.startsWith(QLatin1String("zone:Continuous.AffectedZone.")) &&
+                        why != QLatin1String("static-param:Continuous.EffectZone")) {
+                        reasons.append(why);
+                    }
+                }
+            }
+            continue;
+        } else if (addColorOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
+            continue;
         } else if (key == QLatin1String("SetColor")) {
             if (!colorOk) {
                 reasons.append(color.unsupported);
@@ -234,7 +314,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
-                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) ||
+                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) || addColorOk ||
                     (!pt.defining &&
                      (grantOk || abilityGrantRuns || goad.supported() || (ptOnOthers && pt.condition.isSupported()) ||
                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {

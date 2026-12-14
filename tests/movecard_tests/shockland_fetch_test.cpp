@@ -35,6 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+extern RNG_Abstract *rng; // provided by movecard_rng
 
 namespace
 {
@@ -402,9 +403,9 @@ TEST_F(ShocklandFetchTest, ResolveWithoutAPickKeepsTheQuestionOpen)
     ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, pointed), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_TRUE(table->getCards().isEmpty()) << "pre-move prompt asks before moving card to TABLE";
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->enterTapUnlessLife, 2);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
 }
 
 } // namespace

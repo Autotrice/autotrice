@@ -58,6 +58,9 @@ struct PromptSpec
     /// The resolve counted cards inside a library (Count$ValidLibrary), so the numbers and the text may give that
     /// count away: only the responder gets them (Server_Game::fillPrompt).
     bool hidesAmounts = false;
+    /// Set when re-planning a condition that is no longer payable: consumes/validates a buffered answer if one
+    /// exists, or returns true with empty keys without opening a new prompt if unanswered.
+    bool noPromptIfUnanswered = false;
     QList<PromptOption> options;
 };
 
@@ -139,6 +142,10 @@ public:
             ++next;
             return true;
         }
+        if (spec.noPromptIfUnanswered) {
+            keys.clear();
+            return true;
+        }
         spec.valid = true;
         spec.step = next;
         spec.hidesAmounts = spec.hidesAmounts || readLibraryCards;
@@ -150,6 +157,12 @@ public:
     bool wouldAsk() const
     {
         return next >= answers.size();
+    }
+
+    /// True when buffered answers remain unused after an effect finished planning.
+    bool hasUnusedAnswers() const
+    {
+        return next < answers.size();
     }
 
     PromptSpec needed;

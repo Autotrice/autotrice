@@ -12,13 +12,14 @@ namespace rules
 
 /// Who or what an attack was declared against, as a trigger's `Attacked$` / `AttackedTarget$` lists it:
 /// comma-separated alternatives of `You`, `Opponent` (or `Player.Opponent`), `Player`, `Planeswalker`,
-/// `Planeswalker.YouCtrl` and `Planeswalker.OppCtrl`. An empty list accepts any target.
+/// `Planeswalker.YouCtrl` and `Planeswalker.OppCtrl` and `Battle`. An empty list accepts any target.
 struct AttackTargets
 {
     enum class Kind
     {
         Player,
-        Planeswalker
+        Planeswalker,
+        Battle
     };
     bool any = true;           ///< no restriction written
     bool you = false;          ///< the trigger's controller
@@ -27,6 +28,7 @@ struct AttackTargets
     bool planeswalker = false; ///< a planeswalker
     bool pwYouCtrl = false;    ///< `Planeswalker.YouCtrl`
     bool pwOppCtrl = false;    ///< `Planeswalker.OppCtrl`
+    bool battle = false;       ///< `Battle`: any battle
 
     /// @p controlledByYou: for a player target, it is the trigger's controller; for a planeswalker, the
     /// trigger's controller controls it.

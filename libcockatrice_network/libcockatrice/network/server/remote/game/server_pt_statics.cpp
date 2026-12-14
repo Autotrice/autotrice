@@ -76,6 +76,61 @@ QString printedPtToRestore(const Server_Card *card, const rules::CardFace &face)
     return (card->getPT().isEmpty() || card->getPT() == face.pt) ? QString() : face.pt;
 }
 
+void populateSourceBoard(rules::BoardView &board,
+                         const QList<Server_Player *> &players,
+                         const rules::CardScriptLibrary &library,
+                         const Server_Player *player,
+                         const Server_Card *card,
+                         bool includeSourceFacts)
+{
+    if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+        board.yourLife = life->getCount();
+    }
+    board.playerCount = static_cast<int>(players.size());
+    board.opponentCount =
+        static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(player)) ? 1 : 0);
+    if (card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        board.sourceKey = qMakePair(quintptr(card), card->getZoneChanges());
+    }
+    if (card && !card->getFaceDown()) {
+        if (!card->getChosenColor().trimmed().isEmpty()) {
+            const QString c = card->getChosenColor().trimmed().toLower();
+            board.chosenColor = c == QLatin1String("white")   ? QStringLiteral("W")
+                                : c == QLatin1String("blue")  ? QStringLiteral("U")
+                                : c == QLatin1String("black") ? QStringLiteral("B")
+                                : c == QLatin1String("red")   ? QStringLiteral("R")
+                                : c == QLatin1String("green") ? QStringLiteral("G")
+                                                              : QString();
+        }
+        bool countersKnown = true;
+        QMap<QString, int> counters;
+        for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+            const QString type = card->getCounterType(it.key());
+            if (it.value() > 0 && type.isEmpty()) {
+                countersKnown = false;
+                break;
+            }
+            if (!type.isEmpty() && it.value() > 0) {
+                const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                                      : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                                       : type.toUpper();
+                counters[forge] += it.value();
+            }
+        }
+        if (countersKnown) {
+            board.sourceCounters = std::move(counters);
+        }
+        if (includeSourceFacts) {
+            const rules::CardFacts own = serverrules::factsOf(library, card, true, true);
+            board.sourceCard = own;
+            if (own.powerKnown) {
+                board.sourcePower = own.power;
+                board.sourceToughness = own.toughness;
+            }
+        }
+    }
+}
+
 } // namespace
 
 void recomputePtStatics(Server_Game *game,
@@ -205,11 +260,7 @@ void recomputePtStatics(Server_Game *game,
                 if (gated || (onOthers && usesSourceCount(resolved.ptStatic))) {
                     if (!board) {
                         board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                        // SET-PT-STATION: `Count$YourLifeTotal` (Aettir and Priwen) reads the source controller's life.
-                        if (const Server_Counter *life =
-                                player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-                            board->yourLife = life->getCount();
-                        }
+                        populateSourceBoard(*board, players, library, player, card, true);
                     }
                 }
                 if (gated) {
@@ -289,10 +340,7 @@ void recomputePtStatics(Server_Game *game,
                         // while its gate fails, so two mutually exclusive lines don't look like a double-set.
                         if (!board && (usesCount(cda) || cda.condition.conditional)) {
                             board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                            if (const Server_Counter *life =
-                                    player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-                                board->yourLife = life->getCount();
-                            }
+                            populateSourceBoard(*board, players, library, player, card, false);
                         }
                         const rules::BoardView empty;
                         const rules::BoardView &view = board ? *board : empty;
@@ -498,10 +546,9 @@ void recomputePtStatics(Server_Game *game,
                             const std::optional<int> perPower = resolved.ptStatic.power.perAffected
                                                                     ? resolved.ptStatic.power.evaluate(*boardIt)
                                                                     : std::optional<int>(addPower);
-                            const std::optional<int> perToughness =
-                                resolved.ptStatic.toughness.perAffected
-                                    ? resolved.ptStatic.toughness.evaluate(*boardIt)
-                                    : std::optional<int>(addToughness);
+                            const std::optional<int> perToughness = resolved.ptStatic.toughness.perAffected
+                                                                        ? resolved.ptStatic.toughness.evaluate(*boardIt)
+                                                                        : std::optional<int>(addToughness);
                             if (!perPower || !perToughness) {
                                 manual = true; // this card's own count can't be known
                                 continue;

@@ -258,6 +258,28 @@ protected:
         return players[player]->processGameCommand(command, rc, ges);
     }
 
+    /// Moves a batch of cards by hand, as a multi-card drag does.
+    void dragBatch(const QList<Server_Card *> &batchCards, const char *toZone)
+    {
+        if (batchCards.isEmpty()) {
+            return;
+        }
+        const int player = batchCards.first()->getZone()->getPlayer()->getPlayerId();
+        const QString startZone = batchCards.first()->getZone()->getName();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player);
+        cmd->set_start_zone(startZone.toStdString());
+        cmd->set_target_player_id(player);
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        for (Server_Card *card : batchCards) {
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        }
+        ASSERT_EQ(send(command, player), Response::RespOk);
+    }
+
     /// Moves a card by hand, as a client's drag does.
     void drag(Server_Card *card, const char *toZone)
     {
@@ -416,7 +438,10 @@ TEST_F(EnterPromptQueueTest, QuestionsOfSeveralPlayersAreAskedInTurnOrder)
     resolve(aim("Test Raise", {lands[0], lands[1], lands[2]}));
     for (const int player : {1, 2, 0}) {
         ASSERT_EQ(asked(), player);
+        EXPECT_TRUE(cards(players[player], ZoneNames::TABLE).isEmpty());
         answer({"Enter tapped"});
+    }
+    for (const int player : {1, 2, 0}) {
         EXPECT_TRUE(lands[player]->getTapped());
     }
     EXPECT_EQ(asked(), -1);
@@ -430,14 +455,14 @@ TEST_F(EnterPromptQueueTest, EveryKindOfQuestionOfOneBatchIsAsked)
     Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::GRAVE);
     Server_Card *devourer = put(players[0], "Test Devourer", ZoneNames::GRAVE);
     resolve(aim("Test Raise", {clone, chooser, devourer}));
-    QSet<int> askedCards;
+    QSet<QString> askedPrompts;
     for (int i = 0; i < 3; ++i) {
         ASSERT_NE(game->getPendingResolve(), nullptr) << i;
         const PendingResolve open = *game->getPendingResolve();
-        askedCards.insert(open.cardId);
+        askedPrompts.insert(open.spec.text);
         answer({open.spec.options.first().label});
     }
-    EXPECT_EQ(askedCards.size(), 3);
+    EXPECT_EQ(askedPrompts.size(), 3);
     EXPECT_EQ(asked(), -1);
     EXPECT_FALSE(clone->getCopyOf().isEmpty());
     EXPECT_EQ(plusCounters(devourer), 2);
@@ -543,13 +568,14 @@ TEST_F(EnterPromptQueueTest, ACancelledPayLifeQuestionTapsTheLandAndAsksTheNext)
 {
     startGame();
     Server_Card *first = put(players[0], "Test Shock", ZoneNames::GRAVE);
-    Server_Card *second = put(players[1], "Test Shock", ZoneNames::GRAVE);
-    resolve(aim("Test Raise", {first, second}));
+    Server_Card *second = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    drag(first, ZoneNames::TABLE);
+    drag(second, ZoneNames::TABLE);
     ASSERT_EQ(asked(), 0);
     cancel();
     EXPECT_TRUE(first->getTapped());
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    ASSERT_EQ(asked(), 1);
+    ASSERT_EQ(asked(), 0);
     answer({"Pay 2 life"});
     EXPECT_FALSE(second->getTapped());
 }
@@ -559,16 +585,17 @@ TEST_F(EnterPromptQueueTest, ATimeoutHasTheSameOutcome)
     startGame();
     put(players[2], "Test Watcher", ZoneNames::TABLE);
     Server_Card *land = put(players[0], "Test Shock", ZoneNames::GRAVE);
-    Server_Card *chooser = put(players[1], "Test Chooser", ZoneNames::GRAVE);
-    resolve(aim("Test Raise", {land, chooser}));
+    Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::GRAVE);
+    drag(land, ZoneNames::TABLE);
+    drag(chooser, ZoneNames::TABLE);
     ASSERT_EQ(asked(), 0);
     letItTimeOut();
     EXPECT_TRUE(land->getTapped());
     EXPECT_EQ(offers(players[2]).size(), 1);
-    ASSERT_EQ(asked(), 1);
+    ASSERT_EQ(asked(), 0);
     letItTimeOut();
     EXPECT_EQ(asked(), -1);
-    EXPECT_EQ(offers(players[1]).size(), 1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[2]).size(), 2);
 }
 
@@ -579,7 +606,8 @@ TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerConcedesTheNextIsAsked)
     put(players[2], "Test Watcher", ZoneNames::TABLE);
     Server_Card *first = put(players[1], "Test Shock", ZoneNames::GRAVE);
     Server_Card *second = put(players[2], "Test Shock", ZoneNames::GRAVE);
-    resolve(aim("Test Raise", {first, second}));
+    drag(first, ZoneNames::TABLE);
+    drag(second, ZoneNames::TABLE);
     ASSERT_EQ(asked(), 1);
     GameCommand command;
     command.MutableExtension(Command_Concede::ext);
@@ -598,7 +626,9 @@ TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerLeavesTheNextIsAsked)
     Server_Card *first = put(players[1], "Test Shock", ZoneNames::GRAVE);
     Server_Card *second = put(players[2], "Test Shock", ZoneNames::GRAVE);
     Server_Card *third = put(players[0], "Test Chooser", ZoneNames::GRAVE);
-    resolve(aim("Test Raise", {first, second, third}));
+    drag(first, ZoneNames::TABLE);
+    drag(second, ZoneNames::TABLE);
+    drag(third, ZoneNames::TABLE);
     ASSERT_EQ(asked(), 1);
     game->removeParticipant(players[1], Event_Leave::OTHER);
     ASSERT_EQ(asked(), 2);
@@ -644,8 +674,8 @@ TEST_F(EnterPromptQueueTest, AWaitingCardMovedAwayIsNotAskedAboutLater)
     startGame();
     put(players[2], "Test Watcher", ZoneNames::TABLE);
     Server_Card *first = put(players[0], "Test Shock", ZoneNames::GRAVE);
-    Server_Card *second = put(players[1], "Test Shock", ZoneNames::GRAVE);
-    resolve(aim("Test Raise", {first, second}));
+    Server_Card *second = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    dragBatch({first, second}, ZoneNames::TABLE);
     ASSERT_EQ(asked(), 0);
     drag(second, ZoneNames::EXILE);
     EXPECT_EQ(offers(players[2]).size(), 1) << "it entered, and nothing holds its event any more";
@@ -684,9 +714,16 @@ TEST_F(EnterPromptQueueTest, UndoWhileTheQuestionsWaitTakesBackTheWholeBatchAndT
     Server_Card *land = put(players[0], "Test Shock", ZoneNames::GRAVE);
     Server_Card *chooser = put(players[1], "Test Chooser", ZoneNames::GRAVE);
     resolve(aim("Test Raise", {land, chooser}));
+    ASSERT_EQ(asked(), 1);
+    EXPECT_FALSE(game->hasResolveHistory()) << "pre-move prompts move nothing before final answer";
+    EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(land));
+    EXPECT_TRUE(cards(players[1], ZoneNames::GRAVE).contains(chooser));
+    answer({game->getPendingResolve()->spec.options.first().label});
     ASSERT_EQ(asked(), 0);
-    undo();
+    answer({"Enter tapped"});
     EXPECT_EQ(asked(), -1);
+    EXPECT_EQ(offers(players[2]).size(), 2);
+    undo();
     EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(land));
     EXPECT_TRUE(cards(players[1], ZoneNames::GRAVE).contains(chooser));
     for (Server_Player *player : players) {

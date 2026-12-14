@@ -24,6 +24,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_effect_statics.h"
+#include "../server_enter_event.h"
 #include "../server_etb_counters.h"
 #include "../server_exile_links.h"
 #include "../server_game.h"
@@ -1003,6 +1004,99 @@ private:
     int x;
 };
 
+class CommitZoneEnterEffect : public PlannedEffect
+{
+public:
+    CommitZoneEnterEffect(Server_Game *_game,
+                          const rules::CardScriptLibrary *_library,
+                          QList<Server_Card *> _expectedCards,
+                          QList<Server_Player *> _controllers,
+                          QList<EnterPlan> _plans)
+        : game(_game), library(_library), expectedCards(std::move(_expectedCards)),
+          controllers(std::move(_controllers)), plans(std::move(_plans))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (!game || !library || expectedCards.isEmpty()) {
+            return;
+        }
+        EnterBatch::commitPreMove(game, *library, expectedCards, controllers, plans, ges, undoSteps);
+    }
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    QList<Server_Card *> expectedCards;
+    QList<Server_Player *> controllers;
+    QList<EnterPlan> plans;
+};
+
+PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
+                                      Server_Player *controller,
+                                      const QString &initialFace,
+                                      bool faceDown,
+                                      bool tapped,
+                                      const QString &counterType,
+                                      int counterAmount)
+{
+    PreMoveEnterItem item;
+    item.card = card;
+    item.controller = controller;
+    item.initialFace = initialFace;
+    item.displayName = card ? card->getName() : QString();
+    item.token = false;
+    item.faceDown = faceDown;
+    item.effectTapped = tapped;
+    if (counterAmount > 0 && !counterType.isEmpty()) {
+        for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            item.effectCounters[eachType.trimmed()] += counterAmount;
+        }
+    }
+    return item;
+}
+
+QString planPreMoveBatch(const EffectPlanContext &ctx,
+                         const QList<PreMoveEnterItem> &enterItems,
+                         EffectPlan &out,
+                         bool &pending)
+{
+    pending = false;
+    if (enterItems.isEmpty() || !ctx.game || !ctx.library || !ctx.ask) {
+        return {};
+    }
+    QSet<const Server_Card *> excludedFromBoard;
+    if (ctx.isLeaving) {
+        for (Server_Player *p : ctx.players) {
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                if (ctx.isLeaving(c)) {
+                    excludedFromBoard.insert(c);
+                }
+            }
+        }
+    }
+    QList<EnterPlan> enterPlans;
+    QString staleError;
+    if (!EnterBatch::planPreMove(ctx.game, *ctx.library, enterItems, ctx.ask, enterPlans, excludedFromBoard,
+                                 &staleError)) {
+        pending = staleError.isEmpty();
+        return staleError;
+    }
+    QList<Server_Card *> expectedCards;
+    QList<Server_Player *> controllers;
+    expectedCards.reserve(enterItems.size());
+    controllers.reserve(enterItems.size());
+    for (const PreMoveEnterItem &item : enterItems) {
+        expectedCards.append(item.card);
+        controllers.append(item.controller);
+    }
+    out.effects.append(std::make_shared<CommitZoneEnterEffect>(ctx.game, ctx.library, std::move(expectedCards),
+                                                               std::move(controllers), std::move(enterPlans)));
+    return {};
+}
+
 class ZoneHandler : public EffectHandler
 {
 public:
@@ -1652,6 +1746,7 @@ public:
         }
         forgetOthers(spec, ctx);
         QList<Server_Player *> positionOwners;
+        QList<PreMoveEnterItem> enterItems;
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -1705,18 +1800,33 @@ public:
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, each.card, each.controller, destination,
                                                                      x, spec.tapped, spec.withCountersType,
                                                                      counterAmount));
+                if (destination == QLatin1String(ZoneNames::TABLE)) {
+                    enterItems.append(makePreMoveEnterItem(each.card, each.controller, QString(), false, spec.tapped,
+                                                           spec.withCountersType, counterAmount));
+                }
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
+                QString enterFace;
                 if (const QString reason = planFromGraveyard(
                         ctx, each.card, each.controller, destination, x, out, taker, spec.withCountersType,
                         counterAmount, spec.tapped, spec.faceDown, spec.hasFaceDownPower, spec.faceDownPower,
-                        spec.faceDownToughness, spec.transformed, attachHost, attachController);
+                        spec.faceDownToughness, spec.transformed, attachHost, attachController, &enterFace);
                     !reason.isEmpty()) {
                     return reason;
+                }
+                if (destination == QLatin1String(ZoneNames::TABLE)) {
+                    enterItems.append(makePreMoveEnterItem(each.card, taker ? taker : each.controller, enterFace,
+                                                           spec.faceDown, spec.tapped, spec.withCountersType,
+                                                           counterAmount));
                 }
             } else {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
+        }
+        bool enterPending = false;
+        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
+            !reason.isEmpty() || enterPending) {
+            return reason;
         }
         if (spec.attacking) {
             // param:ChangeZone.Attacking: one defender for every returned card, asked once as for a pick. Only the
@@ -2028,6 +2138,15 @@ private:
             return QStringLiteral("the card is no longer in your hand; resolve it by hand");
         }
         out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, owner, destination, 0, spec.tapped));
+        if (destination == QLatin1String(ZoneNames::TABLE)) {
+            bool enterPending = false;
+            if (const QString reason = planPreMoveBatch(
+                    ctx, {makePreMoveEnterItem(card, owner, QString(), false, spec.tapped, QString(), 0)}, out,
+                    enterPending);
+                !reason.isEmpty() || enterPending) {
+                return reason;
+            }
+        }
         if (spec.attacking) {
             out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner, ctx.spell->getId()));
         }
@@ -2488,6 +2607,7 @@ private:
         }
         int depth = int(chosen.size());
         QList<Server_Player *> toShuffle;
+        QList<PreMoveEnterItem> enterItems;
         for (Server_Card *card : chosen) {
             --depth;
             if (spec.rememberChanged && ctx.remembered) {
@@ -2500,6 +2620,7 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+            Server_Player *enterer = fromHand ? caster : (spec.gainControl ? ctx.caster : holderOf(card));
             if (fromHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x,
                                                                      spec.tapped, pickCounterType, pickCounterAmount,
@@ -2509,13 +2630,24 @@ private:
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
                     spec.gainControl ? ctx.caster : nullptr, pickCounterType, pickCounterAmount));
             }
-            if (attackDefenderPlayerId >= 0) {
-                out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
-                    ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
+            if (destination == QLatin1String(ZoneNames::TABLE)) {
+                enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
+                                                       pickCounterAmount));
             }
             Server_Player *owner = fromHand ? caster : holderOf(card);
             if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && owner && !toShuffle.contains(owner)) {
                 toShuffle.append(owner);
+            }
+        }
+        bool enterPending = false;
+        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
+            !reason.isEmpty() || enterPending) {
+            return reason;
+        }
+        if (attackDefenderPlayerId >= 0) {
+            for (Server_Card *card : chosen) {
+                out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
+                    ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
             }
         }
         // Declining an optional pick still shuffles the picker's library.
@@ -2751,6 +2883,8 @@ private:
             !spec.changeType.isEmpty() || (spec.hasChangeNum && spec.changeNum < 1)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
+        QList<PreMoveEnterItem> enterItems;
+        QList<QPair<Server_Card *, Server_Player *>> attackers;
         for (Server_Card *const card : cards) {
             // BLINK: for `Origin$ All` the zone the card is in now (or, from the battlefield, the exile an earlier link
             // of this resolve is about to put it in) stands in for the origin of the checks below; the move looks for
@@ -2824,23 +2958,33 @@ private:
             out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, owner, origin, destination, x,
                                                                        spec.tapped, enterFace, anyOrigin, taker,
                                                                        spec.withCountersType, rememberedCounterAmount));
-            // param:ChangeZone.Attacking (Remembered$/ExiledWith$): the support check only allows this to a
-            // destination of Battlefield.
-            if (spec.attacking && destination == QLatin1String(ZoneNames::TABLE)) {
-                Server_Player *entererCtl = taker ? taker : owner;
-                int defenderPlayerId = -1;
-                bool pending = false;
-                if (const QString reason = chooseAttackDefender(ctx, entererCtl, defenderPlayerId, pending);
-                    !reason.isEmpty()) {
-                    return reason;
+            Server_Player *entererCtl = taker ? taker : owner;
+            if (destination == QLatin1String(ZoneNames::TABLE)) {
+                enterItems.append(makePreMoveEnterItem(card, entererCtl, enterFace, false, spec.tapped,
+                                                       spec.withCountersType, rememberedCounterAmount));
+                if (spec.attacking) {
+                    attackers.append({card, entererCtl});
                 }
-                if (pending) {
-                    return {}; // the resolver reports the question
-                }
-                if (defenderPlayerId >= 0) {
-                    out.effects.append(
-                        std::make_shared<EnterAttackingDefenderEffect>(ctx.game, card, entererCtl, defenderPlayerId));
-                }
+            }
+        }
+        bool enterPending = false;
+        if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
+            !reason.isEmpty() || enterPending) {
+            return reason;
+        }
+        for (const auto &[attackerCard, attackerCtrl] : attackers) {
+            int defenderPlayerId = -1;
+            bool pending = false;
+            if (const QString reason = chooseAttackDefender(ctx, attackerCtrl, defenderPlayerId, pending);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            if (pending) {
+                return {}; // the resolver reports the question
+            }
+            if (defenderPlayerId >= 0) {
+                out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(ctx.game, attackerCard, attackerCtrl,
+                                                                                  defenderPlayerId));
             }
         }
         return {};
@@ -2878,7 +3022,8 @@ private:
                                      int faceDownToughness = 0,
                                      bool transformed = false,
                                      Server_Card *attachHost = nullptr,
-                                     Server_Player *hostController = nullptr)
+                                     Server_Player *hostController = nullptr,
+                                     QString *enterFaceOut = nullptr)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
@@ -2909,6 +3054,9 @@ private:
             if (!reason.isEmpty()) {
                 return reason;
             }
+        }
+        if (enterFaceOut) {
+            *enterFaceOut = enterFace;
         }
         if (taker && taker->getConceded()) {
             return QStringLiteral("%1 can't take control of %2; resolve it by hand")

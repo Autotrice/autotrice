@@ -625,12 +625,12 @@ TEST_F(S43EnterPlanTest, TransformedBackFaceEvaluatesChoicesCountersAndUntappedL
     Server_Card *spell = aim("Test Return DFC", {dfc});
     resolve(spell);
 
-    EXPECT_EQ(dfc->getActiveFace(), QStringLiteral("Test Sprout"));
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(game->getPendingResolve()->enterChoice);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
     answer({"White"});
 
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(dfc->getActiveFace(), QStringLiteral("Test Sprout"));
     EXPECT_EQ(dfc->getChosenColor(), QStringLiteral("White"));
     EXPECT_EQ(counter(dfc, QStringLiteral("P1P1")), 2);
     EXPECT_FALSE(dfc->getTapped()); // Test Creature Untapper overrode Transformed$ True | Tapped$ True
