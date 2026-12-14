@@ -110,9 +110,6 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     record.cardId = card->getId();
     record.cardName = card->getName();
     record.turnedUpRecorded = true;
-    manaHistory.append(record);
-    while (manaHistory.size() > MAX_MANA_HISTORY) {
-        manaHistory.removeFirst();
-    }
+    recordManaAction(record);
     return Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
 }
