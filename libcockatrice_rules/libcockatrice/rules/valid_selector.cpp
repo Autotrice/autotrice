@@ -437,6 +437,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "IsCommander",
                                         "IsNotCommander",
                                         "ChosenType",
+                                        "IsNotChosenType",
                                         "ChosenColor",
                                         "IsRemembered",
                                         "!IsRemembered",
@@ -695,6 +696,15 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.sourceChosenKnown           ? Match::Unknown
                 : card.sourceChosenType.isEmpty() ? Match::No
                                                   : hasType(card, card.sourceChosenType);
+        } else if (prop == QLatin1String("IsNotChosenType")) {
+            // The card lacks the type its source chose. With nothing chosen (or no source to read) it is unknown, not
+            // a match: "not the chosen type" must never read as "every creature" when the choice was never made.
+            if (!card.sourceChosenKnown || card.sourceChosenType.isEmpty()) {
+                m = Match::Unknown;
+            } else {
+                const Match has = hasType(card, card.sourceChosenType);
+                m = has == Match::Unknown ? Match::Unknown : has == Match::Yes ? Match::No : Match::Yes;
+            }
         } else if (prop == QLatin1String("ChosenColor")) {
             // CHOSEN-STATE: the card is of the colour its source chose; with nothing chosen it matches nothing.
             m = !card.sourceChosenKnown                                             ? Match::Unknown
