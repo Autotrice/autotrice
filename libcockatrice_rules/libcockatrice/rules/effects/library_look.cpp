@@ -176,8 +176,10 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         reasons.append(QStringLiteral("dig:destination2"));
     }
     for (const QString &key : {QStringLiteral("LibraryPosition"), QStringLiteral("LibraryPosition2")}) {
-        const QString position = ability.param(key, QStringLiteral("-1")).trimmed();
-        if (position != QLatin1String("0") && position != QLatin1String("-1")) {
+        // The top (0), the bottom (-1) or a fixed place N cards down (1..kMaxLook); anything else stays manual.
+        bool positionOk = false;
+        const int position = ability.param(key, QStringLiteral("-1")).trimmed().toInt(&positionOk);
+        if (!positionOk || position < -1 || position > kMaxLook) {
             const QString reason = QStringLiteral("dig:library-position");
             if (!reasons.contains(reason)) {
                 reasons.append(reason); // only the top and the bottom
