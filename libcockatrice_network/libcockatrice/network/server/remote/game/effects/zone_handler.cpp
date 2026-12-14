@@ -2981,8 +2981,8 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
             const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
             if (table && table->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
                 // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
-                hostOnBattlefield = entry.sourceZoneChanges < 0 ||
-                                    entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges;
+                hostOnBattlefield =
+                    entry.sourceZoneChanges < 0 || entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges;
             }
         }
         if (hostOnBattlefield) {

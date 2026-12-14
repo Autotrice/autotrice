@@ -3854,7 +3854,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     };
     std::shared_ptr<resolvepause::PausedResolve> pausing; // F1-6: set when the resolve stops before its last link
     QString pauseRefusal;                                 // the refusal when it turns out it can't
-    QList<int> linkStarts; // where each link's steps begin
+    QList<int> linkStarts;                                // where each link's steps begin
     for (int linkIndex = 0; linkIndex < supportedLinks.size(); ++linkIndex) {
         flushGuard();
         linkStarts.append(int(steps.size()));
