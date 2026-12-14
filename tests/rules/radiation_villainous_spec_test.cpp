@@ -1,5 +1,5 @@
-// W23-8: api:Radiation, api:VillainousChoice, and api:Bookkeeping: W23-8: api:Radiation, api:VillainousChoice, and
-// api:Bookkeeping Scripts are made-up cards.
+// W23-8: api:Radiation reads as a player-counter PutCounter; api:VillainousChoice and api:Bookkeeping stay manual.
+// Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -45,18 +45,24 @@ TEST(RadiationVillainousSpecTest, RadiationUnreadableFormsStayManual)
     EXPECT_FALSE(supported("Radiation | Num$ 1 | Mystery$ True"));
 }
 
-TEST(RadiationVillainousSpecTest, VillainousChoiceIsAChoiceBetweenSVars)
+TEST(RadiationVillainousSpecTest, VillainousChoiceStaysManual)
 {
+    // The spell's controller applies the chosen effect against the chooser, so it is not a GenericChoice.
     const char *svars = "SVar:One:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"
                         "SVar:Two:DB$ Mill | Defined$ You | NumCards$ 3\n";
-    EXPECT_TRUE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Two", svars));
-    EXPECT_TRUE(supported("VillainousChoice | Defined$ You | Choices$ One,Two", svars));
-    EXPECT_FALSE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Missing", svars));
-    EXPECT_FALSE(supported("VillainousChoice | Defined$ Opponent", svars));
+    EXPECT_FALSE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Two", svars));
+    EXPECT_FALSE(supported("VillainousChoice | Defined$ You | Choices$ One,Two", svars));
 }
 
 TEST(RadiationVillainousSpecTest, BookkeepingStaysManual)
 {
+    // Bookkeeping is out of scope for W23-8: only ForgetObjects/ForgetImprinted are read elsewhere.
     EXPECT_FALSE(supported("Bookkeeping | RememberObjects$ You"));
     EXPECT_FALSE(supported("Bookkeeping | ImprintCards$ Self"));
+}
+
+TEST(RadiationVillainousSpecTest, BothOpponentFormsAreSupported)
+{
+    EXPECT_TRUE(supported("Radiation | Defined$ Opponent | Num$ 1"));
+    EXPECT_TRUE(supported("Radiation | Defined$ Player.Opponent | Num$ 1"));
 }

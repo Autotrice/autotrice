@@ -131,10 +131,10 @@ void addImplicitSelf(ScriptAbility &ability)
     ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
 }
 
-/// W23-8: Forge's two spellings of a game-rules action the server already runs under another api. `Radiation` puts
-/// radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which is a player-counter
-/// PutCounter; `VillainousChoice` is a choice each `Defined$` player makes among the `Choices$` SVars, which is a
-/// GenericChoice. Rewritten here so support checks and resolution read the one form.
+/// W23-8: `Radiation` puts radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which
+/// is a player-counter PutCounter. Rewritten here so support checks and resolution read the one form.
+/// `VillainousChoice` is deliberately not aliased to GenericChoice: the spell's controller applies the chosen effect
+/// against the choosing player, so the roles can differ and the api stays manual.
 void canonicalizeAlias(ScriptAbility &ability)
 {
     if (ability.api == QLatin1String("Radiation")) {
@@ -151,8 +151,6 @@ void canonicalizeAlias(ScriptAbility &ability)
             ability.params.append({QStringLiteral("Defined"), QStringLiteral("You")});
         }
         ability.params.append({QStringLiteral("CounterType"), QStringLiteral("Radiation")});
-    } else if (ability.api == QLatin1String("VillainousChoice")) {
-        ability.api = QStringLiteral("GenericChoice");
     }
 }
 } // namespace

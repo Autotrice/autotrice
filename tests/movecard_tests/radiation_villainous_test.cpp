@@ -1,6 +1,6 @@
 /** @file radiation_villainous_test.cpp
- *  @brief W23-8: api:Radiation, api:VillainousChoice, and api:Bookkeeping: W23-8: api:Radiation, api:VillainousChoice,
- * and api:Bookkeeping Uses made-up scripts only.
+ *  @brief W23-8: api:Radiation puts radiation counters on players (caster by default, `Opponent` and
+ *  `Player.Opponent` forms). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -90,6 +90,8 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"fallout", "Name:Test Fallout\nManaCost:2 B\nTypes:Sorcery\n"
                 "A:SP$ Radiation | Defined$ Player.Opponent | Num$ 2\n"},
+    {"fallout2", "Name:Test Fallout Two\nManaCost:2 B\nTypes:Sorcery\n"
+                 "A:SP$ Radiation | Defined$ Opponent | Num$ 2\n"},
     {"selfrad", "Name:Test Selfrad\nManaCost:B\nTypes:Sorcery\nA:SP$ Radiation | Num$ 3\n"},
 };
 
@@ -101,6 +103,7 @@ std::string makeDeck()
     }
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Fallout", "main");
+        deck.addCard("Test Fallout Two", "main");
         deck.addCard("Test Selfrad", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -265,6 +268,17 @@ TEST_F(RadiationVillainousTest, RadiationGoesOnEachOpponent)
     ASSERT_EQ(undoResolve(players[0], back), Response::RespOk);
     EXPECT_EQ(radiation(players[1]), 0);
     EXPECT_EQ(radiation(players[2]), 0);
+}
+
+TEST_F(RadiationVillainousTest, RadiationOpponentFormGoesOnEachOpponent)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Fallout Two", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(radiation(players[0]), -1);
+    EXPECT_EQ(radiation(players[1]), 2);
+    EXPECT_EQ(radiation(players[2]), 2);
 }
 
 } // namespace
