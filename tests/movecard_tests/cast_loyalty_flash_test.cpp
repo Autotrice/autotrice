@@ -8,6 +8,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_cast_restrictions.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -96,13 +97,15 @@ const char *kScripts[][2] = {
               "S:Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Additional$ 2 | Description$ more\n"},
     {"lock", "Name:Test Lock\nManaCost:2\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card.nonLand | Caster$ Opponent | cmcGT$ Land | Description$ lands\n"},
+    {"mud", "Name:Test Mud\nManaCost:2\nTypes:Enchantment\n"
+            "S:Mode$ Continuous | Affected$ Land | AddType$ Creature\n"},
     {"bolt", "Name:Test Bolt\nManaCost:2 R\nTypes:Sorcery\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Walker", "Test Twice", "Test Extra", "Test Lock", "Test Bolt"}) {
+    for (const char *name : {"Test Walker", "Test Twice", "Test Extra", "Test Lock", "Test Mud", "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -285,7 +288,7 @@ TEST_F(CastLoyaltyFlashTest, AdditionalStacksWithTwice)
     put(players[0], QStringLiteral("Test Twice"));
     put(players[0], QStringLiteral("Test Extra"));
     Server_Card *card = walker();
-    EXPECT_EQ(serverrules::loyaltyActivationLimit(game, server.library, card), 4); // 1 + 2 + 1
+    EXPECT_EQ(serverrules::loyaltyActivationLimit(game, server.library, card), 4); // Twice (2) + Additional (2)
     for (int i = 0; i < 4; ++i) {
         EXPECT_EQ(activate(card, 0), Response::RespOk) << i;
     }
@@ -370,6 +373,18 @@ TEST_F(CastLoyaltyFlashTest, CmcGreaterThanLandsRefusesAnOpponentsExpensiveSpell
         put(players[1], QStringLiteral("Forest"));
     }
     EXPECT_TRUE(refusalFor(bolt).isEmpty());
+}
+
+TEST_F(CastLoyaltyFlashTest, CmcGreaterThanLandsWithAnUnreadableBoardIsRecordedAsAGap)
+{
+    startGame();
+    put(players[0], QStringLiteral("Test Lock"));
+    put(players[1], QStringLiteral("Test Mud")); // a type-changing static: the caster's land count can't be trusted
+    put(players[1], QStringLiteral("Forest"));
+    Server_Card *bolt = put(players[1], QStringLiteral("Test Bolt"));
+    EXPECT_TRUE(game->gapRecorder().empty());
+    EXPECT_TRUE(refusalFor(bolt).isEmpty());   // fails open ...
+    EXPECT_FALSE(game->gapRecorder().empty()); // ... but on record
 }
 
 } // namespace
