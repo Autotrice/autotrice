@@ -103,15 +103,13 @@ public:
 const char *kScripts[][2] = {
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
-    {"duel",
-     "Name:Test Duel\nManaCost:G\nTypes:Sorcery\n"
-     "A:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    {"duel", "Name:Test Duel\nManaCost:G\nTypes:Sorcery\n"
+             "A:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     // "If damage would be dealt to this, prevent that damage. Remove a +1/+1 counter."
-    {"ghost",
-     "Name:Test Ghost\nManaCost:3 G\nTypes:Creature Spirit\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Lose | "
-     "PreventionEffect$ True | AlwaysReplace$ True | Description$ One.\n"
-     "SVar:Lose:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"ghost", "Name:Test Ghost\nManaCost:3 G\nTypes:Creature Spirit\nPT:2/2\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Lose | "
+              "PreventionEffect$ True | AlwaysReplace$ True | Description$ One.\n"
+              "SVar:Lose:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     // the same, only while it has such a counter
     {"squire",
      "Name:Test Squire\nManaCost:3 G\nTypes:Creature Knight\nPT:2/2\n"
@@ -119,12 +117,11 @@ const char *kScripts[][2] = {
      "PreventionEffect$ True | AlwaysReplace$ True | Description$ One.\n"
      "SVar:Lose:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     // "... and remove that many +1/+1 counters"
-    {"ooze",
-     "Name:Test Ooze\nManaCost:3 G\nTypes:Creature Ooze\nPT:2/2\n"
-     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Lose | "
-     "PreventionEffect$ True | AlwaysReplace$ True | Description$ Many.\n"
-     "SVar:Lose:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
-     "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"ooze", "Name:Test Ooze\nManaCost:3 G\nTypes:Creature Ooze\nPT:2/2\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Lose | "
+             "PreventionEffect$ True | AlwaysReplace$ True | Description$ Many.\n"
+             "SVar:Lose:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+             "SVar:X:ReplaceCount$DamageAmount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 

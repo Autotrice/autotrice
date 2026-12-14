@@ -3584,11 +3584,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // F2-7: "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
         damagecounters::Outcome removal;
         if (amount > 0) {
-            removal = damagecounters::decide(
-                game, library, battlefield, permanent,
-                {{effectDamageSource, effectDamageSourceController, amount}}, false,
-                game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) - plannedPrevented.value(permanent),
-                plannedCounterLoss.value(permanent), ask);
+            removal = damagecounters::decide(game, library, battlefield, permanent,
+                                             {{effectDamageSource, effectDamageSourceController, amount}}, false,
+                                             game->preventShieldOf(battlefield->getPlayerId(), permanent->getId()) -
+                                                 plannedPrevented.value(permanent),
+                                             plannedCounterLoss.value(permanent), ask);
             if (!removal.refusal.isEmpty()) {
                 return removal.refusal;
             }

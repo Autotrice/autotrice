@@ -45,8 +45,8 @@ struct Outcome
 /// True when @p card has the line and, with @p alreadyRemoved counters planned to come off, its condition holds.
 bool lineActive(const rules::CardScriptLibrary &library, const Server_Card *card, int alreadyRemoved = 0);
 
-/// What the line does to one damage event. When the creature's controller could either spend its prevention @p shield or
-/// lose (more) counters, neither is better for sure, so @p ask puts the question to them (CR 616.1).
+/// What the line does to one damage event. When the creature's controller could either spend its prevention @p shield
+/// or lose (more) counters, neither is better for sure, so @p ask puts the question to them (CR 616.1).
 Outcome decide(Server_Game *game,
                const rules::CardScriptLibrary &library,
                const Server_Player *victim,

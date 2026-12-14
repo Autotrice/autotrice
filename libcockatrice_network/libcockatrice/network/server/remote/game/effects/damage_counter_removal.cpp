@@ -82,18 +82,19 @@ Outcome decide(Server_Game *game,
         }
         preventable += rest;
         int used = 0;
-        afterShield +=
-            effectsupport::replacedDamageAmount(game, library, hit.source, hit.sourceControllerId, victim, card,
-                                                hit.amount, combat, nullptr, nullptr, nullptr, nullptr, shieldLeft, &used);
+        afterShield += effectsupport::replacedDamageAmount(game, library, hit.source, hit.sourceControllerId, victim,
+                                                           card, hit.amount, combat, nullptr, nullptr, nullptr, nullptr,
+                                                           shieldLeft, &used);
         shieldLeft -= used;
     }
     if (preventable + unpreventable <= 0) {
         return out; // the other lines stop it all, so this one has nothing to replace
     }
     if (line->thatMany && amountDependsOnOrder) {
-        out.refusal = QStringLiteral("how many counters %1 loses depends on what else changes the damage; resolve it by "
-                                     "hand")
-                          .arg(effecthandlers::nameOf(card));
+        out.refusal =
+            QStringLiteral("how many counters %1 loses depends on what else changes the damage; resolve it by "
+                           "hand")
+                .arg(effecthandlers::nameOf(card));
         return out;
     }
     out.applies = true;

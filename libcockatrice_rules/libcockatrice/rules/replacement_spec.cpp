@@ -800,8 +800,8 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
 static bool
 parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageCounterRemoval &out)
 {
-    static const QSet<QString> lineKeys = {"Event",            "ActiveZones",   "ValidTarget", "ReplaceWith",
-                                           "PreventionEffect", "AlwaysReplace", "Description"};
+    static const QSet<QString> lineKeys = {
+        "Event", "ActiveZones", "ValidTarget", "ReplaceWith", "PreventionEffect", "AlwaysReplace", "Description"};
     const QString target = r.param(QStringLiteral("ValidTarget")).trimmed();
     const bool needsCounter = target == QLatin1String("Card.Self+counters_GE1_P1P1");
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone") || !onlyKeys(r, lineKeys) ||
@@ -815,8 +815,7 @@ parseDamageCounterRemoval(const CardFace &face, const ScriptAbility &r, Replacem
     static const QSet<QString> bodyKeys = {"Defined", "CounterType", "CounterNum"};
     const QString defined = body.param(QStringLiteral("Defined")).trimmed();
     if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("RemoveCounter") ||
-        !onlyKeys(body, bodyKeys) ||
-        (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
+        !onlyKeys(body, bodyKeys) || (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
         body.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("P1P1")) {
         return false;
     }

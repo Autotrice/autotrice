@@ -1911,9 +1911,9 @@ bool stoppedOutright(Server_Game *game,
 using Removals = QMap<QPair<int, int>, damagecounters::Outcome>;
 
 /// F2-7: what "prevent that damage and remove a +1/+1 counter" lines do to this deal, one outcome per creature: all the
-/// damage of the step is one event (CR 510.2), so each line applies once to all of it. Choices go through @p cursor, the
-/// active player's first (CR 101.4). Changes nothing. Returns why the damage can't be dealt, or an empty string; with
-/// cursor.needed.valid there is a question to ask first.
+/// damage of the step is one event (CR 510.2), so each line applies once to all of it. Choices go through @p cursor,
+/// the active player's first (CR 101.4). Changes nothing. Returns why the damage can't be dealt, or an empty string;
+/// with cursor.needed.valid there is a question to ask first.
 QString planRemovals(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      const Plan &plan,
@@ -1938,9 +1938,8 @@ QString planRemovals(Server_Game *game,
         }
         hits[key].append({source, controller->getPlayerId(), static_cast<int>(a.amount())});
     }
-    for (Server_Player *victim :
-         effectsupport::inTurnOrderFrom(game, serverrules::livePlayers(game),
-                                        findLivePlayer(game, game->getActivePlayer()), false)) {
+    for (Server_Player *victim : effectsupport::inTurnOrderFrom(game, serverrules::livePlayers(game),
+                                                                findLivePlayer(game, game->getActivePlayer()), false)) {
         for (const auto &key : order) {
             if (key.first != victim->getPlayerId()) {
                 continue;
@@ -2105,9 +2104,10 @@ QString CombatResolver::deal(Server_Player *dealer,
             QString counterKind;
             const damagecounters::Outcome removal =
                 victimCard ? removals.value({victim->getPlayerId(), victimCard->getId()}) : damagecounters::Outcome();
-            const int shield = removal.applies && !removal.useShield
-                                   ? 0
-                                   : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1);
+            const int shield =
+                removal.applies && !removal.useShield
+                    ? 0
+                    : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1);
             amount = effectsupport::replacedDamageAmount(
                 game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true, &stoppedByLines,
                 &linesBy, removal.applies ? nullptr : &countersOwed, &counterKind, shield, &shieldUsed);
@@ -2217,9 +2217,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                                            it.value().counterType, before - it.value().removed, &off)) {
             record.steps.append(off);
             countersWent = true;
-            summary +=
-                QStringLiteral("; %1 lost %2 %3 counter(s)")
-                    .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
+            summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
+                           .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
             if (card->getDamage() > 0 && !damagedNames.contains(it.key())) {
                 // Damage it already has may be lethal without the counter.
                 damaged.append({card, holder, 0, false});
@@ -2322,8 +2321,8 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     }
     Event_GameLogNotice notice;
     if (!reason.isEmpty()) {
-        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), QStringLiteral("Combat damage"), {}, {}, reason,
-                          QStringLiteral("combat"));
+        gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), QStringLiteral("Combat damage"), {}, {},
+                          reason, QStringLiteral("combat"));
         notice.set_notice_type(Event_GameLogNotice::COMBAT_REFUSED);
         notice.set_reason(reason.toStdString());
         ges.enqueueGameEvent(notice, dealerId);

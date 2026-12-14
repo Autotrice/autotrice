@@ -89,10 +89,9 @@ TEST(DamageToCounters, OtherRemovalsStayUnsupported)
     EXPECT_EQ(parseRemoval("Creature.YouCtrl", one).kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(parseRemoval("Card.Self", one, " | PreventionEffect$ True").kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(parseRemoval("Card.Self", one + " | SubAbility$ DBMore").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(parseRemoval("Card.Self", one,
-                           " | PreventionEffect$ True | AlwaysReplace$ True | ValidSource$ Creature")
-                  .kind,
-              ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parseRemoval("Card.Self", one, " | PreventionEffect$ True | AlwaysReplace$ True | ValidSource$ Creature").kind,
+        ReplacementSpec::Unsupported);
     EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ Y").kind,
               ReplacementSpec::Unsupported);
     EXPECT_EQ(parseRemoval("Card.Self", "DB$ RemoveCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1").kind,

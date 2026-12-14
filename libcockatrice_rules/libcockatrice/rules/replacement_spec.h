@@ -28,28 +28,33 @@ struct ReplacementSpec
     {
         Inert,
         Unsupported,
-        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ Tap | Defined$ Self | ETB$ True>`
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ Tap | Defined$
+        /// Self | ETB$ True>`
         SelfEntersTapped,
         /// `Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen`
         SelfDoesntUntap,
-        /// `Event$ Moved | Destination$ Graveyard | ReplaceWith$ <SVar: DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile/Hand/Library>`
-        /// whose `redirect` is supported (self "would die", or a global graveyard-to-exile line). The server applies it
-        /// to automated moves to a graveyard (blockingReplacer / moveVerdict); manual moves never pass through it.
+        /// `Event$ Moved | Destination$ Graveyard | ReplaceWith$ <SVar: DB$ ChangeZone | Defined$ ReplacedCard |
+        /// Destination$ Exile/Hand/Library>` whose `redirect` is supported (self "would die", or a global
+        /// graveyard-to-exile line). The server applies it to automated moves to a graveyard (blockingReplacer /
+        /// moveVerdict); manual moves never pass through it.
         GraveyardRedirect,
-        /// `Event$ AddCounter | ValidCard$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceCounter | Amount$ ReplaceCount$CounterNum/Plus.1|Twice|Minus.1>`
-        /// whose `counterAmount` is supported (Hardened Scales, Doubling Season style). The server applies it to every
-        /// counter placement it automates (an effect's PutCounter, enters-with counters, Adapt/Monstrosity, starting loyalty).
+        /// `Event$ AddCounter | ValidCard$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceCounter | Amount$
+        /// ReplaceCount$CounterNum/Plus.1|Twice|Minus.1>` whose `counterAmount` is supported (Hardened Scales, Doubling
+        /// Season style). The server applies it to every counter placement it automates (an effect's PutCounter,
+        /// enters-with counters, Adapt/Monstrosity, starting loyalty).
         CounterAmountLine,
         /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent
-        /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's untap
-        /// step"). The server holds the matching tapped permanents of the active player through their untap step.
+        /// (Containment Protocol, Bind the Monster style "enchanted creature doesn't untap during its controller's
+        /// untap step"). The server holds the matching tapped permanents of the active player through their untap step.
         UntapPrevention,
-        /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads (`prevention.permanentSupported()`).
-        /// The server applies it to the damage it automates (combat, effect damage, fights).
+        /// `Event$ DamageDone | Prevent$ True` on a permanent whose filters the selector code reads
+        /// (`prevention.permanentSupported()`). The server applies it to the damage it automates (combat, effect
+        /// damage, fights).
         DamagePrevention,
-        /// `Event$ CreateToken | ValidToken$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceToken | Type$ Amount [| Amount$ Thrice]>`
-        /// (DOUBLE-TOKEN: "twice / three times that many tokens"). The server applies it to the tokens an effect creates
-        /// under its controller's control; several lines multiply, so their order does not change the result.
+        /// `Event$ CreateToken | ValidToken$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceToken | Type$ Amount [|
+        /// Amount$ Thrice]>` (DOUBLE-TOKEN: "twice / three times that many tokens"). The server applies it to the
+        /// tokens an effect creates under its controller's control; several lines multiply, so their order does not
+        /// change the result.
         TokenAmountLine,
         /// `Event$ DamageDone | ActiveZones$ Battlefield | ReplaceWith$ <SVar>` that changes the amount: doubling
         /// (`DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ <SVar: ReplaceCount$DamageAmount/Twice>`) or
@@ -62,7 +67,8 @@ struct ReplacementSpec
         /// enter tapped"). The server taps every matching permanent as it enters, read against the line's controller
         /// (`OppCtrl`, `YouCtrl`).
         EntersTappedLine,
-        /// `Event$ Moved` ... `DB$ Untap | ETB$ True | Defined$ ReplacedCard` (Gond Gate, Warp Speed): wins over any tapped line.
+        /// `Event$ Moved` ... `DB$ Untap | ETB$ True | Defined$ ReplacedCard` (Gond Gate, Warp Speed): wins over any
+        /// tapped line.
         EntersUntappedLine,
         /// `Event$ Moved | [Origin$ Stack |] Destination$ Battlefield | ValidCard$ <selector>.IsRemembered |
         /// ReplaceWith$ <SVar: DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType[s]$ T[,T...] |
@@ -76,7 +82,8 @@ struct ReplacementSpec
         /// (Angel of Vitality, Boon Reflection style). The server applies it in mutators::changeLife to every gain it
         /// automates (GainLife, lifelink, SetLife and ExchangeLife upwards), in the order that gives the most life.
         LifeGainAmountLine,
-        DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see DamageCounterRemoval)
+        DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
+                                  ///< DamageCounterRemoval)
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -363,8 +370,9 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine || kind == EntersUntappedLine ||
-               kind == RememberedEntersWithCounters || kind == LifeGainAmountLine || kind == DamageCounterRemovalLine;
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
+               kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
+               kind == DamageCounterRemovalLine;
     }
     [[nodiscard]] QString reason() const
     {

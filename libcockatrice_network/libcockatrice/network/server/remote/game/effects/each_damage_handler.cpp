@@ -5,7 +5,6 @@
 // damager itself. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
 // Lifelink, Infect, Wither or Deathtouch, damage replacement and prevention all send the link back to the player.
 
-#include "damage_counter_removal.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -15,6 +14,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "damage_counter_removal.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
