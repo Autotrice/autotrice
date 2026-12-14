@@ -641,27 +641,29 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         declineLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, false});
         const auto declineRes = runTapOrder(start, declineLines);
         const int availableLife = serverrules::payableLife(controller) - lifeSpentByPlayer.value(playerId);
-        if (controller->hasLifeCounter() && availableLife >= tapUnlessLife) {
-            QList<TapOrderLine> payLines = baseLines;
-            payLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, true});
-            const auto payRes = runTapOrder(start, payLines);
-            if (declineRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
-                payRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
-                !betterTapState(declineRes.state, payRes.state)) {
-                PromptSpec pspec;
-                pspec.kind = PromptSpec::UnlessPay;
-                pspec.responderId = playerId;
-                pspec.min = 1;
-                pspec.max = 1;
-                pspec.text = QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(cardLabel);
-                pspec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
-                                 {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
-                QStringList keys;
-                if (!ask(pspec, keys)) {
-                    return false;
-                }
-                const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
-                if (wantsPay && availableLife < tapUnlessLife) {
+        const bool canPay = controller->hasLifeCounter() && availableLife >= tapUnlessLife;
+        QList<TapOrderLine> payLines = baseLines;
+        payLines.append({0, TapOrderLine::Kind::SelfUnlessLife, selfUnlessLifeKey, tapUnlessLife, true});
+        const auto payRes = runTapOrder(start, payLines);
+        if (declineRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
+            payRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
+            !betterTapState(declineRes.state, payRes.state)) {
+            PromptSpec pspec;
+            pspec.kind = PromptSpec::UnlessPay;
+            pspec.responderId = playerId;
+            pspec.min = 1;
+            pspec.max = 1;
+            pspec.noPromptIfUnanswered = !canPay;
+            pspec.text = QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(cardLabel);
+            pspec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
+                             {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
+            QStringList keys;
+            if (!ask(pspec, keys)) {
+                return false;
+            }
+            if (!keys.isEmpty()) {
+                const bool wantsPay = keys.first() == QLatin1String("pay");
+                if (wantsPay && !canPay) {
                     if (errorOut) {
                         *errorOut = QStringLiteral("no longer enough life to pay");
                     }
@@ -1297,6 +1299,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     if (!spec.isReadable()) {
                         plan.usedLines.insert(copyKey);
                         plan.manualFallback = true;
+                        plan.copyManualFallback = true;
                         plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
                                                      QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
                         break;
@@ -1309,6 +1312,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         plan.usedLines.insert(copyKey);
                         if (blocked) {
                             plan.manualFallback = true;
+                            plan.copyManualFallback = true;
                             plan.deferredNotices.append(
                                 {grave ? QStringLiteral("the server can't copy what is in a graveyard")
                                        : QStringLiteral("the server can't copy what is on the battlefield"),
@@ -1357,10 +1361,12 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             plan.copySourceCard = !plan.chosenCopyName.isEmpty()
                                                       ? plan.chosenCopyName
                                                       : (item.card ? item.card->getName() : plan.tokenScript);
+                            const bool hasCopiedOrFace =
+                                !chosen->getCopyOf().isEmpty() || !chosen->getActiveFace().isEmpty();
                             plan.chosenCopyName =
-                                (!chosen->getActiveFace().isEmpty() && chosenFace && library.find(chosenFace->name))
+                                (hasCopiedOrFace && chosenFace && library.find(chosenFace->name))
                                     ? chosenFace->name
-                                    : chosen->getName();
+                                    : (!chosen->getCopyOf().isEmpty() ? chosen->getCopyOf() : chosen->getName());
                             plan.copySourceFace = face->name;
                             ++plan.copyCount;
                             plan.tapDecided = false;
@@ -1516,7 +1522,12 @@ bool EnterBatch::planPreMove(Server_Game *game,
         const PreMoveEnterItem &item = items.at(idx);
         EnterPlan &plan = outPlans[idx];
         Server_Player *controller = item.controller;
-        if (!controller || controller->getConceded() || plan.faceDown || plan.manualFallback) {
+        if (!controller || controller->getConceded() || plan.faceDown) {
+            continue;
+        }
+        if (plan.copyManualFallback) {
+            plan.finalTapped = plan.effectTapped;
+            plan.tapDecided = true;
             continue;
         }
         if (const rules::CardFace *face = projectedFaceOf(library, item, plan)) {

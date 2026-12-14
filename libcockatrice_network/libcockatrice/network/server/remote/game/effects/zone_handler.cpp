@@ -2138,12 +2138,14 @@ private:
             return QStringLiteral("the card is no longer in your hand; resolve it by hand");
         }
         out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, owner, destination, 0, spec.tapped));
-        bool enterPending = false;
-        if (const QString reason =
-                planPreMoveBatch(ctx, {makePreMoveEnterItem(card, owner, QString(), false, spec.tapped, QString(), 0)},
-                                 out, enterPending);
-            !reason.isEmpty() || enterPending) {
-            return reason;
+        if (destination == QLatin1String(ZoneNames::TABLE)) {
+            bool enterPending = false;
+            if (const QString reason = planPreMoveBatch(
+                    ctx, {makePreMoveEnterItem(card, owner, QString(), false, spec.tapped, QString(), 0)}, out,
+                    enterPending);
+                !reason.isEmpty() || enterPending) {
+                return reason;
+            }
         }
         if (spec.attacking) {
             out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner, ctx.spell->getId()));

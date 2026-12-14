@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_move_card.pb.h>
@@ -124,6 +125,20 @@ const char *kScripts[][2] = {
      "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:0/0\nK:Devour:2\n"},
     {"twodevour", "Name:Test Two Devour\nManaCost:3 R\nTypes:Creature Dragon\nPT:2/2\nK:Devour:1\nK:Devour:2\n"},
+    {"devourtap",
+     "Name:Test Two Devour Tap\nManaCost:3 R\nTypes:Creature Dragon\nPT:2/2\nK:Devour:1\nK:Devour:2\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | ReplacementResult$ "
+     "Updated | Description$ tapped\n"
+     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self\n"
+     "R:Event$ Untap | ValidCard$ Card.Self | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
+    {"badcopy", "Name:Test Unreadable Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                "K:ETBReplacement:Copy:DBCopy\nK:ETBReplacement:Copy:DBCopy2\n"
+                "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"
+                "SVar:DBCopy2:DB$ Clone | Choices$ Creature.Other\n"},
+    {"opptapper", "Name:Test Opponent Tapper\nManaCost:1 W\nTypes:Enchantment\n"
+                  "R:Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
+                  "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                  "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
     {"saga", "Name:Test Saga\nManaCost:2\nTypes:Enchantment Saga\nK:Chapter:3:DBOne,DBTwo,DBThree\n"
              "SVar:DBOne:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
              "SVar:DBTwo:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
@@ -367,10 +382,13 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    void answer(const QStringList &labels)
+    Response::ResponseCode answerRaw(const QStringList &labels)
     {
         const PendingResolve *pending = game->getPendingResolve();
-        ASSERT_NE(pending, nullptr);
+        if (!pending) {
+            ADD_FAILURE() << "no pending resolve";
+            return Response::RespContextError;
+        }
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
         cmd->set_prompt_id(pending->promptId);
@@ -386,7 +404,12 @@ protected:
             }
             EXPECT_TRUE(found) << label.toStdString();
         }
-        ASSERT_EQ(send(command, pending->responderId), Response::RespOk);
+        return send(command, pending->responderId);
+    }
+
+    void answer(const QStringList &labels)
+    {
+        ASSERT_EQ(answerRaw(labels), Response::RespOk);
     }
 
     void cancel()
@@ -828,6 +851,105 @@ TEST_F(EnterPremoveResolveTest, TokenCreationExcludesLeavingPermanents)
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(bear));
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+}
+
+// 14. Regression (Decision #3): Unreadable Devour leaves only Devour manual and still evaluates tap/untap
+// (SelfEntersTapped, SelfDoesntUntap, EntersUntappedByLine), while unreadable Copy suppresses tap/untap.
+TEST_F(EnterPremoveResolveTest, UnreadableDevourStillEvaluatesTapAndUntapWhileUnreadableCopySuppresses)
+{
+    startGame();
+    Server_Card *devourTap = put(players[0], "Test Two Devour Tap", ZoneNames::STACK);
+    resolve(devourTap);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(devourTap));
+    EXPECT_TRUE(devourTap->getTapped());
+    EXPECT_TRUE(devourTap->getDoesntUntap());
+    EXPECT_FALSE(devourTap->getEtbReplacementApplied());
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    // EntersUntappedByLine overrides SelfEntersTapped even when Devour is unreadable.
+    put(players[0], "Test Creature Untapper");
+    Server_Card *devourUntapped = put(players[0], "Test Two Devour Tap", ZoneNames::STACK);
+    resolve(devourUntapped);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(devourUntapped));
+    EXPECT_FALSE(devourUntapped->getTapped());
+    EXPECT_TRUE(devourUntapped->getDoesntUntap());
+
+    // Unreadable Copy suppresses downstream EntersTappedByLine because the final copied profile is unknown.
+    put(players[1], "Test Opponent Tapper");
+    Server_Card *badCopy = put(players[0], "Test Unreadable Copy", ZoneNames::STACK);
+    resolve(badCopy);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(badCopy));
+    EXPECT_FALSE(badCopy->getTapped());
+    EXPECT_FALSE(badCopy->getEtbReplacementApplied());
+}
+
+// 15. Regression: When payable life drops below TapUnlessLife after answering "pay" while a later prompt in the
+// batch is open, re-planning rejects the stale "pay" answer instead of desynchronizing PromptCursor; declining
+// before the life drop stays synchronized for a later prompt in the batch.
+TEST_F(EnterPremoveResolveTest, TapUnlessLifeReplanRejectsStalePayAndKeepsDeclineSynchronized)
+{
+    startGame();
+    Server_Card *p0Shock1 = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *p0Shock2 = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *p1Shock = put(players[1], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *raiseTwo = aim("Test Raise", {p0Shock1, p0Shock2});
+
+    resolve(raiseTwo);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Pay 2 life"});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+
+    // Drop player 0's life from 40 to 1 while the second prompt in the batch is open.
+    {
+        GameCommand cmd;
+        auto *setLife = cmd.MutableExtension(Command_SetCounter::ext);
+        setLife->set_counter_id(0);
+        setLife->set_value(1);
+        ASSERT_EQ(send(cmd), Response::RespOk);
+    }
+    ASSERT_EQ(players[0]->getLifeTotal(), 1);
+
+    ASSERT_EQ(answerRaw({"Enter tapped"}), Response::RespContextError);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    // Stale "pay" answer was rejected cleanly: nothing moved to TABLE.
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(p0Shock1));
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(p0Shock2));
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(raiseTwo));
+    EXPECT_EQ(players[0]->getLifeTotal(), 1);
+    EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    // Conversely, declining p0Shock1 at 40 life, then dropping player 0 to 1 life before answering p1Shock keeps
+    // PromptCursor synchronized so p1Shock's "Pay 2 life" answer still applies to p1Shock cleanly.
+    {
+        GameCommand cmd;
+        auto *setLife = cmd.MutableExtension(Command_SetCounter::ext);
+        setLife->set_counter_id(0);
+        setLife->set_value(40);
+        ASSERT_EQ(send(cmd), Response::RespOk);
+    }
+    Server_Card *raiseCross = aim("Test Raise", {p0Shock1, p1Shock});
+    resolve(raiseCross);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Enter tapped"});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    {
+        GameCommand cmd;
+        auto *setLife = cmd.MutableExtension(Command_SetCounter::ext);
+        setLife->set_counter_id(0);
+        setLife->set_value(1);
+        ASSERT_EQ(send(cmd), Response::RespOk);
+    }
+    answer({"Pay 2 life"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(p0Shock1));
+    EXPECT_TRUE(p0Shock1->getTapped());
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().contains(p1Shock));
+    EXPECT_FALSE(p1Shock->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), 1);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
 }
 
 } // namespace

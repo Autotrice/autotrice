@@ -51,6 +51,7 @@ struct EnterPlan
     QSet<QString> usedLines;
     QString pendingLineKey;      ///< Line key corresponding to the currently open prompt
     bool manualFallback = false; ///< Mandatory copy/choice timed out or was cancelled and stays manual
+    bool copyManualFallback = false; ///< Unreadable/blocked Copy leaves the final copied profile unknown
 
     // Tap/untap outcome decided via F2-6 orderReplacements
     bool tapDecided = false;
