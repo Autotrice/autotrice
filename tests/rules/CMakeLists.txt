@@ -36,3 +36,4 @@ cockatrice_add_test(NAME changezone_computed_test SOURCES changezone_computed_te
 cockatrice_add_test(NAME trigger_event_phase_test SOURCES trigger_event_phase_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_conditions_2_spec_test SOURCES trigger_conditions_2_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME mana_convert_spec_test SOURCES mana_convert_spec_test.cpp LIBS libcockatrice_rules)
