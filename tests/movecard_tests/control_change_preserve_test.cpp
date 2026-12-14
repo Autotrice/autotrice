@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_game.h"
@@ -575,6 +576,85 @@ TEST_F(ControlChangePreserveTest, ManualTableToTableMovePreservesBuffsArrowsAndA
     // Same-table attachment rules remain enforced: moving an attached card on its own table is still refused.
     GameEventStorage sameTableGes;
     EXPECT_EQ(moveCmd(players[0], blade, players[0], ZoneNames::TABLE, 3, 1, sameTableGes), Response::RespContextError);
+}
+
+TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTriggerBuffsAndUndoWorks)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+
+    // Apply a non-perpetual Pump (+3/+3) via Giant Growth.
+    Server_Card *growth = put(players[1], "Test Giant Growth", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[1], growth, bear), Response::RespOk);
+    GameEventStorage growthGes;
+    ASSERT_EQ(resolve(players[1], growth, growthGes), Response::RespOk);
+    ASSERT_EQ(bear->getPT(), QStringLiteral("5/5"));
+
+    // Also attach a non-perpetual granted-trigger EOT buff to verify neither path records departedTriggerBuffs.
+    EndOfTurnBuff trigBuff;
+    trigBuff.targetPlayerId = players[1]->getPlayerId();
+    trigBuff.targetCardId = bear->getId();
+    trigBuff.addTriggers = {QStringLiteral("TrigDie")};
+    trigBuff.sourceName = QStringLiteral("Test Bear");
+    game->addEotBuffs({trigBuff});
+
+    // 1. Control change via serverrules::changeController (Control Magic static).
+    Server_Card *aura = put(players[0], "Test Mind Aura");
+    GameEventStorage attachGes;
+    ASSERT_EQ(attach(players[0], aura, bear, attachGes), Response::RespOk);
+    game->recomputeStatics(attachGes);
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
+    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty());
+
+    bool sawGrowthBuffOnP0 = false;
+    bool sawTrigBuffOnP0 = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetPlayerId == players[0]->getPlayerId() && buff.targetCardId == bear->getId()) {
+            if (buff.addPower == 3 && buff.addToughness == 3) {
+                sawGrowthBuffOnP0 = true;
+            }
+            if (buff.addTriggers == QStringList{QStringLiteral("TrigDie")}) {
+                sawTrigBuffOnP0 = true;
+            }
+        }
+    }
+    EXPECT_TRUE(sawGrowthBuffOnP0);
+    EXPECT_TRUE(sawTrigBuffOnP0);
+
+    // 2. Aura leaves -> returns bear to player 1, still keeping both EOT buffs and no departedTriggerBuffs.
+    GameEventStorage unattachGes;
+    ASSERT_EQ(moveCmd(players[0], aura, players[0], ZoneNames::GRAVE, 0, 0, unattachGes), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
+    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty());
+
+    // 3. Manual TABLE -> TABLE move via processMoveCard to player 2.
+    GameEventStorage moveGes;
+    ASSERT_EQ(moveCmd(players[1], bear, players[2], ZoneNames::TABLE, 0, 0, moveGes), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[2], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
+    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty());
+
+    bool sawGrowthBuffOnP2 = false;
+    bool sawTrigBuffOnP2 = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.targetPlayerId == players[2]->getPlayerId() && buff.targetCardId == bear->getId()) {
+            if (buff.addPower == 3 && buff.addToughness == 3) {
+                sawGrowthBuffOnP2 = true;
+            }
+            if (buff.addTriggers == QStringList{QStringLiteral("TrigDie")}) {
+                sawTrigBuffOnP2 = true;
+            }
+        }
+    }
+    EXPECT_TRUE(sawGrowthBuffOnP2);
+    EXPECT_TRUE(sawTrigBuffOnP2);
+
+    // 4. Undoing Giant Growth still removes the synced EOT buff even after three control changes.
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
 
 } // namespace

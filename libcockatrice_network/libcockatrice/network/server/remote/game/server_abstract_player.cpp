@@ -411,6 +411,48 @@ void emitNativeAttachIfAttached(GameEventStorage &ges, Server_Card *card, const 
     }
 }
 
+/// Updates EndOfTurnBuffs pointing at @p fromPlayerId / @p oldCardId to @p toPlayerId / @p newCardId
+/// across a battlefield control change without pruning buffs or recording departedTriggerBuffs.
+void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCardId, int toPlayerId, int newCardId)
+{
+    if (!game || (fromPlayerId == toPlayerId && oldCardId == newCardId)) {
+        return;
+    }
+    QList<EndOfTurnBuff> toRemove;
+    QList<EndOfTurnBuff> toAdd;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        const bool matchTarget = buff.targetPlayerId == fromPlayerId && buff.targetCardId == oldCardId;
+        const bool matchAttacker =
+            buff.mustBlockAttackerPlayerId == fromPlayerId && buff.mustBlockAttackerCardId == oldCardId;
+        if (!matchTarget && !matchAttacker) {
+            continue;
+        }
+        toRemove.append(buff);
+        EndOfTurnBuff updated = buff;
+        if (matchTarget) {
+            if (updated.recordedCardId < 0 && !updated.duration.card) {
+                updated.recordedPlayerId = fromPlayerId;
+                updated.recordedCardId = oldCardId;
+            }
+            updated.targetPlayerId = toPlayerId;
+            updated.targetCardId = newCardId;
+        }
+        if (matchAttacker) {
+            if (updated.recordedAttackerCardId < 0) {
+                updated.recordedAttackerPlayerId = fromPlayerId;
+                updated.recordedAttackerCardId = oldCardId;
+            }
+            updated.mustBlockAttackerPlayerId = toPlayerId;
+            updated.mustBlockAttackerCardId = newCardId;
+        }
+        toAdd.append(updated);
+    }
+    if (!toRemove.isEmpty()) {
+        game->removeEotBuffs(toRemove);
+        game->addEotBuffs(toAdd);
+    }
+}
+
 void noteOwnerAnnotation(GameEventStorage &ges,
                          Server_Card *card,
                          const QString &recordedOwner,
@@ -827,7 +869,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             }
         }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
-        if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
+        if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
         }
         if (tableControlChange) {
@@ -954,7 +996,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (tableControlChange) {
             emitPreservedArrows(ges, preservedArrows);
             emitNativeAttachIfAttached(ges, card, targetzone);
-            (void)game->getEotBuffs();
+            syncEotBuffsOnControlChange(game, startzone->getPlayer()->getPlayerId(), oldCardId,
+                                        targetzone->getPlayer()->getPlayerId(), card->getId());
         }
 
         if (originalPosition == 0) {
@@ -1067,9 +1110,6 @@ bool serverrules::changeController(Server_Game *game,
     const int oldCardId = card->getId();
     const QString recordedOwner = ownerNameIn(card->getAnnotation());
 
-    // Keep non-perpetual EOT buffs attached to this object across the battlefield control change.
-    game->pruneEotBuffsOf(fromPlayer->getPlayerId(), oldCardId, quintptr(card));
-
     // Preserve incident arrows around Event_MoveCard without bumping vanishedTargets.
     const QList<PreservedArrow> preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
 
@@ -1096,7 +1136,8 @@ bool serverrules::changeController(Server_Game *game,
 
     emitPreservedArrows(ges, preservedArrows);
     emitNativeAttachIfAttached(ges, card, target);
-    (void)game->getEotBuffs();
+    // Keep non-perpetual EOT buffs attached to this object across the battlefield control change.
+    syncEotBuffsOnControlChange(game, fromPlayer->getPlayerId(), oldCardId, to->getPlayerId(), card->getId());
 
     noteOwnerAnnotation(ges, card, recordedOwner, from, target);
 
