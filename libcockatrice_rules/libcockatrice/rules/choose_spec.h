@@ -95,6 +95,23 @@ struct ChooseDirectionSpec
     static ChooseDirectionSpec parse(const ScriptAbility &link);
 };
 
+/**
+ * W19-14: `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
+ * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
+ * Both bounds must be integers and the range short enough to list in a prompt; `Random$`, `ChooseAnyNumber$`,
+ * `ExcludeNumbers$`, another player choosing and a number that no later link reads leave @ref reasons filled.
+ */
+struct ChooseNumberSpec
+{
+    static constexpr int kMaxOptions = 50; ///< most numbers one prompt lists
+    int min = 0;
+    int max = 0;
+    QStringList
+        reasons; ///< why the choice can't be automated (`choosenumber:<why>` or `param:<key>`); empty when it can
+
+    static ChooseNumberSpec parse(const ScriptAbility &link);
+};
+
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);
 

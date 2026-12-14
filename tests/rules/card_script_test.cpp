@@ -241,8 +241,8 @@ TEST(ScriptSupport, SacrificeAmountIsComputed)
     face.abilities.append(ScriptAbility::parse("SP$ Sacrifice | SacValid$ Land | Amount$ X"));
     face.svars.insert("X", "Count$Valid Land.YouCtrl/HalfUp");
     EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
-    face.svars.insert("X", "Count$ChosenNumber");
-    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"count:ChosenNumber"});
+    face.svars.insert("X", "Count$NoSuchKeyword");
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"count:NoSuchKeyword"});
 }
 
 TEST(ScriptSupport, PicksThatFollowAChangeStayManual)

@@ -7002,6 +7002,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.chosenProduced = remembered.chosenProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
         resume->remembered.chosenRight = remembered.chosenRight;
+        resume->remembered.chosenNumber = remembered.chosenNumber;
         for (const PreCardSnap &pre : preRememberedCards) {
             const auto ref = resolveMovedSnap(game, pre, newSteps, stepRemaps);
             if (ref.cardId >= 0) {
@@ -7201,6 +7202,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
     seg.remembered.chosenRight = st.remembered.chosenRight;
+    seg.remembered.chosenNumber = st.remembered.chosenNumber;
     for (const SavedCardRef &ref : st.remembered.cards) {
         if (Server_Card *c = findCardByRef(game, ref)) {
             seg.remembered.cards.append(c);

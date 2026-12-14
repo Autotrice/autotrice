@@ -420,6 +420,53 @@ checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap
 
 } // namespace
 
+ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link)
+{
+    ChooseNumberSpec spec;
+    const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You")) {
+        spec.reasons.append(QStringLiteral("choosenumber:defined"));
+    }
+    bool minOk = true;
+    bool maxOk = false;
+    if (link.has(QStringLiteral("Min"))) {
+        spec.min = link.param(QStringLiteral("Min")).trimmed().toInt(&minOk);
+    }
+    if (link.has(QStringLiteral("Max"))) {
+        spec.max = link.param(QStringLiteral("Max")).trimmed().toInt(&maxOk);
+    }
+    if (!minOk || !maxOk || spec.min < 0) {
+        spec.reasons.append(QStringLiteral("choosenumber:bounds")); // missing, computed or negative bounds
+    } else if (spec.max < spec.min || spec.max - spec.min + 1 > kMaxOptions) {
+        spec.reasons.append(QStringLiteral("choosenumber:range"));
+    }
+    return spec;
+}
+
+namespace
+{
+
+QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> keys = {"Defined", "Min", "Max", "ListTitle"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
+    reasons.append(ChooseNumberSpec::parse(ability).reasons);
+    // The number is only kept for the rest of this resolve, so a later link of the chain must read it.
+    bool read = !ability.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
+    if (read && svars) {
+        read = false;
+        for (const QString &text : *svars) {
+            read = read || text.contains(QLatin1String("Count$ChosenNumber"));
+        }
+    }
+    if (!read) {
+        reasons.append(QStringLiteral("choosenumber:unused"));
+    }
+    return reasons;
+}
+
+} // namespace
+
 void registerChooseChecks(EffectRegistry &registry)
 {
     EffectCheck card;
@@ -438,6 +485,12 @@ void registerChooseChecks(EffectRegistry &registry)
     };
     direction.checkWithSvars = checkChooseDirection;
     registry.add(QStringLiteral("ChooseDirection"), direction);
+    EffectCheck number;
+    number.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseNumber(ability, playerChosen, nullptr);
+    };
+    number.checkWithSvars = checkChooseNumber;
+    registry.add(QStringLiteral("ChooseNumber"), number);
 }
 
 } // namespace rules

@@ -52,6 +52,7 @@ struct CountExpr::Node
         YourLife,
         StartingLife,
         XPaid,
+        ChosenNumber,
         TimesKicked,
         ManaSpentColors,
         ManaSpentTotal,
@@ -62,10 +63,10 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
-        TriggerStormCount,    ///< TriggerCount$CurrentStormCount
-        TriggerAmount,        ///< TriggerCount$Amount
-        ResolvedThisTurn,     ///< Count$ResolvedThisTurn
-        TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
+        TriggerStormCount,             ///< TriggerCount$CurrentStormCount
+        TriggerAmount,                 ///< TriggerCount$Amount
+        ResolvedThisTurn,              ///< Count$ResolvedThisTurn
+        TriggerAttackerCount,          ///< TriggerObjectsAttackers$Amount
         TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
         Compare,
         ListProp,
@@ -1376,6 +1377,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::XPaid:
             value = board.xPaid;
             break;
+        case Node::ChosenNumber:
+            value = board.chosenNumber;
+            break;
         case Node::TimesKicked:
             value = board.timesKicked;
             break;
@@ -2281,6 +2285,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("xPaid") && arg.isEmpty()) {
         node->kind = Node::XPaid; // the X the server recorded when it charged the cost; unknown otherwise
+        return node;
+    }
+    if (keyword == QLatin1String("ChosenNumber") && arg.isEmpty()) {
+        node->kind = Node::ChosenNumber; // the number a ChooseNumber link of this resolve picked; unknown otherwise
         return node;
     }
     if (keyword == QLatin1String("LifeYouGainedThisTurn") && arg.isEmpty()) {
