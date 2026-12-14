@@ -344,7 +344,10 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "Always",
                                     "CounterPlayerAddedAll",
                                     "CounterRemovedOnce",
-                                    "CounterRemoved"}));
+                                    "CounterRemoved",
+                                    "TokenCreated",
+                                    "TokenCreatedOnce",
+                                    "ManaExpend"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone",
                                    "Phase",
                                    "Attacks",
@@ -392,7 +395,13 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "Always",
                                    "CounterPlayerAddedAll",
                                    "CounterRemovedOnce",
-                                   "CounterRemoved"}));
+                                   "CounterRemoved",
+                                   "TokenCreated",
+                                   "TokenCreatedOnce",
+                                   "ManaExpend"}));
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreatedOnce), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ManaExpend), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Clashed), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::RolledDie), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);

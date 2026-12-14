@@ -537,6 +537,8 @@ public:
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
+    /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.
+    void noteManaSpentToCastSpell(int playerId, int amount);
     void clearEntered()
     {
         clearTriggerEvents();
