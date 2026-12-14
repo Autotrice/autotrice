@@ -93,14 +93,18 @@ struct ReplacementSpec
     /// Events an automated resolve can cause, as a bit set (see events).
     enum EventKind
     {
-        MoveEvent = 1,      ///< Moved, Destroy, Discard: cards changing zone
-        DamageEvent = 2,    ///< DamageDone
-        LifeGainEvent = 4,  ///< GainLife
-        LifeLossEvent = 8,  ///< LifeReduced, LoseLife
-        DrawEvent = 16,     ///< Draw, DrawCards
+        MoveEvent = 1,     ///< Moved, Destroy, Discard: cards changing zone
+        DamageEvent = 2,   ///< DamageDone
+        LifeGainEvent = 4, ///< GainLife
+        LifeLossEvent = 8, ///< LifeReduced, LoseLife
+        DrawEvent = 16,    ///< Draw, DrawCards
         AddCounterEvent = 32,
         CreateTokenEvent = 64,
-        ManaEvent = 128, ///< ProduceMana: a permanent tapped for mana (the server's mana taps and DB$ Mana)
+        ManaEvent = 128,        ///< ProduceMana: a permanent tapped for mana (the server's mana taps and DB$ Mana)
+        CounterEvent = 256,     ///< Counter: a spell or ability being countered
+        LoseManaEvent = 512,    ///< LoseMana: unspent mana emptying from mana pools
+        BeginPhaseEvent = 1024, ///< BeginPhase: beginning or skipping a step or phase
+        BeginTurnEvent = 2048,  ///< BeginTurn: beginning or skipping a turn
     };
 
     Kind kind = Unsupported;
@@ -394,9 +398,10 @@ struct ReplacementSpec
         return QStringLiteral("replacement:") + label;
     }
 
-    /// Events the server never causes: no counterspell, mana, phase or turn automation, and losing or
-    /// winning is only a notice. Adding automation for one of these must move it out of this set in
-    /// the same change (see also supportedApis() in script_support.cpp).
+    /// Events the server never causes: losing or winning the game is only a notice, never automated.
+    /// Counter, LoseMana, BeginPhase, and BeginTurn were retired from this set once the server automated
+    /// counterspells, mana pool emptying, and phase/turn transitions; adding automation for GameLoss or
+    /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);

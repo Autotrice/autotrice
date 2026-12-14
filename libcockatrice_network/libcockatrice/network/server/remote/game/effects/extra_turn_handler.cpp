@@ -14,6 +14,7 @@
 #include "../server_player.h"
 
 #include <QStringList>
+#include <libcockatrice/rules/replacement_spec.h>
 
 using effecthandlers::findLivePlayer;
 
@@ -159,6 +160,16 @@ public:
                 ids.append(p->getPlayerId());
             }
             if (!ids.isEmpty()) {
+                if (ctx.library) {
+                    const QString sourceName =
+                        ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
+                    if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                            ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr, {},
+                            {}, false, false, sourceName, link.api, QStringLiteral("resolve"));
+                        !gate.allowed()) {
+                        return gate.reason;
+                    }
+                }
                 out.effects.append(std::make_shared<SkipPhaseEffect>(ctx.game, ids, firstPhase, lastPhase, span));
             }
             return {};
@@ -176,6 +187,16 @@ public:
         }
         if (count <= 0) {
             return {};
+        }
+        if (ctx.library) {
+            const QString sourceName =
+                ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
+            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                    ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false,
+                    false, sourceName, link.api, QStringLiteral("resolve"));
+                !gate.allowed()) {
+                return gate.reason;
+            }
         }
         QList<int> ids;
         for (const Server_Player *p : affected) {
