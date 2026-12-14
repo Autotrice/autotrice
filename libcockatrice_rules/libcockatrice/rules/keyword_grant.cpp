@@ -1,6 +1,7 @@
 #include "keyword_grant.h"
 
 #include "alt_cast_spec.h"
+#include "count_expr.h"
 #include "mana_ability.h"
 #include "protection_spec.h"
 #include "script_support.h"
@@ -33,18 +34,122 @@ bool isChosenColorProtection(const QString &keyword)
            parts[1].trimmed() == QLatin1String("Card.ChosenColor");
 }
 
+namespace
+{
+bool hasChosenTypeToken(const QString &quality)
+{
+    if (quality == QLatin1String("ChosenType")) {
+        return true;
+    }
+    const qsizetype dot = quality.indexOf(QLatin1Char('.'));
+    if (dot < 0) {
+        return false;
+    }
+    return quality.mid(dot + 1).split(QLatin1Char('+')).contains(QLatin1String("ChosenType"));
+}
+
+QString substituteChosenTypeToken(const QString &quality, const QString &chosenType)
+{
+    if (quality == QLatin1String("ChosenType")) {
+        return chosenType;
+    }
+    const qsizetype dot = quality.indexOf(QLatin1Char('.'));
+    if (dot < 0) {
+        return {};
+    }
+    QStringList props = quality.mid(dot + 1).split(QLatin1Char('+'));
+    for (QString &prop : props) {
+        if (prop == QLatin1String("ChosenType")) {
+            prop = chosenType;
+        }
+    }
+    return quality.left(dot + 1) + props.join(QLatin1Char('+'));
+}
+} // namespace
+
+bool isChosenTypeProtection(const QString &keyword)
+{
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    if ((parts.size() != 2 && parts.size() != 3) || parts[0] != QLatin1String("Protection")) {
+        return false;
+    }
+    const QString quality = parts[1].trimmed();
+    if (quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
+        quality.contains(QLatin1String("Remembered")) || !hasChosenTypeToken(quality)) {
+        return false;
+    }
+    const QString substituted = substituteChosenTypeToken(quality, QStringLiteral("Creature"));
+    if (substituted.isEmpty() || substituted.contains(QLatin1String("Chosen"))) {
+        return false;
+    }
+    return quality == QLatin1String("ChosenType") || ValidSelector::parse(quality).isSupported();
+}
+
+QString resolveChosenTypeProtection(const QString &keyword, const QString &chosenType)
+{
+    const QString chosen = chosenType.trimmed();
+    if (chosen.isEmpty() || !isChosenTypeProtection(keyword)) {
+        return {};
+    }
+    const QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+    const QString resolved = substituteChosenTypeToken(quality, chosen);
+    if (resolved.isEmpty() || !ValidSelector::parse(resolved).isSupported()) {
+        return {};
+    }
+    return QStringLiteral("Protection:") + resolved;
+}
+
+bool isChosenTypeLandwalk(const QString &keyword)
+{
+    return keyword == QLatin1String("Landwalk:ChosenType");
+}
+
+bool isYourBasicLandwalk(const QString &keyword)
+{
+    return keyword == QLatin1String("Landwalk:YourBasic");
+}
+
+bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars, QString *varName)
+{
+    static const QRegularExpression varWard(QStringLiteral(R"(^Ward:([A-Za-z][A-Za-z0-9_]*)$)"));
+    const QRegularExpressionMatch match = varWard.match(keyword);
+    if (!match.hasMatch()) {
+        return false;
+    }
+    const QString name = match.captured(1);
+    if (!svars.contains(name) || !CountExpr::parseAmount(name, svars).isSupported()) {
+        return false;
+    }
+    if (varName) {
+        *varName = name;
+    }
+    return true;
+}
+
 bool isGrantableParamKeyword(const QString &keyword)
 {
     static const QRegularExpression payLife(QStringLiteral(R"(^Ward:PayLife<[1-9]\d*>$)"));
     static const QRegularExpression landwalk(
         QStringLiteral(R"(^Landwalk:(Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Lair|Locus|Cave)$)"));
-    if (payLife.match(keyword).hasMatch() || landwalk.match(keyword).hasMatch()) {
+    static const QRegularExpression toxic(QStringLiteral(R"(^Toxic:[1-9]\d*$)"));
+    if (payLife.match(keyword).hasMatch() || landwalk.match(keyword).hasMatch() || isChosenTypeLandwalk(keyword) ||
+        isYourBasicLandwalk(keyword) || toxic.match(keyword).hasMatch()) {
         return true;
+    }
+    if (keyword.startsWith(QLatin1String("Hexproof:"))) {
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        const QString quality = parts.value(1).trimmed();
+        if ((parts.size() != 2 && parts.size() != 3) || quality.isEmpty() ||
+            quality.contains(QLatin1String("Player")) || quality.contains(QLatin1String("Emblem")) ||
+            quality.contains(QLatin1String("Chosen")) || quality.contains(QLatin1String("Remembered"))) {
+            return false;
+        }
+        return ValidSelector::parse(quality).isSupported();
     }
     if (!keyword.startsWith(QLatin1String("Protection"))) {
         return false;
     }
-    if (isChosenColorProtection(keyword)) {
+    if (isChosenColorProtection(keyword) || isChosenTypeProtection(keyword)) {
         return true;
     }
     if (keyword.startsWith(QLatin1String("Protection:"))) {
@@ -174,7 +279,7 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
-        const bool readable = battlefieldStatic && isGrantableParamKeyword(keyword);
+        const bool readable = battlefieldStatic && (isGrantableParamKeyword(keyword) || isVariableWard(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

@@ -14,6 +14,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -185,22 +186,106 @@ QStringList keywordsSoFar(Server_Game *game,
     return list;
 }
 
-/// GRANT-PARAM-KEYWORDS: the keyword @p line gives for the written @p keyword. `Protection:Card.ChosenColor` is the
-/// colour the grantor chose, read now (so two grantors that chose differently give different protections); a colour not
-/// chosen yet, a grant that is not the grantor's own line, or an Effect's line gives the unknown-protection keyword.
-QString grantedKeywordFor(const rules::CardScriptLibrary &library, const ContinuousStatic &line, const QString &keyword)
+/// GRANT-PARAM-KEYWORDS: the keywords @p line gives for the written @p keyword. `Protection:Card.ChosenColor` and
+/// `Protection:...ChosenType` read the grantor's choice now; `Landwalk:ChosenType` and `Landwalk:YourBasic` expand to
+/// concrete `Landwalk:<type>` entries; `Ward:<SVar>` evaluates the grantor's CountExpr. Unresolved choices or
+/// undecidable boards fall back to the unknown marker or set @p unknown so callers leave them to the players.
+QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
+                               const QList<Server_Player *> &players,
+                               const ContinuousStatic &line,
+                               const QString &keyword,
+                               bool &unknown,
+                               std::optional<bool> &typesMutable)
 {
-    if (!rules::isChosenColorProtection(keyword)) {
-        return keyword;
+    const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
+    const bool ownPermanentLine =
+        !line.effect && line.source && serverrules::printedFaceOf(library, line.source) == line.face;
+
+    if (rules::isChosenColorProtection(keyword)) {
+        if (!ownPermanentLine) {
+            return {unknownProtection};
+        }
+        static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
+                                           QStringLiteral("red"), QStringLiteral("green")};
+        const QString chosen = line.source->getChosenColor().trimmed().toLower();
+        return {colors.contains(chosen) ? QStringLiteral("Protection from ") + chosen : unknownProtection};
     }
-    const QString unknown = QString::fromLatin1(rules::kProtectionUnknownKeyword);
-    if (line.effect || !line.source || serverrules::printedFaceOf(library, line.source) != line.face) {
-        return unknown;
+    if (rules::isChosenTypeProtection(keyword)) {
+        if (!ownPermanentLine) {
+            return {unknownProtection};
+        }
+        const QString resolved = rules::resolveChosenTypeProtection(keyword, line.source->getChosenType());
+        return {resolved.isEmpty() ? unknownProtection : resolved};
     }
-    static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
-                                       QStringLiteral("red"), QStringLiteral("green")};
-    const QString chosen = line.source->getChosenColor().trimmed().toLower();
-    return colors.contains(chosen) ? QStringLiteral("Protection from ") + chosen : unknown;
+    if (rules::isChosenTypeLandwalk(keyword)) {
+        if (ownPermanentLine) {
+            const QString chosen = line.source->getChosenType().trimmed();
+            if (!chosen.isEmpty()) {
+                return {QStringLiteral("Landwalk:") + chosen};
+            }
+        }
+        unknown = true;
+        return {keyword};
+    }
+    if (rules::isYourBasicLandwalk(keyword)) {
+        if (!typesMutable) {
+            typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        }
+        if (*typesMutable) {
+            unknown = true;
+            return {keyword};
+        }
+        static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+                                           QStringLiteral("Mountain"), QStringLiteral("Forest")};
+        QStringList found;
+        bool untyped = false;
+        for (const Server_Card *perm : serverrules::permanentsOf(line.player)) {
+            if (perm->getFaceDown() || !serverrules::exists(perm)) {
+                continue;
+            }
+            const rules::CardFacts facts = serverrules::factsOf(library, perm, true, false);
+            if (!facts.typesKnown) {
+                untyped = true;
+                continue;
+            }
+            if (!facts.types.contains(QStringLiteral("Land"))) {
+                continue;
+            }
+            for (const QString &basic : basics) {
+                if (facts.types.contains(basic) && !found.contains(basic)) {
+                    found.append(basic);
+                }
+            }
+        }
+        QStringList out;
+        for (const QString &basic : found) {
+            out.append(QStringLiteral("Landwalk:") + basic);
+        }
+        if (untyped && found.size() < basics.size()) {
+            unknown = true;
+            out.append(keyword);
+        }
+        return out;
+    }
+    QString varName;
+    if (rules::isVariableWard(keyword, line.face->svars, &varName)) {
+        if (!ownPermanentLine) {
+            unknown = true;
+            return {keyword};
+        }
+        if (!typesMutable) {
+            typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        }
+        const rules::BoardView board =
+            serverrules::buildBoard(players, library, line.player, line.source, *typesMutable);
+        const std::optional<int> amount = rules::CountExpr::parseAmount(varName, line.face->svars).evaluate(board);
+        if (!amount.has_value()) {
+            unknown = true;
+            return {keyword};
+        }
+        return {QStringLiteral("Ward:") + QString::number(qMax(0, *amount))};
+    }
+    return {keyword};
 }
 
 QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -351,6 +436,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     QStringList named; ///< every keyword some keyword static grants, whoever it reaches
     bool sawReader = false;
     bool pass1Unknown = false;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    const auto resolveGiven = [&](const ContinuousStatic &line, const QStringList &keywords, bool &givenUnknown) {
+        QStringList out;
+        for (const QString &keyword : keywords) {
+            out.append(grantedKeywordsFor(library, players, line, keyword, givenUnknown, typesMutable));
+        }
+        return out;
+    };
     const auto visitGrant = [&](const ContinuousStatic &line, bool secondPass) {
         if (!line.ability->has(QStringLiteral("AddKeyword"))) {
             return;
@@ -364,10 +458,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (!grant.supported()) {
             result.unknown = true;
             if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
-                QStringList given;
-                for (const QString &keyword : grant.keywords) {
-                    given.append(grantedKeywordFor(library, line, keyword));
-                }
+                bool unused = false;
+                const QStringList given = resolveGiven(line, grant.keywords, unused);
                 const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
                                        walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
                 if (mayAffect) {
@@ -376,15 +468,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
             return;
         }
-        QStringList given;
-        for (const QString &keyword : grant.keywords) {
-            given.append(grantedKeywordFor(library, line, keyword));
-        }
         const QStringList selectorReads = grant.affected.keywordsRead();
         const QStringList gateReads = gateKeywordsRead(grant.condition);
         const bool reader = !selectorReads.isEmpty() || !gateReads.isEmpty();
         if (!secondPass) {
-            named.append(given);
+            named.append(grant.keywords);
             if (reader) {
                 sawReader = true;
                 return;
@@ -400,6 +488,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         // A protection or targeting keyword whose gate can't be decided may be there: not a confident No.
         const auto markUncertain = [&] {
             if (walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass) != rules::Match::No) {
+                bool unused = false;
+                const QStringList given = resolveGiven(line, grant.keywords, unused);
                 addUncertain(given);
                 if (anyProtection(given)) {
                     markUncertainProtection();
@@ -430,6 +520,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const rules::Match match =
             walk.affects(line, grant.affected, secondPass ? &judged : nullptr, secondPass && pass1Unknown);
         if (match == rules::Match::Unknown || (survival == GrantedSurvival::Unknown && match != rules::Match::No)) {
+            bool unused = false;
+            const QStringList given = resolveGiven(line, grant.keywords, unused);
             result.unknown = true;
             addUncertain(given);
             if (anyProtection(given)) {
@@ -444,10 +536,25 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             // Judged against the list before any second-pass grant, so the order of the grants can't matter: the
             // keywords are added once every one has been judged.
             const bool mayAffect = walk.affects(line, grant.affected, &judged, true) != rules::Match::No;
+            QStringList given;
+            if (match == rules::Match::Yes || mayAffect) {
+                bool givenUnknown = false;
+                given = resolveGiven(line, grant.keywords, givenUnknown);
+                if (match == rules::Match::Yes && givenUnknown) {
+                    result.unknown = true;
+                    addUncertain(given);
+                }
+            }
             const bool mayProtect = anyProtection(given) && mayAffect;
             deferred.append(
                 {selectorReads, match == rules::Match::Yes ? given : QStringList(), given, mayAffect, mayProtect});
         } else if (match == rules::Match::Yes) {
+            bool givenUnknown = false;
+            const QStringList given = resolveGiven(line, grant.keywords, givenUnknown);
+            if (givenUnknown) {
+                result.unknown = true;
+                addUncertain(given);
+            }
             for (const QString &keyword : given) {
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);

@@ -26,7 +26,7 @@ namespace
 /// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger
 /// keywords are shown on the card but target legality does not read granted keywords yet (KW-S2c), so the server does
 /// not enforce them.
-bool isGrantableKeyword(const QString &keyword)
+bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &svars)
 {
     static const QSet<QString> grantable = {
         "Flying", "Reach", "Trample", "Deathtouch", "Lifelink", "First Strike", "Double Strike", "Vigilance", "Menace",
@@ -36,7 +36,8 @@ bool isGrantableKeyword(const QString &keyword)
         "Infect", "Wither", "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
         // Shown on the card; the trigger or replacement they stand for stays manual.
         "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry"};
-    return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword);
+    return grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword) ||
+           isVariableWard(keyword, svars);
 }
 
 struct AddColorSpec
@@ -121,7 +122,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
-        if (!isGrantableKeyword(keyword)) {
+        if (!isGrantableKeyword(keyword, face.svars)) {
             grantOk = false;
             if (grant.supported()) {
                 reasons.append(QStringLiteral("keyword:") + keyword);
