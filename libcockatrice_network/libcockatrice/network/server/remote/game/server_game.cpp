@@ -103,7 +103,9 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/context_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/context_ping_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
@@ -220,6 +222,7 @@ struct Server_Game::RulesState
     int nextControlEffectId = 1;
     bool evaluatingLayer2 = false;
     int automatedControlChangeDepth = 0;
+    QPointer<Server_AbstractPlayer> leavingPlayer;
     TurnChange turnChange;
     QList<int> pendingSkippedSeats;
     SbaState sbaState;
@@ -2445,6 +2448,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     cancelPromptFor(participant->getPlayerId(), ges);
     if (!spectator) {
         auto *player = static_cast<Server_AbstractPlayer *>(participant);
+        if (automateCardEffects) {
+            returnCardsFromPlayer(ges, player);
+        }
         removeArrowsRelatedToPlayer(ges, player);
         unattachCards(ges, player);
         passDesignationsFrom(participant->getPlayerId(), ges);
@@ -4462,47 +4468,288 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
     }
 }
 
+namespace
+{
+QString playerNameOf(const Server_AbstractPlayer *player)
+{
+    if (!player || !player->getUserInfo()) {
+        return {};
+    }
+    return QString::fromStdString(player->getUserInfo()->name()).trimmed();
+}
+
+QString ownerNameInAnnotation(const QString &annotation)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    const QRegularExpressionMatch match = ownerRegex.match(annotation);
+    return match.hasMatch() ? match.captured(1).trimmed() : QString();
+}
+
+bool cardOwnedByPlayer(const Server_Card *card,
+                       const Server_AbstractPlayer *holder,
+                       const Server_AbstractPlayer *targetOwner)
+{
+    if (!card || !targetOwner) {
+        return false;
+    }
+    const QString recordedOwner = ownerNameInAnnotation(card->getAnnotation());
+    if (recordedOwner.isEmpty()) {
+        return holder == targetOwner;
+    }
+    const QString targetName = playerNameOf(targetOwner);
+    return !targetName.isEmpty() && QString::compare(recordedOwner, targetName, Qt::CaseInsensitive) == 0;
+}
+
+Server_Player *ownerPlayerOfCard(Server_Game *game, const Server_Card *card, Server_AbstractPlayer *holder)
+{
+    if (!game || !card) {
+        return nullptr;
+    }
+    const QString recordedOwner = ownerNameInAnnotation(card->getAnnotation());
+    if (recordedOwner.isEmpty()) {
+        return qobject_cast<Server_Player *>(holder);
+    }
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(p);
+        const QString name = playerNameOf(player);
+        if (player && !name.isEmpty() && QString::compare(name, recordedOwner, Qt::CaseInsensitive) == 0) {
+            return player;
+        }
+    }
+    return nullptr;
+}
+
+void removeCardFromGameZone(Server_Game *game,
+                            GameEventStorage &ges,
+                            Server_AbstractPlayer *holder,
+                            Server_CardZone *zone,
+                            Server_Card *card,
+                            const Server_AbstractPlayer *leavingOwner = nullptr)
+{
+    if (!game || !holder || !zone || !card) {
+        return;
+    }
+    const QList<Server_Card *> attachedCards = card->getAttachedCards();
+    for (Server_Card *attached : attachedCards) {
+        if (!attached) {
+            continue;
+        }
+        Server_CardZone *attachedZone = attached->getZone();
+        Server_AbstractPlayer *attachedHolder = attachedZone ? attachedZone->getPlayer() : nullptr;
+        if (leavingOwner && cardOwnedByPlayer(attached, attachedHolder, leavingOwner)) {
+            attached->setParentCard(nullptr);
+        } else if (attachedHolder) {
+            attachedHolder->unattachCard(ges, attached);
+        } else {
+            attached->setParentCard(nullptr);
+        }
+    }
+    if (Server_Card *parent = card->getParentCard()) {
+        card->setParentCard(nullptr);
+        Event_AttachCard unattachEvent;
+        unattachEvent.set_start_zone(zone->getName().toStdString());
+        unattachEvent.set_card_id(card->getId());
+        ges.enqueueGameEvent(unattachEvent, holder->getPlayerId());
+        if (parent->getZone()) {
+            parent->getZone()->updateCardCoordinates(parent, parent->getX(), parent->getY());
+        }
+    }
+    for (Server_AbstractPlayer *p : game->getPlayers().values()) {
+        QList<int> arrowsToDelete;
+        for (Server_Arrow *arrow : p->getArrows()) {
+            if (arrow->getStartCard() == card || arrow->getTargetItem() == card) {
+                arrowsToDelete.append(arrow->getId());
+                if (arrow->getTargetItem() == card && arrow->getStartCard() != card &&
+                    arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && arrow->getStartCard() &&
+                    arrow->getStartCard()->getZone() &&
+                    arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                    arrow->getStartCard()->setVanishedTargets(arrow->getStartCard()->getVanishedTargets() + 1);
+                }
+            }
+        }
+        for (int arrowId : arrowsToDelete) {
+            Event_DeleteArrow event;
+            event.set_arrow_id(arrowId);
+            ges.enqueueGameEvent(event, p->getPlayerId());
+            p->deleteArrow(arrowId);
+        }
+    }
+    if (zone->getName() == ZoneNames::TABLE) {
+        if (game->getCombat().isActive()) {
+            combat::cardLeft(game, ges, holder->getPlayerId(), card->getId());
+        }
+        game->pruneEotBuffsOf(holder->getPlayerId(), card->getId(), quintptr(card));
+    }
+    zone->removeCard(card);
+    Event_DestroyCard event;
+    event.set_zone_name(zone->getName().toStdString());
+    event.set_card_id(static_cast<google::protobuf::uint32>(card->getId()));
+    if (card->isOfferedTrigger()) {
+        event.set_ability_token(true);
+    }
+    ges.enqueueGameEvent(event, holder->getPlayerId());
+    card->deleteLater();
+    if (zone->hasCoords()) {
+        zone->fixFreeSpaces(ges);
+    }
+}
+} // namespace
+
 void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPlayer *player)
 {
     QMutexLocker locker(&gameMutex);
-    // Return cards to their rightful owners before conceding the game
-    static const QRegularExpression ownerRegex{"Owner: ?([^\n]+)"};
-    const auto &playerTable = player->getZones().value(ZoneNames::TABLE);
-    for (const auto &card : playerTable->getCards()) {
-        if (card == nullptr) {
+    if (!player) {
+        return;
+    }
+
+    if (!automateCardEffects) {
+        // Return cards to their rightful owners before conceding the game
+        static const QRegularExpression ownerRegex{"Owner: ?([^\n]+)"};
+        const auto &playerTable = player->getZones().value(ZoneNames::TABLE);
+        if (!playerTable) {
+            return;
+        }
+        for (const auto &card : playerTable->getCards()) {
+            if (card == nullptr) {
+                continue;
+            }
+
+            const auto &regexResult = ownerRegex.match(card->getAnnotation());
+            if (!regexResult.hasMatch()) {
+                continue;
+            }
+
+            CardToMove cardToMove;
+            cardToMove.set_card_id(card->getId());
+
+            for (const auto *otherPlayer : getPlayers()) {
+                if (otherPlayer == nullptr || otherPlayer->getUserInfo() == nullptr) {
+                    continue;
+                }
+
+                const auto &ownerToReturnTo = regexResult.captured(1);
+                const auto &correctOwner = QString::compare(QString::fromStdString(otherPlayer->getUserInfo()->name()),
+                                                            ownerToReturnTo, Qt::CaseInsensitive) == 0;
+                if (!correctOwner) {
+                    continue;
+                }
+
+                const auto &targetZone = otherPlayer->getZones().value(ZoneNames::TABLE);
+
+                if (targetZone == nullptr) {
+                    continue;
+                }
+
+                ScopedAutomatedControlChange automatedMove(this);
+                mutators::moveCard(player, ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0,
+                                   0, false);
+                break;
+            }
+        }
+        return;
+    }
+
+    // CR 800.4a (1): remove every object owned by the leaving player from all other players' zones,
+    // detach any of the leaving player's own cards attached to other permanents, and drop ControlEffects
+    // targeting objects owned by the leaving player.
+    for (Server_AbstractPlayer *otherPlayer : getPlayers().values()) {
+        if (!otherPlayer || otherPlayer == player) {
             continue;
         }
+        for (Server_CardZone *zone : otherPlayer->getZones()) {
+            if (!zone) {
+                continue;
+            }
+            const QList<Server_Card *> cards = zone->getCards();
+            for (Server_Card *card : cards) {
+                if (card && cardOwnedByPlayer(card, otherPlayer, player)) {
+                    for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+                        if (rules->controlEffects[i].subject == card) {
+                            rules->controlEffects.removeAt(i);
+                        }
+                    }
+                    removeCardFromGameZone(this, ges, otherPlayer, zone, card, player);
+                }
+            }
+        }
+    }
 
-        const auto &regexResult = ownerRegex.match(card->getAnnotation());
-        if (!regexResult.hasMatch()) {
+    for (Server_CardZone *zone : player->getZones()) {
+        if (!zone) {
             continue;
         }
-
-        CardToMove cardToMove;
-        cardToMove.set_card_id(card->getId());
-
-        for (const auto *otherPlayer : getPlayers()) {
-            if (otherPlayer == nullptr || otherPlayer->getUserInfo() == nullptr) {
+        for (Server_Card *card : zone->getCards()) {
+            if (!card || !cardOwnedByPlayer(card, player, player)) {
                 continue;
             }
+            if (Server_Card *parent = card->getParentCard()) {
+                card->setParentCard(nullptr);
+                if (parent->getZone()) {
+                    parent->getZone()->updateCardCoordinates(parent, parent->getX(), parent->getY());
+                }
+            }
+            for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+                if (rules->controlEffects[i].subject == card) {
+                    rules->controlEffects.removeAt(i);
+                }
+            }
+        }
+    }
 
-            const auto &ownerToReturnTo = regexResult.captured(1);
-            const auto &correctOwner = QString::compare(QString::fromStdString(otherPlayer->getUserInfo()->name()),
-                                                        ownerToReturnTo, Qt::CaseInsensitive) == 0;
-            if (!correctOwner) {
+    // CR 800.4a (2): remove every ControlEffect giving the leaving player control.
+    const int leavingId = player->getPlayerId();
+    for (int i = rules->controlEffects.size() - 1; i >= 0; --i) {
+        if (rules->controlEffects[i].controllerId == leavingId) {
+            rules->controlEffects.removeAt(i);
+        }
+    }
+
+    // CR 800.4a / 800.4c (3): re-evaluate Layer 2 on remaining permanents and the leaving player's table.
+    {
+        struct ScopedLeavingPlayer
+        {
+            QPointer<Server_AbstractPlayer> &slot;
+            QPointer<Server_AbstractPlayer> prev;
+            ScopedLeavingPlayer(QPointer<Server_AbstractPlayer> &_slot, Server_AbstractPlayer *next)
+                : slot(_slot), prev(_slot)
+            {
+                slot = next;
+            }
+            ~ScopedLeavingPlayer()
+            {
+                slot = prev;
+            }
+        } leavingGuard(rules->leavingPlayer, player);
+
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            syncControlStatics(this, *library, ges);
+        } else {
+            evaluateLayer2(ges);
+        }
+    }
+
+    // CR 800.4a: exile any remaining non-token objects owned by other live players from the leaving player's
+    // non-table zones (e.g., borrowed spells on the stack).
+    for (Server_CardZone *zone : player->getZones()) {
+        if (!zone || zone->getName() == ZoneNames::TABLE) {
+            continue;
+        }
+        const QList<Server_Card *> cards = zone->getCards();
+        for (Server_Card *card : cards) {
+            if (!card || cardOwnedByPlayer(card, player, player) || card->getDestroyOnZoneChange()) {
                 continue;
             }
-
-            const auto &targetZone = otherPlayer->getZones().value(ZoneNames::TABLE);
-
-            if (playerTable == nullptr || targetZone == nullptr) {
+            Server_Player *owner = ownerPlayerOfCard(this, card, nullptr);
+            Server_CardZone *ownerExile =
+                owner && !owner->getConceded() ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
+            if (!ownerExile) {
                 continue;
             }
-
-            ScopedAutomatedControlChange automatedMove(this);
-            mutators::moveCard(player, ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0, 0,
-                               false);
-            break;
+            CardToMove cardToMove;
+            cardToMove.set_card_id(card->getId());
+            const Server_AbstractPlayer::CrossOwnerMoves cross(player);
+            mutators::moveCard(player, ges, zone, {&cardToMove}, ownerExile, 0, 0);
         }
     }
 }
@@ -5068,6 +5315,13 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
             permanents.append(card);
         }
     }
+    if (Server_AbstractPlayer *leaving = rules->leavingPlayer.data();
+        leaving && !liveById.contains(leaving->getPlayerId())) {
+        Server_CardZone *table = leaving->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            permanents.append(card);
+        }
+    }
 
     auto whileSourceEnded = [&players](const ControlEffect &entry) {
         const Server_Card *source = nullptr;
@@ -5095,8 +5349,9 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
         const ControlEffect &entry = rules->controlEffects[i];
         Server_Card *card = entry.subject.data();
         Server_CardZone *zone = card ? card->getZone() : nullptr;
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!card || !zone || zone->getName() != ZoneNames::TABLE || !holder || holder->getConceded() ||
+        Server_AbstractPlayer *holder = zone ? zone->getPlayer() : nullptr;
+        if (!card || !zone || zone->getName() != ZoneNames::TABLE || !holder ||
+            (holder->getConceded() && holder != rules->leavingPlayer.data()) ||
             card->getZoneChanges() != entry.subjectZoneChanges || !liveById.contains(entry.controllerId)) {
             rules->controlEffects.removeAt(i);
             continue;
@@ -5109,9 +5364,12 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
 
     bool moved = false;
     for (Server_Card *card : permanents) {
-        Server_CardZone *zone = card->getZone();
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (!zone || zone->getName() != ZoneNames::TABLE || !holder || holder->getConceded()) {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        Server_AbstractPlayer *holder = zone ? zone->getPlayer() : nullptr;
+        if (!card || !zone || zone->getName() != ZoneNames::TABLE || !holder) {
+            continue;
+        }
+        if (!liveById.contains(holder->getPlayerId()) && cardOwnedByPlayer(card, holder, holder)) {
             continue;
         }
         const ControlEffect *winner = nullptr;
@@ -5122,9 +5380,28 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
                 }
             }
         }
-        const int effectiveId = winner ? winner->controllerId : card->getDefaultControllerId();
+        const int rawDefaultId = card->getDefaultControllerId();
+        const int effectiveId = winner ? winner->controllerId : (rawDefaultId >= 0 ? rawDefaultId : holder->getPlayerId());
         Server_Player *targetPlayer = liveById.value(effectiveId, nullptr);
-        if (!targetPlayer || targetPlayer == holder) {
+        if (!targetPlayer) {
+            // CR 800.4a / 800.4c: permanent has no live controller (e.g., defaultControllerId already left).
+            Server_Player *owner = ownerPlayerOfCard(this, card, holder);
+            Server_CardZone *ownerExile =
+                owner && liveById.contains(owner->getPlayerId()) ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
+            if (ownerExile) {
+                CardToMove cardToMove;
+                cardToMove.set_card_id(card->getId());
+                const Server_AbstractPlayer::CrossOwnerMoves cross(holder);
+                if (mutators::moveCard(holder, ges, zone, {&cardToMove}, ownerExile, 0, 0) == Response::RespOk) {
+                    moved = true;
+                }
+            } else {
+                removeCardFromGameZone(this, ges, holder, zone, card);
+                moved = true;
+            }
+            continue;
+        }
+        if (targetPlayer == holder) {
             continue;
         }
         ScopedAutomatedControlChange autoGuard(this);

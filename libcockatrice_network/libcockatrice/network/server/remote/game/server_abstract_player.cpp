@@ -1344,11 +1344,18 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
 
     setConceded(true);
     game->cancelPromptFor(playerId, ges);
-    game->removeArrowsRelatedToPlayer(ges, this);
-    game->unattachCards(ges, this);
-    game->returnCardsFromPlayer(ges, this);
-
-    clearZones();
+    if (game->getAutomateCardEffects()) {
+        game->returnCardsFromPlayer(ges, this);
+        game->removeArrowsRelatedToPlayer(ges, this);
+        game->unattachCards(ges, this);
+        clearZones();
+        game->recomputeStatics(ges);
+    } else {
+        game->removeArrowsRelatedToPlayer(ges, this);
+        game->unattachCards(ges, this);
+        game->returnCardsFromPlayer(ges, this);
+        clearZones();
+    }
 
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_conceded(true);

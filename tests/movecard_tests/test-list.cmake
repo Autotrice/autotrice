@@ -337,6 +337,7 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   payment_undo_test
+  player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
   prepared_enters_test
