@@ -108,6 +108,10 @@ const char *kScripts[][2] = {
                 "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ All\n"},
     {"wisp", "Name:Test Wisp\nManaCost:G\nTypes:Creature Spirit\nPT:0/1\n"
              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ All\n"},
+    {"spread",
+     "Name:Test Spreader\nManaCost:G\nTypes:Creature Spirit\nPT:0/1\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidDefined$ Creature.Other+YouCtrl | CounterType$ P1P1 | "
+     "CounterNum$ Any\n"},
     {"chain", "Name:Test Chain\nManaCost:U\nTypes:Sorcery\n"
               "A:SP$ Untap | ValidTgts$ Creature | SubAbility$ DBMove\n"
               "SVar:DBMove:DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ All\n"},
@@ -128,6 +132,11 @@ const char *kScripts[][2] = {
               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
               "ReplaceWith$ Odd | Description$ odd\n"
               "SVar:Odd:DB$ Draw | Defined$ You\n"},
+    {"weirdzombie", "Name:Test Weird Zombie Counters\nManaCost:2 G\nTypes:Enchantment\n"
+                    "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.Zombie | "
+                    "ReplaceWith$ Odd | Description$ odd\n"
+                    "SVar:Odd:DB$ Draw | Defined$ You\n"},
+    {"zombie", "Name:Test Zombie\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -641,6 +650,124 @@ TEST_F(MoveCounterFormsTest, AGiverThatLosesItsPlusCountersIsLeftWithNone)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(wisp, "+1/+1"), 2);
     EXPECT_EQ(countOf(getter, "+1/+1"), 0);
+}
+
+// ValidDefined$: the player splits the source's counters over the named permanents with a PickAmounts prompt.
+TEST_F(MoveCounterFormsTest, ValidDefinedSplitsCountersAndOneUndoReversesAll)
+{
+    startGame();
+    Server_Card *spreader = put(players[0], "Test Spreader", ZoneNames::TABLE);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], spreader, "+1/+1", 3);
+    Server_Card *ability = activate(players[0], spreader, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest request = requestOf(ges);
+    EXPECT_EQ(request.prompt().options_size(), 2);
+    for (const auto &option : request.prompt().options()) {
+        EXPECT_EQ(option.max(), 3);
+    }
+    GameEventStorage ges2;
+    ASSERT_EQ(answerAmounts(players[0], pendingId(), {2, 1}, ges2), Response::RespOk);
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 0);
+    EXPECT_EQ(countOf(a, "+1/+1"), 2);
+    EXPECT_EQ(countOf(b, "+1/+1"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 3);
+    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+    EXPECT_EQ(countOf(b, "+1/+1"), 0);
+}
+
+TEST_F(MoveCounterFormsTest, ValidDefinedAnswersSummingPastWhatTheSourceHoldsAreRefused)
+{
+    startGame();
+    Server_Card *spreader = put(players[0], "Test Spreader", ZoneNames::TABLE);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], spreader, "+1/+1", 3);
+    Server_Card *ability = activate(players[0], spreader, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    EXPECT_EQ(answerAmounts(players[0], pendingId(), {3, 3}, ges2), Response::RespContextError);
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 3);
+    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+    EXPECT_EQ(countOf(b, "+1/+1"), 0);
+}
+
+TEST_F(MoveCounterFormsTest, ValidDefinedSkipsZeroAmounts)
+{
+    startGame();
+    Server_Card *spreader = put(players[0], "Test Spreader", ZoneNames::TABLE);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], spreader, "+1/+1", 3);
+    Server_Card *ability = activate(players[0], spreader, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    ASSERT_EQ(answerAmounts(players[0], pendingId(), {0, 2}, ges2), Response::RespOk);
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 1);
+    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+    EXPECT_EQ(countOf(b, "+1/+1"), 2);
+}
+
+TEST_F(MoveCounterFormsTest, ValidDefinedDoublerLandsTwiceWhatLeaves)
+{
+    startGame();
+    Server_Card *spreader = put(players[0], "Test Spreader", ZoneNames::TABLE);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Counter Doubler", ZoneNames::TABLE);
+    setCounter(players[0], spreader, "+1/+1", 2);
+    Server_Card *ability = activate(players[0], spreader, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    ASSERT_EQ(answerAmounts(players[0], pendingId(), {2}, ges2), Response::RespOk);
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 0);
+    EXPECT_EQ(countOf(a, "+1/+1"), 4);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 2);
+    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+}
+
+TEST_F(MoveCounterFormsTest, ValidDefinedRefusesWhenAReplacementBlocksTheReceiver)
+{
+    startGame();
+    Server_Card *spreader = put(players[0], "Test Spreader", ZoneNames::TABLE);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Weird Counters", ZoneNames::TABLE);
+    setCounter(players[0], spreader, "+1/+1", 2);
+    Server_Card *ability = activate(players[0], spreader, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    EXPECT_EQ(answerAmounts(players[0], pendingId(), {2}, ges2), Response::RespContextError);
+    EXPECT_FALSE(refusalOf(ges2).isEmpty());
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 2);
+    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+}
+
+// A later receiver blocked by a replacement refuses the whole split: the earlier receiver's counters stay put too.
+TEST_F(MoveCounterFormsTest, ValidDefinedRefusesTheWholeSplitWhenALaterReceiverIsBlocked)
+{
+    startGame();
+    Server_Card *spreader = put(players[0], "Test Spreader", ZoneNames::TABLE);
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *z = put(players[0], "Test Zombie", ZoneNames::TABLE);
+    put(players[0], "Test Weird Zombie Counters", ZoneNames::TABLE);
+    setCounter(players[0], spreader, "+1/+1", 3);
+    Server_Card *ability = activate(players[0], spreader, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(requestOf(ges).prompt().options_size(), 2);
+    GameEventStorage ges2;
+    EXPECT_EQ(answerAmounts(players[0], pendingId(), {1, 2}, ges2), Response::RespContextError);
+    EXPECT_FALSE(refusalOf(ges2).isEmpty());
+    EXPECT_EQ(countOf(spreader, "+1/+1"), 3);
+    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+    EXPECT_EQ(countOf(z, "+1/+1"), 0);
 }
 
 } // namespace
