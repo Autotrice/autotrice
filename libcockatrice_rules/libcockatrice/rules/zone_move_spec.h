@@ -82,6 +82,8 @@ struct ZoneMoveSpec
     /// `MaxTotalTargetCMC$` (targeted ChangeZone only): the targets' total mana value may not exceed this; an integer
     /// or an expression (`X`, `Count$...`) the server works out when the move is planned. Empty when not given.
     QString maxTotalTargetCmc;
+    /// `TargetsWithDifferentCMC$ True` (targeted ChangeZone only): the targets must all have different mana values.
+    bool targetsWithDifferentCmc = false;
     QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
                               ///< with.
     int withCountersAmount =
