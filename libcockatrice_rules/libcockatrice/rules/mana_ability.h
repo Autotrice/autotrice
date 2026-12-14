@@ -34,7 +34,9 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
-    bool restricted = false; ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
+    bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
+    bool doublePool = false;   ///< `Produced$ Special DoubleManaInPool`: doubles each type of unspent mana in pool
+    bool restricted = false;   ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
     /// The parsed `RestrictValid$` (F4-S2): the auto-payer uses the source only for what it allows; an unreadable one
     /// answers Unknown, so the source is never auto-paid. Meaningful when @c restricted.
     ManaRestriction restriction;
@@ -68,6 +70,9 @@ struct ManaAbility
     /// MANA-EXERT: `Exert<1/CARDNAME>` in the cost (with `T`): the permanent is exerted, so it skips its controller's
     /// next untap step. Server_Card::exerted is the mark; undo clears it again.
     bool exerts = false;
+    /// `DB$ Effect | ReplacementEffects$ DontUntap | RememberObjects$ Self | Duration$ UntilTheEndOfYourNextUntap`:
+    /// the permanent skips its controller's next untap step, like Exert without being a cost.
+    bool doesntUntap = false;
     bool exhaust = false; ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
@@ -77,6 +82,9 @@ struct ManaAbility
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
     /// number (`2`, or `2` then a letter) names X.
     QString xCounter;
+    /// MANA-BATTERY: `SubAbility$` `DB$ Mana | Produced$ <same> | Amount$ X` (`X:Count$xPaid`) adds X (X >= 0) of
+    /// the same mana on top of the main line's base amount.
+    bool xAddsBase = false;
     /// `SubCounter<N/TYPE>` with a fixed N >= 1 in the cost: the permanent needs N TYPE counters and loses them when
     /// it is tapped for mana. Empty `counterCostType` when the cost has none.
     QString counterCostType;

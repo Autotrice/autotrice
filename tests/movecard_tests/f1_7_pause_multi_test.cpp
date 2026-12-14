@@ -146,6 +146,22 @@ const char *kScripts[][2] = {
     {"watcher", "Name:Test Watcher\nManaCost:1 U\nTypes:Enchantment\n"
                 "T:Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigGain\n"
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 2\n"},
+    {"scrydmg", "Name:Test Scry Dmg\nManaCost:1 U R\nTypes:Sorcery\n"
+                "A:SP$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBScry\n"
+                "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBDmg\n"
+                "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | NumDmg$ 2\n"},
+    {"remgrave",
+     "Name:Test Rem Grave\nManaCost:2 B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Exile | RememberChanged$ True | "
+     "SubAbility$ DBScry\n"
+     "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBRet\n"
+     "SVar:DBRet:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
+    {"remsteal",
+     "Name:Test Rem Steal\nManaCost:3 B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | "
+     "RememberChanged$ True | SubAbility$ DBScry\n"
+     "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBPump\n"
+     "SVar:DBPump:DB$ Pump | Defined$ Remembered | NumAtt$ +2 | NumDef$ +2\n"},
 };
 
 std::string makeDeck()
@@ -158,7 +174,8 @@ std::string makeDeck()
          {"Test Bear",          "Test Rock",          "Test Leaf",           "Test Enchantment", "Test Ench Bear",
           "Test Desert",        "Test Forest",        "Test Dryad",          "Test Walker",      "Test Serum",
           "Test Nightmares",    "Test Fording",       "Test Smallpox",       "Test Death Cloud", "Test Blightning",
-          "Test Trailing Life", "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",     "Test Watcher"}) {
+          "Test Trailing Life", "Test Draw Dis Gain", "Test Token Sac Scry", "Test Witness",     "Test Watcher",
+          "Test Scry Dmg",      "Test Rem Grave",     "Test Rem Steal"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -880,6 +897,144 @@ TEST_F(F17PauseMultiTest, AutomationOffRefusesResolve)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Serum"});
+}
+
+TEST_F(F17PauseMultiTest, PausedForeignOwnerSpellMovesToOwnersGraveyardAndUndoesAtomically)
+{
+    startGame();
+    const QList<int> initialDeck = ids(players[0], ZoneNames::DECK);
+    ASSERT_GE(initialDeck.size(), 4);
+    const QString drawnName = zone(players[0], ZoneNames::DECK)->getCards().at(0)->getName();
+    const QString top1Name = zone(players[0], ZoneNames::DECK)->getCards().at(1)->getName();
+
+    Server_Card *serum = put(players[0], "Test Serum", ZoneNames::STACK);
+    serum->setAnnotation(QStringLiteral("Owner: B"));
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], serum, ges), Response::RespOk);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(names(players[0], ZoneNames::HAND), QStringList{drawnName});
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], {0}, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Serum"});
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Serum"});
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getAnnotation(), QStringLiteral("Owner: B"));
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(0)->getName(), drawnName);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().at(1)->getName(), top1Name);
+}
+
+TEST_F(F17PauseMultiTest, VanishedTargetAcrossPauseIsDroppedCleanlyPerCr6082b)
+{
+    startGame();
+    // 1. Single post-pause target vanishes while paused -> dropped cleanly instead of failing STALE
+    Server_Card *bear1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell1 = put(players[0], "Test Scry Dmg", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell1, bear1), Response::RespOk);
+
+    GameEventStorage ges1;
+    ASSERT_EQ(resolve(players[0], spell1, ges1), Response::RespOk);
+    const PendingResolve *p1 = game->getPendingResolve();
+    ASSERT_NE(p1, nullptr);
+    ASSERT_NE(p1->paused, nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1);
+
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::TABLE, ZoneNames::GRAVE, bear1->getId()), Response::RespOk);
+
+    GameEventStorage done1;
+    ASSERT_EQ(answer(players[0], {}, done1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Scry Dmg"});
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Bear"});
+
+    // 2. Two targets on post-pause link, one vanishes during pause -> survivor still takes damage
+    Server_Card *bearA = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bearB = put(players[1], "Test Ench Bear", ZoneNames::TABLE);
+    Server_Card *spell2 = put(players[0], "Test Scry Dmg", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell2, bearA), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell2, bearB), Response::RespOk);
+
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk);
+    const PendingResolve *p2 = game->getPendingResolve();
+    ASSERT_NE(p2, nullptr);
+    ASSERT_NE(p2->paused, nullptr);
+
+    ASSERT_EQ(moveByHand(players[1], ZoneNames::TABLE, ZoneNames::EXILE, bearA->getId()), Response::RespOk);
+
+    GameEventStorage done2;
+    ASSERT_EQ(answer(players[0], {}, done2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{});
+    EXPECT_EQ(names(players[1], ZoneNames::EXILE), QStringList{"Test Bear"});
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), (QStringList{"Test Ench Bear", "Test Bear"}));
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Ench Bear"});
+    EXPECT_EQ(bearB->getDamage(), 0);
+}
+
+TEST_F(F17PauseMultiTest, PrePauseZoneHandlerRememberChangedResolvesAtDestinationAndUndoes)
+{
+    startGame();
+    // 1. Graveyard -> Exile (RememberChanged) -> Scry -> Exile -> Battlefield
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Rem Grave", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *p = game->getPendingResolve();
+    ASSERT_NE(p, nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::EXILE), QStringList{"Test Bear"});
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], {}, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Bear"});
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Rem Grave"});
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Bear"});
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Rem Grave"});
+
+    // 2. Opponent's Graveyard -> Your Battlefield (GainControl$ True, new cardId) -> Scry -> Pump Remembered
+    EXPECT_EQ(moveByHand(players[0], ZoneNames::STACK, ZoneNames::EXILE, spell->getId()), Response::RespOk);
+    Server_Card *oppBear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *steal = put(players[0], "Test Rem Steal", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], steal, oppBear), Response::RespOk);
+
+    GameEventStorage gesSteal;
+    ASSERT_EQ(resolve(players[0], steal, gesSteal), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Bear"});
+
+    GameEventStorage doneSteal;
+    ASSERT_EQ(answer(players[0], {}, doneSteal), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getPT(), QStringLiteral("4/4"));
+
+    GameEventStorage undoSteal;
+    ASSERT_EQ(undoResolve(players[0], undoSteal), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList{"Test Bear"});
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Rem Steal"});
 }
 
 } // namespace
