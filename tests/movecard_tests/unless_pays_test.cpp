@@ -512,7 +512,7 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
         << "the countered spell's controller is asked after planning, which pays mana only";
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
     // UNLESS-VARIABLE-MANA: with the face's SVars an X the evaluator reads is a variable amount.
-    const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$ChosenNumber"}};
+    const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$NoSuchCount"}};
     const auto withSvars = [&svars](const char *text) {
         return UnlessSpec::parse(rules::ScriptAbility::parse(text), &svars);
     };
@@ -567,7 +567,7 @@ TEST(UnlessSpecTest, SupportCheckReadsVariableAmountsFromTheFacesSvars)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$ChosenNumber"}};
+    const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$NoSuchCount"}};
     const rules::TriggerScope scope;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ X | TargetType$ Spell | ValidTgts$ Card"),
                                false, &svars, scope, true),
