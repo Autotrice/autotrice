@@ -270,7 +270,7 @@ const char *kScripts[][2] = {
               "SVar:X:Count$Valid Land.YouCtrl\n"},
     {"oddity", "Name:Test Oddity\nManaCost:2 G\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X\n"
-               "SVar:X:Count$CardCounters.TEST\n"},
+               "SVar:X:Count$NoSuchCountExpression\n"},
     {"sprawl", "Name:Test Sprawl\nManaCost:5\nTypes:Creature Elemental\nPT:*/*\n"
                "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
                "SVar:X:Count$Domain\n"},

@@ -4518,7 +4518,36 @@ QString runResolveSegment(SegmentContext &seg,
     const bool allowPause = prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
                             !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
                             pausableChain(face, firstLink, supportedLinks);
+    // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
+    // enter plans wait here and commit together once the last pass has made its tokens.
+    QList<EnterPlan> deferredTokenPlans;
+    int deferredCreateSteps = 0;
+    int deferredTokenGroup = -1;
+    const auto flushDeferredTokens = [&]() {
+        if (deferredTokenPlans.isEmpty()) {
+            return;
+        }
+        Step commitStep{Step::Handler, {}, 0};
+        commitStep.effect = std::make_shared<CommitTokenEnterEffect>(game, &library, deferredCreateSteps,
+                                                                     std::move(deferredTokenPlans));
+        steps.append(commitStep);
+        deferredTokenPlans.clear();
+        deferredCreateSteps = 0;
+        deferredTokenGroup = -1;
+    };
+    const auto onlyMakesTokens = [&](int group) {
+        for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
+            if (it.value().first == group && supportedLinks.at(it.key()).api != QLatin1String("Token")) {
+                return false;
+            }
+        }
+        return true;
+    };
     for (int linkIndex = seg.startLinkIndex; linkIndex < supportedLinks.size(); ++linkIndex) {
+        if (const auto grp = repeatPass.constFind(linkIndex);
+            deferredTokenGroup >= 0 && (grp == repeatPass.constEnd() || grp->first != deferredTokenGroup)) {
+            flushDeferredTokens();
+        }
         flushGuard();
         linkStarts.append(int(steps.size()));
         {
@@ -5974,10 +6003,19 @@ QString runResolveSegment(SegmentContext &seg,
                 if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, leaving, &staleError)) {
                     return staleError.isEmpty() ? prompts.refusal : staleError;
                 }
-                Step commitStep{Step::Handler, {}, 0};
-                commitStep.effect =
-                    std::make_shared<CommitTokenEnterEffect>(game, &library, createStepCount, std::move(tokenPlans));
-                steps.append(commitStep);
+                const auto pass = repeatPass.constFind(linkIndex);
+                const int group = pass == repeatPass.constEnd() ? -1 : pass->first;
+                if (group >= 0 && onlyMakesTokens(group) && (deferredTokenGroup < 0 || deferredTokenGroup == group)) {
+                    deferredTokenGroup = group;
+                    deferredTokenPlans.append(tokenPlans);
+                    deferredCreateSteps += createStepCount;
+                } else {
+                    flushDeferredTokens();
+                    Step commitStep{Step::Handler, {}, 0};
+                    commitStep.effect = std::make_shared<CommitTokenEnterEffect>(game, &library, createStepCount,
+                                                                                 std::move(tokenPlans));
+                    steps.append(commitStep);
+                }
             }
             tokensPlanned = runningTotal;
             ++supportedEffects;
@@ -6011,6 +6049,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         restoreChangedIfNoStep();
     }
+    flushDeferredTokens();
     flushGuard();                                   // F1-5: the last link's steps get their guard
     const int plannedLinkSteps = int(steps.size()); // the lethal pass and what follows it come after these
     const bool pausing = pausedAtLink >= 0;

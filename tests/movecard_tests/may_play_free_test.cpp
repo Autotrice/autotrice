@@ -510,6 +510,7 @@ TEST_F(MayPlayFreeTest, TheWrongZoneOrNoHostCharges)
 TEST_F(MayPlayFreeTest, MayPlayAltManaCostSwapsManaPreservesNonManaAndUndoes)
 {
     startGame();
+    game->setActivePhase(3); // enter the main phase first: a later phase change would empty the pool
     Server_Card *altHost = placeCard(QStringLiteral("Test Alt Caster"), ZoneNames::TABLE);
     ASSERT_NE(altHost, nullptr);
     Server_Card *island1 = placeCard(QStringLiteral("Test Island"), ZoneNames::TABLE);
