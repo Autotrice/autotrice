@@ -93,6 +93,9 @@ struct EffectStatic
     /// A host that left and came back is a new object: its count differs. A change of controller leaves it
     /// alone, though it gives the card a new id.
     int sourceZoneChanges = -1;
+    /// TIMESTAMPS (CR 613.7): game timestamp when this effect was created (excluded from operator== so undo and
+    /// Stackable$ False deduplication continue to match by value).
+    quint64 timestamp = 0;
 
     bool operator==(const EffectStatic &o) const
     {

@@ -232,6 +232,7 @@ public:
         undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("equip"));
         undoStep.data.insert(QStringLiteral("hostPlayer"), hostController->getPlayerId());
         undoStep.data.insert(QStringLiteral("hostCard"), host->getId());
+        undoStep.data.insert(QStringLiteral("timestampBefore"), source->getTimestamp());
         if (before && before->getZone() && before->getZone()->getPlayer()) {
             undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
             undoStep.data.insert(QStringLiteral("beforeCard"), before->getId());
@@ -979,6 +980,13 @@ public:
             }
             ResponseContainer rc(0);
             owner->cmdAttachCard(cmd, rc, ges);
+            if (step.data.contains(QStringLiteral("timestampBefore"))) {
+                if (Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE)) {
+                    if (Server_Card *source = table->getCard(step.cardId)) {
+                        source->setTimestamp(step.data.value(QStringLiteral("timestampBefore")).toULongLong());
+                    }
+                }
+            }
             return;
         }
         Server_Player *p = findLivePlayer(game, step.playerId);

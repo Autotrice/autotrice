@@ -13,9 +13,11 @@
 #include <QList>
 #include <QPair>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -40,6 +42,7 @@ struct Source
     const Server_Player *controller;
     QList<Resolved> statics;
     const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: set for an Effect's static
+    quint64 timestamp = 0;
 };
 
 struct Update
@@ -96,8 +99,18 @@ void recomputePtStatics(Server_Game *game,
         QList<rules::ScriptAbility> statics;
         const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
         bool uncertain = false; ///< GRANT-STATIC: the grantor's gate or selector can't be decided
+        quint64 timestamp = 0;  ///< CR 613.7: permanent, max(receiver, grantor) for granted, or effect stamp
+    };
+    struct Grantor
+    {
+        const Server_Player *player;
+        const Server_Card *source;
+        const rules::CardFace *face;
+        const rules::ScriptAbility *line;
+        rules::AbilityGrant grant;
     };
     QList<Holder> holders;
+    QList<Grantor> grantors;
     for (Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
@@ -107,28 +120,87 @@ void recomputePtStatics(Server_Game *game,
             const rules::CardFace *face =
                 (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
-                holders.append({player, card, face, liveStaticsOf(card, *face)});
+                holders.append({player, card, face, liveStaticsOf(card, *face), nullptr, false, card->getTimestamp()});
+                for (const rules::ScriptAbility &line : face->statics) {
+                    if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
+                        continue;
+                    }
+                    rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
+                    if (grant.otherStatics) {
+                        grantors.append({player, card, face, &line, std::move(grant)});
+                    }
+                }
             }
         }
     }
     // GRANT-STATIC: a static another permanent grants is the receiver's own (its "Self" and "You" are the receiver's);
-    // the grantor's face holds the SVars the line names.
-    if (const StaticGrants grants(game, library); !grants.empty()) {
+    // the grantor's face holds the SVars the line names, and its timestamp is max(receiver, grantor) (CR 613.7a).
+    if (!grantors.isEmpty()) {
         for (Server_Player *player : players) {
             const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             if (!table) {
                 continue;
             }
             for (const Server_Card *card : table->getCards()) {
-                for (const GrantedStatic &entry : grants.of(card)) {
-                    holders.append({player, card, entry.face, {entry.ability}, nullptr, entry.uncertain});
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    continue;
+                }
+                ContinuousWalk walk(game, library, card);
+                for (const Grantor &grantor : grantors) {
+                    const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
+                    bool uncertainGrant = false;
+                    if (grantor.grant.condition.conditional) {
+                        const rules::Match gate = walk.gate(outer, grantor.grant.condition);
+                        if (gate == rules::Match::No) {
+                            continue;
+                        }
+                        uncertainGrant = gate == rules::Match::Unknown;
+                    }
+                    const rules::Match match = walk.affects(outer, grantor.grant.affected);
+                    if (match == rules::Match::No) {
+                        continue;
+                    }
+                    uncertainGrant = uncertainGrant || match == rules::Match::Unknown;
+                    const quint64 stamp = (card->getTimestamp() && grantor.source->getTimestamp())
+                                              ? qMax(card->getTimestamp(), grantor.source->getTimestamp())
+                                              : 0;
+                    for (const QString &name : grantor.grant.statics) {
+                        holders.append({player,
+                                        card,
+                                        grantor.face,
+                                        {rules::ScriptAbility::parse(grantor.face->svars.value(name))},
+                                        nullptr,
+                                        uncertainGrant,
+                                        stamp});
+                    }
                 }
             }
         }
     }
+    QList<quint64> effectTimestamps;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
+        const Server_Card *card = serverrules::effectSourceCard(game, entry);
+        if (!controller || controller->getConceded() || !card) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(library, card);
+        for (const QString &name : entry.statics) {
+            if (!face || !face->svars.contains(name)) {
+                continue;
+            }
+            const rules::ScriptAbility ability = rules::effectStaticLine(face->svars.value(name));
+            if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
+                continue;
+            }
+            effectTimestamps.append(entry.timestamp);
+        }
+    }
     const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
-    for (const serverrules::EffectStaticSource &effect : effectSources) {
-        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, &effect});
+    for (int i = 0; i < effectSources.size(); ++i) {
+        const serverrules::EffectStaticSource &effect = effectSources[i];
+        const quint64 stamp = i < effectTimestamps.size() ? effectTimestamps[i] : 0;
+        holders.append({effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, stamp});
     }
 
     QList<Source> sources;
@@ -137,7 +209,7 @@ void recomputePtStatics(Server_Game *game,
             Server_Player *player = holder.player;
             const Server_Card *card = holder.card;
             const rules::CardFace *face = holder.face;
-            Source source{card, player, {}, holder.effect};
+            Source source{card, player, {}, holder.effect, holder.timestamp};
             std::optional<rules::BoardView> board;
             for (const rules::ScriptAbility &ability : holder.statics) {
                 Resolved resolved{rules::PtStatic::parse(ability, face->svars)};
@@ -311,10 +383,17 @@ void recomputePtStatics(Server_Game *game,
             } else if (!hasCda) {
                 haveBase = serverrules::basePtOf(library, card, power, toughness);
             }
-            // Layer 7b (SET-PT-STATION): a static that sets base P/T (Equipment, level up, Station). Two that set the
-            // same side to different numbers depend on timestamps the server doesn't keep, so the card stays manual.
-            std::optional<int> staticPower;
-            std::optional<int> staticToughness;
+            // Layer 7b (CR 613.7): base P/T setters (statics and until-end-of-turn Animate buffs) are ordered by
+            // timestamp; ties or missing stamps stay manual when the result would differ.
+            struct Layer7bSetter
+            {
+                quint64 timestamp = 0;
+                bool setsPower = false;
+                int power = 0;
+                bool setsToughness = false;
+                int toughness = 0;
+            };
+            QList<Layer7bSetter> setters;
             bool setManual = false;
             for (const Source &source : sources) {
                 const rules::CardFacts facts = factsFor(source);
@@ -330,26 +409,67 @@ void recomputePtStatics(Server_Game *game,
                         setManual = true;
                         continue;
                     }
-                    if (resolved.ptStatic.setsPower) {
-                        setManual = setManual || (staticPower && *staticPower != resolved.power);
-                        staticPower = resolved.power;
-                    }
-                    if (resolved.ptStatic.setsToughness) {
-                        setManual = setManual || (staticToughness && *staticToughness != resolved.toughness);
-                        staticToughness = resolved.toughness;
-                    }
+                    setters.append({source.timestamp, resolved.ptStatic.setsPower, resolved.power,
+                                    resolved.ptStatic.setsToughness, resolved.toughness});
                 }
             }
-            power = staticPower.value_or(power);
-            toughness = staticToughness.value_or(toughness);
-            haveBase = haveBase || (staticPower && staticToughness);
-            // Layer 7b: an Animate until end of turn sets the base power and toughness, over a printed,
-            // characteristic-defining or static-set one and for a permanent that has none (ANIM-S1b). It is taken as
-            // the later timestamp: it was made after the static's source entered.
-            bool animatedBoth = false;
-            game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness, &animatedBoth);
-            if (!animatedBoth && !haveBase) {
-                if (face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.setsPT && buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == card->getId()) {
+                    setters.append(
+                        {buff.timestamp, buff.setsPower, buff.setPower, buff.setsToughness, buff.setToughness});
+                }
+            }
+            auto resolveSetSide = [&](bool isPower, int &out) -> bool {
+                bool any = false;
+                bool allEqual = true;
+                bool missingStamp = false;
+                int firstVal = 0;
+                quint64 maxTs = 0;
+                std::optional<int> bestVal;
+                bool tiedAtMax = false;
+                for (const Layer7bSetter &s : setters) {
+                    const bool sets = isPower ? s.setsPower : s.setsToughness;
+                    if (!sets) {
+                        continue;
+                    }
+                    const int val = isPower ? s.power : s.toughness;
+                    if (!any) {
+                        any = true;
+                        firstVal = val;
+                    } else if (val != firstVal) {
+                        allEqual = false;
+                    }
+                    if (s.timestamp == 0) {
+                        missingStamp = true;
+                        continue;
+                    }
+                    if (s.timestamp > maxTs) {
+                        maxTs = s.timestamp;
+                        bestVal = val;
+                        tiedAtMax = false;
+                    } else if (s.timestamp == maxTs && bestVal && *bestVal != val) {
+                        tiedAtMax = true;
+                    }
+                }
+                if (!any) {
+                    return false;
+                }
+                if (allEqual) {
+                    out = firstVal;
+                    return true;
+                }
+                if (missingStamp || tiedAtMax || !bestVal) {
+                    setManual = true;
+                    return false;
+                }
+                out = *bestVal;
+                return true;
+            };
+            const bool setPower = resolveSetSide(true, power);
+            const bool setToughness = resolveSetSide(false, toughness);
+            haveBase = haveBase || (setPower && setToughness);
+            if (!haveBase) {
+                if (!setManual && face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
                     // The animation ended: the permanent has no P/T of its own again.
                     updates.append({player, card, QString()});
                     continue;

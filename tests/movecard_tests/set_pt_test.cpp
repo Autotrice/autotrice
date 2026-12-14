@@ -32,6 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is defined in movecard_rng.cpp (grouped test suite).
 
 namespace
 {
@@ -343,14 +344,32 @@ TEST_F(SetPtTest, EquipmentSetsBasePtFromLifeTotal)
     EXPECT_EQ(bear->getPT(), "35/35");
 }
 
-/// Two statics setting the same side to different numbers depend on timestamps the server doesn't keep: manual.
+/// Two statics setting the same side to different numbers with the same timestamp stay manual; a later one wins.
 TEST_F(SetPtTest, TwoDifferentSetsStayManual)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *belt = put(players[0], "Belt of Giant Strength", ZoneNames::TABLE);
-    Server_Card *aettir = put(players[0], "Aettir and Priwen", ZoneNames::TABLE);
-    ASSERT_TRUE(bear && belt && aettir);
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    const QList<Server_Card *> deckCards = deck->getCards();
+    int beltIdx = -1;
+    int aettirIdx = -1;
+    for (int i = 0; i < deckCards.size(); ++i) {
+        if (deckCards[i]->getName() == QLatin1String("Belt of Giant Strength") && beltIdx < 0) {
+            beltIdx = i;
+        } else if (deckCards[i]->getName() == QLatin1String("Aettir and Priwen") && aettirIdx < 0) {
+            aettirIdx = i;
+        }
+    }
+    ASSERT_TRUE(bear && beltIdx >= 0 && aettirIdx >= 0);
+    Server_Card *belt = deckCards[beltIdx];
+    Server_Card *aettir = deckCards[aettirIdx];
+    CardToMove m1;
+    m1.set_card_id(beltIdx);
+    CardToMove m2;
+    m2.set_card_id(aettirIdx);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, deck, {&m1, &m2}, table, 0, 0), Response::RespOk);
     belt->setParentCard(bear);
     aettir->setParentCard(bear);
     EXPECT_TRUE(uncertain(bear));

@@ -204,6 +204,7 @@ struct Server_Game::RulesState
     mutable QList<EndOfTurnBuff> eotBuffs;
     QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
+    quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
     TurnChange turnChange;
     QList<int> pendingSkippedSeats;
@@ -1918,15 +1919,20 @@ bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughnes
     bool found = false;
     bool sawPower = false;
     bool sawToughness = false;
+    quint64 powerTs = 0;
+    quint64 toughnessTs = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            if (buff.setsPower) {
+            if (buff.setsPower && (!sawPower || (buff.timestamp == 0 ? powerTs == 0 : buff.timestamp >= powerTs))) {
                 power = buff.setPower;
                 sawPower = true;
+                powerTs = buff.timestamp;
             }
-            if (buff.setsToughness) {
+            if (buff.setsToughness &&
+                (!sawToughness || (buff.timestamp == 0 ? toughnessTs == 0 : buff.timestamp >= toughnessTs))) {
                 toughness = buff.setToughness;
                 sawToughness = true;
+                toughnessTs = buff.timestamp;
             }
             found = true;
         }
@@ -4844,9 +4850,23 @@ const QList<EndOfTurnBuff> &Server_Game::getEotBuffs() const
     return rules->eotBuffs;
 }
 
+quint64 Server_Game::nextTimestamp()
+{
+    return ++rules->nextTimestamp;
+}
+
 void Server_Game::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
-    rules->eotBuffs.append(buffs);
+    quint64 stamp = 0;
+    for (EndOfTurnBuff buff : buffs) {
+        if (buff.timestamp == 0) {
+            if (stamp == 0) {
+                stamp = nextTimestamp();
+            }
+            buff.timestamp = stamp;
+        }
+        rules->eotBuffs.append(buff);
+    }
 }
 
 const QList<QPair<quintptr, EndOfTurnBuff>> &Server_Game::getDepartedTriggerBuffs() const
@@ -4867,6 +4887,9 @@ const QList<EffectStatic> &Server_Game::getEffectStatics() const
 int Server_Game::addEffectStatic(EffectStatic entry)
 {
     entry.id = rules->nextEffectId++;
+    if (entry.timestamp == 0) {
+        entry.timestamp = nextTimestamp();
+    }
     rules->effectStatics.append(entry);
     return entry.id;
 }
