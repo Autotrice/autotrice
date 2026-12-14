@@ -61,7 +61,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -715,18 +714,71 @@ TEST_F(RedirectMillCounterTest, FinalityCounterExilesDestroyedCreatureAndNonCrea
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Relic"), 1);
 }
 
-TEST_F(RedirectMillCounterTest, FinalityCounterWithCompetingNonExileRedirectIsLeftToThePlayer)
+namespace
 {
-    startGame();
-    put(players[2], "Test Handstone", ZoneNames::TABLE);
-    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    setCounter(players[1], bear, "finality", 1);
+Event_PromptRequest promptOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
 
-    Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
-    GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], doom, ges), Response::RespOk);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+unsigned optionWith(const Event_PromptRequest &req, const char *part)
+{
+    for (int i = 0; i < req.prompt().options_size(); ++i) {
+        if (QString::fromStdString(req.prompt().options(i).label())
+                .contains(QLatin1String(part), Qt::CaseInsensitive)) {
+            return unsigned(i);
+        }
+    }
+    return 99;
+}
+} // namespace
+
+// CR 616.1: the affected permanent's controller picks which replacement applies first. The finality counter
+// (exile instead) and the competing hand replacement give different results, so the server asks.
+TEST_F(RedirectMillCounterTest, FinalityCounterWithCompetingNonExileRedirectAsksThePlayer)
+{
+    for (const char *choice : {"exile", "hand"}) {
+        SCOPED_TRACE(choice);
+        startGame();
+        put(players[2], "Test Handstone", ZoneNames::TABLE);
+        Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+        setCounter(players[1], bear, "finality", 1);
+        const int hand = count(players[1], ZoneNames::HAND, "Test Bear");
+
+        Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], doom, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        const Event_PromptRequest req = promptOf(ges);
+        ASSERT_EQ(req.prompt().options_size(), 2);
+        EXPECT_EQ(req.prompt().responder_player_id(), players[1]->getPlayerId());
+        ASSERT_NE(optionWith(req, "exile"), 99u);
+        ASSERT_NE(optionWith(req, "hand"), 99u);
+        EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1); // nothing moved before the answer
+
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[1], req.prompt().prompt_id(), {optionWith(req, choice)}, done), Response::RespOk);
+        EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+        EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+        const bool exile = QString(choice) == "exile";
+        EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), exile ? 1 : 0);
+        EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), exile ? hand : hand + 1);
+
+        GameEventStorage undo; // one step undoes the destroy and the chosen replacement
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+        EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+        EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), hand);
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(RedirectMillCounterTest, FinalityCounterBlocksDirectBattlefieldToGraveyardChangeZone)

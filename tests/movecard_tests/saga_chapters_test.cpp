@@ -68,7 +68,6 @@ static std::string bindingPath()
     return folder.isEmpty() ? std::string() : (folder + QStringLiteral("/b/binding_the_old_gods.txt")).toStdString();
 }
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {

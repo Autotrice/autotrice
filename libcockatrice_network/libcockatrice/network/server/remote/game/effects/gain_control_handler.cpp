@@ -592,19 +592,27 @@ public:
         if (!ctx.library || !ctx.caster) {
             return QStringLiteral("this change of control is done by hand");
         }
-        if (!spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
+        // W21-8 GAINCONTROL-MASS: `GainControl | AllValid$` (not the Variant): the caster takes every match.
+        const bool massTake = spec.api == rules::ControlSpec::Api::GainControl;
+        if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
+            return QStringLiteral("this change of control is done by hand");
+        }
+        if (!massTake && !spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = !spec.toOwner && *ctx.remembered->chosenRight ? 1 : int(seats.size()) - 1;
+        const int towardTaker = massTake                                        ? 0
+                                : !spec.toOwner && *ctx.remembered->chosenRight ? 1
+                                                                                : int(seats.size()) - 1;
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
         QList<std::shared_ptr<PlannedEffect>> detach, gain, attach;
         QSet<const Server_Card *> moving;
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
-        for (int i = 0; i < seats.size() && seats.size() > 1; ++i) {
+        QList<std::shared_ptr<PlannedEffect>> own; // the caster's own matches: untap / keywords only
+        for (int i = 0; i < seats.size() && (massTake || seats.size() > 1); ++i) {
             Server_Player *holder = seats[i];
             Server_CardZone *table = tableOf(holder);
             for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -623,8 +631,25 @@ public:
                 if (match != rules::Match::Yes) {
                     continue;
                 }
-                Server_Player *taker = seats[(i + towardTaker) % seats.size()];
-                if (spec.toOwner) {
+                Server_Player *taker = massTake ? ctx.caster : seats[(i + towardTaker) % seats.size()];
+                if (massTake) {
+                    if (taker == holder) {
+                        // Already the caster's: no change of control, but "untap them" and "they gain haste until end
+                        // of turn" still apply to it. No detach/attach: it doesn't move.
+                        const bool untilEot = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
+                        if (spec.untap || (untilEot && !spec.addKeywords.isEmpty())) {
+                            own.append(std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, spec.untap,
+                                                                           untilEot, spec.addKeywords, sourceName));
+                        }
+                        continue;
+                    }
+                    bool whileSource = false;
+                    bool turnBound = false;
+                    if (hasEntry(ctx.game, holder->getPlayerId(), card->getId(), &whileSource, &turnBound)) {
+                        return QStringLiteral("%1 is already under another change of control; take it by hand")
+                            .arg(nameOf(card));
+                    }
+                } else if (spec.toOwner) {
                     // findOwner also objects to attachments, which are handled below, so only the player is read.
                     findOwner(ctx.game, card, holder, taker);
                     if (!taker || taker->getConceded()) {
@@ -635,8 +660,10 @@ public:
                         continue;
                     }
                 }
-                auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, false, false,
-                                                                  QStringList(), sourceName);
+                auto effect = std::make_shared<GainControlEffect>(
+                    ctx.game, taker, holder, card, massTake && spec.untap,
+                    massTake && spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn,
+                    massTake ? spec.addKeywords : QStringList(), sourceName);
                 moving.insert(card);
                 changes.append(effect);
                 changed.append(card);
@@ -662,7 +689,7 @@ public:
             }
             gain.append(changes[i]);
         }
-        for (const auto &effect : detach + gain + attach) {
+        for (const auto &effect : detach + gain + attach + own) {
             out.effects.append(effect);
         }
         return {};

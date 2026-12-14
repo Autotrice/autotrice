@@ -93,6 +93,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_any_color_test
   choose_controlledby_test
   choose_direction_test
+  gain_control_mass_test
   choose_test
   class_test
   block_count_test
@@ -203,6 +204,7 @@ set(MOVECARD_STANDARD_TESTS
   disable_triggers_test
   effect_static_test
   enchanted_player_spec_test
+  enter_batch_test
   enter_counters_replacement_test
   enters_tapped_counters_test
   enters_untapped_test
@@ -212,6 +214,7 @@ set(MOVECARD_STANDARD_TESTS
   etb_counters_test
   event_triggers_test
   exchange_life_test
+  facts_pumped_pt_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test
@@ -284,6 +287,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_subability_test
   mana_subcounter_test
   mana_tapxtype_test
+  mana_exert_chosen_test
   mana_triggered_player_test
   mana_test
   manifest_test
@@ -416,6 +420,7 @@ set(MOVECARD_STANDARD_TESTS
   storm_test
   suspend_prereq_test
   suspend_test
+  suspend_removed_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -461,6 +466,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_player_poison_test
   triggered_source_counter_test
   turn_face_down_test
+  turned_face_up_test
   turn_history_test
   descend_spent_gate_resolve_test
   turn_hooks_test
