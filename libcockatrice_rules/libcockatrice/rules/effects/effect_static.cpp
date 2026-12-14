@@ -257,6 +257,34 @@ QString delayedAbilityLineText(const ScriptAbility &link)
     return parts.join(QStringLiteral(" | "));
 }
 
+namespace
+{
+/// DELAYED-REFS: the links of the Execute chain of @p link that act on the remembered card through a handler that does
+/// not check it is still the object that was remembered (rule 400.7). Each gives a reason.
+QStringList unsafeRememberedReaders(const ScriptAbility &link, const QMap<QString, QString> &svars)
+{
+    static const QSet<QString> checked = {"Destroy", "ChangeZone", "GainControl", "Phases", "DealDamage", "Cleanup"};
+    QStringList reasons;
+    QSet<QString> seen;
+    QString name = link.param(QStringLiteral("Execute")).trimmed();
+    while (!name.isEmpty() && svars.contains(name) && !seen.contains(name)) {
+        seen.insert(name);
+        const ScriptAbility step = ScriptAbility::parse(svars.value(name));
+        if (!checked.contains(step.api)) {
+            for (const auto &pair : step.params) {
+                if (!pair.first.endsWith(QLatin1String("Description")) &&
+                    pair.second.contains(QLatin1String("Remembered"))) {
+                    reasons << QStringLiteral("delayed:RememberObjects.Execute.") + step.api;
+                    break;
+                }
+            }
+        }
+        name = step.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return reasons;
+}
+} // namespace
+
 DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     DelayedTriggerSpec spec;
@@ -328,8 +356,20 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     static const QSet<QString> filtered = {"Targeted.Artifact", "Targeted.Creature",   "Targeted.Enchantment",
                                            "Targeted.Land",     "Targeted.Permanent",  "Targeted.Planeswalker",
                                            "Targeted.YouCtrl",  "Targeted.YouDontCtrl"};
+    // DELAYED-REFS: a card of the event that set the outer trigger off, read from the offer's record.
+    static const QMap<QString, TriggeredObject> triggered = {{"TriggeredNewCardLKICopy", TriggeredObject::NewCard},
+                                                             {"TriggeredAttackerLKICopy", TriggeredObject::Attacker},
+                                                             {"TriggeredBlockerLKICopy", TriggeredObject::Blocker},
+                                                             {"TriggeredTargetLKICopy", TriggeredObject::Target}};
+    spec.triggeredObject = triggered.value(spec.rememberObjects, TriggeredObject::None);
+    if (spec.triggeredObject != TriggeredObject::None) {
+        if (mode != QLatin1String("Phase")) {
+            r << QStringLiteral("delayed:RememberObjects.%1.%2").arg(spec.rememberObjects, mode);
+        }
+        r.append(unsafeRememberedReaders(link, svars));
+    }
     if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects) &&
-        !filtered.contains(spec.rememberObjects)) {
+        !filtered.contains(spec.rememberObjects) && spec.triggeredObject == TriggeredObject::None) {
         r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
     }
     if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {
