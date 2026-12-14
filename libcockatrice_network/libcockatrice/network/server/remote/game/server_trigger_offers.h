@@ -47,6 +47,8 @@ struct TriggerEvent
     QString activeFace; ///< the face the card was showing, empty for the default
     QString providerId;
     bool faceDown = false;
+    bool abilitiesLost = false;
+    bool abilitiesLossUnknown = false;
     bool token = false;      ///< destroyed instead of moved (a created token)
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =

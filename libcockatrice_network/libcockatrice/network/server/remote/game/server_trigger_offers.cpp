@@ -9,6 +9,7 @@
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -62,6 +63,8 @@ struct Watcher
     QString grantProviderId;
     /// The zone the card sits in. A printed trigger names the zones it watches from (`TriggerZones$`); battlefield by default.
     QString zone = ZoneNames::TABLE;
+    bool printedLost = false;
+    bool lossUnknown = false;
 };
 
 struct Candidate
@@ -382,7 +385,11 @@ void offerTriggers(Server_Game *game,
         }
         for (Server_Card *card : table->getCards()) {
             if (!card->getFaceDown() && !card->isOfferedTrigger() && serverrules::exists(card)) {
-                watchers.append(watcherOf(card, player));
+                Watcher w = watcherOf(card, player);
+                const AbilityLoss loss = abilityLossOf(game, *library, card);
+                w.printedLost = (loss.kind == AbilityLossKind::Lost);
+                w.lossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                watchers.append(w);
             }
         }
     }
@@ -394,7 +401,8 @@ void offerTriggers(Server_Game *game,
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
         Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
-        if (!card || card->isOfferedTrigger()) {
+        if (!card || card->isOfferedTrigger() ||
+            grantedSurvives(abilityLossOf(game, *library, card), buff.timestamp) != GrantedSurvival::Survives) {
             continue;
         }
         const Prepared &granter = prepare(buff.sourceName, QString());
@@ -577,6 +585,8 @@ void offerTriggers(Server_Game *game,
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
             Watcher leaver{nullptr, e, event.name, event.providerId, event.activeFace, player};
+            leaver.printedLost = event.abilitiesLost;
+            leaver.lossUnknown = event.abilitiesLossUnknown;
             // AU1-LKI: a copy that left is judged as the copy it was, as the battlefield copy is.
             if (const auto *left = qobject_cast<const Server_Card *>(event.subject.data())) {
                 const QString copied = left->departedCopyOf(event.subjectZoneChanges);
@@ -586,7 +596,9 @@ void offerTriggers(Server_Game *game,
                     leaver.activeFace.clear();
                 }
             }
-            watchers.append(leaver);
+            if (!leaver.printedLost) {
+                watchers.append(leaver);
+            }
             // A trigger an Animate granted to the card that left ("when this dies"): the buff ended as the card moved,
             // so the game kept it for this command (Server_Game::departedTriggerBuffs). Only Self-judged leaver events.
             if (event.kind != rules::TriggerSpec::Event::Dies && event.kind != rules::TriggerSpec::Event::ZoneChanged) {
@@ -678,6 +690,7 @@ void offerTriggers(Server_Game *game,
     QHash<QString, QList<int>>
         onceCandidate; // DamageDoneOnce: candidates (and doubled copies) of a watcher, trigger, batch and target
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
+    QSet<const Server_Card *> reportedUnknownLoss;
     auto watcherFactsOf = [&](const Watcher &watcher) {
         if (watcher.card) {
             return serverrules::factsOf(*library, watcher.card.data(), true);
@@ -977,6 +990,9 @@ void offerTriggers(Server_Game *game,
                 }
             }
             for (int i = 0; i < prep.specs.size(); ++i) {
+                if (!watcher.granted && watcher.effectId < 0 && watcher.printedLost) {
+                    continue; // printed triggers removed in layer 6
+                }
                 const rules::TriggerSpec &spec = prep.specs[i];
                 // A printed trigger fires only from the zones it names (TriggerZones$, the battlefield by default; a
                 // card that left it was a battlefield watcher); an effect's or a granted trigger has no zone of its own.
@@ -992,6 +1008,23 @@ void offerTriggers(Server_Game *game,
                 }
                 if (spec.matches(event.kind) && rule->matches(spec, context) &&
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
+                    if (!watcher.granted && watcher.effectId < 0 && watcher.lossUnknown) {
+                        if (!stateCheck && !reportedUnknownLoss.contains(watcher.card.data())) {
+                            reportedUnknownLoss.insert(watcher.card.data());
+                            gaplog::recordGap(game, QStringLiteral("trigger:lose-abilities-unknown"), watcher.name,
+                                              QStringLiteral("T:%1").arg(i), {}, {}, QStringLiteral("trigger"),
+                                              spec.mode);
+                            Event_GameLogNotice notice;
+                            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                            notice.set_card_name(watcher.name.toStdString());
+                            notice.set_reason(
+                                QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand")
+                                    .arg(watcher.name)
+                                    .toStdString());
+                            ges.enqueueGameEvent(notice, watcher.controller->getPlayerId());
+                        }
+                        continue;
+                    }
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
                     // the trigger is never offered. Unknown still offers it.
                     if ((spec.werewolf == rules::TriggerSpec::WerewolfCondition::NoSpellsLastTurn &&

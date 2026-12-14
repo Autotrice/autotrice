@@ -16,6 +16,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_prompt.h"
@@ -50,10 +51,20 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     if (unknown) {
         *unknown = false;
     }
+    const Server_CardZone *zone = card->getZone();
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    const AbilityLoss loss = (game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE)
+                                 ? abilityLossOf(game, library, card)
+                                 : AbilityLoss{};
+    if (unknown && loss.kind == AbilityLossKind::Unknown) {
+        *unknown = true;
+    }
     if (card->getFaceDown()) {
+        if (loss.kind != AbilityLossKind::None) {
+            return {};
+        }
         // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; nothing else of the face shows through.
-        const Server_CardZone *faceDownZone = card->getZone();
-        if (faceDownZone && faceDownZone->getName() == ZoneNames::TABLE) {
+        if (zone && zone->getName() == ZoneNames::TABLE) {
             if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
                 for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
                     if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
@@ -65,17 +76,37 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         return {};
     }
     QStringList keywords;
-    // The face the card is showing (a modal card played as its back face has the back face's keywords).
-    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
-        keywords = chosen.script->faces[qMax(0, chosen.face)].keywords;
+    // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).
+    if (loss.kind == AbilityLossKind::None) {
+        if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+            keywords = chosen.script->faces[qMax(0, chosen.face)].keywords;
+        }
     }
-    const Server_CardZone *zone = card->getZone();
-    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     if (game) {
-        // Keywords granted until end of turn by Pump and PumpAll.
-        for (const QString &granted : game->eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
-            if (!keywords.contains(granted)) {
-                keywords.append(granted);
+        const int playerId = zone->getPlayer()->getPlayerId();
+        if (loss.kind == AbilityLossKind::None) {
+            // Keywords granted until end of turn by Pump and PumpAll.
+            for (const QString &granted : game->eotKeywordsOf(playerId, card->getId())) {
+                if (!keywords.contains(granted)) {
+                    keywords.append(granted);
+                }
+            }
+        } else {
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId ||
+                    buff.targetCardId != card->getId()) {
+                    continue;
+                }
+                const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
+                if (survival == GrantedSurvival::Survives) {
+                    for (const QString &granted : buff.addKeywords) {
+                        if (!keywords.contains(granted)) {
+                            keywords.append(granted);
+                        }
+                    }
+                } else if (survival == GrantedSurvival::Unknown && unknown) {
+                    *unknown = true;
+                }
             }
         }
         // Keywords granted by continuous statics on the battlefield, read from the board on every call.
@@ -86,14 +117,14 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     keywords.append(keyword);
                 }
             }
-            if (unknown) {
-                *unknown = granted.unknown;
+            if (unknown && granted.unknown) {
+                *unknown = true;
             }
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
         // above.
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == zone->getPlayer()->getPlayerId() &&
+            if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
                 for (const QString &lost : buff.removeKeywords) {
                     keywords.removeAll(lost);
@@ -101,10 +132,16 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             }
         }
     }
-    // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60).
-    if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE &&
-        !keywords.contains(QStringLiteral("Menace"))) {
-        keywords.append(QStringLiteral("Menace"));
+    // ALTER-ATTRIBUTE: a suspected creature has menace (CR 701.60). Suspect carries no timestamp, so under removal
+    // it is unknown rather than confident.
+    if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE) {
+        if (loss.kind != AbilityLossKind::None) {
+            if (unknown) {
+                *unknown = true;
+            }
+        } else if (!keywords.contains(QStringLiteral("Menace"))) {
+            keywords.append(QStringLiteral("Menace"));
+        }
     }
     return keywords;
 }
@@ -332,16 +369,6 @@ void CombatState::fillInfo(ServerInfo_Combat *info) const
 namespace
 {
 
-/// The script face the card is showing: its active face (a modal card played as its back face), else the front.
-const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
-{
-    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
-    if (!chosen.script) {
-        return nullptr;
-    }
-    return &chosen.script->faces[qMax(0, chosen.face)];
-}
-
 /// Fills @p types with the card's type words and returns true, or returns false when they are unknown
 /// (a token without a script and without P/T).
 bool typesOf(const rules::CardScriptLibrary &library, const Server_Card *card, QStringList &types)
@@ -350,7 +377,7 @@ bool typesOf(const rules::CardScriptLibrary &library, const Server_Card *card, Q
         types = {QStringLiteral("Creature")};
         return true;
     }
-    if (const rules::CardFace *face = faceOf(library, card)) {
+    if (const rules::CardFace *face = serverrules::printedFaceOf(library, card)) {
         types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         return true;
     }
@@ -1046,7 +1073,7 @@ static void offerAttackTriggers(Server_Game *game,
         QList<int> auraControllers;
         for (const Server_Card *aura : card->getAttachedCards()) {
             const Server_CardZone *zone = aura->getZone();
-            const rules::CardFace *face = aura->getFaceDown() ? nullptr : serverrules::faceOf(library, aura);
+            const rules::CardFace *face = aura->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, aura);
             if (!face || !zone || !zone->getPlayer() ||
                 !face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"))) {
                 continue;
@@ -1431,7 +1458,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = (permanent->getFaceDown() || !serverrules::exists(permanent))
                                                   ? nullptr
-                                                  : faceOf(library, permanent);
+                                                  : serverrules::faceOf(library, permanent);
                 const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);

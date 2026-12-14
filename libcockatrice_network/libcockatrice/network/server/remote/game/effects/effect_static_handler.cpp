@@ -285,7 +285,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::CardFace *spellFace = ctx.spell ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const rules::CardFace *spellFace = ctx.spell ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         if (!svars) {
             return QStringLiteral("this effect's script is not known; apply it by hand");
@@ -329,7 +329,7 @@ public:
         if (!source || !source->getZone() || !source->getZone()->getPlayer()) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
-        const rules::CardFace *sourceFace = serverrules::faceOf(*ctx.library, source);
+        const rules::CardFace *sourceFace = serverrules::printedFaceOf(*ctx.library, source);
         if (!sourceFace) {
             return QStringLiteral("the face this effect comes from is not known; apply it by hand");
         }

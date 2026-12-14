@@ -25,6 +25,7 @@
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
@@ -790,6 +791,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         event.ownerId = targetzone->getPlayer()->getPlayerId();
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             event.facts = serverrules::factsOf(*library, card, true, true);
+            const AbilityLoss loss = abilityLossOf(game, *library, card);
+            event.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
+            event.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
         }
         game->noteTriggerEvent(event);
     }
@@ -819,6 +823,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (shown && !event.faceDown) {
             if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                 event.facts = serverrules::factsOf(*library, card, false);
+                if (fromTable) {
+                    const AbilityLoss loss = abilityLossOf(game, *library, card);
+                    event.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
+                    event.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
+                }
             }
         }
         game->noteTriggerEvent(event);

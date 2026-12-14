@@ -12,6 +12,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_life_statics.h"
+#include "server_lost_abilities.h"
 #include "server_mutators.h"
 #include "server_play_permissions.h"
 #include "server_player.h"
@@ -31,6 +32,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/mana_convert_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -90,19 +92,41 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
                                           const Server_Card *card,
                                           const rules::CardFace &face)
 {
+    const AbilityLoss loss =
+        (game && game->getAutomateCardEffects()) ? abilityLossOf(game, library, card) : AbilityLoss{};
+    if (loss.kind == AbilityLossKind::Unknown) {
+        return {};
+    }
     // Each type grant layers on in order: `RemoveLandTypes$ True` (Blood Moon) drops the land subtypes (and their
     // intrinsic abilities) first, and when it makes the land a basic type (CR 305.7) the land's own mana abilities go.
     QStringList printed = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     bool setsBasic = false;
     serverrules::applyTypeGrants(printed, serverrules::typeGrantsOf(library, card), &setsBasic);
     rules::CardFace shown = face;
-    shown.types = printed.join(QLatin1Char(' '));
-    if (setsBasic) {
+    if (loss.kind == AbilityLossKind::Lost) {
+        static const QSet<QString> basicLandTypes = {
+            QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+            QStringLiteral("Mountain"), QStringLiteral("Forest")};
+        QStringList withoutBasics;
+        for (const QString &t : printed) {
+            if (!basicLandTypes.contains(t)) {
+                withoutBasics.append(t);
+            }
+        }
+        shown.types = withoutBasics.join(QLatin1Char(' '));
         shown.abilities.clear();
+    } else {
+        shown.types = printed.join(QLatin1Char(' '));
+        if (setsBasic) {
+            shown.abilities.clear();
+        }
     }
     QList<rules::ManaAbility> result =
         rules::manaAbilities(shown, QStringList(), grantedManaOf(game, library, card).lines);
     applyUpgrades(game, library, card, face, result);
+    if (loss.kind == AbilityLossKind::Lost) {
+        return result;
+    }
     // CONT-GRANTS-4: an Animate's type change (layer 4) decides the intrinsic land abilities too (CR 305.6/305.7): a
     // basic land type it removes takes its ability away, one it adds gives it.
     const Server_CardZone *zone = card->getZone();
@@ -192,7 +216,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
             if (card->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(library, card);
+            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -202,11 +226,15 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
                 bool changes = convert.present && convert.conversion.isIdentity();
                 // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
+                // LOSE-ABILITIES: a supported RemoveAllAbilities$ True static is handled per-permanent in
+                // manaAbilitiesOf, so it does not blanket-veto all lands.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
                                         serverrules::typeGrantOf(s, face->svars).supported() &&
                                         !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
-                if (!plainGrant && s.api == QLatin1String("Continuous") &&
+                const bool plainLoss = s.api == QLatin1String("Continuous") &&
+                                       rules::LoseAbilitiesStatic::parse(s, face->svars).supported();
+                if (!plainGrant && !plainLoss && s.api == QLatin1String("Continuous") &&
                     s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
                     for (const QString &key : typeChanging) {
                         changes = changes || s.has(key);
@@ -421,6 +449,10 @@ QString reflectedOptions(const rules::ManaAbility &ability,
                         letters.append(c.second);
                     }
                 }
+                continue;
+            }
+            if (game->getAutomateCardEffects() && abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown) {
+                known = false;
                 continue;
             }
             const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
@@ -931,8 +963,22 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (!chosen) {
         return refused(QStringLiteral("split card: tap it for mana by hand"), true);
     }
+    const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
+    if (loss.kind == AbilityLossKind::Unknown) {
+        if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
+            return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
+        }
+        return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
+    }
     const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, chosen.script->faces[chosen.face]);
     if (abilities.isEmpty()) {
+        if (loss.kind == AbilityLossKind::Lost) {
+            if (grantedManaOf(game, library, card).unknown) {
+                return refused(QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
+                               true);
+            }
+            return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
+        }
         return refused(QStringLiteral("this card has no mana ability the server knows"), true);
     }
     if (!abilityKey.isEmpty()) {
@@ -1601,8 +1647,22 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         return refused(QStringLiteral("split card: tap it for mana by hand"), true);
     }
     const rules::CardFace &face = chosen.script->faces[chosen.face];
+    const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
+    if (loss.kind == AbilityLossKind::Unknown) {
+        if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
+            return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
+        }
+        return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
+    }
     const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
     if (abilities.isEmpty()) {
+        if (loss.kind == AbilityLossKind::Lost) {
+            if (grantedManaOf(game, library, card).unknown) {
+                return refused(QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
+                               true);
+            }
+            return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
+        }
         return refused(QStringLiteral("this card has no mana ability the server knows"), true);
     }
     auto keyAt = [&](int i) { return isGranted(abilities[i]) ? abilities[i].source : QString(); };
@@ -1649,7 +1709,10 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         return runnable.first();
     }
 
-    const int cardTapTrigDmg = serverrules::losesIntrinsicAbilities(library, card) ? 0 : selfTapTriggerDamage(face);
+    const int cardTapTrigDmg =
+        (serverrules::losesIntrinsicAbilities(library, card) || loss.kind == AbilityLossKind::Lost)
+            ? 0
+            : selfTapTriggerDamage(face);
     ManaTapResult combined;
     combined.status = ManaTapResult::NeedsChoice;
     combined.abilityIndex = runnableIdx.first();
@@ -1731,9 +1794,16 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
         if (!chosen) {
             continue;
         }
+        const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
+        if (loss.kind == AbilityLossKind::Unknown) {
+            continue;
+        }
         const rules::CardFace &face = chosen.script->faces[chosen.face];
         // CR 305.7: a land that lost its printed abilities to a basic type loses their tap triggers too.
-        const int tapTrigDmg = serverrules::losesIntrinsicAbilities(library, card) ? 0 : selfTapTriggerDamage(face);
+        const int tapTrigDmg =
+            (serverrules::losesIntrinsicAbilities(library, card) || loss.kind == AbilityLossKind::Lost)
+                ? 0
+                : selfTapTriggerDamage(face);
         const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];

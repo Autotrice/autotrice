@@ -148,7 +148,7 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
-        const rules::CardFace *face = faceOf(library, card);
+        const rules::CardFace *face = printedFaceOf(library, card);
         for (const QString &name : entry.statics) {
             if (!face || !face->svars.contains(name)) {
                 continue;
@@ -200,7 +200,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
-        const rules::CardFace *face = faceOf(library, card);
+        const rules::CardFace *face = printedFaceOf(library, card);
         EffectReplacementSource source{controller, card, face, {}, {}, {}};
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
@@ -268,7 +268,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
-        const rules::CardFace *face = faceOf(library, card);
+        const rules::CardFace *face = printedFaceOf(library, card);
         bool complete = face != nullptr;
         for (const QString &name : entry.triggers) {
             complete = complete && face->svars.contains(name);

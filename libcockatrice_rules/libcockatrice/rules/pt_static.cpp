@@ -1,6 +1,7 @@
 #include "pt_static.h"
 
 #include "keyword_grant.h"
+#include "lose_abilities.h"
 #include "mana_ability.h"
 #include "script_support.h"
 
@@ -142,7 +143,11 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // REMOVE-TYPES: the Remove keys are TypeGrant's; a line it refuses changes no P/T either.
         const bool typeRemoval =
             TypeRemoval::isKey(key) && !result.defining && TypeGrant::parse(ability, svars).supported();
-        if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval) {
+        // LOSE-ABILITIES: RemoveAllAbilities$ True shares a line with P/T when LoseAbilitiesStatic supports it.
+        const bool loseAbilities = key == QLatin1String("RemoveAllAbilities") && !result.defining &&
+                                   LoseAbilitiesStatic::parse(ability, svars).supported();
+        if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
+            !loseAbilities) {
             return result;
         }
     }

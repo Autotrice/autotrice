@@ -62,7 +62,14 @@ struct FaceChoice
 /// named "A // B" with no usable face name is ambiguous (face -1). With no script, no script at all.
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName = {});
 
-/// The card's script face, or nullptr for cards without one (most tokens) or an unpicked half of a split card.
+/// The card's printed script face (ignoring Layer 6 ability removal), or nullptr for cards without one (most tokens)
+/// or an unpicked half of a split card. Serves layers 2-5 (including Changeling/Devoid), the removal check itself,
+/// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
+const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// The card's effective script face: for a face-up battlefield permanent that lost all abilities (`RemoveAllAbilities$
+/// True`), returns an ability-stripped copy of `printedFaceOf` (keywords, abilities, triggers, statics, replacements
+/// cleared; types, cost, P/T and SVars kept).
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// The script of a split card that is away from the stack and the battlefield and has no half picked, whose

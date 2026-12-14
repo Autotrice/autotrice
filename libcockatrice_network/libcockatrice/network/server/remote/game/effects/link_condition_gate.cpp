@@ -360,7 +360,7 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFace *face =
-                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(*ctx.library, card);
+                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::printedFaceOf(*ctx.library, card);
             for (const rules::ScriptAbility &ability : face ? face->statics : QList<rules::ScriptAbility>()) {
                 if (!rules::changesTypes(ability)) {
                     continue;

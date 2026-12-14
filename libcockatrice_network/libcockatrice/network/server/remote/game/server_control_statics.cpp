@@ -113,7 +113,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
     for (Server_Player *player : players) {
         for (Server_Card *source : serverrules::permanentsOf(player)) {
             live.insert(source);
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
             if (!face) {
                 continue;
             }

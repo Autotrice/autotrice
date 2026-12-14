@@ -3220,7 +3220,7 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
         const bool offered = ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility();
         host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
     }
-    if (!host || !readsExiledWith(serverrules::faceOf(*ctx.library, host))) {
+    if (!host || !readsExiledWith(serverrules::printedFaceOf(*ctx.library, host))) {
         return planMove();
     }
     const auto before = std::make_shared<QList<Server_Card *>>();

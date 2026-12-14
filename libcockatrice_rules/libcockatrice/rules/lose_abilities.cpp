@@ -1,0 +1,127 @@
+#include "lose_abilities.h"
+
+#include "keyword_grant.h"
+#include "pt_static.h"
+#include "script_support.h"
+
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+
+bool parseStrippedCdaSide(const QString &side, int &value)
+{
+    const QString s = side.trimmed();
+    if (parsePTSide(s, value)) {
+        return true;
+    }
+    if (s == QLatin1String("*")) {
+        value = 0;
+        return true;
+    }
+    if (s.endsWith(QLatin1String("+*")) || s.endsWith(QLatin1String("-*"))) {
+        return parsePTSide(s.chopped(2), value);
+    }
+    if (s.startsWith(QLatin1String("*+"))) {
+        return parsePTSide(s.mid(2), value);
+    }
+    if (s.startsWith(QLatin1String("*-"))) {
+        int n = 0;
+        if (parsePTSide(s.mid(2), n)) {
+            value = -n;
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+} // namespace
+
+LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    LoseAbilitiesStatic result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("RemoveAllAbilities"))) {
+        return result;
+    }
+    // A static that works on cards in another zone does not change what is on the battlefield.
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result;
+    }
+    result.present = true;
+
+    if (ability.param(QStringLiteral("RemoveAllAbilities")).trimmed() != QLatin1String("True")) {
+        result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
+    }
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
+    }
+
+    static const QSet<QString> allowed = {
+        "Affected", "AffectedDefined", "RemoveAllAbilities", "AffectedZone", "EffectZone",
+        "AddPower", "AddToughness",    "SetPower",           "SetToughness", "Secondary"};
+    bool hasDisallowedParam = false;
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !StaticCondition::isGateKey(param.first)) {
+            hasDisallowedParam = true;
+            break;
+        }
+    }
+    if (hasDisallowedParam) {
+        result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
+    }
+
+    if (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")) ||
+        ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness"))) {
+        // Strip RemoveAllAbilities so PtStatic::parse does not recurse back into LoseAbilitiesStatic::parse.
+        ScriptAbility rest = ability;
+        rest.params.clear();
+        for (const auto &param : ability.params) {
+            if (param.first != QLatin1String("RemoveAllAbilities")) {
+                rest.params.append(param);
+            }
+        }
+        const PtStatic pt = PtStatic::parse(rest, svars);
+        if (pt.kind == PtStatic::Unsupported || pt.defining) {
+            result.unsupported.append(pt.reasons);
+            result.unsupported.append(QStringLiteral("static-param:Continuous.RemoveAllAbilities"));
+        }
+    }
+
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional) {
+        result.unsupported.append(result.condition.reasons);
+        if (result.condition.isSupported()) {
+            result.unsupported.append(result.condition.unmeasurable(svars));
+        }
+    }
+
+    const QString selector = continuousAffectedSelector(ability, result.unsupported);
+    if (!selector.isEmpty()) {
+        result.affected = ValidSelector::parse(selector);
+        for (const QString &part : result.affected.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+    }
+    result.unsupported.removeDuplicates();
+    return result;
+}
+
+bool parseStrippedCdaPt(const QString &pt, int &power, int &toughness)
+{
+    QString powerSide;
+    QString toughnessSide;
+    if (!splitPT(pt, powerSide, toughnessSide)) {
+        return false;
+    }
+    return parseStrippedCdaSide(powerSide, power) && parseStrippedCdaSide(toughnessSide, toughness);
+}
+
+} // namespace rules

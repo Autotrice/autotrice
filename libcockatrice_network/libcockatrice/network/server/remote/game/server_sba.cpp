@@ -50,7 +50,8 @@ bool anyStatic(const QList<Server_Player *> &players,
 {
     for (const Server_Player *player : players) {
         for (const Server_Card *card : faceUpPermanents(player)) {
-            const rules::CardFace *face = serverrules::faceOf(library, card);
+            const rules::CardFace *face =
+                typeChanging ? serverrules::printedFaceOf(library, card) : serverrules::faceOf(library, card);
             if (!face) {
                 continue;
             }
@@ -275,7 +276,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
             QStringList names;
             QMap<QString, QList<int>> byName;
             for (const Server_Card *card : cards) {
-                const rules::CardFace *face = serverrules::faceOf(library, card);
+                const rules::CardFace *face = serverrules::printedFaceOf(library, card);
                 if (!face) {
                     continue;
                 }
@@ -378,7 +379,7 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     }
     int power = 0;
     int toughness = 0;
-    if (!rules::parsePT(face->pt, power, toughness)) {
+    if (!rules::parsePT(face->pt, power, toughness) && !serverrules::basePtOf(library, card, power, toughness)) {
         return QStringLiteral("its printed power and toughness are not plain numbers");
     }
     // An enters-as-a-copy the server read and dealt with (applied, declined or nothing to copy) is modelled.
