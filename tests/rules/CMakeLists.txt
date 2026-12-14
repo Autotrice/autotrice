@@ -16,6 +16,7 @@ cockatrice_add_grouped_tests(
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME target_count_test SOURCES target_count_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME play_permission_static_test SOURCES play_permission_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spell_controller_rules_test SOURCES copy_spell_controller_test.cpp LIBS libcockatrice_rules)
@@ -26,7 +27,6 @@ cockatrice_add_test(NAME etb_other_counter_rules_test SOURCES etb_other_counter_
 cockatrice_add_test(NAME expr_eval_test SOURCES expr_eval_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME registered_condition_svar_rules_test SOURCES registered_condition_svar_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_exceptions_rules_test SOURCES copy_exceptions_test.cpp LIBS libcockatrice_rules)
-cockatrice_add_test(NAME target_count_test SOURCES target_count_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_param_test SOURCES keyword_grant_param_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME grant_rest_test SOURCES grant_rest_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_wascast_test SOURCES valid_selector_wascast_test.cpp LIBS libcockatrice_rules)
