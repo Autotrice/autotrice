@@ -133,6 +133,46 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
 
 namespace
 {
+/// Mode$ AbilityCast: @p player put @p ability of @p source on a stack, as @p token. Noted before its cost is paid, so
+/// a source that is sacrificed as the cost is seen as it was when the ability was activated.
+void noteActivation(Server_Player *player,
+                    const rules::CardScriptLibrary &library,
+                    Server_Card *source,
+                    Server_Card *token,
+                    const rules::ScriptAbility &ability,
+                    const rules::ActivationRestriction &restriction)
+{
+    Server_Game *game = player->getGame();
+    if (!game->getAutomateCardEffects() || ability.api == QLatin1String("Mana") ||
+        ability.api == QLatin1String("ManaReflected")) {
+        return; // whether a Mana line is a mana ability is not judged here (checkAbility keeps printed ones out)
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::AbilityActivated;
+    event.subject = source;
+    event.abilityToken = token;
+    event.subjectZoneChanges = source->getZoneChanges();
+    event.name = source->getName();
+    event.activeFace = source->getActiveFace();
+    event.providerId = source->getProviderId();
+    event.token = source->getDestroyOnZoneChange();
+    event.controllerId = player->getPlayerId();
+    event.turnPlayerId = game->getActivePlayer();
+    event.originZone = source->getZone() ? source->getZone()->getName() : QString();
+    event.facts = serverrules::factsOf(library, source, true);
+    if (ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+        0) {
+        event.activationKinds.append(QStringLiteral("Loyalty"));
+    }
+    if (restriction.boast) {
+        event.activationKinds.append(QStringLiteral("Boast"));
+    }
+    if (restriction.powerUp) {
+        event.activationKinds.append(QStringLiteral("PowerUp"));
+    }
+    game->noteTriggerEvent(event);
+}
+
 /// GAP-LOG: the structured reasons (checkSupport codes) an ability the server won't run was refused for.
 void recordActivationGap(Server_Player *player,
                          const rules::CardScriptLibrary &library,
@@ -449,6 +489,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (restriction.powerUp || restriction.oncePerGame) {
         source->exhaust(exhaustKey, token);
     }
+    noteActivation(player, library, source, token, ability, restriction);
     if (combatNumberUnsure) {
         result.advisory = QStringLiteral("normally only in the turn's first combat");
     }
@@ -531,6 +572,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         source->exhaust(key, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
+    noteActivation(player, library, source, token, granted.line, restriction);
     if (restriction.sorcerySpeed) {
         const int phase = game->getActivePhase();
         bool otherOnStack = false;
