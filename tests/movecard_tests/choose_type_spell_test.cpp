@@ -19,8 +19,8 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
-#include <algorithm>
 #include <QProcessEnvironment>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
