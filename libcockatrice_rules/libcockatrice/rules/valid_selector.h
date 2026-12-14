@@ -173,6 +173,35 @@ struct CardFacts
     bool nameless = false;
     bool manaCostKnown = false;
     QString manaCost;
+    /// True when the card is a split/Room card away from the stack and battlefield, so it definitively has both
+    /// halves' names (CR 709.4b / 709.5c).
+    bool nameBothHalves = false;
+    /// Reference card/zone name set for `sharesNameWith <ref>` / `doesNotShareNameWith <ref>`. `known` is true when
+    /// every object in the reference set has a known name (or is nameless, CR 201.2, contributing nothing); false when
+    /// the reference was not supplied or an entry's name could not be read.
+    struct NameRef
+    {
+        bool known = false;
+        QStringList names;
+    };
+    /// Reference card's types for `sharesCreatureTypeWith <ref>`.
+    struct CreatureTypeRef
+    {
+        bool known = false;
+        bool typesMutable = false;
+        bool changeling = false;
+        QStringList types;
+    };
+    NameRef sourceNameRef;               ///< bare / `Self`
+    NameRef attachedHostNameRef;         ///< `Enchanted` / `Equipped`
+    NameRef yourGraveyardNames;          ///< `YourGraveyard`
+    NameRef graveyardNames;              ///< `Graveyard`
+    NameRef battlefieldNames;            ///< `Battlefield`
+    NameRef nonTokenNames;               ///< `NonToken` (nontoken permanents on the battlefield)
+    NameRef otherYourBattlefieldNames;   ///< `OtherYourBattlefield` (other permanents you control)
+    NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
+    CreatureTypeRef sourceTypeRef;       ///< bare / `Self`
+    CreatureTypeRef attachedHostTypeRef; ///< `Enchanted` / `Equipped`
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it

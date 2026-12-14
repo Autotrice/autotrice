@@ -342,7 +342,8 @@ TEST(AffectedXParse, SupportedShapesArePerAffected)
             {{"AffectedX", QString::fromLatin1(svar)}});
     };
     for (const char *svar : {"Count$CardCounters.P1P1", "Count$CardNumColors", "Count$ChromaSource.White",
-                             "Count$Valid Creature.Legendary+Other+YouCtrl", "Count$Valid Creature.YouCtrl/Times.2"}) {
+                             "Count$Valid Creature.Legendary+Other+YouCtrl", "Count$Valid Creature.YouCtrl/Times.2",
+                             "Count$Valid Creature.sharesCreatureTypeWith+Other"}) {
         const PtStatic s = parse(svar);
         EXPECT_EQ(s.kind, PtStatic::Additive) << svar;
         EXPECT_TRUE(s.power.perAffected) << svar;
@@ -355,7 +356,7 @@ TEST(AffectedXParse, UnsupportedShapesStayManual)
     using namespace rules;
     const char *line = "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX";
     for (const char *svar :
-         {"Count$Valid Equipment.Attached/Times.2", "Count$Valid Creature.sharesCreatureTypeWith+Other",
+         {"Count$Valid Equipment.Attached/Times.2", "Count$Valid Creature.sharesCreatureTypeWith Targeted",
           "Count$ValidSelf Card$CreatureType/LimitMax.10", "Count$CardManaCost", "ChosenCard$TotalValue Toxic"}) {
         const PtStatic s = PtStatic::parse(ScriptAbility::parse(QString::fromLatin1(line)),
                                            {{"AffectedX", QString::fromLatin1(svar)}});

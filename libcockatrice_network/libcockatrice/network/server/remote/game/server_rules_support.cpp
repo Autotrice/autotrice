@@ -491,6 +491,100 @@ void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
     }
 }
 
+/// Adds @p c's name(s) to @p out; leaves @p allKnown false if a face-up card's name cannot be read.
+void appendCardName(const rules::CardScriptLibrary &library,
+                    const Server_Card *c,
+                    rules::CardFacts::NameRef &out,
+                    bool &allKnown)
+{
+    if (!c || c->getFaceDown()) {
+        return; // CR 708.2: face-down cards have no name and share no name (CR 201.2)
+    }
+    if (!c->getCopyOf().isEmpty() || c->getName().isEmpty()) {
+        allKnown = false;
+        return;
+    }
+    const QString full = c->getName();
+    if (!out.names.contains(full)) {
+        out.names.append(full);
+    }
+    if (splitAwayFromStack(library, c) && full.contains(QLatin1String(" // "))) {
+        for (const QString &half : full.split(QStringLiteral(" // "))) {
+            const QString t = half.trimmed();
+            if (!t.isEmpty() && !out.names.contains(t)) {
+                out.names.append(t);
+            }
+        }
+    }
+}
+
+bool isRoomPermanent(const rules::CardScriptLibrary &library, const Server_Card *perm)
+{
+    if (!perm || perm->getFaceDown() || perm->isOfferedTrigger()) {
+        return false;
+    }
+    if (!perm->getManualTypes().isEmpty() && perm->getTokenScript().isEmpty() && perm->getCopyOf().isEmpty()) {
+        return perm->getManualTypes().contains(QStringLiteral("Room"));
+    }
+    if (const rules::CardFace *face = faceOf(library, perm)) {
+        return face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Room"));
+    }
+    const QString lookupName = perm->getCopyOf().isEmpty() ? perm->getName() : perm->getCopyOf();
+    if (const auto lookup = library.find(lookupName); lookup && lookup.script) {
+        for (const rules::CardFace &face : lookup.script->faces) {
+            if (face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Room"))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool isNonTokenPermanent(const rules::CardScriptLibrary &library, const Server_Card *perm, bool &tokenKnown)
+{
+    if (!perm || perm->getFaceDown()) {
+        tokenKnown = true; // face-down permanent is nameless anyway (CR 708.2)
+        return false;
+    }
+    if (!perm->getTokenScript().isEmpty() || perm->getDestroyOnZoneChange()) {
+        tokenKnown = true;
+        return false;
+    }
+    if (faceOf(library, perm) || splitAwayFromStack(library, perm)) {
+        tokenKnown = true;
+        return true;
+    }
+    tokenKnown = false;
+    return false;
+}
+
+void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef &out)
+{
+    out.known = src.nameless || src.nameKnown;
+    if (!src.nameKnown) {
+        return;
+    }
+    if (!out.names.contains(src.name)) {
+        out.names.append(src.name);
+    }
+    if (src.nameBothHalves && src.name.contains(QLatin1String(" // "))) {
+        for (const QString &half : src.name.split(QStringLiteral(" // "))) {
+            const QString t = half.trimmed();
+            if (!t.isEmpty() && !out.names.contains(t)) {
+                out.names.append(t);
+            }
+        }
+    }
+}
+
+void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::CardFacts::CreatureTypeRef &out)
+{
+    out.known = src.typesKnown;
+    out.typesMutable = src.typesMutable || cardMutable;
+    out.changeling = src.changeling;
+    out.types = src.types;
+}
+
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
@@ -499,7 +593,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool isSource,
                             bool sourceAttachedTo,
                             const Server_Card *source,
-                            bool readHost)
+                            bool readHost,
+                            const bool *knownTypesMutable = nullptr)
 {
     rules::CardFacts facts;
     if (source) {
@@ -558,6 +653,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
         facts.nameKnown = true;
         facts.name = card->getName();
+        facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
     }
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
@@ -826,6 +922,109 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.keywords.append(rules::TriggerSelfState::castMarker());
         }
     }
+    if (readHost) {
+        auto *cardPlayer = card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+        auto *sourcePlayer =
+            (source && source->getZone()) ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
+        Server_Game *game = cardPlayer ? cardPlayer->getGame() : (sourcePlayer ? sourcePlayer->getGame() : nullptr);
+        const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
+        std::optional<bool> tableMutable;
+        auto isTableMutable = [&]() {
+            if (knownTypesMutable) {
+                return *knownTypesMutable;
+            }
+            if (!tableMutable) {
+                tableMutable = (game && !grantingTypes && cardOffTable)
+                                   ? anyTypeChangingStatic(livePlayers(game), library)
+                                   : false;
+            }
+            return *tableMutable;
+        };
+        auto onTable = [](const Server_Card *c) {
+            return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        };
+        if (source) {
+            if (source == card) {
+                fillNameRefFromFacts(facts, facts.sourceNameRef);
+                fillTypeRefFromFacts(facts, onTable(source) && isTableMutable(), facts.sourceTypeRef);
+            } else {
+                const rules::CardFacts src = buildFacts(library, source, false, true, false, nullptr, false);
+                fillNameRefFromFacts(src, facts.sourceNameRef);
+                fillTypeRefFromFacts(src, onTable(source) && isTableMutable(), facts.sourceTypeRef);
+            }
+            if (const Server_Card *hostCard = source->getParentCard(); hostCard && exists(hostCard)) {
+                if (hostCard == card) {
+                    fillNameRefFromFacts(facts, facts.attachedHostNameRef);
+                    fillTypeRefFromFacts(facts, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
+                } else {
+                    const rules::CardFacts host = buildFacts(library, hostCard, false, false, false, nullptr, false);
+                    fillNameRefFromFacts(host, facts.attachedHostNameRef);
+                    fillTypeRefFromFacts(host, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
+                }
+            }
+        }
+        const Server_Player *youPlayer = sourcePlayer ? sourcePlayer : (youControl ? cardPlayer : nullptr);
+        if (youPlayer) {
+            bool gyKnown = true;
+            if (const Server_CardZone *grave = youPlayer->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                for (const Server_Card *c : grave->getCards()) {
+                    appendCardName(library, c, facts.yourGraveyardNames, gyKnown);
+                }
+            }
+            facts.yourGraveyardNames.known = gyKnown;
+
+            bool otherKnown = true;
+            bool roomKnown = true;
+            for (const Server_Card *perm : permanentsOf(youPlayer)) {
+                if (perm->isOfferedTrigger()) {
+                    continue;
+                }
+                if (perm != card) {
+                    appendCardName(library, perm, facts.otherYourBattlefieldNames, otherKnown);
+                }
+                if (isRoomPermanent(library, perm)) {
+                    if (!perm->getCopyOf().isEmpty()) {
+                        roomKnown = false;
+                    } else {
+                        for (const QString &door : perm->getUnlockedDoors()) {
+                            if (!facts.roomYouCtrlNames.names.contains(door)) {
+                                facts.roomYouCtrlNames.names.append(door);
+                            }
+                        }
+                    }
+                }
+            }
+            facts.otherYourBattlefieldNames.known = otherKnown;
+            facts.roomYouCtrlNames.known = roomKnown;
+        }
+        if (game) {
+            bool allGyKnown = true;
+            bool bfKnown = true;
+            bool nonTokenKnown = true;
+            for (const Server_Player *p : livePlayers(game)) {
+                if (const Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                    for (const Server_Card *c : grave->getCards()) {
+                        appendCardName(library, c, facts.graveyardNames, allGyKnown);
+                    }
+                }
+                for (const Server_Card *perm : permanentsOf(p)) {
+                    if (perm->isOfferedTrigger()) {
+                        continue;
+                    }
+                    appendCardName(library, perm, facts.battlefieldNames, bfKnown);
+                    bool tokenKnown = false;
+                    if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                        appendCardName(library, perm, facts.nonTokenNames, nonTokenKnown);
+                    } else if (!tokenKnown) {
+                        nonTokenKnown = false;
+                    }
+                }
+            }
+            facts.graveyardNames.known = allGyKnown;
+            facts.battlefieldNames.known = bfKnown;
+            facts.nonTokenNames.known = nonTokenKnown;
+        }
+    }
     return facts;
 }
 } // namespace
@@ -1011,13 +1210,18 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: a phased-out permanent is not counted or matched
                 }
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
-                                                              source && source->getParentCard() == card);
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, source && source->getParentCard() == card, source,
+                               true, &typesMutable);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();
                 }
                 facts.typesMutable = typesMutable;
+                if (typesMutable) {
+                    facts.sourceTypeRef.typesMutable = true;
+                    facts.attachedHostTypeRef.typesMutable = true;
+                }
                 if (source && source->getZone() && source->getZone()->getPlayer() &&
                     source->getZone()->getPlayer()->getGame()) {
                     fillCombatRelations(facts, card, source, nullptr,
@@ -1029,7 +1233,8 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
         }
         if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
             for (const Server_Card *card : grave->getCards()) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
@@ -1037,7 +1242,8 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
         }
         if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE)) {
             for (const Server_Card *card : exile->getCards()) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                rules::CardFacts facts =
+                    buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
                 facts.ownerKnown = true; // an exiled card is listed under its owner
                 facts.youOwn = mine;
                 if (card->getFaceDown()) {
