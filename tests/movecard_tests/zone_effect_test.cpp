@@ -25,11 +25,11 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -536,7 +536,7 @@ TEST_F(ZoneEffectTest, ReanimateEntersTappedWhenTheScriptSaysSo)
     Server_Card *spell = put(players[0], "Test Reanimate", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, slow), Response::RespOk);
     game->clearTriggerEvents(); // the moves that set the game up
-    GameCommand command; // the whole command: enters replacements apply when the resolve is done
+    GameCommand command;        // the whole command: enters replacements apply when the resolve is done
     command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;

@@ -3755,7 +3755,7 @@ TEST_F(CardEffectsTest, EvendoStyleLandEntersTappedThroughZoneChangeEffect)
     ASSERT_EQ(arrow(players[0], reanim, land), Response::RespOk);
 
     game->clearTriggerEvents(); // the moves that set the game up
-    GameCommand command; // the whole command: enters replacements apply when the resolve is done
+    GameCommand command;        // the whole command: enters replacements apply when the resolve is done
     command.MutableExtension(Command_ResolveCard::ext)->set_card_id(reanim->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;

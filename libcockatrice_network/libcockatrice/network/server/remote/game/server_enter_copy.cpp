@@ -1,18 +1,18 @@
 // Enters-as-a-copy (ETB-COPY): see server_enter_copy.h.
 
 #include "server_enter_copy.h"
-#include "server_gap_recorder.h"
 
 #include "../server.h"
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
-#include "server_mutators.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_etb_counters.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_rules_support.h"

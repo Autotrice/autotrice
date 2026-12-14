@@ -154,9 +154,8 @@ void applyEtbCounters(Server_Game *game,
                 if (selector.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                const int amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller,
-                                                                        other.type, other.count, holderController,
-                                                                        enteringSet);
+                const int amount = effectsupport::replacedCounterCount(
+                    library, ctx.players, card, controller, other.type, other.count, holderController, enteringSet);
                 if (amount <= 0) {
                     continue;
                 }

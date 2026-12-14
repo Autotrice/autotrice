@@ -122,10 +122,11 @@ const char *kScripts[][2] = {
      "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"ooze", "Name:Test Ooze Maker\nManaCost:G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_testooze | "
              "TokenAmount$ 1\n"},
-    {"ghost", "Name:Test Ghost\nManaCost:2\nTypes:Creature Spirit\nPT:1/1\nK:Unearth:0\nK:etbCounter:P1P1:X\n"
-              "SVar:X:Count$Valid Creature\n"
-              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain | "
-              "TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"ghost",
+     "Name:Test Ghost\nManaCost:2\nTypes:Creature Spirit\nPT:1/1\nK:Unearth:0\nK:etbCounter:P1P1:X\n"
+     "SVar:X:Count$Valid Creature\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain | "
+     "TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"herald", "Name:Test Herald\nManaCost:2\nTypes:Creature Golem\nPT:1/1\nK:etbCounter:P1P1:3\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
                "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},

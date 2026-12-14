@@ -1571,9 +1571,8 @@ static bool entersUntappedByLine(const rules::CardScriptLibrary &library,
 
 /// A created token is noted in the turn history before its script and manual types are set (createTokenCard): fills in
 /// what @p token really was as it entered.
-static void refreshTokenMove(rules::TurnHistory &history,
-                             const rules::CardScriptLibrary &library,
-                             const Server_Card *token)
+static void
+refreshTokenMove(rules::TurnHistory &history, const rules::CardScriptLibrary &library, const Server_Card *token)
 {
     const QPair<quintptr, int> identity{reinterpret_cast<quintptr>(token), token->getZoneChanges()};
     for (int i = history.moves.size() - 1; i >= 0; --i) { // the newest: an address can be used again
@@ -1673,10 +1672,9 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             if (loyaltyOk && startLoyalty > 0 &&
                 card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
-                const int landing =
-                    effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card, controller,
-                                                        QStringLiteral("loyalty"), startLoyalty, controller,
-                                                        enteringSet);
+                const int landing = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card,
+                                                                        controller, QStringLiteral("loyalty"),
+                                                                        startLoyalty, controller, enteringSet);
                 mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
                                                landing);
             }
