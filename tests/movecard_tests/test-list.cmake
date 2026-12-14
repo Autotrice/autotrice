@@ -205,6 +205,7 @@ set(MOVECARD_STANDARD_TESTS
   enchanted_player_spec_test
   enter_batch_test
   enter_counters_replacement_test
+  enter_prompt_queue_test
   enters_tapped_counters_test
   enters_untapped_test
   equip_effect_test

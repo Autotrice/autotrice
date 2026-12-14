@@ -272,6 +272,7 @@ void Server_Game::pingClockTimeout()
     if (pendingResolve && secondsElapsed >= pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
         openDeferredEnterPrompt(ges);
+        flushRulesState(ges); // the enters triggers this may have put on the stack
     }
 
     bool allPlayersInactive = true;
@@ -401,6 +402,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         notice.set_reason(why.toStdString());
         ges.enqueueGameEvent(notice, pending.casterId);
     }
+    enterPrompts.closed(this, pending, reason == Event_PromptClosed::ANSWERED, ges);
     // KW-MADNESS: an unanswered question puts the card into the graveyard (an answer handles its own outcome).
     if (pending.madness && reason != Event_PromptClosed::ANSWERED) {
         if (auto *owner = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr))) {
@@ -630,7 +632,7 @@ void Server_Game::sendGameStateToPlayers()
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
 {
-    deferredEnterPrompts.clear(); // none carries over into a new game
+    enterPrompts.clear(); // none carries over into a new game
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
@@ -1470,26 +1472,36 @@ QList<QPointer<QObject>> Server_Game::enteredCards() const
     return cards;
 }
 
-void Server_Game::dropEnteredEvent(const QObject *card)
+std::optional<TriggerEvent> Server_Game::takeEnteredEvent(const QObject *card)
 {
     // The card still enters together with the others, though its own entry goes on in a later command.
-    QList<QPair<QPointer<Server_ArrowTarget>, int>> batch;
-    QList<Server_Card *> members;
-    for (const QPointer<QObject> &entered : enteredCards()) {
-        if (auto *each = qobject_cast<Server_Card *>(entered.data())) {
-            batch.append({QPointer<Server_ArrowTarget>(each), each->getZoneChanges()});
-            members.append(each);
+    using Member = QPair<QPointer<Server_ArrowTarget>, int>;
+    const QList<QPointer<QObject>> entered = enteredCards();
+    for (const QPointer<QObject> &object : entered) {
+        auto *member = qobject_cast<Server_Card *>(object.data());
+        if (!member) {
+            continue;
         }
+        // Next to the ones taken out before, which each member already remembers.
+        QList<Member> batch = member->getEnteredWith();
+        for (const QPointer<QObject> &other : entered) {
+            if (auto *each = qobject_cast<Server_Card *>(other.data())) {
+                const Member entry(QPointer<Server_ArrowTarget>(each), each->getZoneChanges());
+                if (!batch.contains(entry)) {
+                    batch.append(entry);
+                }
+            }
+        }
+        member->setEnteredWith(batch);
     }
-    for (Server_Card *each : members) {
-        each->setEnteredWith(batch);
-    }
+    std::optional<TriggerEvent> taken;
     for (int i = pendingTriggerEvents.size() - 1; i >= 0; --i) {
         if (pendingTriggerEvents[i].kind == rules::TriggerSpec::Event::Entered &&
             pendingTriggerEvents[i].subject == card) {
-            pendingTriggerEvents.removeAt(i);
+            taken = pendingTriggerEvents.takeAt(i);
         }
     }
+    return taken;
 }
 
 /// EntersTappedLine: does a permanent on the battlefield carry an `X enter tapped` line whose selector matches @p card?
@@ -1594,6 +1606,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
     }
     // MTG 614.12: ETB replacements evaluate the battlefield before the move, excluding simultaneously entering cards.
     // enteringWith gives each card's batch.
+    QList<QPair<QPointer<Server_Card>, PendingResolve>> questions; // pay life or reveal a card, or enter tapped
     QList<QPointer<QObject>> entered; // those whose replacements have not been applied yet in this command
     for (TriggerEvent &event : pendingTriggerEvents) {
         if (event.kind != rules::TriggerSpec::Event::Entered) {
@@ -1825,7 +1838,6 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
             } else {
                 PendingResolve pending;
-                pending.promptId = newPromptId();
                 pending.casterId = playerId;
                 pending.responderId = playerId;
                 pending.cardId = card->getId();
@@ -1839,7 +1851,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                     QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName());
                 pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
                                         {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
-                deferredEnterPrompts.append(pending);
+                questions.append({card, pending});
             }
         }
         if (tapUnlessReveal && tapUnlessLife == 0 && !card->getTapped()) {
@@ -1859,7 +1871,6 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 tapCard(controller, table, card); // nothing to reveal
             } else {
                 PendingResolve pending;
-                pending.promptId = newPromptId();
                 pending.casterId = playerId;
                 pending.responderId = playerId;
                 pending.cardId = card->getId();
@@ -1875,7 +1886,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                     pending.spec.options.append({choice.first, choice.second});
                 }
                 pending.spec.options.append({QStringLiteral("decline"), QStringLiteral("Enter tapped")});
-                deferredEnterPrompts.append(pending);
+                questions.append({card, pending});
             }
         }
         if (noUntap && !card->getDoesntUntap()) {
@@ -1884,57 +1895,51 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         }
     }
     if (!entered.isEmpty()) {
-        // CR 603.6: enters triggers look at the battlefield with everything that entered on it, so the statics come
-        // before the offers, and the facts noted when each card arrived are read again.
-        recomputeStatics(ges);
-        for (TriggerEvent &event : pendingTriggerEvents) {
-            const auto *card = event.kind == rules::TriggerSpec::Event::Entered
-                                   ? qobject_cast<const Server_Card *>(event.subject.data())
-                                   : nullptr;
-            const Server_CardZone *zone = card ? card->getZone() : nullptr;
-            if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
-                card->getZoneChanges() != event.subjectZoneChanges) {
-                continue; // gone already: what it was when it arrived stands
-            }
-            TriggerEvent now = event;
-            now.facts = {};
-            captureEventCardFacts(now);
-            if (now.facts.typesKnown || now.facts.powerKnown || now.facts.cmcKnown) {
-                event.facts = now.facts;
-            }
+        refreshEnteredFacts(ges);
+    }
+    // Their enters triggers wait until it is known whether they entered tapped.
+    for (const auto &question : questions) {
+        if (question.first) {
+            enterPrompts.hold(this, question.first, question.second);
         }
     }
     openDeferredEnterPrompt(ges);
 }
 
+void Server_Game::refreshEnteredFacts(GameEventStorage &ges)
+{
+    // CR 603.6: enters triggers look at the battlefield with everything that entered on it, so the statics come
+    // before the offers, and the facts noted when each card arrived are read again.
+    recomputeStatics(ges);
+    for (TriggerEvent &event : pendingTriggerEvents) {
+        const auto *card = event.kind == rules::TriggerSpec::Event::Entered
+                               ? qobject_cast<const Server_Card *>(event.subject.data())
+                               : nullptr;
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
+            card->getZoneChanges() != event.subjectZoneChanges) {
+            continue; // gone already: what it was when it arrived stands
+        }
+        TriggerEvent now = event;
+        now.facts = {};
+        captureEventCardFacts(now);
+        if (now.facts.typesKnown || now.facts.powerKnown || now.facts.cmcKnown) {
+            event.facts = now.facts;
+        }
+    }
+}
+
 void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
 {
-    while (!pendingResolve && !deferredEnterPrompts.isEmpty()) {
-        PendingResolve pending = deferredEnterPrompts.takeFirst();
-        auto *controller = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
-        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-        Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
-        // Gone, already tapped, or renamed: there is nothing left to ask.
-        if (!card || controller->getConceded() || card->getTapped() || card->getName() != pending.cardName) {
-            continue;
-        }
-        // The life total may have dropped since the card entered (an earlier answer).
-        if (pending.enterTapUnlessLife > 0 && serverrules::payableLife(controller) < pending.enterTapUnlessLife) {
-            mutators::setCardTapped(controller, ges, card, true, false);
-            continue;
-        }
-        pending.deadline = promptDeadline();
-        openPrompt(pending, ges);
-    }
+    enterPrompts.advance(this, ges);
 }
 
 Response::ResponseCode
 Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
     auto *controller = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
-    Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-    Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
-    if (!card || !controller || controller->getConceded()) {
+    Server_Card *card = enterPrompts.cardOf(this, pending);
+    if (!card || !controller) {
         closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer on the battlefield"), ges);
         return Response::RespContextError;
     }
@@ -1951,14 +1956,8 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         }
         if (shown) {
             controller->revealCards(hand, {shown}, {shown->getId()}, false, -1, false, ges);
-        } else if (!card->getTapped()) {
-            mutators::setCardTapped(controller, ges, card, true, false);
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(card->getName().toStdString());
-            notice.set_zone_name(ZoneNames::TABLE);
-            ges.enqueueGameEvent(notice, playerId);
+        } else {
+            enterTapped(controller, card, ges);
         }
         openDeferredEnterPrompt(ges);
         return Response::RespOk;
@@ -1974,14 +1973,8 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &lifeStep);
         record.steps.append(lifeStep);
         pushResolveRecord(record);
-    } else if (!card->getTapped()) {
-        mutators::setCardTapped(controller, ges, card, true, false);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::ENTERED_TAPPED);
-        notice.set_card_id(card->getId());
-        notice.set_card_name(card->getName().toStdString());
-        notice.set_zone_name(ZoneNames::TABLE);
-        ges.enqueueGameEvent(notice, playerId);
+    } else {
+            enterTapped(controller, card, ges);
     }
     openDeferredEnterPrompt(ges);
     return Response::RespOk;
@@ -2630,6 +2623,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         passDesignationsFrom(participant->getPlayerId(), ges);
         // Their statics stop applying now that they are out of `participants`.
         recomputeStatics(ges);
+        openDeferredEnterPrompt(ges); // what they were still asked is settled; the others' questions go on
     }
 
     Event_Leave event;

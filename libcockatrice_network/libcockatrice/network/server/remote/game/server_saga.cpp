@@ -2,8 +2,10 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_etb_counters.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_mutators.h"
@@ -124,13 +126,13 @@ QString readAheadAnnotation(const QString &name)
         .arg(name);
 }
 
-/// Puts one lore counter on @p saga and sends the counter event. Lore counters are added, never offered: as a Saga
+/// Puts @p amount lore counters on @p saga and sends the counter event. Lore counters are added, never offered: as a Saga
 /// enters (714.3a) and as its controller's precombat main phase begins (714.3b) neither uses the stack. The chapter
 /// abilities the new count reaches are what trigger.
-void addLoreCounter(Server_Player *controller, Server_Card *saga, GameEventStorage &ges)
+void addLoreCounters(Server_Player *controller, Server_Card *saga, int amount, GameEventStorage &ges)
 {
     mutators::setCardCounter(ges, controller->getPlayerId(), saga->getZone(), saga, loreCounterId(),
-                             QStringLiteral("lore"), saga->getCounter(loreCounterId()) + 1);
+                             QStringLiteral("lore"), saga->getCounter(loreCounterId()) + amount);
 }
 
 /// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.
@@ -140,7 +142,15 @@ void enterSaga(Batch &batch, Server_Player *controller, Server_Card *saga, const
     if (spec.readAhead) {
         batch.offer(controller, saga, rules::kReadAheadOffer, readAheadAnnotation(name));
     } else {
-        addLoreCounter(controller, saga, *batch.ges);
+        // 714.3a with 122.6: entering with a lore counter is putting it on, so a replacement changes how many (not one
+        // of a permanent entering with the Saga). Every chapter passed on the way is reached.
+        Server_Game *game = batch.game;
+        const int amount = effectsupport::replacedCounterCount(
+            *libraryOf(game), serverrules::livePlayers(game), saga, controller, QStringLiteral("lore"), 1, controller,
+            enteringWith(game, saga));
+        if (amount > 0) {
+            addLoreCounters(controller, saga, amount, *batch.ges);
+        }
     }
 }
 
@@ -340,7 +350,7 @@ void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ge
         }
         rules::SagaSpec spec;
         if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
-            addLoreCounter(controller, card, ges);
+            addLoreCounters(controller, card, 1, ges);
         }
     }
     if (own) {

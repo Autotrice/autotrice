@@ -1,0 +1,707 @@
+/** @file enter_prompt_queue_test.cpp
+ *  @brief S4-2: the questions permanents ask as they enter the battlefield wait in one queue. They are asked one at a
+ *         time, the active player's first and then in turn order (CR 616.1); a card's enters triggers wait for its
+ *         answer and fire once; a question nobody answers has a fixed outcome. Scripts are made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_card_effects.h"
+#include "game/server_mutators.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <algorithm>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+    int getPromptTimeoutSeconds() const override
+    {
+        return 5;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "
+              "Battlefield | TargetMin$ 1 | TargetMax$ 3 | ValidTgts$ Creature,Land,Enchantment\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:U\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature\n"},
+    {"shock",
+     "Name:Test Shock\nManaCost:no cost\nTypes:Land Island Swamp\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | ReplacementResult$ "
+     "Updated | Description$ As CARDNAME enters, you may pay 2 life. If you don't, it enters tapped.\n"
+     "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
+    {"chooser", "Name:Test Chooser\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+                "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+                "TrigGain | TriggerDescription$ enters\nSVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+              "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
+    {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"},
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature,Land | "
+                "TriggerZones$ Battlefield | Execute$ TrigGain | TriggerDescription$ any\n"
+                "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"saga", "Name:Test Saga\nManaCost:2\nTypes:Enchantment Saga\nK:Chapter:3:DBOne,DBTwo,DBThree\n"
+             "SVar:DBOne:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+             "SVar:DBTwo:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+             "SVar:DBThree:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"season", "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+               "ReplaceWith$ DoubleCounters | Description$ twice\n"
+               "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\n"
+               "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const auto &script : kScripts) {
+        const QString name = QString(script[1]).section('\n', 0, 0).mid(5);
+        deck.addCard(name, "main");
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class EnterPromptQueueTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static QList<Server_Card *> cards(Server_Player *player, const char *zone)
+    {
+        return player->getZones().value(zone)->getCards();
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> library = deck->getCards();
+        for (int i = 0; i < library.size(); ++i) {
+            if (library[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, player->getZones().value(zone), 0, 0), Response::RespOk);
+                return library[i];
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Puts players[0]'s @p spellName on the stack and targets @p targets where they are.
+    Server_Card *aim(const char *spellName, const QList<Server_Card *> &targets)
+    {
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        for (const Server_Card *target : targets) {
+            Command_CreateArrow arrow;
+            arrow.set_start_player_id(players[0]->getPlayerId());
+            arrow.set_start_zone(ZoneNames::STACK);
+            arrow.set_start_card_id(spell->getId());
+            arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+            arrow.set_target_zone(target->getZone()->getName().toStdString());
+            arrow.set_target_card_id(target->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+        }
+        return spell;
+    }
+
+    Response::ResponseCode send(const GameCommand &command, int player = 0)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[player]->processGameCommand(command, rc, ges);
+    }
+
+    /// Moves a card by hand, as a client's drag does.
+    void drag(Server_Card *card, const char *toZone)
+    {
+        const int player = card->getZone()->getPlayer()->getPlayerId();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player);
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->set_target_player_id(player);
+        cmd->set_target_zone(toZone);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ASSERT_EQ(send(command, player), Response::RespOk);
+    }
+
+    /// Who is asked now, or -1 without a question.
+    int asked() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->responderId : -1;
+    }
+
+    void cancel()
+    {
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(game->getPendingResolve()->promptId);
+        cmd->set_cancel(true);
+        ASSERT_EQ(send(command, asked()), Response::RespOk);
+    }
+
+    void letItTimeOut()
+    {
+        const int promptId = game->getPendingResolve()->promptId;
+        for (int i = 0; i < 10 && game->getPendingResolve() && game->getPendingResolve()->promptId == promptId; ++i) {
+            QMetaObject::invokeMethod(game, "pingClockTimeout", Qt::DirectConnection);
+        }
+    }
+
+    void setLife(Server_Player *player, int life)
+    {
+        GameEventStorage ges;
+        ResolveUndoStep step;
+        mutators::changeLife(player, ges, life - player->getLifeTotal(), &step);
+        ASSERT_EQ(player->getLifeTotal(), life);
+    }
+
+    static int lore(const Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("lore")), 0);
+    }
+
+    void resolve(const Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ASSERT_EQ(send(command), Response::RespOk);
+    }
+
+    /// Answers the open question with the options labelled @p labels (none: decline).
+    void answer(const QStringList &labels)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        QSet<int> used;
+        for (const QString &label : labels) {
+            bool found = false;
+            for (int i = 0; i < pending->spec.options.size() && !found; ++i) {
+                if (pending->spec.options[i].label == label && !used.contains(i)) {
+                    cmd->add_option(i);
+                    used.insert(i);
+                    found = true;
+                }
+            }
+            EXPECT_TRUE(found) << label.toStdString();
+        }
+        ASSERT_EQ(send(command, asked()), Response::RespOk);
+    }
+
+    QStringList optionLabels() const
+    {
+        QStringList labels;
+        if (const PendingResolve *pending = game->getPendingResolve()) {
+            for (const PromptOption &option : pending->spec.options) {
+                labels.append(option.label);
+            }
+        }
+        labels.sort();
+        return labels;
+    }
+
+    void undo()
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(command), Response::RespOk);
+    }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> found;
+        for (Server_Card *card : cards(player, ZoneNames::STACK)) {
+            if (card->isOfferedTrigger()) {
+                found.append(card);
+            }
+        }
+        return found;
+    }
+
+    static int plusCounters(const Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
+    }
+
+    static Server_Card *token(Server_Player *player)
+    {
+        for (Server_Card *card : cards(player, ZoneNames::TABLE)) {
+            if (card->getDestroyOnZoneChange()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+};
+
+} // namespace
+
+TEST_F(EnterPromptQueueTest, TwoPayLifeLandsEnteringTogetherWithLifeForOnlyOne)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *second = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    setLife(players[0], 3);
+    resolve(aim("Test Raise", {first, second}));
+    EXPECT_TRUE(offers(players[2]).isEmpty()) << "neither has finished entering";
+    answer({"Pay 2 life"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 1);
+    EXPECT_EQ(asked(), -1) << "1 life does not pay for the second";
+    EXPECT_NE(first->getTapped(), second->getTapped()) << "one was paid for, the other entered tapped";
+    EXPECT_EQ(offers(players[2]).size(), 2) << "each land entered once";
+}
+
+TEST_F(EnterPromptQueueTest, QuestionsOfSeveralPlayersAreAskedInTurnOrder)
+{
+    startGame();
+    game->setActivePlayer(1);
+    Server_Card *lands[3];
+    for (int i = 0; i < 3; ++i) {
+        lands[i] = put(players[i], "Test Shock", ZoneNames::GRAVE);
+    }
+    resolve(aim("Test Raise", {lands[0], lands[1], lands[2]}));
+    for (const int player : {1, 2, 0}) {
+        ASSERT_EQ(asked(), player);
+        answer({"Enter tapped"});
+        EXPECT_TRUE(lands[player]->getTapped());
+    }
+    EXPECT_EQ(asked(), -1);
+}
+
+TEST_F(EnterPromptQueueTest, EveryKindOfQuestionOfOneBatchIsAsked)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *clone = put(players[0], "Test Clone", ZoneNames::GRAVE);
+    Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::GRAVE);
+    Server_Card *devourer = put(players[0], "Test Devourer", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {clone, chooser, devourer}));
+    QSet<int> askedCards;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(game->getPendingResolve(), nullptr) << i;
+        const PendingResolve open = *game->getPendingResolve();
+        askedCards.insert(open.cardId);
+        answer({open.spec.options.first().label});
+    }
+    EXPECT_EQ(askedCards.size(), 3);
+    EXPECT_EQ(asked(), -1);
+    EXPECT_FALSE(clone->getCopyOf().isEmpty());
+    EXPECT_EQ(plusCounters(devourer), 2);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the Chooser's own trigger";
+}
+
+TEST_F(EnterPromptQueueTest, AChoosersOwnEntersTriggerFiresOnceAfterTheAnswer)
+{
+    startGame();
+    Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::HAND);
+    drag(chooser, ZoneNames::TABLE);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(chooser)) << "the move happens first";
+    ASSERT_EQ(asked(), 0);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "it has not finished entering";
+    answer({game->getPendingResolve()->spec.options.first().label});
+    EXPECT_EQ(offers(players[0]).size(), 1);
+
+    undo();
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the trigger goes with the choice";
+}
+
+TEST_F(EnterPromptQueueTest, AnotherPlayersWatcherWaitsForTheAnswer)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::HAND);
+    drag(chooser, ZoneNames::TABLE);
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+    drag(put(players[1], "Test Bear", ZoneNames::HAND), ZoneNames::GRAVE); // an unrelated command changes nothing
+    ASSERT_EQ(asked(), 0);
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+    answer({game->getPendingResolve()->spec.options.first().label});
+    EXPECT_EQ(offers(players[2]).size(), 1);
+    drag(put(players[1], "Test Bear", ZoneNames::HAND), ZoneNames::GRAVE);
+    EXPECT_EQ(offers(players[2]).size(), 1) << "once";
+}
+
+TEST_F(EnterPromptQueueTest, ALandsEntersTriggerWaitsUntilItIsTappedOrPaidFor)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    drag(put(players[0], "Test Shock", ZoneNames::HAND), ZoneNames::TABLE);
+    ASSERT_EQ(asked(), 0);
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+    answer({"Pay 2 life"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+    EXPECT_EQ(offers(players[2]).size(), 1);
+    undo();
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+}
+
+TEST_F(EnterPromptQueueTest, ATokenCopyOfAChooserIsAsked)
+{
+    startGame();
+    resolve(aim("Test Mirror", {put(players[1], "Test Chooser", ZoneNames::TABLE)}));
+    Server_Card *copy = token(players[0]);
+    ASSERT_NE(copy, nullptr);
+    ASSERT_EQ(asked(), 0);
+    EXPECT_EQ(game->getPendingResolve()->cardId, copy->getId());
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    answer({game->getPendingResolve()->spec.options.first().label});
+    EXPECT_EQ(offers(players[0]).size(), 1);
+
+    undo(); // the choice
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_NE(token(players[0]), nullptr);
+    undo(); // the copy
+    EXPECT_EQ(token(players[0]), nullptr);
+    EXPECT_EQ(asked(), -1);
+}
+
+TEST_F(EnterPromptQueueTest, ATokenCopyOfACloneMayCopySomethingElse)
+{
+    startGame();
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    resolve(aim("Test Mirror", {put(players[1], "Test Clone", ZoneNames::TABLE)}));
+    Server_Card *copy = token(players[0]);
+    ASSERT_NE(copy, nullptr);
+    ASSERT_EQ(asked(), 0);
+    answer({"Test Bear"});
+    ASSERT_EQ(token(players[0]), copy);
+    EXPECT_EQ(copy->getCopyOf(), QString("Test Bear"));
+    undo();
+    EXPECT_EQ(copy->getCopyOf(), QString("Test Clone"));
+}
+
+TEST_F(EnterPromptQueueTest, CancellingAChoiceStillFiresTheTriggersOnce)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    drag(put(players[0], "Test Chooser", ZoneNames::HAND), ZoneNames::TABLE);
+    cancel();
+    EXPECT_EQ(asked(), -1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[2]).size(), 1);
+    drag(put(players[1], "Test Bear", ZoneNames::HAND), ZoneNames::GRAVE);
+    EXPECT_EQ(asked(), -1) << "it is not asked again";
+    EXPECT_EQ(offers(players[2]).size(), 1);
+}
+
+TEST_F(EnterPromptQueueTest, ACancelledPayLifeQuestionTapsTheLandAndAsksTheNext)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *second = put(players[1], "Test Shock", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {first, second}));
+    ASSERT_EQ(asked(), 0);
+    cancel();
+    EXPECT_TRUE(first->getTapped());
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    ASSERT_EQ(asked(), 1);
+    answer({"Pay 2 life"});
+    EXPECT_FALSE(second->getTapped());
+}
+
+TEST_F(EnterPromptQueueTest, ATimeoutHasTheSameOutcome)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *land = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *chooser = put(players[1], "Test Chooser", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {land, chooser}));
+    ASSERT_EQ(asked(), 0);
+    letItTimeOut();
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_EQ(offers(players[2]).size(), 1);
+    ASSERT_EQ(asked(), 1);
+    letItTimeOut();
+    EXPECT_EQ(asked(), -1);
+    EXPECT_EQ(offers(players[1]).size(), 1);
+    EXPECT_EQ(offers(players[2]).size(), 2);
+}
+
+TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerConcedesTheNextIsAsked)
+{
+    startGame();
+    game->setActivePlayer(1);
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *first = put(players[1], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *second = put(players[2], "Test Shock", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {first, second}));
+    ASSERT_EQ(asked(), 1);
+    GameCommand command;
+    command.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(send(command, 1), Response::RespOk);
+    ASSERT_EQ(asked(), 2);
+    answer({"Enter tapped"});
+    EXPECT_TRUE(second->getTapped());
+    EXPECT_EQ(offers(players[2]).size(), 2) << "both lands entered";
+    EXPECT_EQ(asked(), -1);
+}
+
+TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerLeavesTheNextIsAsked)
+{
+    startGame();
+    game->setActivePlayer(1);
+    Server_Card *first = put(players[1], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *second = put(players[2], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *third = put(players[0], "Test Chooser", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {first, second, third}));
+    ASSERT_EQ(asked(), 1);
+    game->removeParticipant(players[1], Event_Leave::OTHER);
+    ASSERT_EQ(asked(), 2);
+    answer({"Enter tapped"});
+    ASSERT_EQ(asked(), 0);
+    answer({game->getPendingResolve()->spec.options.first().label});
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EnterPromptQueueTest, ACardMovedAwayBeforeItsAnswerStillEntered)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::HAND);
+    drag(chooser, ZoneNames::TABLE);
+    ASSERT_EQ(asked(), 0);
+    drag(chooser, ZoneNames::EXILE);
+    EXPECT_EQ(asked(), -1) << "nothing is left to choose for";
+    EXPECT_EQ(offers(players[2]).size(), 1) << "it entered all the same";
+    drag(put(players[1], "Test Bear", ZoneNames::HAND), ZoneNames::GRAVE);
+    EXPECT_EQ(offers(players[2]).size(), 1);
+}
+
+TEST_F(EnterPromptQueueTest, ACardMovedAwayAndBackIsANewObjectAndAskedAgain)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *chooser = put(players[0], "Test Chooser", ZoneNames::HAND);
+    drag(chooser, ZoneNames::TABLE);
+    const int firstPrompt = game->getPendingResolve()->promptId;
+    drag(chooser, ZoneNames::EXILE);
+    drag(chooser, ZoneNames::TABLE);
+    ASSERT_EQ(asked(), 0);
+    EXPECT_NE(game->getPendingResolve()->promptId, firstPrompt);
+    answer({game->getPendingResolve()->spec.options.first().label});
+    EXPECT_EQ(offers(players[2]).size(), 2) << "it entered twice";
+}
+
+TEST_F(EnterPromptQueueTest, AWaitingCardMovedAwayIsNotAskedAboutLater)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *second = put(players[1], "Test Shock", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {first, second}));
+    ASSERT_EQ(asked(), 0);
+    drag(second, ZoneNames::EXILE);
+    EXPECT_EQ(offers(players[2]).size(), 1) << "it entered, and nothing holds its event any more";
+    answer({"Enter tapped"});
+    EXPECT_EQ(asked(), -1);
+    EXPECT_EQ(offers(players[2]).size(), 2);
+}
+
+TEST_F(EnterPromptQueueTest, ASagaUnderACounterDoublerStartsWithTwoLoreCountersAndBothChapters)
+{
+    startGame();
+    put(players[0], "Test Season", ZoneNames::TABLE);
+    Server_Card *saga = put(players[0], "Test Saga", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {saga}));
+    EXPECT_EQ(lore(saga), 2);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+    undo();
+    EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(saga));
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(EnterPromptQueueTest, ADoublerEnteringWithTheSagaDoesNotDoubleIts)
+{
+    startGame();
+    Server_Card *season = put(players[0], "Test Season", ZoneNames::GRAVE);
+    Server_Card *saga = put(players[0], "Test Saga", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {season, saga}));
+    EXPECT_EQ(lore(saga), 1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(EnterPromptQueueTest, UndoWhileTheQuestionsWaitTakesBackTheWholeBatchAndTheQuestions)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *land = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    Server_Card *chooser = put(players[1], "Test Chooser", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {land, chooser}));
+    ASSERT_EQ(asked(), 0);
+    undo();
+    EXPECT_EQ(asked(), -1);
+    EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(land));
+    EXPECT_TRUE(cards(players[1], ZoneNames::GRAVE).contains(chooser));
+    for (Server_Player *player : players) {
+        EXPECT_TRUE(offers(player).isEmpty()) << "what was undone never entered";
+    }
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(EnterPromptQueueTest, ADeclinedAnswersTriggersAreWithdrawnWithTheResolveThatPutTheCardThere)
+{
+    startGame();
+    put(players[2], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *land = put(players[0], "Test Shock", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {land}));
+    answer({"Enter tapped"});
+    EXPECT_EQ(offers(players[2]).size(), 1);
+    undo();
+    EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).contains(land));
+    EXPECT_TRUE(offers(players[2]).isEmpty());
+}

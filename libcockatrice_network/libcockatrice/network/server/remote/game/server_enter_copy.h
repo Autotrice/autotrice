@@ -1,32 +1,103 @@
 #ifndef SERVER_ENTER_COPY_H
 #define SERVER_ENTER_COPY_H
 
+#include "server_prompt.h"
+#include "server_trigger_offers.h"
+
+#include <QList>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <optional>
 
 class GameEventStorage;
+class Server_Card;
 class Server_Game;
-struct PendingResolve;
+class Server_Player;
+
+/**
+ * S4-2: the questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
+ * pay life or reveal a card or enter tapped), one queue for the game.
+ *
+ * - The card has already moved. Its Entered event is held here until the question is settled, so its enters triggers
+ *   (its own and other cards') are offered once, for what it has become.
+ * - One question is open at a time. Those of cards that entered together are asked the active player's first, then in
+ *   turn order, and in the order they arrived for one player (CR 616.1); a later batch waits for an earlier one. What
+ *   can be chosen is worked out when the question opens.
+ * - A question that closes without an answer (cancelled, timed out, superseded, stale, its player left) has a fixed
+ *   outcome: "pay life" and "reveal" enter tapped, an optional copy or devour is declined, and a mandatory choice is
+ *   left to the players with a notice. The card has entered either way.
+ * - A card that leaves before its answer is not asked about; its Entered event is offered as it was. One taken back by
+ *   an undo is forgotten, as it never entered.
+ */
+class EnterPromptQueue
+{
+public:
+    /// Takes the Entered event of @p card out of the running command and waits to ask about it. @p tapQuestion is the
+    /// pay-life or reveal question; without one, what the card's script asks as it enters is asked. Does nothing for a
+    /// card that did not enter in this command.
+    void hold(Server_Game *game, Server_Card *card, const std::optional<PendingResolve> &tapQuestion = std::nullopt);
+    /// Finishes the entry of every card whose question is settled, then asks the next one if no prompt is open.
+    void advance(Server_Game *game, GameEventStorage &ges);
+    /// The open prompt @p pending was closed. Unless it was answered, its fixed outcome happens here.
+    void closed(Server_Game *game, const PendingResolve &pending, bool answered, GameEventStorage &ges);
+    /// The card the enter question @p pending is about, while it is still the object that entered; else nullptr.
+    Server_Card *cardOf(const Server_Game *game, const PendingResolve &pending) const;
+    /// Forgets the cards that an undo has just taken off the battlefield.
+    void dropUndone(const Server_Game *game);
+    void clear()
+    {
+        entries.clear();
+    }
+
+private:
+    struct Entry
+    {
+        TriggerEvent event;                        ///< the held Entered event; its subject is the card
+        std::optional<PendingResolve> tapQuestion; ///< unset: ask what the card's script asks
+        int batch = 0;                             ///< cards that entered together share it
+        int promptId = 0;                          ///< the open prompt, 0 while waiting
+        bool settled = false;                      ///< answered, fallen back, or nothing left to ask
+        int originRecord = 0;    ///< the resolve that put it there (Server_Game::getCommandResolveDepth), or 0
+        int recordsAtAnswer = 0; ///< Server_Game::getResolveDepth when it was settled
+    };
+
+    static Server_Card *presentCard(const Server_Game *game, const Entry &entry);
+    int indexOfPrompt(int promptId) const;
+    int nextToAsk(const Server_Game *game) const;
+    /// Opens the question of @p entry, or settles the entry when there is nothing (left) to ask.
+    void ask(Server_Game *game, Entry &entry, GameEventStorage &ges);
+    void finishEntry(Server_Game *game, const Entry &entry, GameEventStorage &ges);
+
+    QList<Entry> entries;
+    int lastBatch = 0;
+    int finishingBatch = 0; ///< a question that comes up while a card finishes entering belongs to its batch
+    bool advancing = false;
+};
+
+/// Taps @p card, which enters tapped, and says so. Nothing for a card that is tapped already.
+void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage &ges);
 
 /**
  * Cards that enter the battlefield "as a copy" (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` with a plain
  * `DB$ Clone | Choices$ <selector>` SVar (rules::EtbCopySpec). Generic: no card name is looked at.
  *
  * After a command that moved cards onto a battlefield (a hand move, or a resolve that put one there) the controller of
- * each such card is asked, with a PICK_CARDS prompt (min 0 when the replacement is optional), which permanent to copy.
+ * each such card, tokens included, is asked, with a PICK_CARDS prompt (min 0 when the replacement is optional), which
+ * permanent to copy. Several questions wait in the EnterPromptQueue.
  * The answer makes the card a copy (Server_Card::copyOf, the COPY-S1b code), with the exceptions the replacement lists
  * (AddTypes, AddKeywords, SetPower/SetToughness: ETB-CLONE-MODS, CR 707.9), before its enters triggers are offered and
  * before the state-based pass trusts its power and toughness, so a printed 0/0 shows the copied P/T. The copy is one
  * undo unit (a ResolveRecord with no spell).
  *
  * Stays manual, with a RESOLVE_REFUSED notice giving the reason: a variant the parser can't read (mandatory with a
- * zone, Duration, a name or ability change, a sub-ability, a choice outside the battlefield), a permanent the server can't copy (a
- * token, a copy, face down, no script) among the choices, another question already open, or a second such card entering
- * in the same command. Nothing here runs in a game with automation off.
+ * zone, Duration, a name or ability change, a sub-ability, a choice outside the battlefield), or a permanent the server can't copy
+ * (a token, a copy, face down, no script) among the choices. What a card that became a copy asks as it enters is not
+ * asked (S4-3). Nothing here runs in a game with automation off.
  */
 
-/// Asks for the copy of each card that entered the battlefield during the command being processed. Call after the
-/// move and before applyEnterReplacements and offerTriggers.
+/// Puts each card that entered the battlefield during the command being processed and has something to ask (a copy, a
+/// devour, a choice) into the game's EnterPromptQueue. Call after the move and before applyEnterReplacements and
+/// offerTriggers.
 void offerEnterCopies(Server_Game *game, GameEventStorage &ges);
 
 /// Applies the answer to an enter-copy prompt (@p pending.enterCopy): @p keys is empty when the player declined.
