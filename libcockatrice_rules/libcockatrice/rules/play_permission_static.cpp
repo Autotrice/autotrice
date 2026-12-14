@@ -114,8 +114,16 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             result.exileAfter = true; // "if that spell would be put into your graveyard, exile it instead"
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
             result.ignoreType = true; // spend mana as though of any type
-        } else if (key == QLatin1String("MayPlayIgnoreColor")) {
-            result.ignoreColor = true; // spend mana as though of any color
+        } else if (key == QLatin1String("MayPlayIgnoreColor") || key == QLatin1String("MaySpendManaAsAnyColor")) {
+            // spend mana as though of any color. MayPlayIgnoreColor keeps its older reading (any value turns it on);
+            // MaySpendManaAsAnyColor is strict: only an explicit True turns it on, any other value stays manual.
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.ignoreColor = true;
+            } else if (key == QLatin1String("MaySpendManaAsAnyColor")) {
+                result.reasons.append(QStringLiteral("mayplay:param.") + key);
+            } else {
+                result.ignoreColor = true;
+            }
         } else if (key == QLatin1String("MayLookAt")) {
             const LookTopStatic look = LookTopStatic::parse(ability);
             if (!look.isSupported()) {
