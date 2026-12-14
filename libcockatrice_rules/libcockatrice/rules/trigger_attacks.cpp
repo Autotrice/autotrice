@@ -36,9 +36,10 @@ bool parseTargets(const QString &text, AttackTargets &out)
     out.any = false;
     for (const QString &raw : text.split(QLatin1Char(','))) {
         const QString term = raw.trimmed();
-        if (term == QLatin1String("You")) {
+        if (term == QLatin1String("You") || term == QLatin1String("Player.You")) {
             out.you = true;
-        } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent")) {
+        } else if (term == QLatin1String("Opponent") || term == QLatin1String("Player.Opponent") ||
+                   term == QLatin1String("Player.Other")) {
             out.opponent = true;
         } else if (term == QLatin1String("Player")) {
             out.player = true;
