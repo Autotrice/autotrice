@@ -93,6 +93,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_any_color_test
   choose_controlledby_test
   choose_direction_test
+  gain_control_mass_test
   choose_test
   class_test
   block_count_test
