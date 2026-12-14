@@ -27,12 +27,12 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -131,12 +131,11 @@ const char *kScripts[][2] = {
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
 };
 
-
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Morpher", "Test You Watcher", "Test Opp Watcher", "Test Any Watcher", "Test Enter Watcher",
-                            "Test Grave Watcher", "Test Command Watcher"}) {
+    for (const char *name : {"Test Morpher", "Test You Watcher", "Test Opp Watcher", "Test Any Watcher",
+                             "Test Enter Watcher", "Test Grave Watcher", "Test Command Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -406,12 +405,13 @@ protected:
 };
 
 /// Casts @p name onto the stack and returns the spell.
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
-
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 /// Moves @p card between the sender's zones as a client's Command_MoveCard does, face down when asked.
-static Response::ResponseCode moveByCommand(Server_Player *p, Server_Card *card, const char *from, const char *to,
-                                            bool faceDown)
+static Response::ResponseCode
+moveByCommand(Server_Player *p, Server_Card *card, const char *from, const char *to, bool faceDown)
 {
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -480,8 +480,9 @@ rules::TriggerSpec specOf(const QString &params)
 TEST(TurnedFaceUpSpec, ValidCauseFormsAreSupported)
 {
     for (const char *cause : {"SpellAbility.YouCtrl", "SpellAbility.OppCtrl"}) {
-        const rules::TriggerSpec spec = specOf(QStringLiteral("Mode$ TurnFaceUp | ValidCard$ Permanent | ValidCause$ ") +
-                                               cause + " | Execute$ TrigDraw | TriggerZones$ Battlefield");
+        const rules::TriggerSpec spec =
+            specOf(QStringLiteral("Mode$ TurnFaceUp | ValidCard$ Permanent | ValidCause$ ") + cause +
+                   " | Execute$ TrigDraw | TriggerZones$ Battlefield");
         EXPECT_TRUE(spec.unsupported.isEmpty()) << cause << ": " << spec.unsupported.join(",").toStdString();
     }
 }
@@ -497,10 +498,12 @@ TEST(TurnedFaceUpSpec, GraveyardAndCommandWatchersAreSupported)
 {
     for (const char *zone : {"Graveyard", "Command"}) {
         const rules::TriggerSpec spec = specOf(QStringLiteral("Mode$ TurnFaceUp | ValidCard$ Permanent.YouCtrl | "
-                                                              "Execute$ TrigChange | TriggerZones$ ") + zone);
+                                                              "Execute$ TrigChange | TriggerZones$ ") +
+                                               zone);
         EXPECT_TRUE(spec.unsupported.isEmpty()) << zone << ": " << spec.unsupported.join(",").toStdString();
     }
-    const rules::TriggerSpec stack = specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ T | TriggerZones$ Stack");
+    const rules::TriggerSpec stack =
+        specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | Execute$ T | TriggerZones$ Stack");
     EXPECT_FALSE(stack.unsupported.isEmpty());
 }
 
@@ -513,10 +516,12 @@ TEST(TurnedFaceUpSpec, CauseIsJudgedFromTheWatchersSide)
     rules::TriggerContext context;
     context.facts.typesKnown = true;
     context.facts.types = {QStringLiteral("Creature")};
-    const rules::TriggerSpec you = specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | ValidCause$ SpellAbility.YouCtrl | "
-                                          "Execute$ T | TriggerZones$ Battlefield");
-    const rules::TriggerSpec opp = specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | ValidCause$ SpellAbility.OppCtrl | "
-                                          "Execute$ T | TriggerZones$ Battlefield");
+    const rules::TriggerSpec you =
+        specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | ValidCause$ SpellAbility.YouCtrl | "
+               "Execute$ T | TriggerZones$ Battlefield");
+    const rules::TriggerSpec opp =
+        specOf("Mode$ TurnFaceUp | ValidCard$ Permanent | ValidCause$ SpellAbility.OppCtrl | "
+               "Execute$ T | TriggerZones$ Battlefield");
     // Cause not known (a plain flip): neither side's trigger is offered.
     EXPECT_FALSE(rule.matches(you, context));
     EXPECT_FALSE(rule.matches(opp, context));
