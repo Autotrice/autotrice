@@ -286,9 +286,11 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     Server_Player *controller,
                                                     Server_Card *card,
                                                     GameEventStorage &ges,
-                                                    bool &settled)
+                                                    bool &settled,
+                                                    bool &refused)
 {
     settled = false;
+    refused = false;
     const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face) {
         return std::nullopt;
@@ -303,6 +305,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     if (!spec.isReadable()) {
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges);
         settled = true;
+        refused = true;
         return std::nullopt;
     }
     bool blocked = false;
@@ -314,6 +317,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                    grave ? QStringLiteral("the server can't copy what is in a graveyard")
                          : QStringLiteral("the server can't copy what is on the battlefield"),
                    ges);
+            refused = true;
         }
         settled = true;
         return std::nullopt;
@@ -342,9 +346,11 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       Server_Player *controller,
                                                       Server_Card *card,
                                                       GameEventStorage &ges,
-                                                      bool &settled)
+                                                      bool &settled,
+                                                      bool &refused)
 {
     settled = false;
+    refused = false;
     const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face) {
         return std::nullopt;
@@ -360,6 +366,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     if (!spec.isReadable()) {
         refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
         settled = true;
+        refused = true;
         return std::nullopt;
     }
     const QStringList creatureTypes = library.creatureTypes();
@@ -367,6 +374,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
     if (!choose.reasons.isEmpty()) {
         refuse(game, controller, card, choose.reasons.join(QStringLiteral(", ")), ges, what);
         settled = true;
+        refused = true;
         return std::nullopt;
     }
     const bool isColor = choose.kind == rules::ChooseSpec::Color;
@@ -401,9 +409,11 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       Server_Player *controller,
                                                       Server_Card *card,
                                                       GameEventStorage &ges,
-                                                      bool &settled)
+                                                      bool &settled,
+                                                      bool &refused)
 {
     settled = false;
+    refused = false;
     const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face) {
         return std::nullopt;
@@ -422,6 +432,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                devourSeveral ? QStringLiteral("more than one Devour keyword") : devourUnreadable, ges,
                QStringLiteral("devours"));
         settled = true;
+        refused = true;
         return std::nullopt;
     }
     const QList<Server_Card *> candidates = devourCandidates(game, library, devour, controller, card);
@@ -601,6 +612,7 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
     entry.promptId = 0;
     entry.promptFresh = false;
     entry.settled = true;
+    entry.promptAnswered = true;
     entry.recordsAtAnswer = game->getResolveDepth();
     if (answered) {
         return;
@@ -617,7 +629,6 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
     if (!pending.enterCopy) {
         entry.plan.tapDecided = true;
         entry.plan.finalTapped = true;
-        enterTapped(controller, card, ges); // the life is not paid, nothing is revealed
     } else if (pending.spec.min == 0) {
         // Optional copy or devour declined/timed out: fall through to remaining 616.1e checks.
     } else {
@@ -630,6 +641,32 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
 void EnterPromptQueue::dropUndone(const Server_Game *game)
 {
     entries.removeIf([game](const Entry &entry) { return !presentCard(game, entry); });
+}
+
+void EnterPromptQueue::noteRefusedPlan(const EnterPlan &plan)
+{
+    for (EnterPlan &existing : refusedPlans) {
+        if (existing.card == plan.card && existing.zoneChanges == plan.zoneChanges) {
+            existing = plan;
+            return;
+        }
+    }
+    refusedPlans.append(plan);
+}
+
+std::optional<EnterPlan> EnterPromptQueue::takeRefusedPlan(const Server_Card *card, int zoneChanges)
+{
+    for (int i = 0; i < refusedPlans.size(); ++i) {
+        if (refusedPlans[i].card == card && refusedPlans[i].zoneChanges == zoneChanges) {
+            return refusedPlans.takeAt(i);
+        }
+    }
+    return std::nullopt;
+}
+
+void EnterPromptQueue::clearRefusedPlans()
+{
+    refusedPlans.clear();
 }
 
 int EnterPromptQueue::nextToAsk(const Server_Game *game) const
@@ -647,9 +684,7 @@ int EnterPromptQueue::nextToAsk(const Server_Game *game) const
         const int count = int(seats.size());
         return ((game->isTurnOrderReversed() ? active - seat : seat - active) + count) % count;
     };
-    const auto inProgress = [](const Entry &entry) {
-        return entry.cardAnswerRecord > 0 || !entry.plan.usedLines.isEmpty();
-    };
+    const auto inProgress = [](const Entry &entry) { return entry.cardAnswerRecord > 0 || entry.promptAnswered; };
     int best = -1;
     for (int i = 0; i < entries.size(); ++i) {
         if (best < 0 || entries[i].batch < entries[best].batch) {
@@ -697,12 +732,14 @@ bool EnterPromptQueue::reEvaluateNextPrompt(Server_Game *game, Entry &entry, Gam
         card->setEtbReplacementApplied(true);
     }
 
-    const QSet<const Server_Card *> enteringSet = enteringWith(game, card);
-    if (std::optional<PendingResolve> q =
-            EnterBatch::evaluateTapAndUntap(game, *library, controller, card, *face, enteringSet, entry.plan, ges)) {
-        entry.tapQuestion = q;
-        entry.promptFresh = true;
-        return true;
+    if (!entry.plan.manualFallback) {
+        const QSet<const Server_Card *> enteringSet = enteringWith(game, card);
+        if (std::optional<PendingResolve> q = EnterBatch::evaluateTapAndUntap(game, *library, controller, card, *face,
+                                                                              enteringSet, entry.plan, ges)) {
+            entry.tapQuestion = q;
+            entry.promptFresh = true;
+            return true;
+        }
     }
 
     entry.tapQuestion.reset();

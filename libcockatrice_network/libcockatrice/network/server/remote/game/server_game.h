@@ -793,6 +793,7 @@ public:
     {
         pendingTriggerEvents.clear();
         manualTappedOnMove.clear();
+        enterPrompts.clearRefusedPlans();
     }
     /// Hands over the events of the command being processed noted so far (for a command that offers some of them
     /// itself, such as confirming attackers) and forgets them.

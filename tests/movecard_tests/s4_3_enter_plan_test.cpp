@@ -180,6 +180,7 @@ const char *kScripts[][2] = {
             "Name:Test Sprout\nManaCost:no cost\nTypes:Creature Elemental\nPT:0/0\n"
             "K:etbCounter:P1P1:2\n"
             "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"},
+    {"twodevour", "Name:Test Two Devour\nManaCost:3 R\nTypes:Creature Dragon\nPT:2/2\nK:Devour:1\nK:Devour:2\n"},
 };
 
 std::string makeDeck()
@@ -726,6 +727,12 @@ TEST_F(S43EnterPlanTest, ClosePromptFallbacksOnPostCopyPromptsStayIntact)
     EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::ENTERED_TAPPED).isEmpty());
 
+    // Undo reverts both the copy and the tap recorded by finishEntry/applyNonInteractive.
+    undo();
+    EXPECT_TRUE(landClone->getCopyOf().isEmpty());
+    EXPECT_FALSE(landClone->getTapped());
+    EXPECT_TRUE(zone(players[1], ZoneNames::STACK)->getCards().isEmpty());
+
     Server_Card *spiritClone = put(players[0], "Test Clone", ZoneNames::HAND);
     drag(spiritClone, ZoneNames::TABLE);
     answer({"Test Color Spirit"});
@@ -735,7 +742,43 @@ TEST_F(S43EnterPlanTest, ClosePromptFallbacksOnPostCopyPromptsStayIntact)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(spiritClone->getChosenColor().isEmpty());
     EXPECT_FALSE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
-    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+// Refused Copy/Choice/Devour keeps manualFallback (does not set etbReplacementApplied or refuse twice).
+TEST_F(S43EnterPlanTest, RefusedEtbReplacementLogsOnceAndLeavesManual)
+{
+    startGame();
+    // Copy-blocked battlefield: only a copy creature exists, so Test Clone refuses once without SBA killing it.
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *firstClone = put(players[1], "Test Clone", ZoneNames::HAND);
+    drag(firstClone, ZoneNames::TABLE);
+    answer({"Test Bear"});
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    // Remove Test Bear so only the copy creature remains on the battlefield.
+    CardToMove toGrave;
+    toGrave.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&toGrave},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+
+    Server_Card *blockedClone = put(players[0], "Test Clone", ZoneNames::HAND);
+    drag(blockedClone, ZoneNames::TABLE);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(blockedClone->getEtbReplacementApplied());
+    EXPECT_EQ(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(blockedClone));
+
+    // Re-evaluating into a refused Devour after Copy also logs once and keeps etbReplacementApplied false.
+    put(players[1], "Test Two Devour");
+    Server_Card *devourClone = put(players[0], "Test Clone", ZoneNames::HAND);
+    drag(devourClone, ZoneNames::TABLE);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Two Devour"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(devourClone->getEtbReplacementApplied());
+    EXPECT_EQ(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).size(), 2);
 }
 
 // Automation off: EnterBatch / EnterPromptQueue leave everything manual with no prompts or automatic changes.

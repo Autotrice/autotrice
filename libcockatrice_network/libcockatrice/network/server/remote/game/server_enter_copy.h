@@ -55,9 +55,15 @@ public:
     Server_Card *cardOf(const Server_Game *game, const PendingResolve &pending) const;
     /// Forgets the cards that an undo has just taken off the battlefield.
     void dropUndone(const Server_Game *game);
+    /// Remembers a plan whose copy/choice/devour evaluation already refused during copiesOnly so applyEnterReplacements
+    /// does not refuse it a second time or mark etbReplacementApplied.
+    void noteRefusedPlan(const EnterPlan &plan);
+    std::optional<EnterPlan> takeRefusedPlan(const Server_Card *card, int zoneChanges);
+    void clearRefusedPlans();
     void clear()
     {
         entries.clear();
+        refusedPlans.clear();
     }
 
 private:
@@ -67,12 +73,13 @@ private:
         EnterPlan plan;                            ///< CR 616.1f state across re-evaluation passes
         std::optional<PendingResolve> tapQuestion; ///< unset or cached next prompt
         bool promptFresh = false;
-        int batch = 0;            ///< cards that entered together share it
-        int promptId = 0;         ///< the open prompt, 0 while waiting
-        bool settled = false;     ///< answered, fallen back, or nothing left to ask
-        int originRecord = 0;     ///< the resolve that put it there (Server_Game::getCommandResolveDepth), or 0
-        int cardAnswerRecord = 0; ///< latest ResolveRecord pushed by Copy/Choose/Devour/PayLife on this entry
-        int recordsAtAnswer = 0;  ///< Server_Game::getResolveDepth right before closed() ran on the last prompt
+        int batch = 0;               ///< cards that entered together share it
+        int promptId = 0;            ///< the open prompt, 0 while waiting
+        bool settled = false;        ///< answered, fallen back, or nothing left to ask
+        bool promptAnswered = false; ///< at least one prompt for this entry has already closed
+        int originRecord = 0;        ///< the resolve that put it there (Server_Game::getCommandResolveDepth), or 0
+        int cardAnswerRecord = 0;    ///< latest ResolveRecord pushed by Copy/Choose/Devour/PayLife on this entry
+        int recordsAtAnswer = 0;     ///< Server_Game::getResolveDepth right before closed() ran on the last prompt
     };
 
     static Server_Card *presentCard(const Server_Game *game, const Entry &entry);
@@ -84,6 +91,7 @@ private:
     void finishEntry(Server_Game *game, Entry &entry, GameEventStorage &ges);
 
     QList<Entry> entries;
+    QList<EnterPlan> refusedPlans;
     int lastBatch = 0;
     int finishingBatch = 0; ///< a question that comes up while a card finishes entering belongs to its batch
     bool advancing = false;
@@ -92,25 +100,29 @@ private:
 /// Taps @p card, which enters tapped, and says so. Nothing for a card that is tapped already.
 void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage &ges);
 
-/// CR 616.1c/616.1e prompt builders shared with EnterBatch (settled is set when the ability is resolved/exhausted).
+/// CR 616.1c/616.1e prompt builders shared with EnterBatch (settled is set when the ability is resolved/exhausted;
+/// refused is set when the server refused to automate the replacement and left it manual).
 std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
                                                     const rules::CardScriptLibrary &library,
                                                     Server_Player *controller,
                                                     Server_Card *card,
                                                     GameEventStorage &ges,
-                                                    bool &settled);
+                                                    bool &settled,
+                                                    bool &refused);
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
                                                       Server_Card *card,
                                                       GameEventStorage &ges,
-                                                      bool &settled);
+                                                      bool &settled,
+                                                      bool &refused);
 std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,
                                                       Server_Card *card,
                                                       GameEventStorage &ges,
-                                                      bool &settled);
+                                                      bool &settled,
+                                                      bool &refused);
 
 /**
  * Cards that enter the battlefield "as a copy" (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` with a plain

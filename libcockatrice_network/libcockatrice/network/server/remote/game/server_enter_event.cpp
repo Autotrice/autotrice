@@ -350,18 +350,23 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     // CR 616.1d: update back-face-up status for the profile currently evaluated.
     plan.backFaceUp = !card->getActiveFace().isEmpty();
     const QString prof = profileKey(*face, plan);
-    plan.usedLines.insert(QStringLiteral("backface:%1").arg(prof));
 
     // CR 616.1c: enters-as-a-copy precedes other enter replacements so CR 616.1f re-evaluates the copied profile.
     const QString copyKey = QStringLiteral("copy:%1").arg(prof);
     if (!plan.usedLines.contains(copyKey)) {
         bool settled = false;
-        if (std::optional<PendingResolve> q = evaluateEtbCopyPrompt(game, library, controller, card, ges, settled)) {
+        bool refused = false;
+        if (std::optional<PendingResolve> q =
+                evaluateEtbCopyPrompt(game, library, controller, card, ges, settled, refused)) {
             plan.pendingLineKey = copyKey;
             return q;
         }
         if (settled) {
             plan.usedLines.insert(copyKey);
+        }
+        if (refused) {
+            plan.manualFallback = true;
+            return std::nullopt;
         }
     }
 
@@ -369,12 +374,18 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
     if (!plan.usedLines.contains(chooseKey)) {
         bool settled = false;
-        if (std::optional<PendingResolve> q = evaluateEtbChoicePrompt(game, library, controller, card, ges, settled)) {
+        bool refused = false;
+        if (std::optional<PendingResolve> q =
+                evaluateEtbChoicePrompt(game, library, controller, card, ges, settled, refused)) {
             plan.pendingLineKey = chooseKey;
             return q;
         }
         if (settled) {
             plan.usedLines.insert(chooseKey);
+        }
+        if (refused) {
+            plan.manualFallback = true;
+            return std::nullopt;
         }
     }
 
@@ -382,12 +393,18 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const QString devourKey = QStringLiteral("devour:%1").arg(prof);
     if (!plan.usedLines.contains(devourKey)) {
         bool settled = false;
-        if (std::optional<PendingResolve> q = evaluateEtbDevourPrompt(game, library, controller, card, ges, settled)) {
+        bool refused = false;
+        if (std::optional<PendingResolve> q =
+                evaluateEtbDevourPrompt(game, library, controller, card, ges, settled, refused)) {
             plan.pendingLineKey = devourKey;
             return q;
         }
         if (settled) {
             plan.usedLines.insert(devourKey);
+        }
+        if (refused) {
+            plan.manualFallback = true;
+            return std::nullopt;
         }
     }
 
@@ -502,7 +519,6 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
             if (declineRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
                 payRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
                 !betterTapState(declineRes.state, payRes.state)) {
-                plan.usedLines.insert(selfTapKey);
                 plan.pendingLineKey = selfUnlessLifeKey;
                 const int playerId = controller->getPlayerId();
                 PendingResolve pending;
@@ -545,7 +561,6 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
             if (declineRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
                 revealRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
                 !betterTapState(declineRes.state, revealRes.state)) {
-                plan.usedLines.insert(selfTapKey);
                 plan.pendingLineKey = selfUnlessRevealKey;
                 const int playerId = controller->getPlayerId();
                 PendingResolve pending;
@@ -771,6 +786,8 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
             if (std::optional<PendingResolve> q =
                     evaluateCopyOrChoiceOrDevour(game, *library, item.controller, item.card, item.plan, ges)) {
                 item.prompt = q;
+            } else if (item.plan.manualFallback) {
+                game->getEnterPrompts().noteRefusedPlan(item.plan);
             } else if (const rules::CardFace *face = serverrules::faceOf(*library, item.card);
                        face && !rules::checkSupport(*face).etbVetoed) {
                 item.card->setEtbReplacementApplied(true);
@@ -788,7 +805,11 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
     QList<PendingItem *> ready;
     for (PendingItem &item : batch) {
         const QSet<const Server_Card *> enteringSet = enteringWith(game, item.card);
-        if (!item.card->getEtbReplacementApplied()) {
+        if (std::optional<EnterPlan> refused =
+                game->getEnterPrompts().takeRefusedPlan(item.card, item.plan.zoneChanges)) {
+            item.plan = *refused;
+        }
+        if (!item.card->getEtbReplacementApplied() && !item.plan.manualFallback) {
             item.prompt = evaluateCopyOrChoiceOrDevour(game, *library, item.controller, item.card, item.plan, ges);
         }
         const rules::CardFace *face = serverrules::faceOf(*library, item.card);
@@ -796,8 +817,10 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
             if (!rules::checkSupport(*face).etbVetoed && !item.plan.manualFallback) {
                 item.card->setEtbReplacementApplied(true);
             }
-            item.prompt =
-                evaluateTapAndUntap(game, *library, item.controller, item.card, *face, enteringSet, item.plan, ges);
+            if (!item.plan.manualFallback) {
+                item.prompt =
+                    evaluateTapAndUntap(game, *library, item.controller, item.card, *face, enteringSet, item.plan, ges);
+            }
         }
         if (item.prompt) {
             toHold.append(&item);
