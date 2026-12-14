@@ -57,8 +57,8 @@ bool isRememberedForm(const QString &value)
 
 bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
 {
-    static const QRegularExpression shape(
-        QStringLiteral("^PlayerCountRemembered\\$(LifeTotal|CardsInHand|CardsInLibrary|CardsInGraveyard)(?:/(HalfUp|HalfDown))?$"));
+    static const QRegularExpression shape(QStringLiteral(
+        "^PlayerCountRemembered\\$(LifeTotal|CardsInHand|CardsInLibrary|CardsInGraveyard)(?:/(HalfUp|HalfDown))?$"));
     const QRegularExpressionMatch m = shape.match(text.trimmed());
     if (!m.hasMatch()) {
         return false;
@@ -161,8 +161,8 @@ QList<ScriptAbility> linksBefore(const ScriptAbility &link, const QMap<QString, 
     return before;
 }
 
-/// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards is
-/// on, read when its iteration is planned.
+/// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards
+/// is on, read when its iteration is planned.
 bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out)
 {
     static const QRegularExpression shape(
@@ -177,8 +177,8 @@ bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out)
 }
 
 /// `ChooseCard | Choices$` picking among the iteration player's cards: every alternative says whose
-/// (`RememberedPlayerCtrl`, `ControlledBy Remembered`, or a `greatest...ControlledByRemembered` form, or `cmcEQX` with X
-/// the greatest mana value among those same cards). Those words leave @p choices; @p greatest is `Power`, `CMC` or
+/// (`RememberedPlayerCtrl`, `ControlledBy Remembered`, or a `greatest...ControlledByRemembered` form, or `cmcEQX` with
+/// X the greatest mana value among those same cards). Those words leave @p choices; @p greatest is `Power`, `CMC` or
 /// empty. False when any alternative is another shape.
 bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QString &greatest)
 {
@@ -191,16 +191,19 @@ bool rememberedChoices(QString &choices, const QMap<QString, QString> &svars, QS
         QStringList unmeasured;
         bool controlled = false;
         QString most;
-        for (const QString &prop : alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
+        for (const QString &prop :
+             alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
             if (prop != QLatin1String("cmcEQX")) {
                 unmeasured << prop;
             }
             if (prop == QLatin1String("RememberedPlayerCtrl") || prop == QLatin1String("ControlledBy Remembered")) {
                 controlled = true;
-            } else if (prop == QLatin1String("greatestPowerControlledByRemembered") && base == QLatin1String("Creature")) {
+            } else if (prop == QLatin1String("greatestPowerControlledByRemembered") &&
+                       base == QLatin1String("Creature")) {
                 controlled = true;
                 most = QStringLiteral("Power");
-            } else if (prop == QLatin1String("greatestCMC_CreatureControlledByRemembered") && base == QLatin1String("Creature")) {
+            } else if (prop == QLatin1String("greatestCMC_CreatureControlledByRemembered") &&
+                       base == QLatin1String("Creature")) {
                 controlled = true;
                 most = QStringLiteral("CMC");
             } else if (prop == QLatin1String("greatestCMC_NonLandPermanentControlledByRemembered") &&
@@ -248,9 +251,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         return plan;
     }
     static const QSet<QString> allowed = {
-        "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap",   "ChangeZoneTable", "Cost",
-        "RepeatCards",   "DefinedCards",     "Zone",       "ChooseOrder", "Planeswalker",    "Ultimate",
-        "StartingWith"};
+        "RepeatPlayers", "RepeatSubAbility", "SubAbility",   "DamageMap", "ChangeZoneTable",
+        "Cost",          "RepeatCards",      "DefinedCards", "Zone",      "ChooseOrder",
+        "Planeswalker",  "Ultimate",         "StartingWith"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -284,7 +287,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else if (!defined.isEmpty()) {
         plan.over = Over::DefinedCards;
         if (defined != QLatin1String("Self")) {
-            // Remembered, Targeted, ChosenCard and the like read state the planner holds only after the chain is expanded.
+            // Remembered, Targeted, ChosenCard and the like read state the planner holds only after the chain is
+            // expanded.
             r << QStringLiteral("param:RepeatEach.DefinedCards:%1").arg(defined);
         }
     } else if (players == QLatin1String("Player")) {
@@ -292,7 +296,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
         plan.who = Who::Opponents;
     } else {
-        r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1").arg(players.isEmpty() ? QStringLiteral("missing") : players);
+        r << QStringLiteral("param:RepeatEach.RepeatPlayers:%1")
+                 .arg(players.isEmpty() ? QStringLiteral("missing") : players);
     }
     if (link.has(QStringLiteral("ChooseOrder"))) {
         const QString order = link.param(QStringLiteral("ChooseOrder")).trimmed();
@@ -361,10 +366,12 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     }
                 } else if (value.contains(QLatin1String("Remembered"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
-                } else if (svars.contains(value.trimmed()) && svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
+                } else if (svars.contains(value.trimmed()) &&
+                           svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
                     Amount amount;
-                    const bool amountKey = (sub.api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
-                                           (sub.api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg"));
+                    const bool amountKey =
+                        (sub.api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
+                        (sub.api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg"));
                     if (!amountKey || !parseCardAmount(svars.value(value.trimmed()), amount)) {
                         r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
                     } else {
@@ -403,7 +410,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             } else if (sub.api == QLatin1String("Token") && key == QLatin1String("TokenAttacking") &&
                        (value.trimmed() == QLatin1String("Remembered") ||
                         value.trimmed().startsWith(QLatin1String("RememberedPlayer")))) {
-                // Tokens that enter attacking the player this iteration is on (and, when written so, their planeswalkers).
+                // Tokens that enter attacking the player this iteration is on (and, when written so, their
+                // planeswalkers).
                 value = QString::fromLatin1(kRememberedPlayer) +
                         (value.contains(QLatin1String("Planeswalker")) ? QStringLiteral("&PW") : QString());
             } else if (key.startsWith(QLatin1String("Remember")) || key.startsWith(QLatin1String("Forget"))) {
@@ -478,8 +486,9 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
     for (ScriptAbility &sub : out) {
         for (auto &pair : sub.params) {
             if (pair.first == QLatin1String("Defined") && pair.second == QLatin1String(kRememberedController)) {
-                pair.second = controllerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(controllerId)
-                                                : QString::fromLatin1(kRememberedPlayer);
+                pair.second = controllerId >= 0
+                                  ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(controllerId)
+                                  : QString::fromLatin1(kRememberedPlayer);
             }
         }
     }
@@ -508,7 +517,8 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
                     pair.second == QLatin1String(kRememberedPlayer)) {
                     pair.second = QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(playerId);
                 } else if (pair.first == QLatin1String("TokenAttacking") &&
-                           pair.second.startsWith(QLatin1String(kRememberedPlayer)) && !pair.second.contains(QLatin1Char(':'))) {
+                           pair.second.startsWith(QLatin1String(kRememberedPlayer)) &&
+                           !pair.second.contains(QLatin1Char(':'))) {
                     // "RepeatEachPlayer" or "RepeatEachPlayer&PW" -> "RepeatEachPlayer:<id>[&PW]"
                     pair.second.insert(QByteArray(kRememberedPlayer).size(), QStringLiteral(":%1").arg(playerId));
                 }
