@@ -1519,8 +1519,8 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             // MANA-SAC: a `Sac<1/Valid>` ability stays in: it sacrifices nothing until the player picks what.
             // MANA-TAPX: so does `T tapXType<1/Valid>`.
             // STORAGE-MANA: `{1}, remove X counters` asks before it removes anything, so it stays in too.
-            if (plainTapOnly &&
-                ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exerts || a.exhaust || a.activationLimit > 0)) {
+            if (plainTapOnly && ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exerts || a.exhaust ||
+                                 a.activationLimit > 0)) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));

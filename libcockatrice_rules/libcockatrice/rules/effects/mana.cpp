@@ -4,13 +4,12 @@
 // like any other, as for mana abilities: the pool does not track what it may be spent on, and the resolve says so.
 // `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") needs nothing more:
 // the server never empties a mana pool itself, players do, so the mana is already there as long as the card says.
-// `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`, `Player`,
-// `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) are refused here: the Mana check carries no trigger
-// scope. checkAbilityLink lifts `TriggeredPlayer` alone, only where the trigger scope has hasTriggeredPlayer.
-// `Produced$ Chosen` (MANA-CHOSEN): one colour, the one the source permanent has chosen by the time the link runs (a
-// ChooseColor link before it in the chain stores it); read as the mana is added, so a colour chosen earlier in the same
-// chain counts. Nothing chosen adds nothing, with a notice.
-// Other forms and conditions stay manual.
+// `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`,
+// `Player`, `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) are refused here: the Mana check
+// carries no trigger scope. checkAbilityLink lifts `TriggeredPlayer` alone, only where the trigger scope has
+// hasTriggeredPlayer. `Produced$ Chosen` (MANA-CHOSEN): one colour, the one the source permanent has chosen by the time
+// the link runs (a ChooseColor link before it in the chain stores it); read as the mana is added, so a colour chosen
+// earlier in the same chain counts. Nothing chosen adds nothing, with a notice. Other forms and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
