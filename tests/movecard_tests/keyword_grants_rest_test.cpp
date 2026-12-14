@@ -101,9 +101,8 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"toughbear", "Name:Test Tough Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/10\n"},
     {"goblin", "Name:Test Goblin\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\n"},
-    {"goblinbolt",
-     "Name:Test Goblin Bolt\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
-     "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
+    {"goblinbolt", "Name:Test Goblin Bolt\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
+                   "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
     {"redbolt", "Name:Test Red Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
     {"multicolorbolt",
      "Name:Test Multi Bolt\nManaCost:U R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
@@ -119,32 +118,30 @@ const char *kScripts[][2] = {
      "K:ETBReplacement:Other:ChooseLT\n"
      "SVar:ChooseLT:DB$ ChooseType | Defined$ You | Type$ Basic Land\n"
      "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddKeyword$ Landwalk:ChosenType\n"},
-    {"domainwalker",
-     "Name:Test Domain Walker\nManaCost:4 G\nTypes:Creature Treefolk\nPT:2/6\n"
-     "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Landwalk:YourBasic\n"},
-    {"expward",
-     "Name:Test Exp Ward\nManaCost:2 W B\nTypes:Creature Elf Cleric\nPT:2/2\n"
-     "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Ward:X\n"
-     "SVar:X:Count$YourCountersExperience\n"},
-    {"gainexp",
-     "Name:Test Gain Exp\nManaCost:1\nTypes:Sorcery\n"
-     "A:SP$ PutCounter | Defined$ You | CounterType$ Experience | CounterNum$ 2\n"},
-    {"monohex",
-     "Name:Test Mono Hex\nManaCost:1\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof:Card.MonoColor:monocolored\n"},
-    {"toxicgrant",
-     "Name:Test Toxic Grant\nManaCost:1 B\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Toxic:1\n"},
+    {"domainwalker", "Name:Test Domain Walker\nManaCost:4 G\nTypes:Creature Treefolk\nPT:2/6\n"
+                     "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Landwalk:YourBasic\n"},
+    {"expward", "Name:Test Exp Ward\nManaCost:2 W B\nTypes:Creature Elf Cleric\nPT:2/2\n"
+                "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Ward:X\n"
+                "SVar:X:Count$YourCountersExperience\n"},
+    {"gainexp", "Name:Test Gain Exp\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ PutCounter | Defined$ You | CounterType$ Experience | CounterNum$ 2\n"},
+    {"monohex", "Name:Test Mono Hex\nManaCost:1\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Hexproof:Card.MonoColor:monocolored\n"},
+    {"toxicgrant", "Name:Test Toxic Grant\nManaCost:1 B\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Toxic:1\n"},
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 const char *kNames[] = {
-    "Test Bear",      "Test Bear",      "Test Tough Bear",   "Test Goblin",       "Test Goblin Bolt",
-    "Test Red Bolt",  "Test Red Bolt",  "Test Multi Bolt",   "Test Colorless Bolt", "Test Type Guard",
-    "Test Land Cloak", "Test Domain Walker", "Test Exp Ward", "Test Gain Exp",     "Test Mono Hex",
-    "Test Toxic Grant", "Plains",       "Island",            "Forest",            "Test No Script",
+    "Test Bear",        "Test Bear",        "Test Tough Bear",
+    "Test Goblin",      "Test Goblin Bolt", "Test Red Bolt",
+    "Test Red Bolt",    "Test Multi Bolt",  "Test Colorless Bolt",
+    "Test Type Guard",  "Test Land Cloak",  "Test Domain Walker",
+    "Test Exp Ward",    "Test Gain Exp",    "Test Mono Hex",
+    "Test Toxic Grant", "Plains",           "Island",
+    "Forest",           "Test No Script",
 };
 
 std::string makeDeck()

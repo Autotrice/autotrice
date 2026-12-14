@@ -38,9 +38,8 @@ TEST(KeywordGrantParam, AnimateAndEffectStaticsKeepTheOldVeto)
 TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
 {
     for (const char *k : {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from cardColors",
-                          "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents",
-                          "Ward:X", "Ward:Sac<1/Permanent>", "Afterlife:1",
-                          "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
+                          "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents", "Ward:X",
+                          "Ward:Sac<1/Permanent>", "Afterlife:1", "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
         CardFace face;
         face.statics.append(
             ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")

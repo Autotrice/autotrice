@@ -279,8 +279,7 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
         }
         // Parameterised keywords (`Ward:2`, `Protection from black`, `MustBeBlockedBy Creature.X`) need more
         // than a name to enforce.
-        const bool readable =
-            battlefieldStatic && (isGrantableParamKeyword(keyword) || isVariableWard(keyword, svars));
+        const bool readable = battlefieldStatic && (isGrantableParamKeyword(keyword) || isVariableWard(keyword, svars));
         if (!readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
              keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {

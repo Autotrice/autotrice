@@ -90,10 +90,12 @@ bool isGrantableParamKeyword(const QString &keyword);
 /// `Protection:Card.ChosenColor[:text]`: grantedKeywordsOf turns it into `Protection from <colour>` for each grantor.
 bool isChosenColorProtection(const QString &keyword);
 
-/// `Protection:ChosenType[:text]` or `Protection:<ValidCard>.ChosenType[:text]`: resolved from the grantor's chosen type.
+/// `Protection:ChosenType[:text]` or `Protection:<ValidCard>.ChosenType[:text]`: resolved from the grantor's chosen
+/// type.
 bool isChosenTypeProtection(const QString &keyword);
 
-/// Substitutes @p chosenType into a `isChosenTypeProtection` keyword and returns `Protection:<resolved>` if valid, else empty.
+/// Substitutes @p chosenType into a `isChosenTypeProtection` keyword and returns `Protection:<resolved>` if valid, else
+/// empty.
 QString resolveChosenTypeProtection(const QString &keyword, const QString &chosenType);
 
 /// `Landwalk:ChosenType`: resolved to `Landwalk:<chosenType>` from the grantor's chosen type.

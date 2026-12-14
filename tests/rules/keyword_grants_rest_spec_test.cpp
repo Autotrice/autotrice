@@ -28,15 +28,9 @@ FaceSupport supportFor(const QString &staticLine, const QMap<QString, QString> &
 
 TEST(KeywordGrantsRestSpecTest, ChosenTypeProtectionAndLandwalkFormsAreGrantable)
 {
-    for (const char *k : {"Protection:Creature.ChosenType:ChosenType",
-                          "Protection:ChosenType",
-                          "Protection:Artifact.ChosenType:chosen artifact",
-                          "Landwalk:ChosenType",
-                          "Landwalk:YourBasic",
-                          "Hexproof:Card.MonoColor:monocolored",
-                          "Hexproof:Instant",
-                          "Toxic:1",
-                          "Toxic:3"}) {
+    for (const char *k : {"Protection:Creature.ChosenType:ChosenType", "Protection:ChosenType",
+                          "Protection:Artifact.ChosenType:chosen artifact", "Landwalk:ChosenType", "Landwalk:YourBasic",
+                          "Hexproof:Card.MonoColor:monocolored", "Hexproof:Instant", "Toxic:1", "Toxic:3"}) {
         const QString kw = QString::fromLatin1(k);
         const KeywordGrant g = parseGrant(kw);
         EXPECT_TRUE(g.supported()) << k << ": " << g.unsupported.join(",").toStdString();
@@ -66,12 +60,8 @@ TEST(KeywordGrantsRestSpecTest, MixedGrantWithPTAndRemainingKeywordsIsSupported)
 
 TEST(KeywordGrantsRestSpecTest, AnimateAndEffectStaticsKeepNewParamFormsVetoed)
 {
-    for (const char *k : {"Protection:Creature.ChosenType:ChosenType",
-                          "Landwalk:ChosenType",
-                          "Landwalk:YourBasic",
-                          "Ward:X",
-                          "Hexproof:Card.MonoColor:monocolored",
-                          "Toxic:1"}) {
+    for (const char *k : {"Protection:Creature.ChosenType:ChosenType", "Landwalk:ChosenType", "Landwalk:YourBasic",
+                          "Ward:X", "Hexproof:Card.MonoColor:monocolored", "Toxic:1"}) {
         const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$YourCountersExperience")}};
         EXPECT_FALSE(parseGrant(QString::fromLatin1(k), svars, false).supported()) << k;
     }
@@ -82,10 +72,9 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
     // Variable Ward without a measurable SVar stays refused.
     EXPECT_TRUE(
         supportFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Ward:X")).vetoedByStatic);
-    EXPECT_TRUE(
-        supportFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Ward:X"),
-                   {{QStringLiteral("X"), QStringLiteral("Count$NotImplementedExpr")}})
-            .vetoedByStatic);
+    EXPECT_TRUE(supportFor(QStringLiteral("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Ward:X"),
+                           {{QStringLiteral("X"), QStringLiteral("Count$NotImplementedExpr")}})
+                    .vetoedByStatic);
 
     // Trailing exceptions, player/noted/dynamic protection, non-basic landwalk selectors, non-mana Sac ward,
     // invalid Toxic, and unimplemented trigger keywords stay refused.
@@ -111,8 +100,9 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                           "Afterlife:1",
                           "Annihilator:2",
                           "Flanking"}) {
-        const FaceSupport s = supportFor(
-            QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1").arg(QString::fromLatin1(k)));
+        const FaceSupport s =
+            supportFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
+                           .arg(QString::fromLatin1(k)));
         EXPECT_TRUE(s.vetoedByStatic) << k;
     }
 
