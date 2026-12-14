@@ -5315,7 +5315,8 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 anyLeaves = true;
                 if (rememberDestroyedTargets && !remembered.cards.contains(each.card)) {
-                    remembered.cards.append(each.card); // W23-6: only cards that really leave (not regenerated/indestructible)
+                    remembered.cards.append(
+                        each.card); // W23-6: only cards that really leave (not regenerated/indestructible)
                 }
             }
             if (anyLeaves) {

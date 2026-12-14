@@ -1,6 +1,6 @@
 /** @file remember_discard_draw_test.cpp
- *  @brief W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed: W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed
- *         Uses made-up scripts only.
+ *  @brief W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed: W23-6:
+ * RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,10 +18,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>

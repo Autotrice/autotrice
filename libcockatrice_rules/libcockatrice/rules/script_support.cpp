@@ -1351,7 +1351,8 @@ struct ChainFlow
     QString board;
     bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
     bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
-    bool remembersPlayers = false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
+    bool remembersPlayers =
+        false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool sacRecorded = false;      ///< an activated ability whose cost records the card it sacrifices (Sacrificed)
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain

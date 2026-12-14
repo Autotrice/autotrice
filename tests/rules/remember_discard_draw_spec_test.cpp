@@ -42,9 +42,10 @@ TEST(RememberDiscardDrawSpecTest, DrawRememberedWithoutProducerStaysManual)
 
 TEST(RememberDiscardDrawSpecTest, RememberedCardsAreNoProducerOfRememberedPlayers)
 {
-    EXPECT_FALSE(supported("A:SP$ Discard | Defined$ Player | Mode$ TgtChoose | NumCards$ 1 | RememberDiscarded$ True | "
-                           "SubAbility$ DBDraw\n"
-                           "SVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
+    EXPECT_FALSE(
+        supported("A:SP$ Discard | Defined$ Player | Mode$ TgtChoose | NumCards$ 1 | RememberDiscarded$ True | "
+                  "SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
 }
 
 TEST(RememberDiscardDrawSpecTest, RememberDiscardingPlayersOnlyTrueIsRead)
