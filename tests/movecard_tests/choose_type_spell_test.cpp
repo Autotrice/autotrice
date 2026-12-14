@@ -1,0 +1,516 @@
+/** @file choose_type_spell_test.cpp
+ *  @brief Tests for CHOOSE-TYPE-SPELLS: `ChooseType` in an instant or sorcery. The type lasts for that one resolve and
+ *         is read by its later links (a mass move, a mass pump, a count); a link the server can't give it to is refused
+ *         before anything is asked. Made-up cards; the last tests read the real scripts (FORGE_CARDSFOLDER).
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QFile>
+#include <QProcessEnvironment>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+/// Real instants and sorceries of the shape, and whether every link of them is automated now.
+const struct
+{
+    const char *file;
+    const char *name;
+    bool automated;
+} kRealScripts[] = {
+    {"r/raise_the_palisade.txt", "Raise the Palisade", true},
+    {"b/bloodline_bidding.txt", "Bloodline Bidding", true},
+    {"c/creeping_renaissance.txt", "Creeping Renaissance", true},
+    {"c/crippling_fear.txt", "Crippling Fear", true},
+    {"a/and_they_shall_know_no_fear.txt", "And They Shall Know No Fear", true},
+    {"d/defensive_maneuvers.txt", "Defensive Maneuvers", true},
+    {"o/outbreak.txt", "Outbreak", true},
+    {"t/tribal_unity.txt", "Tribal Unity", true},
+    {"w/witchs_vengeance.txt", "Witch's Vengeance", true},
+    {"d/distant_melody.txt", "Distant Melody", true},
+    {"h/harmonized_crescendo.txt", "Harmonized Crescendo", true},
+    {"l/luminescent_rain.txt", "Luminescent Rain", true},
+    {"c/coordinated_barrage.txt", "Coordinated Barrage", true},
+    {"p/packs_disdain.txt", "Pack's Disdain", true},
+    {"r/roar_of_the_crowd.txt", "Roar of the Crowd", true},
+    {"p/pact_of_the_serpent.txt", "Pact of the Serpent", true},
+    {"k/kindred_dominance.txt", "Kindred Dominance", false},
+    {"k/kindred_judgment.txt", "Kindred Judgment", false},
+    {"e/extinction.txt", "Extinction", false},
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
+    {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"palisade", "Name:Test Palisade\nManaCost:2\nTypes:Sorcery\n"
+     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+     "SVar:DBNext:DB$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | "
+     "Destination$ Hand\n"},
+    {"fear", "Name:Test Fear\nManaCost:2\nTypes:Sorcery\n"
+     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+     "SVar:DBNext:DB$ PumpAll | ValidCards$ Creature.IsNotChosenType | NumAtt$ +3 | NumDef$ +3\n"},
+    {"cheer", "Name:Test Cheer\nManaCost:2\nTypes:Instant\n"
+     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+     "SVar:DBNext:DB$ PumpAll | ValidCards$ Creature.ChosenType | NumAtt$ +1 | NumDef$ +1\n"},
+    {"melody", "Name:Test Melody\nManaCost:2\nTypes:Sorcery\n"
+     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+     "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
+     "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
+    // No choice of its own: it must not read the one an earlier spell made.
+    {"leech", "Name:Test Leech\nManaCost:2\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
+    // The server can't hand the type to this link yet.
+    {"wipe", "Name:Test Wipe\nManaCost:2\nTypes:Sorcery\n"
+     "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
+     "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+    // The choice comes second, after a link that does something.
+    {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
+     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBChoose\n"
+     "SVar:DBChoose:DB$ ChooseType | Type$ Creature | SubAbility$ DBNext\n"
+     "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Palisade", "Test Fear", "Test Cheer", "Test Melody", "Test Leech", "Test Wipe",
+                             "Test Late", "Pact of the Serpent", "Raise the Palisade"}) {
+        deck.addCard(name, "main");
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 8; ++i) {
+        for (const char *name : {"Test Bear", "Test Elf", "Test Shifter", "Test Forest"}) {
+            deck.addCard(name, "main");
+        }
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class ChooseTypeSpellTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (const auto &real : kRealScripts) {
+            const QString text = realScript(real.file);
+            if (!text.isEmpty()) {
+                server.library.addScript(real.file, text);
+            }
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int count(Server_Player *player, const char *zone, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : player->getZones().value(zone)->getCards()) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return player->getZones().value(ZoneNames::HAND)->getCards().size();
+    }
+
+    unsigned pendingId() const
+    {
+        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
+    }
+
+    /// Answers the open prompt with the creature type @p type.
+    Response::ResponseCode choose(const QString &type, GameEventStorage &ges)
+    {
+        const int option = int(server.library.creatureTypes().indexOf(type));
+        EXPECT_GE(option, 0) << type.toStdString();
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId());
+        cmd.add_option(static_cast<unsigned>(option));
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Resolves @p spell and answers its one prompt with @p type.
+    void resolveChoosing(Server_Card *spell, const QString &type)
+    {
+        GameEventStorage asked;
+        ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk) << refusalOf(asked).toStdString();
+        ASSERT_NE(pendingId(), 0u) << "the type is asked for";
+        GameEventStorage ges;
+        ASSERT_EQ(choose(type, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        ASSERT_EQ(pendingId(), 0u);
+    }
+};
+
+TEST_F(ChooseTypeSpellTest, AMassBounceOfWhatIsNotTheChosenTypeReachesEveryPlayerAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Forest", ZoneNames::TABLE);
+    put(players[2], "Test Elf", ZoneNames::TABLE);
+    put(players[2], "Test Shifter", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    const int hands[3] = {handSize(players[0]), handSize(players[1]), handSize(players[2])};
+    Server_Card *spell = put(players[0], "Test Palisade", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE, "Test Bear"), 0) << i;
+        EXPECT_EQ(handSize(players[i]), hands[i] + 1) << i;
+    }
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Elf"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Elf"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Shifter"), 1) << "a changeling is every creature type";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Forest"), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(players[i], ZoneNames::TABLE, "Test Bear"), 1) << i;
+        EXPECT_EQ(handSize(players[i]), hands[i]) << i;
+    }
+}
+
+TEST_F(ChooseTypeSpellTest, AnUndoneChoiceIsForgottenAndAskedAgain)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Palisade", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::STACK, "Test Palisade"), 1);
+    Server_Card *again = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(again, "Bear"));
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Elf"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(ChooseTypeSpellTest, AMassPumpReadsTheTypeBothWaysAndUndoes)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *fear = put(players[0], "Test Fear", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(fear, "Elf"));
+    ASSERT_EQ(game->getEotBuffs().size(), 1) << "only the Bear is not an Elf";
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+
+    Server_Card *cheer = put(players[0], "Test Cheer", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(cheer, "Elf"));
+    ASSERT_EQ(game->getEotBuffs().size(), 2) << "both players' Elves";
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, elf->getId());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(ChooseTypeSpellTest, AnAmountCountsThePermanentsOfTheChosenTypeAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[0], "Test Shifter", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    const int before = life(players[0]);
+    Server_Card *spell = put(players[0], "Test Melody", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    EXPECT_EQ(life(players[0]), before + 4) << "the Elf and the changeling, twice";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ChooseTypeSpellTest, TheChoiceDoesNotReachALaterSpell)
+{
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Palisade", ZoneNames::STACK);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(first, "Elf"));
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *later = put(players[0], "Test Leech", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], later, ges), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(ChooseTypeSpellTest, ALinkThatCannotBeGivenTheTypeIsRefusedBeforeAsking)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int before = life(players[0]);
+    for (const char *name : {"Test Wipe", "Test Late"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
+        EXPECT_EQ(pendingId(), 0u) << name << ": nothing is asked for a choice nobody can use";
+        EXPECT_FALSE(refusalOf(ges).isEmpty()) << name;
+        EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << name;
+        EXPECT_EQ(life(players[0]), before) << name;
+    }
+    const auto wipe = server.library.find("Test Wipe");
+    EXPECT_TRUE(rules::checkSupport(wipe.script->faces.first()).abilities.first().reasons.contains(
+        "choose:spell-reader"));
+    const auto palisade = server.library.find("Test Palisade");
+    EXPECT_TRUE(rules::checkSupport(palisade.script->faces.first()).abilities.first().reasons.isEmpty());
+}
+
+TEST_F(ChooseTypeSpellTest, TheRealScriptsOfTheShape)
+{
+    if (realScript(kRealScripts[0].file).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    for (const auto &real : kRealScripts) {
+        const auto found = server.library.find(QString::fromLatin1(real.name));
+        ASSERT_TRUE(found) << real.name;
+        QStringList reasons;
+        for (const auto &ability : rules::checkSupport(found.script->faces.first()).abilities) {
+            reasons += ability.reasons;
+        }
+        EXPECT_EQ(reasons.isEmpty(), real.automated) << real.name << ": " << reasons.join(' ').toStdString();
+    }
+}
+
+TEST_F(ChooseTypeSpellTest, PactOfTheSerpentCountsTheTargetPlayersCreatures)
+{
+    if (realScript("p/pact_of_the_serpent.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    put(players[0], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Elf", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Pact of the Serpent", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const int before = life(players[1]);
+    const int hand = handSize(players[1]);
+    ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
+    EXPECT_EQ(life(players[1]), before - 2);
+    EXPECT_EQ(handSize(players[1]), hand + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before);
+    EXPECT_EQ(handSize(players[1]), hand);
+}
+
+} // namespace
