@@ -126,9 +126,9 @@ QString readAheadAnnotation(const QString &name)
         .arg(name);
 }
 
-/// Puts @p amount lore counters on @p saga and sends the counter event. Lore counters are added, never offered: as a Saga
-/// enters (714.3a) and as its controller's precombat main phase begins (714.3b) neither uses the stack. The chapter
-/// abilities the new count reaches are what trigger.
+/// Puts @p amount lore counters on @p saga and sends the counter event. Lore counters are added, never offered: as a
+/// Saga enters (714.3a) and as its controller's precombat main phase begins (714.3b) neither uses the stack. The
+/// chapter abilities the new count reaches are what trigger.
 void addLoreCounters(Server_Player *controller, Server_Card *saga, int amount, GameEventStorage &ges)
 {
     mutators::setCardCounter(ges, controller->getPlayerId(), saga->getZone(), saga, loreCounterId(),
@@ -145,9 +145,9 @@ void enterSaga(Batch &batch, Server_Player *controller, Server_Card *saga, const
         // 714.3a with 122.6: entering with a lore counter is putting it on, so a replacement changes how many (not one
         // of a permanent entering with the Saga). Every chapter passed on the way is reached.
         Server_Game *game = batch.game;
-        const int amount = effectsupport::replacedCounterCount(
-            *libraryOf(game), serverrules::livePlayers(game), saga, controller, QStringLiteral("lore"), 1, controller,
-            enteringWith(game, saga));
+        const int amount =
+            effectsupport::replacedCounterCount(*libraryOf(game), serverrules::livePlayers(game), saga, controller,
+                                                QStringLiteral("lore"), 1, controller, enteringWith(game, saga));
         if (amount > 0) {
             addLoreCounters(controller, saga, amount, *batch.ges);
         }

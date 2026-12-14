@@ -113,11 +113,11 @@ PendingResolve questionFor(const Server_Player *controller, const Server_Card *c
 
 /// "As it enters, choose a type / color" (PROMPT-S4b): the question for @p card. A list of one is applied at once.
 std::optional<PendingResolve> enterChoiceQuestion(Server_Game *game,
-                      const rules::CardScriptLibrary &library,
-                      const rules::EtbChooseSpec &spec,
-                      Server_Player *controller,
-                      Server_Card *card,
-                      GameEventStorage &ges)
+                                                  const rules::CardScriptLibrary &library,
+                                                  const rules::EtbChooseSpec &spec,
+                                                  Server_Player *controller,
+                                                  Server_Card *card,
+                                                  GameEventStorage &ges)
 {
     const QString what = QStringLiteral("enters with a choice");
     if (!spec.isReadable()) {
@@ -236,10 +236,10 @@ QList<Server_Card *> devourCandidates(const Server_Game *game,
 
 /// DEVOUR: the question which permanents to sacrifice as @p card enters; none when there is nothing to sacrifice.
 std::optional<PendingResolve> enterDevourQuestion(Server_Game *game,
-                      const rules::CardScriptLibrary &library,
-                      const rules::EtbDevour &devour,
-                      Server_Player *controller,
-                      Server_Card *card)
+                                                  const rules::CardScriptLibrary &library,
+                                                  const rules::EtbDevour &devour,
+                                                  Server_Player *controller,
+                                                  Server_Card *card)
 {
     const QList<Server_Card *> candidates = devourCandidates(game, library, devour, controller, card);
     if (candidates.isEmpty()) {

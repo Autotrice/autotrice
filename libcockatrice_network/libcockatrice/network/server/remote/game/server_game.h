@@ -21,8 +21,8 @@
 #define SERVERGAME_H
 
 #include "../server_response_containers.h"
-#include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "effect_duration.h"
+#include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
@@ -195,9 +195,9 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
-    EnterPromptQueue enterPrompts; ///< what permanents ask as they enter, and their held Entered events
-    int resolveDepth = 0;          ///< resolves recorded less those undone: the number of the last record
-    int commandResolveDepth = 0;   ///< resolveDepth when the command being processed started
+    EnterPromptQueue enterPrompts;             ///< what permanents ask as they enter, and their held Entered events
+    int resolveDepth = 0;                      ///< resolves recorded less those undone: the number of the last record
+    int commandResolveDepth = 0;               ///< resolveDepth when the command being processed started
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in
     /// setActivePlayer.

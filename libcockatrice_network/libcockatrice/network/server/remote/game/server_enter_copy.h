@@ -90,9 +90,9 @@ void enterTapped(Server_Player *controller, Server_Card *card, GameEventStorage 
  * undo unit (a ResolveRecord with no spell).
  *
  * Stays manual, with a RESOLVE_REFUSED notice giving the reason: a variant the parser can't read (mandatory with a
- * zone, Duration, a name or ability change, a sub-ability, a choice outside the battlefield), or a permanent the server can't copy
- * (a token, a copy, face down, no script) among the choices. What a card that became a copy asks as it enters is not
- * asked (S4-3). Nothing here runs in a game with automation off.
+ * zone, Duration, a name or ability change, a sub-ability, a choice outside the battlefield), or a permanent the server
+ * can't copy (a token, a copy, face down, no script) among the choices. What a card that became a copy asks as it
+ * enters is not asked (S4-3). Nothing here runs in a game with automation off.
  */
 
 /// Puts each card that entered the battlefield during the command being processed and has something to ask (a copy, a

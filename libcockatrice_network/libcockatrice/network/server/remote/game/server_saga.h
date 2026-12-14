@@ -76,9 +76,10 @@ private:
 };
 
 /// Each of @p entered (cards that just entered a battlefield) that is a Saga gets its lore counter as it enters
-/// (rule 714.3a: no stack; counter replacements may make it more); the command's SagaLoreWatch then offers the chapter it reaches. A Read ahead Saga is
-/// offered its chapter choice instead. When @p made is set, each offer's (player id, stack card id) is appended so a
-/// resolve's undo can withdraw it. When @p held is set, the chapter choices are kept there instead of offered.
+/// (rule 714.3a: no stack; counter replacements may make it more); the command's SagaLoreWatch then offers the chapter
+/// it reaches. A Read ahead Saga is offered its chapter choice instead. When @p made is set, each offer's (player id,
+/// stack card id) is appended so a resolve's undo can withdraw it. When @p held is set, the chapter choices are kept
+/// there instead of offered.
 void offerSagaEntry(Server_Game *game,
                     const QList<QPointer<QObject>> &entered,
                     GameEventStorage &ges,

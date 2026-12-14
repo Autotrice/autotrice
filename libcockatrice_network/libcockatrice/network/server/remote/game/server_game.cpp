@@ -1974,7 +1974,7 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         record.steps.append(lifeStep);
         pushResolveRecord(record);
     } else {
-            enterTapped(controller, card, ges);
+        enterTapped(controller, card, ges);
     }
     openDeferredEnterPrompt(ges);
     return Response::RespOk;
