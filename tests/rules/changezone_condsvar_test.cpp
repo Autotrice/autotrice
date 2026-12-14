@@ -56,3 +56,12 @@ TEST(ChangeZoneCondSVar, SelfMoveAcceptsMandatory)
                                     "Mandatory$ True\n");
     EXPECT_FALSE(r.contains(QStringLiteral("param:ChangeZone.Mandatory"))) << r.join(',').toStdString();
 }
+
+TEST(ChangeZoneCondSVar, ActivatedMoveWithGateStaysManual)
+{
+    const QStringList r = reasonsOf("Name:Test Act\nManaCost:2\nTypes:Artifact\n"
+                                    "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | "
+                                    "ValidTgts$ Creature.YouOwn | ConditionCheckSVar$ X | ConditionSVarCompare$ LT7\n"
+                                    "SVar:X:Count$LifeYouGainedThisTurn\n");
+    EXPECT_FALSE(r.isEmpty());
+}

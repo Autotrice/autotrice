@@ -421,13 +421,15 @@ bool isCounterApi(const QString &api)
 }
 
 /// REG-COND-SVAR: a link of a registered family that carries the resolver's generic ConditionCheckSVar$ gate. A Mana
-/// ability (`AB$ Mana`) is resolved by server_mana, not the link resolver, so only a link (`DB$`/`SP$`) counts.
+/// ability (`AB$ Mana`) is resolved by server_mana, and an activated ChangeZone is not shown to be gated by the link
+/// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",   "UntapAll",
                                        "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
-           !(ability.api == QLatin1String("Mana") && ability.kind == QLatin1String("AB"));
+           !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
+             ability.kind == QLatin1String("AB"));
 }
 
 /// The `Condition*` parameters of @p ability as one comparable text; empty when it has none.
@@ -2448,6 +2450,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
             !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
             registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
+        }
+        // An activated ChangeZone's gate is not shown to be evaluated, so it stays manual.
+        if (ability.api == QLatin1String("ChangeZone") && ability.kind == QLatin1String("AB") &&
+            ability.has(QStringLiteral("ConditionCheckSVar"))) {
+            registeredReasons.append(QStringLiteral("param:ChangeZone.ConditionCheckSVar"));
         }
         // SetState's ConditionCheckSVar$ gate is the resolver's generic one; judge it as for any built-in effect.
         if (ability.api == QLatin1String("SetState") || hasRegisteredCondition(ability)) {
