@@ -4280,6 +4280,11 @@ QString runResolveSegment(SegmentContext &seg,
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
         QStringList sourceKeywords = face.keywords;
+        if (!source) {
+            // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink (or another banned keyword)
+            // the printed face doesn't have; read it the same way, live.
+            sourceKeywords.append(grantedStackKeywordsOf(game, library, card).keywords);
+        }
         if (source) {
             const rules::CardFacts facts = serverrules::factsOf(library, source, sourceMine, false);
             if (!facts.keywordsKnown) {
