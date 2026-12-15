@@ -15,7 +15,6 @@
 #include <QHash>
 #include <QSet>
 #include <algorithm>
-#include <map>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
@@ -30,6 +29,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <map>
 #include <unordered_map>
 
 namespace serverrules
@@ -129,8 +129,8 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
 namespace
 {
 
-/// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face per
-/// (copied face, line), kept so the pointer stays valid like the library's own faces.
+/// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
+/// per (copied face, line), kept so the pointer stays valid like the library's own faces.
 const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
 {
     static thread_local std::map<std::pair<const rules::CardFace *, QString>, rules::CardFace> cache;

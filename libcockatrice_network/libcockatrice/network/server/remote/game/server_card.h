@@ -185,8 +185,9 @@ struct CardRulesState
         QString grantedAbility;
         [[nodiscard]] bool isEmpty() const
         {
-            return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary &&
-                   !setsColor && !removeCardTypes && !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
+            return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
+                   !setsToughness && !nonLegendary && !setsColor && !removeCardTypes && !removeSubTypes &&
+                   !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
         /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.

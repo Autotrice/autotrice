@@ -109,8 +109,8 @@ struct CopySpec
     QString choiceZone;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false; ///< `Optional$ True`: "you may"
-    /// Clone `GainThisAbility$ True` on an activated (`AB$`) line: "except it has this ability". Only the activated form
-    /// is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
+    /// Clone `GainThisAbility$ True` on an activated (`AB$`) line: "except it has this ability". Only the activated
+    /// form is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
     bool gainThisAbility = false;
     QString grantedAbility;
 
