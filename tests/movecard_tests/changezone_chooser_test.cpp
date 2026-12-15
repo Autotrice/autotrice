@@ -1,3 +1,4 @@
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file changezone_chooser_test.cpp
  *  @brief W13-CHOOSER: `Chooser$` and the target-player forms of `DefinedPlayer$` on an untargeted ChangeZone pick:
  *  the caster picking from a target player's hand, and the target picking from their own.

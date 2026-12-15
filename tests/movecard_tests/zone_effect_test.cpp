@@ -1,3 +1,4 @@
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file zone_effect_test.cpp
  *  @brief Tests for ChangeZone out of a graveyard (ZONE-S2) and the battlefield-origin moves that share the family.
  *  @ingroup Tests

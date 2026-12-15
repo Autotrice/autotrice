@@ -1,3 +1,4 @@
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file zone_chooser_named_test.cpp
  *  @brief W21-9 ZONE-CHOOSER: `DefinedPlayer$` / `Chooser$` naming one player by the permanent the ability is on
  *  (`Player.EnchantedBy`, an Aura's controller...) on an untargeted ChangeZone pick of a hand or the battlefield.
