@@ -536,6 +536,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_history_test
   descend_spent_gate_resolve_test
   turn_hooks_test
+  two_piles_zones_test
   undo_fidelity_test
   unearth_timing_test
   unless_nonmana_test
