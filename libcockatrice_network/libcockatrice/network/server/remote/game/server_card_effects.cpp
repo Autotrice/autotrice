@@ -3096,10 +3096,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     break; // tails is the loss that ends the flipping
                 }
                 if (dice.untilLose && flip + 1 == maxFlips) {
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
-                                      QStringLiteral("flipped %1 times without a loss; the flipping stopped there")
-                                          .arg(maxFlips),
-                                      QStringLiteral("resolve"));
+                    gaplog::recordGap(
+                        game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                        QStringLiteral("flipped %1 times without a loss; the flipping stopped there").arg(maxFlips),
+                        QStringLiteral("resolve"));
                 }
             }
         } else if (linkCheck.isEmpty() &&

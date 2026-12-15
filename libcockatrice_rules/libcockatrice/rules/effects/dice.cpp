@@ -28,7 +28,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
         Q_UNUSED(value);
         static const QSet<QString> shared = {"SubAbility", "Cost", "SpellDescription", "StackDescription", "AILogic",
                                              "PrecostDesc", "Planeswalker", "Ultimate", "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {"Sides",  "ResultSubAbilities", "Defined",         "Amount",
+        static const QSet<QString> dice = {"Sides",    "ResultSubAbilities", "Defined",         "Amount",
                                            "Modifier", rolledParam(),        rolledDiceParam(), "ResultSVar"};
         static const QSet<QString> coin = {"WinSubAbility", "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",        "Defined",        "Amount",          "FlipUntilYouLose",
