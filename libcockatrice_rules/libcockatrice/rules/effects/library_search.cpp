@@ -257,13 +257,20 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",          "Tapped",
-                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged"};
+                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged",
+                                          "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
+    // `Shuffle$ True`: the caster's library is shuffled after the move ("put it into your hand. Then shuffle.").
+    if (ability.has(QStringLiteral("Shuffle")) &&
+        ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
