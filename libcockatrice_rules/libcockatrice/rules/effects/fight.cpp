@@ -13,17 +13,16 @@ namespace
 /// `Fight`: two creatures each deal damage equal to their power to the other. The fighters are two targets
 /// (`TargetMin$ 2 | TargetMax$ 2`), or `Defined$` cards (Self, Targeted, Enchanted, Equipped, Remembered) with or
 /// without one more target (`Defined$ Self | ValidTgts$ ...`). The server refuses a resolve that does not end up
-/// with exactly two creatures. Extra target restrictions and other Defined$ forms stay manual.
+/// with exactly two creatures (a Defined$-less, target-less fight is Defined$ Self). Extra target restrictions and
+/// other Defined$ forms stay manual.
 QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const bool hasTgts = ability.has(QStringLiteral("ValidTgts"));
     const bool hasDefined = ability.has(QStringLiteral("Defined"));
-    if (!hasTgts && !hasDefined) {
-        reasons.append(QStringLiteral("targets:none"));
-        return reasons;
-    }
+    // A1: with neither, Forge's Defined$ defaults to Self, like every other no-subject effect; the server reads the
+    // same default and refuses the resolve when that leaves fewer than two creatures.
     if (hasDefined) {
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         reasons.append(defined.reasons(QStringLiteral("Fight"), false));

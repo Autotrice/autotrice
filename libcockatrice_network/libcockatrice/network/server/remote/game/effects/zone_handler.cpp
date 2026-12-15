@@ -2411,8 +2411,8 @@ private:
         }
         const bool exileOnly = origin == QLatin1String(ZoneNames::EXILE) && !graveOrExile;
         if (exileOnly &&
-            (!rememberedPick || anyGrave || spec.gainControl || spec.atRandom || spec.reorder || spec.shuffle ||
-             spec.imprint || !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
+            (anyGrave || spec.gainControl || spec.atRandom || spec.reorder || spec.shuffle || spec.imprint ||
+             !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
              destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
@@ -2451,6 +2451,16 @@ private:
                     } else if (at->getName() == QLatin1String(ZoneNames::TABLE) ||
                                at->getName() == QLatin1String(ZoneNames::HAND)) {
                         return QStringLiteral("can't tell where %1 will be; resolve it by hand").arg(nameOf(card));
+                    }
+                }
+            }
+            // B1: a pick that is not among the remembered cards reads the whole exile. A face-down card there is
+            // known only to its controller, so the filter can't be read from it.
+            if (exileOnly && !rememberedPick) {
+                for (Server_Card *card : cards) {
+                    if (card->getFaceDown()) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(QStringLiteral("a face-down exiled card"), valid);
                     }
                 }
             }

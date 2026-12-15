@@ -114,6 +114,7 @@ add_library(
   game/effects/add_phase_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
+  game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp

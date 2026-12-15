@@ -494,6 +494,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   replacement_beginphase_test
+  replacement_body_test
   replacement_choice_test
   replacement_discard_library_test
   replacement_counter_granted_test
@@ -577,6 +578,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_zone_all_test
   targets_none_attach_test
   targets_none_core_test
+  targets_none_fight_test
   targets_none_gain_control_test
   targets_peek_rest_test
   tgtzone_stack_test
