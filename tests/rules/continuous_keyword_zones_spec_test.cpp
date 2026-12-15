@@ -53,12 +53,20 @@ TEST(ContinuousKeywordZonesSpecTest, AffinityOnAnUnreadableSelectorStaysManual)
 
 TEST(ContinuousKeywordZonesSpecTest, OtherStackKeywordsStayManual)
 {
-    for (const char *keyword : {"Cascade", "Replicate:1 R", "Lifelink"}) {
+    for (const char *keyword : {"Cascade", "Replicate:1 R"}) {
         const QStringList veto = vetoOf(stackLine(keyword));
         const QString name = QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0);
         EXPECT_TRUE(veto.contains(QStringLiteral("zone-keyword:") + name))
             << keyword << ": " << veto.join(',').toStdString();
     }
+}
+
+TEST(ContinuousKeywordZonesSpecTest, LifelinkOnTheStackIsRead)
+{
+    const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(stackLine("Lifelink")));
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();
+    EXPECT_TRUE(vetoOf(stackLine("Lifelink")).isEmpty());
+    EXPECT_FALSE(vetoOf(stackLine("Lifelink & Cascade")).isEmpty());
 }
 
 TEST(ContinuousKeywordZonesSpecTest, AffinityMixedWithAnUnreadKeywordStaysManual)
