@@ -919,7 +919,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     }
     face.svars.insert("DBBounce", "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature");
     const FaceSupport s = checkSupport(face);
-    EXPECT_EQ(s.abilities[0].reasons, QStringList{"targets:none"});
+    EXPECT_EQ(s.abilities[0].reasons, QStringList{}) << "A1: no subject reads Defined$ Self";
     EXPECT_EQ(s.abilities[1].reasons, QStringList{}) << "two targeted links split the arrows (TGT-LINKS)";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));

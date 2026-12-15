@@ -1315,8 +1315,10 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         return;
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
-        if ((moves && !(takesDefinedCards(api) && ability.has(QStringLiteral("Defined")))) ||
-            (damages && !ability.has(QStringLiteral("Defined")))) {
+        // A1: Destroy and DealDamage with neither read Defined$ Self (the server's default); ChangeZone and Pump keep
+        // the reason (a ChangeZone with no subject is a pick, not Self).
+        if (moves && api != QLatin1String("Destroy") &&
+            !(takesDefinedCards(api) && ability.has(QStringLiteral("Defined")))) {
             reasons.append(QStringLiteral("targets:none"));
         }
         if (damages && !ability.has(QStringLiteral("NumDmg"))) {

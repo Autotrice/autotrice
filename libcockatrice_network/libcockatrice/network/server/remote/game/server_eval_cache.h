@@ -48,6 +48,15 @@ struct BoardEvalCache
         bool hasCantTarget = false;
     };
 
+    /// A card (or Effect source) carrying a non-Inert replacement line, for the replacement readers' early outs.
+    struct ReplacementRef
+    {
+        Server_Player *controller = nullptr;
+        const Server_Card *card = nullptr;
+        QString zone;   ///< TABLE or COMMAND; empty for an EffectStatic source
+        int events = 0; ///< union of spec.events of its non-Inert lines
+    };
+
     struct PermNameEntry
     {
         const Server_Card *card = nullptr;
@@ -115,6 +124,10 @@ struct BoardEvalCache
     bool anyTriggerGrant = false;
     bool anyGainedAbilities = false;
 
+    bool replacementIndexBuilt = false;
+    QList<ReplacementRef> cardsWithReplacements;
+    int replacementEventsMask = 0;
+
     QHash<const Server_Card *, AbilityLoss> abilityLosses;
     QHash<const Server_Card *, QList<TypeGrantStep>> typeGrants;
     QHash<const Server_Card *, QList<TypeGrantStep>> typeGrantsPrintedKw;
@@ -160,6 +173,9 @@ BoardEvalCache *activeEvalCache(Server_Game *game);
 BoardEvalCache *activeEvalCache(Server_Game *game, const rules::CardScriptLibrary &library);
 BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const Server_Card *card);
 void ensureStaticIndex(BoardEvalCache &cache);
+/// Separate pass from ensureStaticIndex (which skips faces with no `S:` line): indexes every face-up or face-down
+/// battlefield card, command-zone card and effect source carrying a non-Inert replacement line. Only ever too broad.
+void ensureReplacementIndex(BoardEvalCache &cache);
 void invalidateActiveEvalCache(Server_Game *game);
 void setEvalCacheEnabledForTest(bool enabled);
 bool isEvalCacheEnabled();
