@@ -6,8 +6,8 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -26,14 +26,14 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -45,7 +45,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -407,7 +406,7 @@ Response::ResponseCode combatStep(Server_Player *p, Command_ConfirmCombat::Step 
 
 /// Player 0 attacks player 1 with a bear; blockers are confirmed with none declared. Returns the bear.
 #define ATTACK_UNBLOCKED(bear)                                                                                         \
-    startGame(true);                                                                                                     \
+    startGame(true);                                                                                                   \
     Server_Player *p = players[0];                                                                                     \
     Server_Card *bear = put(p, "Test Bear");                                                                           \
     ASSERT_NE(bear, nullptr);                                                                                          \
@@ -485,7 +484,8 @@ Server_Card *commanderInCommandZone(Server_Player *p)
     return nullptr;
 }
 
-Response::ResponseCode activate(Server_Player *p, Server_Card *card, int index, const char *zoneName, GameEventStorage &ges)
+Response::ResponseCode
+activate(Server_Player *p, Server_Card *card, int index, const char *zoneName, GameEventStorage &ges)
 {
     Command_ActivateAbility cmd;
     cmd.set_card_id(card->getId());
@@ -560,7 +560,8 @@ TEST_F(CommanderNinjutsuTest, ThePlayerPutsTheCommanderInTappedAttackingAndItKee
     EXPECT_TRUE(entered->getTapped());
     EXPECT_TRUE(entered->getAttacking());
     EXPECT_TRUE(entered->isCommander());
-    EXPECT_EQ(pool(p, kTax), taxBefore) << "it was not cast, so no tax is added: " << pool(p, kTax) << " vs " << taxBefore;
+    EXPECT_EQ(pool(p, kTax), taxBefore) << "it was not cast, so no tax is added: " << pool(p, kTax) << " vs "
+                                        << taxBefore;
     const CombatAttack *attack = game->getCombat().findAttack(0, entered->getId());
     ASSERT_NE(attack, nullptr);
     EXPECT_EQ(attack->defenderPlayerId, 1);

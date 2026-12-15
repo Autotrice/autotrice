@@ -624,8 +624,7 @@ public:
                     int _depth = 0,
                     QString _origin = QString(ZoneNames::HAND))
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth),
-          origin(std::move(_origin))
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth), origin(std::move(_origin))
     {
     }
 
@@ -2177,7 +2176,7 @@ private:
                                                                  : QStringLiteral("hand"));
         }
         out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, owner, destination, 0, spec.tapped,
-                                                              QString(), 0, 0, origin));
+                                                             QString(), 0, 0, origin));
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             bool enterPending = false;
             if (const QString reason = planPreMoveBatch(
