@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -51,9 +52,10 @@ public:
                         QList<Entry> _entries,
                         QStringList _colors,
                         QString _sourceName,
-                        Server_Card *_chooser)
+                        Server_Card *_chooser,
+                        bool _everything)
         : game(_game), entries(std::move(_entries)), colors(std::move(_colors)), sourceName(std::move(_sourceName)),
-          chooser(_chooser)
+          chooser(_chooser), everything(_everything)
     {
     }
 
@@ -83,6 +85,9 @@ public:
             buff.targetPlayerId = entry.controller->getPlayerId();
             buff.targetCardId = entry.cardId;
             buff.sourceName = sourceName;
+            if (everything) {
+                buff.addKeywords.append(QString::fromLatin1(rules::kPlayerProtectionKeyword));
+            }
             for (const QString &color : colors) {
                 buff.addKeywords.append(QStringLiteral("Protection:Card.%1").arg(capitalized(color)));
             }
@@ -105,6 +110,7 @@ private:
     QList<Entry> entries;
     QStringList colors;
     QString sourceName;
+    bool everything;      ///< `Gains$ Everything`: players get protection from everything
     Server_Card *chooser; ///< `Gains$ ChosenColor`: the permanent whose chosen color is read when the effect runs
 };
 
@@ -133,7 +139,10 @@ public:
         }
         QStringList colors;
         Server_Card *chooser = nullptr;
-        if (gains == QLatin1String("Choice")) {
+        const bool everything = gains == QLatin1String("Everything");
+        if (everything) {
+            // Players only: the support side refuses Everything with ValidCards$.
+        } else if (gains == QLatin1String("Choice")) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = ctx.caster->getPlayerId();
@@ -180,14 +189,19 @@ public:
                 colors.append(part.trimmed());
             }
         }
-        if (!chooser && (colors.isEmpty() || colors.first().isEmpty())) {
+        if (!everything && !chooser && (colors.isEmpty() || colors.first().isEmpty())) {
             return QStringLiteral("no color was chosen; give protection by hand");
         }
         const QString valid = link.param(QStringLiteral("ValidCards"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         QList<ProtectionAllEffect::Entry> entries;
         if (link.has(QStringLiteral("ValidPlayers"))) {
-            entries.append({ctx.caster, kPlayerBuff});
+            const QString who = link.param(QStringLiteral("ValidPlayers")).trimmed();
+            for (Server_Player *p : ctx.players) {
+                if (who == QLatin1String("Player") || (who == QLatin1String("You")) == (p == ctx.caster)) {
+                    entries.append({p, kPlayerBuff});
+                }
+            }
         }
         int omitted = 0;
         for (Server_Player *p : valid.isEmpty() ? QList<Server_Player *>() : ctx.players) {
@@ -222,7 +236,7 @@ public:
         }
         out.effects.append(std::make_shared<ProtectionAllEffect>(
             ctx.game, entries, colors, ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString(),
-            chooser));
+            chooser, everything));
         return {};
     }
 

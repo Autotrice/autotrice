@@ -86,6 +86,7 @@ set(MOVECARD_STANDARD_TESTS
   choices_namecard_test
   choose_color_spell_test
   combat_static_forms_test
+  clone_target_test
   connive_n_test
   clone_gain_ability_test
   control_change_preserve_test

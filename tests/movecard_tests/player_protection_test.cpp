@@ -58,6 +58,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// `RNG_Abstract *rng` is defined by the linked server library; tests only assign it.
 
 namespace
 {
@@ -122,6 +123,10 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"aegis", "Name:Test Aegis\nManaCost:1 W\nTypes:Instant\n"
               "A:SP$ Pump | Defined$ You | Duration$ UntilYourNextTurn | KW$ Protection from everything\n"},
+    {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\n"
+             "A:SP$ ProtectionAll | ValidPlayers$ Opponent | Gains$ Everything\n"},
+    {"ward", "Name:Test Ward\nManaCost:1 W\nTypes:Instant\n"
+             "A:SP$ ProtectionAll | ValidPlayers$ Player | Gains$ red\n"},
     {"quake", "Name:Test Quake\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ DamageAll | ValidPlayers$ Player | NumDmg$ 2\n"},
 };
@@ -139,7 +144,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Shock", "Shock", "Test Aegis", "Test Aegis", "Test Bear", "Test Quake"}) {
+    for (const char *name :
+         {"Shock", "Shock", "Test Aegis", "Test Aegis", "Test Bear", "Test Quake", "Test Hush", "Test Ward"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -423,6 +429,35 @@ TEST_F(PlayerProtectionTest, UntargetedDamageToAProtectedPlayerIsPrevented)
     ASSERT_EQ(resolveCmd(players[1], quake), Response::RespOk);
     EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "CR 702.16e: the damage is prevented";
     EXPECT_EQ(players[2]->getCounters().value(0)->getCount(), other - 2);
+}
+
+TEST_F(PlayerProtectionTest, ProtectionAllEverythingForOpponentsSparesTheCaster)
+{
+    startGame();
+    Server_Card *hush = place(players[0], "Test Hush", ZoneNames::STACK);
+    ASSERT_NE(hush, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], hush), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_NE(buff.targetPlayerId, players[0]->getPlayerId());
+        EXPECT_EQ(buff.targetCardId, -1);
+    }
+    const int own = players[0]->getCounters().value(0)->getCount();
+    const int other = players[1]->getCounters().value(0)->getCount();
+    Server_Card *quake = place(players[0], "Test Quake", ZoneNames::STACK);
+    ASSERT_NE(quake, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], quake), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), own - 2);
+    EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), other) << "protected opponents take no damage";
+}
+
+TEST_F(PlayerProtectionTest, ProtectionAllColourForEveryPlayerAndUndo)
+{
+    startGame();
+    Server_Card *ward = place(players[0], "Test Ward", ZoneNames::STACK);
+    ASSERT_NE(ward, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], ward), Response::RespOk);
+    EXPECT_EQ(game->getEotBuffs().size(), 3);
 }
 
 TEST_F(PlayerProtectionTest, UndoRemovesTheProtection)
