@@ -1,6 +1,5 @@
 /** @file immediate_remember_test.cpp
- *  @brief ImmediateTrigger RememberObjects$ and Triggered defined forms: ImmediateTrigger RememberObjects$ and
- * Triggered defined forms Uses made-up scripts only.
+ *  @brief Server tests pinning ImmediateTrigger RememberObjects$ (unread carried objects) using made-up scripts.
  *  @ingroup Tests
  */
 
@@ -267,7 +266,7 @@ TEST_F(ImmediateRememberTest, ReadOfCarriedObjectsStaysManual)
     Server_Card *spell = put(players[0], "Test Reader", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(reflexiveOffer(players[0]), nullptr);
 }
 
@@ -277,7 +276,8 @@ TEST_F(ImmediateRememberTest, AutomationOffPutsNoReflexiveTrigger)
     Server_Card *spell = put(players[0], "Test Carrier", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    // Same card as the positive test above, which does produce the offer with automation on.
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespFunctionNotAllowed);
     EXPECT_EQ(reflexiveOffer(players[0]), nullptr);
 }
 

@@ -80,9 +80,9 @@ TEST(ImmediateRememberSpecTest, RememberedManaValueIsTheOneAllowedRead)
     EXPECT_TRUE(reasonsFor(line, &svars).contains(kKey));
 }
 
-TEST(ImmediateRememberSpecTest, TriggeredCardLKICopyNeedsASpellCastTrigger)
+TEST(ImmediateRememberSpecTest, TopLevelImmediateTriggerRefusesTriggeredCardLKICopy)
 {
-    // The spell's mana value is only known to the server for a reflexive trigger born inside a SpellCast trigger.
+    // A top-level SP$ ImmediateTrigger has no triggering spell, so TriggeredCardLKICopy is refused.
     const char *spell = "Name:Test\nManaCost:1\nTypes:Sorcery\n"
                         "A:SP$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCardLKICopy\n"
                         "SVar:Go:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n";
