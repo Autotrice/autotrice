@@ -1,5 +1,6 @@
 /** @file cztfep_test.cpp
- *  @brief ChangeZone TargetsForEachPlayer: ChangeZone TargetsForEachPlayer
+ *  @brief Pins ChangeZone TargetsForEachPlayer$ True: one target per opponent resolves, undoes as one unit,
+ *         two targets under one opponent are refused with a gap, and automation off stays manual.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -7,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -296,6 +298,13 @@ TEST_F(CztfepTest, TwoTargetsFromOneOpponentAreRefused)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 2);
+    int gaps = 0;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code.startsWith(QLatin1String("refused:"))) {
+            gaps += gap.count;
+        }
+    }
+    EXPECT_GE(gaps, 1);
 }
 
 TEST_F(CztfepTest, AutomationOffLeavesItManual)
@@ -305,8 +314,10 @@ TEST_F(CztfepTest, AutomationOffLeavesItManual)
     Server_Card *spell = put(players[0], "Test Bounce", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, a), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    EXPECT_NE(code, Response::RespContextError) << noticeText(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    EXPECT_TRUE(noticeText(ges).isEmpty());
 }
 
 } // namespace

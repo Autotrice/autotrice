@@ -44,7 +44,7 @@ TEST(CztfepSpecTest, FalseFlagStaysManual)
 
 TEST(CztfepSpecTest, SubAbilityLinkExileOneEach)
 {
-    // The chain link a trigger's Execute$ points at reads the same form.
+    // A SubAbility$ link under a Draw spell reads the same form.
     EXPECT_TRUE(
         supported("Draw | NumCards$ 1 | SubAbility$ Exi",
                   "SVar:Exi:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl | "
