@@ -253,7 +253,8 @@ TEST_F(TapUntapAllTest, SupportCheck)
                                                        "Creature | CounterType$ P1P1 | CounterNum$ 1"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ UntapAll | ValidCards$ Creature | Bogus$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.Paired")).isEmpty());
+    // (the grouped test binary defines `RNG_Abstract *rng`)
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.Unreadable")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("TapAll")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("UntapAll")), nullptr);
 }

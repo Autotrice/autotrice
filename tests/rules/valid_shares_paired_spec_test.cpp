@@ -28,10 +28,59 @@ TEST(ValidSharesPairedSpecTest, ChosenCardAndImprintedRefsAreSupported)
 
 TEST(ValidSharesPairedSpecTest, UnreadableRefsStayRefused)
 {
-    EXPECT_FALSE(ValidSelector::parse("Creature.Paired").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.PairedWith").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Card.ChosenMode").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.sharesNameWith Remembered").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Card.ChosenMode").isSupported());
+}
+
+TEST(ValidSharesPairedSpecTest, PairedAndChosenModeParse)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.Paired").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.PairedWith").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.!Paired").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.Self+ChosenModeKhans").isSupported());
+    EXPECT_TRUE(supported("DestroyAll | ValidCards$ Creature.Paired"));
+}
+
+TEST(ValidSharesPairedSpecTest, PairedMatchesOnlyARecordedPair)
+{
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Creature"};
+    const ValidSelector paired = ValidSelector::parse("Creature.Paired");
+    const ValidSelector with = ValidSelector::parse("Creature.PairedWith");
+    EXPECT_EQ(paired.matches(f), Match::Unknown); // a pair made by hand is invisible
+    EXPECT_EQ(with.matches(f), Match::Unknown);
+    f.paired = true;
+    EXPECT_EQ(paired.matches(f), Match::Yes);
+    EXPECT_EQ(with.matches(f), Match::Unknown); // paired, but with whom?
+    f.pairedWithSource = true;
+    EXPECT_EQ(with.matches(f), Match::Yes);
+}
+
+TEST(ValidSharesPairedSpecTest, ChosenModeMatchesTheSourcesMode)
+{
+    const ValidSelector khans = ValidSelector::parse("Card.ChosenModeKhans");
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Enchantment"};
+    EXPECT_EQ(khans.matches(f), Match::Unknown); // facts built without a source
+    f.sourceChosenModeKnown = true;
+    EXPECT_EQ(khans.matches(f), Match::No); // nothing chosen yet
+    f.sourceChosenMode = "Khans";
+    EXPECT_EQ(khans.matches(f), Match::Yes);
+    f.sourceChosenMode = "Dragons";
+    EXPECT_EQ(khans.matches(f), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Card.ChosenModeDragons").matches(f), Match::Yes);
+}
+
+TEST(ValidSharesPairedSpecTest, GenericChoiceMayRecordItsMode)
+{
+    const QString text = QStringLiteral(
+        "Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ A,B | SetChosenMode$ True\n"
+        "SVar:A:DB$ Nothing\nSVar:B:DB$ Nothing\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(',').toStdString();
 }
 
 TEST(ValidSharesPairedSpecTest, TargetedAndTriggeredCardRefs)

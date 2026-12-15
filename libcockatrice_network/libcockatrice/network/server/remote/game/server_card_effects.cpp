@@ -3177,6 +3177,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     return;
                 }
                 charmModeChosen = true;
+                if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+                    0) {
+                    // E3: the picked choice becomes the source's chosen mode (`ChosenMode<Name>`); the link records
+                    // it with its own undo step.
+                    self(self,
+                         rules::ScriptAbility::parse(
+                             QStringLiteral("DB$ ChosenModeRecord | Mode$ %1").arg(keys.first())),
+                         depth + 1);
+                }
                 self(self, rules::ScriptAbility::parse(face.svars.value(keys.first())), depth + 1);
                 if (halted) {
                     return;

@@ -390,6 +390,18 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
     return false;
 }
 
+/// E3: `ChosenMode<Name>`: the source's chosen mode (a GenericChoice with `SetChosenMode$ True`) is `<Name>`.
+bool parseChosenModeProp(const QString &prop, QString &mode)
+{
+    static const QRegularExpression shape(QStringLiteral("^ChosenMode([A-Za-z0-9_]+)$"));
+    const QRegularExpressionMatch m = shape.match(prop);
+    if (!m.hasMatch()) {
+        return false;
+    }
+    mode = m.captured(1);
+    return true;
+}
+
 QStringList splitNameHalves(const QString &name)
 {
     QStringList halves;
@@ -793,7 +805,9 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                         "ControlledBy Remembered",
                                         "modified",
                                         "!modified",
-                                        "IsMonstrous"};
+                                        "IsMonstrous",
+                                        "Paired",
+                                        "PairedWith"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "isDamaged",
@@ -860,9 +874,10 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                 QString named;
                 SharesKind sk = SharesKind::None;
                 QString sref;
-                return props.contains(p) || stateProps.contains(p) || !attachedToWord(p).isEmpty() || negType ||
-                       isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
-                       parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
+                QString mode;
+                return props.contains(p) || parseChosenModeProp(p, mode) || stateProps.contains(p) ||
+                       !attachedToWord(p).isEmpty() || negType || isColorProp(p) || typeProps().contains(p) ||
+                       subtypeProps().contains(p) || parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
                        parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
                        parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
                        parseSharesProp(p, sk, sref);
@@ -923,6 +938,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
     {
         Match m = Match::Yes;
         bool enteredNegated = false;
+        QString chosenMode;
         if (prop == QLatin1String("YouCtrl")) {
             m = card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
@@ -1022,6 +1038,17 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = any                  ? (want ? Match::Yes : Match::No)
                 : card.countersKnown ? (want ? Match::No : Match::Yes)
                                      : Match::Unknown;
+        } else if (prop == QLatin1String("Paired")) {
+            // E3: Soulbond: the card is paired with another creature. Only a recorded pair is certain.
+            m = card.paired ? Match::Yes : Match::Unknown;
+        } else if (prop == QLatin1String("PairedWith")) {
+            // E3: the card is paired with the selector's source (its partner).
+            m = card.pairedWithSource ? Match::Yes : Match::Unknown;
+        } else if (parseChosenModeProp(prop, chosenMode)) {
+            m = !card.sourceChosenModeKnown           ? Match::Unknown
+                : card.sourceChosenMode.isEmpty()     ? Match::No
+                : card.sourceChosenMode == chosenMode ? Match::Yes
+                                                      : Match::No;
         } else if (prop == QLatin1String("IsMonstrous")) {
             m = !card.monstrousKnown ? Match::Unknown : card.monstrous ? Match::Yes : Match::No;
         } else if (!attachedToWord(prop).isEmpty()) {

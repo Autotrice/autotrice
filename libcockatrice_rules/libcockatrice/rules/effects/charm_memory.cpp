@@ -15,10 +15,22 @@ QStringList checkCharmMemory(const ScriptAbility &ability, bool playerChosen)
     return checkLinkParams(ability, allowed, playerChosen);
 }
 
+/// E3: the internal link spliced in after a `SetChosenMode$ True` GenericChoice answer.
+QStringList checkChosenModeRecord(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Mode"};
+    return checkLinkParams(ability, allowed, playerChosen);
+}
+
 } // namespace
 
 void registerCharmMemoryChecks(EffectRegistry &registry)
 {
+    EffectCheck record;
+    record.check = checkChosenModeRecord;
+    record.changesBoard = false;
+    registry.add(QStringLiteral("ChosenModeRecord"), record);
+
     EffectCheck check;
     check.check = checkCharmMemory;
     check.changesBoard = false;

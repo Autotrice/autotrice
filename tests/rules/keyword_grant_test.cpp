@@ -221,7 +221,7 @@ TEST(KeywordGrant, TribalSubtypeFilter)
     sliver.types = {"Creature", "Sliver"};
     EXPECT_EQ(g.affected.matches(sliver), Match::Yes);
     EXPECT_EQ(g.affected.matches(creature()), Match::No);
-    EXPECT_FALSE(ValidSelector::parse("Card.Paired").isSupported()); // a property that only looks like a type
+    EXPECT_FALSE(ValidSelector::parse("Card.Unreadable").isSupported()); // a property that only looks like a type
 }
 
 TEST(KeywordGrant, NamedConditionAndAddTypeShareTheLine)

@@ -90,9 +90,11 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     if (!keepAnnotations) {
         chosenType.clear();
         chosenColor.clear();
+        chosenMode.clear();
     }
-    chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
-    charmPicks.clear();  // CHARM-CHOICE-TAIL
+    chosenCards.clear();             // CHOSEN-STATE: a new object as far as the rules are concerned
+    pairedWith = RememberedObject{}; // E3: a new object is paired with nothing
+    charmPicks.clear();              // CHARM-CHOICE-TAIL
     imprintedCards.clear();
     rememberedCards.clear(); // F3-3
     rememberedPlayers.clear();
