@@ -56,6 +56,7 @@ struct SavedRemembered
     std::optional<int> amount;
     bool produced = false;
     int highestDiscarded = -1;
+    bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
     QList<SavedCardRef> movedFromLibrary;
     bool revealed = false;
     QList<SavedCardRef> chosen;
