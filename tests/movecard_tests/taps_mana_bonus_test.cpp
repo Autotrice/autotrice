@@ -1,5 +1,5 @@
 /** @file taps_mana_bonus_test.cpp
- *  @brief TapsForMana bonus: Any / Combo Any / SubAbility: TapsForMana bonus: Any / Combo Any / SubAbility
+ *  @brief TapsForMana bonus: Any / Combo Any / SubAbility
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -317,7 +317,9 @@ TEST_F(TapsManaBonusTest, BonusWithSubAbilityStaysManual)
     EXPECT_FALSE(rock->getTapped());
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_EQ(pool(players[0], "r"), 0);
-    (void)t;
+    // The unsupported bonus is refused whole: the tap is not accepted and nothing changes.
+    EXPECT_EQ(t.code, Response::RespFunctionNotAllowed);
+    EXPECT_NE(QString::fromStdString(t.response.reason()).indexOf("tap it by hand"), -1);
 }
 
 } // namespace
