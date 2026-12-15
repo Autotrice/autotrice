@@ -72,6 +72,13 @@ void store(Server_Player *player,
     }
 }
 
+/// E6: stores a NameCard answer on @p card and appends the undo step (defined below).
+void applyNameChoice(Server_Card *card,
+                     Server_Player *controller,
+                     const QString &value,
+                     GameEventStorage &ges,
+                     QList<ResolveUndoStep> &undoSteps);
+
 class ChooseEffect : public PlannedEffect
 {
 public:
@@ -83,7 +90,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         if (isName) {
-            effecthandlers::applyNameChoice(card, controller, value, ges, undoSteps);
+            applyNameChoice(card, controller, value, ges, undoSteps);
         } else {
             effecthandlers::applyChoice(card, controller, isColor, value, ges, undoSteps);
         }
@@ -931,14 +938,17 @@ void effecthandlers::applyChoice(Server_Card *card,
     applyValue(card, controller, isColor ? ChoiceKind::Color : ChoiceKind::Type, value, ges, undoSteps);
 }
 
-void effecthandlers::applyNameChoice(Server_Card *card,
-                                     Server_Player *controller,
-                                     const QString &value,
-                                     GameEventStorage &ges,
-                                     QList<ResolveUndoStep> &undoSteps)
+namespace
+{
+void applyNameChoice(Server_Card *card,
+                     Server_Player *controller,
+                     const QString &value,
+                     GameEventStorage &ges,
+                     QList<ResolveUndoStep> &undoSteps)
 {
     applyValue(card, controller, ChoiceKind::Name, value, ges, undoSteps);
 }
+} // namespace
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
 {

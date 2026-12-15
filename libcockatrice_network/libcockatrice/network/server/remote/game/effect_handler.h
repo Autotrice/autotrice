@@ -363,13 +363,6 @@ void applyChoice(Server_Card *card,
                  GameEventStorage &ges,
                  QList<ResolveUndoStep> &undoSteps);
 
-/// E6: stores a NameCard answer (the chosen card name) on @p card and appends the undo step.
-void applyNameChoice(Server_Card *card,
-                     Server_Player *controller,
-                     const QString &value,
-                     GameEventStorage &ges,
-                     QList<ResolveUndoStep> &undoSteps);
-
 /// Resolve on a permanent spell: moves @p spell from @p caster's stack to their battlefield and appends the undo
 /// step. Returns false, having changed nothing, when the spell is no longer on the stack
 /// (effects/permanent_handler.cpp).
