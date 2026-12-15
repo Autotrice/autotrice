@@ -554,7 +554,7 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     static const QSet<QString> plain = {
         "Choices",         "Optional",       "SpellDescription", "StackDescription", "ChoiceTitle", "AddTypes",
         "AddKeywords",     "SetPower",       "SetToughness",     "NonLegendary",     "SetColor",    "SetCreatureTypes",
-        "RemoveCardTypes", "RemoveSubTypes", "IntoPlayTapped",   "ChoiceZone",       "NewName"};
+        "RemoveCardTypes", "RemoveSubTypes", "IntoPlayTapped",   "ChoiceZone",       "NewName",     "AddSVars"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);
@@ -566,6 +566,26 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     if (!CopySpec::parse(line, face.svars, out.clone)) {
         out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
         return out;
+    }
+    // AddSVars$: a bare list of SVar names defined on this face. The generic Clone refuses the key (nothing there keeps
+    // the SVars); the ETB form reads it, so that one reason is dropped and the names are checked here instead.
+    out.clone.unsupported.removeAll(QStringLiteral("param:Clone.AddSVars"));
+    if (line.has(QStringLiteral("AddSVars"))) {
+        static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+        bool bad = false;
+        for (const QString &part : line.param(QStringLiteral("AddSVars")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString svar = part.trimmed();
+            if (!name.match(svar).hasMatch() || !face.svars.contains(svar)) {
+                bad = true;
+                break;
+            }
+            if (!out.clone.addSVars.contains(svar)) {
+                out.clone.addSVars.append(svar);
+            }
+        }
+        if (bad || out.clone.addSVars.isEmpty()) {
+            out.unsupported.append(QStringLiteral("etbcopy:value:Clone.AddSVars"));
+        }
     }
     for (const QString &reason : out.clone.unsupported) {
         out.unsupported.append(QStringLiteral("etbcopy:%1").arg(reason));
