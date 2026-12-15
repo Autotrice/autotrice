@@ -78,6 +78,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
+  changezone_changenum_expr_test
   changezone_checksvar_test
   changezone_chooser_test
   changezone_diff_cmc_test
@@ -86,6 +87,7 @@ set(MOVECARD_STANDARD_TESTS
   choices_namecard_test
   choose_color_spell_test
   clone_target_test
+  class_forms_test
   connive_n_test
   clone_gain_ability_test
   control_change_preserve_test
