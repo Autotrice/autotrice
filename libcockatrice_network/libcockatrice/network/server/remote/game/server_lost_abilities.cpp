@@ -173,6 +173,12 @@ bool abilityLossWalkActive()
     return abilityLossWalkDepth > 0;
 }
 
+namespace
+{
+/// The walk over the board's RemoveAllAbilities statics that abilityLossOf does (once per card in a BoardReadScope).
+AbilityLoss abilityLossWalk(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+} // namespace
+
 AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     AbilityLoss result;
@@ -183,16 +189,56 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
     if (!zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(card)) {
         return result;
     }
+    serverrules::BoardReadScope *scope = serverrules::BoardReadScope::active();
+    if (scope && scope->kind() == serverrules::BoardReadScope::ReadOnly) {
+        const auto it = scope->abilityLosses.constFind(card);
+        if (it != scope->abilityLosses.constEnd()) {
+            return it.value();
+        }
+        result = abilityLossWalk(game, library, card);
+        scope->abilityLosses.insert(card, result);
+        return result;
+    }
+    return abilityLossWalk(game, library, card);
+}
 
+namespace
+{
+AbilityLoss abilityLossWalk(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    AbilityLoss result;
     const AbilityLossWalkGuard guard;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     QList<Remover> removers;
 
-    for (const Server_Player *player : players) {
-        for (const Server_Card *source : serverrules::permanentsOf(player)) {
-            if (source->getFaceDown()) {
-                continue;
+    // The permanents that could remove abilities at all: in a BoardReadScope the scan is done once.
+    serverrules::BoardReadScope *scope = serverrules::BoardReadScope::active();
+    QList<QPair<const Server_Player *, const Server_Card *>> scanned;
+    if (!scope || !scope->lossSourcesKnown) {
+        for (const Server_Player *player : players) {
+            for (const Server_Card *source : serverrules::permanentsOf(player)) {
+                if (source->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &ability : face->statics) {
+                    if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                        scanned.append({player, source});
+                        break;
+                    }
+                }
             }
+        }
+        if (scope) {
+            scope->lossSources = scanned;
+            scope->lossSourcesKnown = true;
+        }
+    }
+    for (const auto &[player, source] : scope ? scope->lossSources : scanned) {
+        {
             const rules::CardFace *face = serverrules::printedFaceOf(library, source);
             if (!face) {
                 continue;
@@ -280,6 +326,7 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     return result;
 }
+} // namespace
 
 GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp)
 {

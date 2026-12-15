@@ -97,11 +97,54 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     return {lookup.script, lookup.face};
 }
 
+namespace
+{
+thread_local BoardReadScope *activeBoardRead = nullptr;
+
+const rules::CardFace *printedFaceUncached(const rules::CardScriptLibrary &library, const Server_Card *card);
+} // namespace
+
+BoardReadScope::BoardReadScope(Kind kind) : scopeKind(kind)
+{
+    if (!activeBoardRead) {
+        activeBoardRead = this;
+        owner = true;
+    }
+}
+
+BoardReadScope::~BoardReadScope()
+{
+    if (owner) {
+        activeBoardRead = nullptr;
+    }
+}
+
+BoardReadScope *BoardReadScope::active()
+{
+    return activeBoardRead;
+}
+
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->isOfferedTrigger()) {
         return nullptr; // an offer is a prompt, not a permanent: statics and selectors never count it
     }
+    if (BoardReadScope *scope = BoardReadScope::active()) {
+        const auto it = scope->printedFaces.constFind(card);
+        if (it != scope->printedFaces.constEnd()) {
+            return it.value();
+        }
+        const rules::CardFace *face = printedFaceUncached(library, card);
+        scope->printedFaces.insert(card, face);
+        return face;
+    }
+    return printedFaceUncached(library, card);
+}
+
+namespace
+{
+const rules::CardFace *printedFaceUncached(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
     if (!card->getTokenScript().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
         return token ? &token->faces[0] : nullptr;
@@ -118,6 +161,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     const FaceChoice choice = chooseFace(library, card);
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
+} // namespace
 
 namespace
 {
@@ -991,7 +1035,8 @@ void appendCardName(const rules::CardScriptLibrary &library,
     if (!out.names.contains(full)) {
         out.names.append(full);
     }
-    if (splitAwayFromStack(library, c) && full.contains(QLatin1String(" // "))) {
+    // The name test first: the script lookup is the expensive half (PERF-BOARD-READ).
+    if (full.contains(QLatin1String(" // ")) && splitAwayFromStack(library, c)) {
         for (const QString &half : full.split(QStringLiteral(" // "))) {
             const QString t = half.trimmed();
             if (!t.isEmpty() && !out.names.contains(t)) {
@@ -1117,6 +1162,18 @@ bool cardMayHaveCounterKeywords(const Server_Card *card)
 
 /// readHost is false when the facts are those of an attachment's host: a host's own host is never read, so a pair of
 /// permanents attached to each other can't loop.
+rules::CardFacts buildFactsUncached(const rules::CardScriptLibrary &library,
+                                    const Server_Card *card,
+                                    bool youControl,
+                                    bool isSource,
+                                    bool sourceAttachedTo,
+                                    const Server_Card *source,
+                                    bool readHost,
+                                    const bool *knownTypesMutable);
+
+/// buildFactsUncached, remembered for the rest of a ReadOnly BoardReadScope. The answer also depends on which board
+/// walk is running (a grant's selector sees printed types; a keyword or ability-loss walk doesn't recurse), so those
+/// are part of the key.
 rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             const Server_Card *card,
                             bool youControl,
@@ -1125,6 +1182,34 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             const Server_Card *source,
                             bool readHost,
                             const bool *knownTypesMutable = nullptr)
+{
+    BoardReadScope *scope = BoardReadScope::active();
+    if (!scope || scope->kind() != BoardReadScope::ReadOnly) {
+        return buildFactsUncached(library, card, youControl, isSource, sourceAttachedTo, source, readHost,
+                                  knownTypesMutable);
+    }
+    const int bits = (youControl ? 1 : 0) | (isSource ? 2 : 0) | (sourceAttachedTo ? 4 : 0) | (readHost ? 8 : 0) |
+                     (knownTypesMutable ? 16 : 0) | (knownTypesMutable && *knownTypesMutable ? 32 : 0) |
+                     (grantingTypes ? 64 : 0) | (keywordWalkActive() ? 128 : 0) | (abilityLossWalkActive() ? 256 : 0);
+    const auto key = std::make_tuple(card, source, bits);
+    const auto it = scope->facts.find(key);
+    if (it != scope->facts.end()) {
+        return it->second;
+    }
+    rules::CardFacts facts =
+        buildFactsUncached(library, card, youControl, isSource, sourceAttachedTo, source, readHost, knownTypesMutable);
+    scope->facts.emplace(key, facts);
+    return facts;
+}
+
+rules::CardFacts buildFactsUncached(const rules::CardScriptLibrary &library,
+                                    const Server_Card *card,
+                                    bool youControl,
+                                    bool isSource,
+                                    bool sourceAttachedTo,
+                                    const Server_Card *source,
+                                    bool readHost,
+                                    const bool *knownTypesMutable)
 {
     rules::CardFacts facts;
     if (source) {

@@ -1,6 +1,8 @@
 #ifndef SERVER_RULES_SUPPORT_H
 #define SERVER_RULES_SUPPORT_H
 
+#include "server_lost_abilities.h"
+
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -10,7 +12,9 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <map>
 #include <memory>
+#include <tuple>
 
 class GameEventStorage;
 class CombatState;
@@ -66,6 +70,49 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
 /// or an unpicked half of a split card. Serves layers 2-5 (including Changeling/Devoid), the removal check itself,
 /// Layer 1 copy sources, off-battlefield zones, and abilities already on the stack.
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
+ * PERF-BOARD-READ: while one is alive on this thread, the board is only being read, so printedFaceOf and
+ * abilityLossOf give each card the same answer every time they're asked: the first answer is kept for the rest of the
+ * scope. Without it, working out every permanent's facts walks every static on the battlefield, and each step of
+ * that walk looks every permanent up again (about N^3 script lookups for N permanents: a second a command with 45 on
+ * the battlefield). Scopes nest; the outermost one owns the memo.
+ *
+ * ReadOnly: nothing on the board changes while it is open; every answer is kept. StableFaces: P/T, counters and
+ * keyword flags may change, but no permanent enters, leaves, changes controller or face: only the printed faces and
+ * which permanents have a RemoveAllAbilities static are kept, and each card's ability loss is worked out again.
+ */
+class BoardReadScope
+{
+public:
+    enum Kind
+    {
+        ReadOnly,
+        StableFaces,
+    };
+    explicit BoardReadScope(Kind kind = ReadOnly);
+    Kind kind() const
+    {
+        return scopeKind;
+    }
+    ~BoardReadScope();
+    BoardReadScope(const BoardReadScope &) = delete;
+    BoardReadScope &operator=(const BoardReadScope &) = delete;
+    /// The outermost scope open on this thread, or nullptr.
+    static BoardReadScope *active();
+
+    QHash<const Server_Card *, const rules::CardFace *> printedFaces;
+    QHash<const Server_Card *, AbilityLoss> abilityLosses; ///< ReadOnly only
+    /// ReadOnly only: buildFacts answers, keyed by card, source, and the arguments and recursion guards packed in bits.
+    std::map<std::tuple<const Server_Card *, const Server_Card *, int>, rules::CardFacts> facts;
+    bool lossSourcesKnown = false;
+    /// The face-up permanents whose printed face has a RemoveAllAbilities static, with their controllers.
+    QList<QPair<const Server_Player *, const Server_Card *>> lossSources;
+
+private:
+    Kind scopeKind = ReadOnly;
+    bool owner = false;
+};
 
 /// The card's effective script face: for a face-up battlefield permanent that lost all abilities (`RemoveAllAbilities$
 /// True`), returns an ability-stripped copy of `printedFaceOf` (keywords, abilities, triggers, statics, replacements

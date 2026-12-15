@@ -269,6 +269,8 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
     if (!game) {
         return findings;
     }
+    // Only reads the board: every card's face and ability loss can be worked out once (PERF-BOARD-READ).
+    const serverrules::BoardReadScope boardRead;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     const bool typesMutable = anyStatic(players, library, {}, true);
     const bool legendRuleOff = anyStatic(players, library, QStringLiteral("IgnoreLegendRule"), false);

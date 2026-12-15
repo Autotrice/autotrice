@@ -73,6 +73,7 @@
 #include "server_prerelease_event.h"
 #include "server_prompt.h"
 #include "server_response_containers.h"
+#include "server_rules_support.h"
 #include "server_saga.h"
 #include "server_sba.h"
 #include "server_spectator.h"
@@ -2213,6 +2214,8 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         serverrules::checkPermanentAscend(this, *library, ges);
+        // P/T and haste change here, but nothing enters, leaves or changes face (PERF-BOARD-READ).
+        const serverrules::BoardReadScope stableFaces(serverrules::BoardReadScope::StableFaces);
         recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain);
         syncHasteStatics(this, *library, ges);
     }
