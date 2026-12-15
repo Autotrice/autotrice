@@ -417,6 +417,12 @@ public:
         return {QStringLiteral("ChangeZoneAll"), QStringLiteral("SacrificeAll")};
     }
 
+    /// ChangeZoneAll with several target players: plan() acts on each player's zone in turn.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         auto recordRefusal = [&](const QString &why) -> QString {
@@ -426,6 +432,30 @@ public:
             }
             return why;
         };
+        // Several target players (TargetMax$ above 1): each player's zone in turn, as if it were the only target.
+        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
+            ctx.targets.size() > 1) {
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.player || each.card) {
+                    return recordRefusal(
+                        QStringLiteral("ChangeZoneAll needs a targeted player; target one, or resolve it by hand"));
+                }
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                EffectPlanContext one = ctx;
+                one.targets = {each};
+                one.targetPlayer = each.player;
+                one.targetCard = nullptr;
+                one.targetController = each.controller;
+                if (const QString why = plan(link, one, out); !why.isEmpty()) {
+                    return why;
+                }
+            }
+            return {};
+        }
+        if (ctx.targeted && ctx.targets.size() > 1) {
+            return recordRefusal(QStringLiteral("%1 takes one target here; resolve it by hand").arg(link.api));
+        }
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&

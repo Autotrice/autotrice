@@ -296,10 +296,12 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
     ZoneKeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         !ability.has(QStringLiteral("AddKeyword")) ||
-        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand")) {
+        (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand") &&
+         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack"))) {
         return result;
     }
     result.present = true;
+    result.stack = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Stack");
     static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
@@ -323,6 +325,12 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
             continue;
         }
         result.keywords.append(keyword);
+        if (result.stack) {
+            if (keyword != QLatin1String("Convoke")) {
+                result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
+            }
+            continue;
+        }
         const AltCastSpec spec = AltCastSpec::parse(keyword);
         // Plain Cycling is read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
         if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::Miracle) || !spec.isSupported()) {

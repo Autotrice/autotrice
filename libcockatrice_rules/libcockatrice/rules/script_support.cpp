@@ -170,7 +170,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("PutCounter") || api == QLatin1String("MultiplyCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
-           api == QLatin1String("Goad") || api == QLatin1String("Protection");
+           api == QLatin1String("Goad") || api == QLatin1String("Protection") || api == QLatin1String("ChangeZoneAll");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -1032,10 +1032,12 @@ void checkParams(const ScriptAbility &ability,
             // card-valued Defined$ subject (deal_damage_arm.cpp / definedresolver::resolveCards); ValidTgts is
             // the targeted path instead, so the two never combine.
             const DefinedSpec defined = DefinedSpec::parse(value.trimmed());
-            const bool cardForm = defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
-                                  defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
-                                  (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
-                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker);
+            const bool cardForm =
+                defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
+                defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
+                (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
             if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
@@ -2716,7 +2718,8 @@ QString hiddenPumpKeyword(const QString &keyword)
 
 /// PUMP-COMBAT-KW: Infect and Wither, `Landwalk:<basic type>` and `Toxic:N`. Combat reads a granted keyword like a
 /// printed one (combatKeywordsOf): Infect/Wither damage to creatures is refused for the players, Infect poisons a
-/// player, Toxic is sent by hand, and a landwalk is an advisory issue; the parameter stays in the string.
+/// player, Toxic:N adds N poison counters when the creature's combat damage to a player is dealt, and a landwalk is an
+/// advisory issue; the parameter stays in the string.
 static bool combatParamKeyword(const QString &keyword)
 {
     if (keyword == QLatin1String("Infect") || keyword == QLatin1String("Wither")) {
