@@ -19,6 +19,8 @@
  ***************************************************************************/
 #include "server_card.h"
 
+#include "../server.h"
+#include "../server_room.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
@@ -27,8 +29,6 @@
 #include "server_combat.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
-#include "../server_room.h"
-#include "../server.h"
 
 #include <QHash>
 #include <QMapIterator>
@@ -46,7 +46,8 @@
 
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), enchantedPlayerId(-1), stashedCard(nullptr)
+      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
+      parentCard(nullptr), enchantedPlayerId(-1), stashedCard(nullptr)
 {
 }
 
@@ -93,6 +94,9 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
     charmPicks.clear();  // CHARM-CHOICE-TAIL
     imprintedCards.clear();
+    rememberedCards.clear(); // F3-3
+    rememberedPlayers.clear();
+    rememberedKnown = false;
     notedCards.clear(); // NOTED-CARD
     summoningSick = false;
     hasteReported = false;
@@ -186,10 +190,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
-        exerted = false; // OPT-ATTACK-COST: a new object is not exerted
-        saddledEpoch = -1; // TRIGGER-VALID-SADDLE
-        suspected = false; // ALTER-ATTRIBUTE: a new object is not suspected
-        prepared = false;  // PREPARED-1: nor prepared
+        exerted = false;       // OPT-ATTACK-COST: a new object is not exerted
+        saddledEpoch = -1;     // TRIGGER-VALID-SADDLE
+        suspected = false;     // ALTER-ATTRIBUTE: a new object is not suspected
+        prepared = false;      // PREPARED-1: nor prepared
         unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
         timestamp = 0;
         defaultControllerId = -1;
@@ -209,7 +213,7 @@ void CardRulesState::resetOnEnterBattlefield()
 {
     loyaltyPaidEpoch = -1; // a new permanent: no loyalty ability used yet
     loyaltyPaidCount = 0;
-    clearActivations();    // a new permanent: no activations counted yet
+    clearActivations(); // a new permanent: no activations counted yet
 }
 
 void CardRulesState::clearActivations()
@@ -388,6 +392,18 @@ void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
     rules.imprintedCards = records(cards);
 }
 
+QList<Server_Card *> Server_Card::getRememberedCards() const
+{
+    return sameCards(rules.rememberedCards);
+}
+
+void Server_Card::setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known)
+{
+    rules.rememberedCards = records(cards);
+    rules.rememberedPlayers = players;
+    rules.rememberedKnown = known;
+}
+
 void Server_Card::rerecordImprintedCards(const QList<Server_Card *> &cards)
 {
     for (RememberedObject &each : rules.imprintedCards) {
@@ -483,12 +499,33 @@ struct CanonicalCounter
     const char *name;
 };
 constexpr CanonicalCounter CANONICAL_COUNTERS[] = {
-    {100, "+1/+1"}, {101, "-1/-1"}, {102, "loyalty"}, {103, "lore"}, {104, "defense"}, {105, "charge"},
-    {106, "shield"}, {107, "stun"}, {108, "oil"}, {109, "time"}, {110, "finality"},
+    {100, "+1/+1"},
+    {101, "-1/-1"},
+    {102, "loyalty"},
+    {103, "lore"},
+    {104, "defense"},
+    {105, "charge"},
+    {106, "shield"},
+    {107, "stun"},
+    {108, "oil"},
+    {109, "time"},
+    {110, "finality"},
     // CR 122.1b keyword counters, spelled as Forge writes them, lowercased.
-    {111, "flying"}, {112, "first strike"}, {113, "double strike"}, {114, "deathtouch"}, {115, "decayed"},
-    {116, "exalted"}, {117, "haste"}, {118, "hexproof"}, {119, "indestructible"}, {120, "lifelink"},
-    {121, "menace"}, {122, "reach"}, {123, "shadow"}, {124, "trample"}, {125, "vigilance"},
+    {111, "flying"},
+    {112, "first strike"},
+    {113, "double strike"},
+    {114, "deathtouch"},
+    {115, "decayed"},
+    {116, "exalted"},
+    {117, "haste"},
+    {118, "hexproof"},
+    {119, "indestructible"},
+    {120, "lifelink"},
+    {121, "menace"},
+    {122, "reach"},
+    {123, "shadow"},
+    {124, "trample"},
+    {125, "vigilance"},
 };
 constexpr int MAX_COUNTER_TYPE_LENGTH = 64;
 constexpr int MAX_DYNAMIC_COUNTER_TYPES = 50;
@@ -505,7 +542,10 @@ QString Server_Card::normalizeCounterType(const QString &type)
 {
     const QString lower = type.trimmed().toLower();
     static const QHash<QString, QString> aliases = {
-        {"p1p1", "+1/+1"}, {"m1m1", "-1/-1"}, {"+1/+1 counter", "+1/+1"}, {"-1/-1 counter", "-1/-1"},
+        {"p1p1", "+1/+1"},
+        {"m1m1", "-1/-1"},
+        {"+1/+1 counter", "+1/+1"},
+        {"-1/-1 counter", "-1/-1"},
     };
     return aliases.value(lower, lower);
 }

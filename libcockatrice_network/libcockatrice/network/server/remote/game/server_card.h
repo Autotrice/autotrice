@@ -253,6 +253,12 @@ struct CardRulesState
     /// changed zone since is a new object and no longer imprinted; a chosen one is still read after its own move.
     QList<RememberedObject> chosenCards;
     QList<RememberedObject> imprintedCards;
+    /// F3-3: cards and players this permanent remembers between resolves. Z: any reset (resetPermanent); R: no;
+    /// U: yes (whole struct). Phasing keeps them. rememberedKnown is false when nothing automated wrote the memory
+    /// or a write was missed: "nothing remembered" and "unknown" are different answers, and the second must refuse.
+    QList<RememberedObject> rememberedCards;
+    QList<int> rememberedPlayers;
+    bool rememberedKnown = false;
     /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
     /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
     /// Z: any reset; R: no; U: yes.
@@ -1110,8 +1116,21 @@ public:
     QList<Server_Card *> getImprintedCards() const;
     void setChosenCards(const QList<Server_Card *> &cards);
     void setImprintedCards(const QList<Server_Card *> &cards);
-    /// F3-1: takes a fresh record of each of @p cards already imprinted, after a later link of the same resolve moved it.
+    /// F3-1: takes a fresh record of each of @p cards already imprinted, after a later link of the same resolve moved
+    /// it.
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
+    /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
+    QList<Server_Card *> getRememberedCards() const;
+    QList<int> getRememberedPlayers() const
+    {
+        return rules.rememberedPlayers;
+    }
+    /// F3-3: false when the memory is unknown (never written by an automated effect, or a write was missed).
+    bool isRememberedKnown() const
+    {
+        return rules.rememberedKnown;
+    }
+    void setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known);
     /// NOTED-CARD: {name, providerId, ...}.
     QStringList getNotedCards() const
     {

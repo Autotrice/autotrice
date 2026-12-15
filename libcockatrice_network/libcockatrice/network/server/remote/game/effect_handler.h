@@ -207,7 +207,9 @@ public:
     virtual void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) = 0;
     /// F3-1: runs once after every step of the resolve (segment) has run, for state that a later link of the same
     /// resolve may have moved on from (an imprinted card a later ChangeZone moved). Nothing for undo to record.
-    virtual void finish() {}
+    virtual void finish()
+    {
+    }
 };
 
 /// What plan() produced for one link.
@@ -384,6 +386,21 @@ std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 std::shared_ptr<const EffectHandler> makeChooseSourceHandler();
 /// CHOOSE-DIRECTION: ChooseDirection, picking left or right for a later link of the same resolve.
 std::shared_ptr<const EffectHandler> makeChooseDirectionHandler();
+/// F3-3: how makeRememberEffect changes what a permanent remembers.
+enum class RememberMode
+{
+    Append,
+    Replace,
+    Clear
+};
+/// F3-3: writes @p cards and @p players (player ids) into what @p source remembers between resolves, when the plan
+/// runs and the source is still on the battlefield. Replace and Clear make the memory known; Append keeps it as
+/// known or unknown as it was (appending to an unknown memory leaves it unknown). Undo puts back the old cards,
+/// players and known flag (the ChooseCard family undoes it).
+std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
+                                                  const QList<Server_Card *> &cards,
+                                                  const QList<int> &players,
+                                                  RememberMode mode);
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
 /// family).
 std::shared_ptr<PlannedEffect>
