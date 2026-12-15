@@ -20,6 +20,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_chosen_color_test
   animate_half_pt_test
   animate_remembered_test
+  animate_remove_all_test
   animate_remove_keywords_test
   animate_test
   animate_parent_target_test

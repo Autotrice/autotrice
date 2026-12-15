@@ -12,7 +12,7 @@ namespace
 /// `Animate` on the ability's own permanent or on each targeted permanent, or `AnimateAll` on every matching
 /// permanent, until end of turn or permanently, giving a power and toughness, added types and keywords.
 /// Colours (set or added) and removed card types or subtypes are read (layers 4 and 5, EndOfTurnBuff).
-/// UntilHostLeavesPlay, abilities (RemoveAllAbilities$ too) and everything else AnimateSpec lists in `unsupported`
+/// RemoveAllAbilities$ True is read too. UntilHostLeavesPlay, granted abilities and everything else AnimateSpec lists in `unsupported`
 /// stay manual.
 QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {

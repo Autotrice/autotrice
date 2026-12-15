@@ -123,7 +123,8 @@ TEST(AnimateSpec, UnsupportedShapes)
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColorX").unsupported.contains("colors:ChosenColorX"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").unsupported.contains("keyword:Ward:PayLife<2>"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").unsupported.contains("param:RemoveAllAbilities"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ True").isSupported());
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | RemoveAllAbilities$ False").unsupported.contains("param:RemoveAllAbilities"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | AtEOT$ Sacrifice | Types$ Creature").unsupported.contains("param:AtEOT"));
     // ANIMATE-ATEOT: only with Duration$ Permanent, and only Sacrifice, Exile and Destroy.
     EXPECT_TRUE(
