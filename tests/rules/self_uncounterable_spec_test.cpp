@@ -32,10 +32,10 @@ TEST(SelfUncounterableSpecTest, PlainSelfFormIsApplied)
 
 TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsStayUnsupported)
 {
-    for (const char *line :
-         {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ X | SVarCompare$ GE5",
-          "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield",
-          "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
+    for (const char *line : {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ "
+                             "X | SVarCompare$ GE5",
+                             "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield",
+                             "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
         CardFace face;
         EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::Unsupported) << line;
     }
