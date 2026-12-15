@@ -257,6 +257,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_cost_loyalty_mill_test
   mana_riders_test
   mayplay_anyspend_test
+  miracle_test
   movecounter_extra_test
   noted_play_test
   object_identity_rest_test

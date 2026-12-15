@@ -28,6 +28,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_keyword_statics.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_prerelease_deck_validation.h"
@@ -711,6 +712,7 @@ void Server_Player::clearZones()
     counters.clear();
 
     lastDrawList.clear();
+    miracleCasts.clear();
 }
 
 void Server_Player::addCounter(Server_Counter *counter)
@@ -1230,7 +1232,35 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     return Response::RespOk;
 }
 
-void Server_Player::noteDrawEvents(int drawn)
+QString Server_Player::miracleKeywordInHand(const Server_Card *card, bool &unsure) const
+{
+    unsure = false;
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    const rules::CardFace *face = library && card ? serverrules::faceOf(*library, card) : nullptr;
+    if (!face) {
+        return {};
+    }
+    for (const QString &line : face->keywords) {
+        if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Miracle) {
+            if (rules::AltCastSpec::parse(line).isSupported()) {
+                return line;
+            }
+            unsure = true; // a printed miracle cost the server can't read
+        }
+    }
+    // ZONE-KEYWORDS: a Miracle a static on the battlefield gives this card in hand (Lorehold-style grants).
+    const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card);
+    for (const QString &line : granted.keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(line);
+        if (spec.kind == rules::AltCastSpec::Miracle && spec.isSupported()) {
+            return line;
+        }
+    }
+    unsure = unsure || granted.unknown;
+    return {};
+}
+
+void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
 {
     // Automated card effects: each card drawn may set off "whenever you draw a card". The card is not named.
     // Each event carries which card of the turn it was (`Number$ 2`: the second card drawn this turn), counted from the
@@ -1255,6 +1285,116 @@ void Server_Player::noteDrawEvents(int drawn)
         }
         game->noteZoneBatch(batch);
     }
+    // KW-MIRACLE (CR 702.94a): the first card drawn this turn, if it has miracle, may be revealed and cast for its
+    // miracle cost. The batch holds it when the turn's count was 0 before it; it is the oldest card of the batch.
+    if (drawn <= 0 || !history || drawnThisTurn != drawn || lastDrawList.size() < drawn) {
+        return;
+    }
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_Card *first = hand ? hand->getCard(lastDrawList.at(lastDrawList.size() - drawn)) : nullptr;
+    bool unsure = false;
+    const QString keyword = first ? miracleKeywordInHand(first, unsure) : QString();
+    if (keyword.isEmpty() && !unsure) {
+        return;
+    }
+    QString why;
+    if (keyword.isEmpty()) {
+        why = QStringLiteral("a miracle the server can't read or decide: cast it by hand");
+    } else if (!miracleGes) {
+        why = QStringLiteral("drawn by an effect: cast it for its miracle cost by hand");
+    } else if (!openMiraclePrompt(first, keyword, *miracleGes)) {
+        why = QStringLiteral("another question is open: cast it for its miracle cost by hand");
+    }
+    if (!why.isEmpty()) {
+        gaplog::recordGap(game, QStringLiteral("manual:miracle"), first->getName(), QStringLiteral("miracle"), {}, why,
+                          QStringLiteral("noteDrawEvents"));
+    }
+}
+
+bool Server_Player::openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges)
+{
+    if (conceded || game->getPendingResolve()) {
+        return false;
+    }
+    const rules::AltCastSpec miracle = rules::AltCastSpec::parse(keyword);
+    QStringList shards;
+    for (const rules::ManaShard &shard : miracle.cost.mana.shards) {
+        shards << shard.text;
+    }
+    for (const rules::CostPart &part : miracle.cost.parts) {
+        shards << part.raw;
+    }
+    const QString cost = shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '));
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = card->getId();
+    pending.cardName = card->getName();
+    pending.miracle = true;
+    pending.miracleKeyword = keyword;
+    pending.spec.kind = PromptSpec::UnlessPay;
+    pending.spec.responderId = playerId;
+    pending.spec.min = 1;
+    pending.spec.max = 1;
+    pending.spec.text = QStringLiteral("Reveal %1 and cast it for its miracle cost (%2)?").arg(card->getName(), cost);
+    pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
+                            {QStringLiteral("decline"), QStringLiteral("Keep it in hand")}};
+    pending.deadline = game->promptDeadline();
+    game->openPrompt(pending, ges);
+    return true;
+}
+
+Response::ResponseCode
+Server_Player::answerMiracle(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *hand = zones.value(ZoneNames::HAND);
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *card = hand ? hand->getCard(pending.cardId) : nullptr;
+    if (!card || conceded || !stack) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer in hand"), ges);
+        return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (keys.isEmpty() || keys.first() != QLatin1String("pay")) {
+        return Response::RespOk; // it stays in hand
+    }
+    // Cast it: the move onto the stack is the cast (castFromZone is the hand); the caster then pays with
+    // Command_PayCost, which prices the spell at its miracle cost (miracleKeywordOf).
+    const QList<Server_Card *> before = stack->getCards();
+    CardToMove move;
+    move.set_card_id(pending.cardId);
+    if (mutators::moveCard(this, ges, hand, {&move}, stack, 0, 0) != Response::RespOk) {
+        return Response::RespContextError;
+    }
+    Server_Card *spell = nullptr;
+    for (Server_Card *candidate : stack->getCards()) {
+        if (!before.contains(candidate)) {
+            spell = candidate;
+        }
+    }
+    // Forget casts whose spell has since left the stack, then note this one.
+    miracleCasts.removeIf([stack](const MiracleCast &cast) {
+        return cast.spell->getZone() != stack || cast.spell->getZoneChanges() != cast.zoneChanges;
+    });
+    if (spell) {
+        miracleCasts.append({spell, spell->getZoneChanges(), pending.miracleKeyword});
+    }
+    return Response::RespOk;
+}
+
+QString Server_Player::miracleKeywordOf(const Server_Card *spell) const
+{
+    const Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    if (!spell || !stack || spell->getZone() != stack) {
+        return {};
+    }
+    for (const MiracleCast &cast : miracleCasts) {
+        if (cast.spell == spell && cast.zoneChanges == spell->getZoneChanges()) {
+            return cast.keyword;
+        }
+    }
+    return {};
 }
 
 Response::ResponseCode
@@ -1269,7 +1409,7 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
 
     const int before = zones.value(ZoneNames::HAND)->getCards().size();
     const Response::ResponseCode response = drawCards(ges, cmd.number());
-    noteDrawEvents(zones.value(ZoneNames::HAND)->getCards().size() - before);
+    noteDrawEvents(zones.value(ZoneNames::HAND)->getCards().size() - before, &ges);
     return response;
 }
 
@@ -2070,6 +2210,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
     }
     if (pending.madness) {
         return answerMadness(pending, keys, ges);
+    }
+    if (pending.miracle) {
+        return answerMiracle(pending, keys, ges);
     }
     if (pending.crewNeeded >= 0) {
         return answerCrewCost(pending, keys, ges);
@@ -3427,6 +3570,39 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
         ges.enqueueGameEvent(alt, playerId);
     }
 }
+class ScopedPreviewCastInfo
+{
+public:
+    ScopedPreviewCastInfo(Server_Card *card, const QString &previewZone, int taxOwed, const QString &previewActiveFace)
+        : card(card), active(card && !previewZone.isEmpty()), savedZone(card ? card->getCastFromZone() : QString()),
+          savedTax(card ? card->getCastTaxOwed() : 0), savedFace(card ? card->getActiveFace() : QString())
+    {
+        if (!active) {
+            return;
+        }
+        card->setCastInfo(previewZone, taxOwed);
+        if (!previewActiveFace.isEmpty()) {
+            card->setActiveFace(previewActiveFace);
+        }
+    }
+
+    ~ScopedPreviewCastInfo()
+    {
+        if (!active) {
+            return;
+        }
+        card->setCastInfo(savedZone, savedTax);
+        card->setActiveFace(savedFace);
+    }
+
+private:
+    Server_Card *card;
+    bool active;
+    QString savedZone;
+    int savedTax;
+    QString savedFace;
+};
+} // namespace
 
 Response::ResponseCode
 Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
