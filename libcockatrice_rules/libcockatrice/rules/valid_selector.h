@@ -88,6 +88,9 @@ struct CardFacts
     bool blockedBySource = false;
     bool blockingTriggeredAttackerKnown = false;
     bool blockingTriggeredAttacker = false;
+    /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
+    bool attackingYouKnown = false;
+    bool attackingYou = false;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
