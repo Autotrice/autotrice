@@ -203,8 +203,10 @@ struct ManaBonus
     /// the tapped permanent just produced, added to the tapping player's pool. `fixed` is then empty.
     bool reflectProduced = false;
     bool reflectType = false; ///< `ColorOrType$ Type`: colourless counts (else colours only)
-    QStringList unsupported;  ///< why the server cannot add it
-    int triggerIndex = -1;    ///< index of the T: line in CardFace::triggers
+    /// `Produced$ Any` / `Combo Any`: one mana of a colour (WUBRG) the tapping player picks. `fixed` is then empty.
+    bool anyColor = false;
+    QStringList unsupported; ///< why the server cannot add it
+    int triggerIndex = -1;   ///< index of the T: line in CardFace::triggers
 };
 
 QList<ManaBonus> manaBonuses(const CardFace &face);

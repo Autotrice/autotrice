@@ -552,6 +552,11 @@ std::optional<int> amountOf(const rules::ManaAbility &ability,
     return ability.count.evaluate(board);
 }
 
+/// Kinds of picked TapsForMana bonus: one mana of a colour / type the tap produced, or of any colour.
+constexpr int kReflectColor = 0;
+constexpr int kReflectType = 1;
+constexpr int kAnyColor = 2;
+
 /// The letters the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
 /// @p unreadable names a permanent whose bonus the server can't compute (the tap is then left to the player).
 QString bonusLetters(Server_Game *game,
@@ -559,7 +564,7 @@ QString bonusLetters(Server_Game *game,
                      const Server_Card *tapped,
                      const rules::CardScriptLibrary &library,
                      QString &unreadable,
-                     QList<bool> &reflectedKinds)
+                     QList<int> &reflectedKinds)
 {
     QString letters;
     for (Server_Player *holder : serverrules::livePlayers(game)) {
@@ -586,7 +591,11 @@ QString bonusLetters(Server_Game *game,
                     continue;
                 }
                 if (bonus.reflectProduced) {
-                    reflectedKinds.append(bonus.reflectType); // worked out from what the tap produced
+                    reflectedKinds.append(bonus.reflectType ? kReflectType : kReflectColor); // from what the tap made
+                    continue;
+                }
+                if (bonus.anyColor) {
+                    reflectedKinds.append(kAnyColor); // the player picks the colour (BONUS-PICK)
                     continue;
                 }
                 letters += bonus.fixed;
@@ -1351,7 +1360,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     const int amount = *counted;
     QString unreadable;
-    QList<bool> reflectedKinds;
+    QList<int> reflectedKinds;
     // CR 106.12: a permanent is tapped for mana only by a mana ability with {T} in its cost.
     QString bonus = ability.taps ? bonusLetters(game, player, card, library, unreadable, reflectedKinds) : QString();
     if (!unreadable.isEmpty()) {
@@ -1521,10 +1530,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (bonusPicks.isEmpty() && !ability.choose && ability.xCounter.isEmpty()) {
         bonusPicks = choice; // the ability picks nothing itself, so a plain answer is the bonus pick
     }
-    auto kindsFor = [&](bool type) {
+    auto kindsFor = [&](int kind) -> QString {
+        if (kind == kAnyColor) {
+            return QStringLiteral("WUBRG");
+        }
         QString k;
         for (const QChar c : produced) {
-            if (!k.contains(c) && (type || c != QLatin1Char('C'))) {
+            if (!k.contains(c) && (kind == kReflectType || c != QLatin1Char('C'))) {
                 k.append(c);
             }
         }
