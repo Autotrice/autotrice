@@ -206,8 +206,10 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
     bool ok = (host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy")) && self &&
               origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
-    for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "GainControl", "WithCountersType",
-                            "WithCountersAmount", "StaticEffect", "Imprint", "Shuffle"}) {
+    // B3: counters may ride along (the server puts them on as the card enters, before it is attached);
+    // counterShapeReasons judges them.
+    for (const char *key :
+         {"Transformed", "FaceDown", "Attacking", "Tapped", "GainControl", "StaticEffect", "Imprint", "Shuffle"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
@@ -1000,8 +1002,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                    (hasType && ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty())) {
             reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
         }
-    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew) &&
+    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || self) &&
                origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield")) {
+        // B3: the card's own return (`Defined$ Self`) may carry counters too, with or without `AttachedTo$`.
         // ZONE-COUNTERS (triggered return): "when this dies, return it to the battlefield with a counter on it"
         // (Luminous Broodmoth, Kastral's finality counter), with or without Transformed$ (Ojer Axonil).
         reasons.append(
