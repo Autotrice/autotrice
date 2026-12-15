@@ -1,6 +1,6 @@
 /** @file valid_attacking_you_server_test.cpp
- *  @brief Valid selector property attackingYou: Valid selector property attackingYou
- *         Uses made-up scripts only.
+ *  @brief Server test for the Valid selector property attackingYou (attacking the
+ *         source's controller or their planeswalker). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -90,7 +90,6 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
 };
 
 std::string makeDeck()
