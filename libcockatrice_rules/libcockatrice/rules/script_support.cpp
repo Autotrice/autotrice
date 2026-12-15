@@ -2324,8 +2324,9 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
             link = ScriptAbility::parse(face.svars.value(next));
         }
         // The static reason stays, and the chain is still judged so the dump shows its real blockers.
-        if (!reasons.contains(QStringLiteral("trigger-param:ChangesZone.Static"))) {
-            reasons.append(QStringLiteral("trigger-param:ChangesZone.Static"));
+        const QString staticReason = QStringLiteral("trigger-param:") + trigger.api + QStringLiteral(".Static");
+        if (!reasons.contains(staticReason)) {
+            reasons.append(staticReason);
         }
     }
     int targeted = 0;
