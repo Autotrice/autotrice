@@ -49,7 +49,7 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
         const QString divided = ability.param(QStringLiteral("DividedAsYouChoose")).trimmed();
         bool literal = false;
         const int total = divided.toInt(&literal);
-        bool bad = amount == QLatin1String("All") || (literal && total < 1);
+        bool bad = !ability.has(QStringLiteral("ValidTgts")) || amount == QLatin1String("All") || (literal && total < 1);
         if (!literal && !bad) {
             const CountExpr expr = svars ? CountExpr::parseAmount(divided, *svars) : CountExpr();
             bad = !svars || !expr.isSupported() || expr.usesTarget();
