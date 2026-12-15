@@ -22,6 +22,7 @@
 #include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -491,7 +492,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                 "TriggeredPlayer", "TriggeredCard", "ChosenCard", "Imprinted"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
-    if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
+    // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
+    if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
+        spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
+        const ValidSelector selector = ValidSelector::parse(spec.rememberValid);
+        if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
+            spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
+        }
+    } else if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
         spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
     }
     // FX-S4-PLAYER: `TriggeredPlayer` remembers the triggering event's player, not a card; ExileOnMoved/ForgetOnMoved

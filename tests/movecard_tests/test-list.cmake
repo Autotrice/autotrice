@@ -119,6 +119,7 @@ set(MOVECARD_STANDARD_TESTS
   doubled_triggers_mutate_test
   draw_replace_test
   each_damage_players_test
+  effect_remember_valid_test
   endturn_test
   enter_premove_resolve_test
   empty_mana_pools_step_test

@@ -10,6 +10,7 @@
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -19,6 +20,7 @@
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -146,7 +148,8 @@ public:
         if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
             if (!stackable) {
                 // The same effect is the same script from a card of the same name, held by the same controller.
-                const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+                const Server_Card *self =
+                    serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
                 for (const EffectStatic &existing : game->getEffectStatics()) {
                     const Server_Card *other = serverrules::effectSourceCard(game, existing);
                     EffectStatic probe = existing;
@@ -430,9 +433,41 @@ public:
                 }
                 cards.append(target.card);
             }
+        } else if (!spec.rememberValid.isEmpty()) {
+            // `RememberObjects$ Valid <selector>`: the permanents that match now, as the effect resolves.
+            const auto refuse = [&](const QString &reason) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, reason, QStringLiteral("resolve"));
+                return reason;
+            };
+            if (!ctx.library) {
+                return refuse(QStringLiteral("the server can't judge which permanents this effect remembers; apply it "
+                                             "by hand"));
+            }
+            const rules::ValidSelector selector = rules::ValidSelector::parse(spec.rememberValid);
+            for (Server_Player *p : ctx.players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        continue;
+                    }
+                    const rules::Match m = selector.matches(
+                        serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
+                                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    if (m == rules::Match::Unknown) {
+                        return refuse(QStringLiteral("can't tell whether %1 matches; apply it by hand")
+                                          .arg(effecthandlers::nameOf(permanent)));
+                    }
+                    if (m == rules::Match::Yes) {
+                        cards.append(permanent);
+                    }
+                }
+            }
         } else if (spec.remembersTriggered) {
             // The spell the SpellCast trigger was about, while it is still on the stack.
-            Server_Card *spell = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventSpell() : nullptr;
+            Server_Card *spell =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventSpell() : nullptr;
             if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 return QStringLiteral("the spell this effect remembers is no longer on the stack; apply it by hand");
             }
