@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -243,20 +244,9 @@ protected:
         return -1;
     }
 
-    static int totalPool(Server_Player *player)
-    {
-        int n = 0;
-        for (const char *name : {"w", "u", "b", "r", "g", "x"}) {
-            n += pool(player, QString::fromLatin1(name));
-        }
-        return n;
-    }
-
     struct Tapped
     {
         Response::ResponseCode code;
-        Response_TapForMana response;
-        bool hasResponse = false;
     };
 
     static Tapped tap(Server_Player *player,
@@ -274,10 +264,6 @@ protected:
         ResponseContainer rc(0);
         Tapped result;
         result.code = player->cmdTapForMana(cmd, rc, ges);
-        if (auto *re = dynamic_cast<Response_TapForMana *>(rc.getResponseExtension())) {
-            result.response = *re;
-            result.hasResponse = true;
-        }
         return result;
     }
 
@@ -355,7 +341,8 @@ TEST_F(ManaCostLoyaltyMillTest, LoyaltyGainIsPaidOncePerTurnAndUndoes)
     EXPECT_FALSE(walker->getTapped()) << "the cost has no {T}";
 
     GameEventStorage again;
-    tap(players[0], walker, again);
+    EXPECT_EQ(tap(players[0], walker, again).code, Response::RespContextError);
+    EXPECT_TRUE(reasonOf(again, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("loyalty ability")));
     EXPECT_EQ(loyalty(walker), 4) << "one loyalty ability a turn";
     EXPECT_EQ(pool(players[0], "g"), 1);
 
@@ -373,12 +360,14 @@ TEST_F(ManaCostLoyaltyMillTest, EnergyIsPaidAndRefusedWhenShort)
     startGame();
     Server_Card *land = put(players[0], "Test Energy Land");
     GameEventStorage none;
-    tap(players[0], land, none);
+    EXPECT_EQ(tap(players[0], land, none).code, Response::RespContextError);
     EXPECT_FALSE(land->getTapped()) << "no energy counter at all";
+    EXPECT_TRUE(reasonOf(none, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("0 energy")));
 
     giveEnergy(players[0], 1);
     GameEventStorage one;
-    tap(players[0], land, one);
+    EXPECT_EQ(tap(players[0], land, one).code, Response::RespContextError);
+    EXPECT_TRUE(reasonOf(one, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("1 energy")));
     EXPECT_FALSE(land->getTapped());
     EXPECT_EQ(energy(players[0]), 1);
     EXPECT_EQ(pool(players[0], "r"), 0);
@@ -435,7 +424,10 @@ TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWithAShortLibraryAndNothingChanges)
     }
     const int graveBefore = int(grave->getCards().size());
     GameEventStorage ges;
-    tap(players[0], land, ges);
+    EXPECT_EQ(tap(players[0], land, ges).code, Response::RespContextError);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("library has 1 cards")));
+    // A player who can't pay is a plain refusal, not an unmodelled shape: nothing goes to the gap log.
+    EXPECT_TRUE(game->gapRecorder().snapshot().gaps.isEmpty());
     EXPECT_FALSE(land->getTapped());
     EXPECT_EQ(int(deck->getCards().size()), 1);
     EXPECT_EQ(int(grave->getCards().size()), graveBefore);
@@ -447,7 +439,9 @@ TEST_F(ManaCostLoyaltyMillTest, MillWithARiderStaysManual)
     startGame();
     Server_Card *land = put(players[0], "Test Rider Miller");
     GameEventStorage ges;
-    tap(players[0], land, ges);
+    EXPECT_EQ(tap(players[0], land, ges).code, Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("extra effect")));
+    EXPECT_EQ(game->gapRecorder().snapshot().gaps.size(), 1) << "the unmodelled rider is a gap";
     EXPECT_FALSE(land->getTapped());
     EXPECT_EQ(pool(players[0], "u"), 0);
 }
