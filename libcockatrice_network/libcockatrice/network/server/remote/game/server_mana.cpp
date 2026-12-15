@@ -3420,6 +3420,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << QStringLiteral("priced with its madness cost");
                     }
                 }
+                // KW-MIRACLE (CR 702.94): a card cast from hand through its miracle question is cast for its miracle
+                // cost; the keyword was read in hand, where a granted miracle exists.
+                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::HAND)) {
+                    const rules::AltCastSpec miracle = rules::AltCastSpec::parse(player->miracleKeywordOf(spell));
+                    if (miracle.kind == rules::AltCastSpec::Miracle && miracle.isSupported()) {
+                        keywordAltApplied = true;
+                        cost = miracle.cost;
+                        result.issues << QStringLiteral("priced with its miracle cost");
+                    }
+                }
                 // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
                 // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
                 if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) &&

@@ -231,6 +231,12 @@ struct PendingResolve
     /// cost (UNLESS_PAY, options `pay` and `decline`). casterId is the owner and cardId the card in their exile. Declining,
     /// cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the stack to be paid.
     bool madness = false;
+    /// KW-MIRACLE (CR 702.94): the question is whether to reveal the first card drawn this turn and cast it for its
+    /// miracle cost (UNLESS_PAY, options `pay` and `decline`). casterId is the drawer and cardId the card in their
+    /// hand; miracleKeyword is the `Miracle:<cost>` it had when asked. Declining, cancelling or timing out leaves it in
+    /// hand.
+    bool miracle = false;
+    QString miracleKeyword;
     int crewNeeded = -1;
     int crewVehicleId = -1;
     /// MODES-AT-CAST: the question is a choice made as part of casting the spell (CR 601.2b), asked after it went onto
