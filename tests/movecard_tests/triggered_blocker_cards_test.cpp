@@ -44,7 +44,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// Grouped test: the group provides `RNG_Abstract *rng`, so it is not defined here.
 namespace
 {
 
@@ -461,12 +461,13 @@ bool supported(const char *text)
 }
 } // namespace
 
-TEST(TriggeredBlockerCardsSupport, OnlyThreeApisOnABlockedByCreatureTriggerAreSupported)
+TEST(TriggeredBlockerCardsSupport, OnlyFourApisOnABlockedByCreatureTriggerAreSupported)
 {
     const char *head = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n";
     const char *good[] = {"DB$ Destroy | Defined$ TriggeredBlocker", "DB$ Destroy | Defined$ TriggeredBlockerLKICopy",
                           "DB$ Pump | Defined$ TriggeredBlocker | NumAtt$ -1",
-                          "DB$ PutCounter | Defined$ TriggeredBlockerLKICopy | CounterType$ P1P1 | CounterNum$ 1"};
+                          "DB$ PutCounter | Defined$ TriggeredBlockerLKICopy | CounterType$ P1P1 | CounterNum$ 1",
+                          "DB$ DealDamage | Defined$ TriggeredBlockerLKICopy | NumDmg$ 2"};
     for (const char *effect : good) {
         const QByteArray ok = QByteArray(head) +
                               "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | "
@@ -481,7 +482,7 @@ TEST(TriggeredBlockerCardsSupport, OnlyThreeApisOnABlockedByCreatureTriggerAreSu
         }
     }
     for (const char *effect :
-         {"DB$ DealDamage | Defined$ TriggeredBlocker | NumDmg$ 2", "DB$ Tap | Defined$ TriggeredBlocker",
+         {"DB$ Tap | Defined$ TriggeredBlocker",
           "DB$ ChangeZone | Defined$ TriggeredBlocker | "
           "Origin$ Battlefield | Destination$ Hand",
           "DB$ Debuff | Defined$ TriggeredBlocker | Keywords$ Flying", "DB$ Destroy | Defined$ TriggeredBlockers"}) {
@@ -500,6 +501,7 @@ TEST(TriggeredBlockerCardsSupport, TheNameIsReadButOtherApisRefuseItInDefinedSpe
     EXPECT_EQ(spec.kind, DefinedSpec::TriggeredBlocker);
     EXPECT_TRUE(spec.usesTriggeredBlocker());
     EXPECT_TRUE(spec.reasons("Destroy", true).isEmpty());
+    EXPECT_TRUE(spec.reasons("DealDamage", true).isEmpty());
     EXPECT_FALSE(spec.reasons("Tap", true).isEmpty());
     EXPECT_FALSE(spec.reasons("Fight", false).isEmpty());
     EXPECT_EQ(DefinedSpec::parse("TriggeredBlockers").kind, DefinedSpec::Unsupported);

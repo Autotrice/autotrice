@@ -1,5 +1,9 @@
 // Phases: the resolve side (PHASING). The support side is libcockatrice/rules/effects/phases.cpp.
-// Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
+// The same family resolves `EndTurn` (CR 723): every other spell on the stack is exiled, then the turn ends at once
+// (Server_Game::endTurnToCleanup), skipping the end step. Abilities on the stack (triggers and activated abilities) are
+// moved off the stack with the spells (effectsupport::moveCards); being tokens, they cease to exist rather than
+// land in exile, and no longer count toward ActivationLimit$. A turn can't be taken back, so the resolve can't be
+// undone. Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
 // attached to them phase out with them; they all phase in at their controller's next untap step
 // (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
 // `PhaseInOrOut$ True` with `AllValid$` is the simultaneous swap: both groups are picked from the board as the link
@@ -7,6 +11,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -141,6 +146,58 @@ private:
     QList<EffectTarget> returning; ///< these phase in
 };
 
+/// EndTurn: exile the spells and abilities on the stack (the resolving one stays, it is put away by the resolve), then
+/// end the turn.
+class EndTurnEffect : public PlannedEffect
+{
+public:
+    EndTurnEffect(Server_Game *_game, QList<Server_Card *> _items) : game(_game), items(std::move(_items))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Card *spell : items) {
+            Server_CardZone *stack = spell->getZone();
+            Server_Player *owner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+            Server_CardZone *exile = owner ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
+            if (exile) {
+                if (spell->isOfferedAbility()) {
+                    spell->setActivationCounted(false); // an exiled ability no longer counts for ActivationLimit$
+                }
+                effectsupport::moveCards(ges, owner, stack, {spell}, exile, 0);
+            }
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.data.insert(QStringLiteral("endTurn"), true);
+        undoSteps.append(step);
+        ges.flushToGame(game); // what the resolve did so far is told before the turn changes
+        game->endTurnToCleanup();
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Card *> items;
+};
+
+QString planEndTurn(const EffectPlanContext &ctx, EffectPlan &out)
+{
+    QList<Server_Card *> spells;
+    for (Server_Player *player : ctx.players) {
+        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (card == ctx.spell) {
+                continue;
+            }
+            spells.append(card);
+        }
+    }
+    out.effects.append(std::make_shared<EndTurnEffect>(ctx.game, spells));
+    return {};
+}
+
 Server_Card *findCard(Server_Game *game, int playerId, int cardId)
 {
     Server_Player *p = findLivePlayer(game, playerId);
@@ -214,7 +271,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Phases")};
+        return {QStringLiteral("Phases"), QStringLiteral("EndTurn")};
     }
 
     bool multipleTargets() const override
@@ -224,6 +281,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("EndTurn")) {
+            return planEndTurn(ctx, out);
+        }
         QList<EffectTarget> subjects;
         QList<EffectTarget> returning;
         if (link.has(QStringLiteral("AllValid"))) {
@@ -279,6 +339,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("endTurn"))) {
+            return QStringLiteral("the turn has ended and can't be taken back");
+        }
         for (const QString &item : step.data.value(QStringLiteral("cards")).toStringList()) {
             const QStringList parts = item.split(QLatin1Char(':'));
             const Server_Card *card = findCard(game, parts.value(0).toInt(), parts.value(1).toInt());

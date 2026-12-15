@@ -14,6 +14,8 @@ namespace rules
  * `S:Mode$ Continuous | Affected$ You|Player|Opponent | AdjustLandPlays$ <N>|Unlimited`.
  *
  * A player's land plays per turn are 1 plus the sum of the statics that affect them, or unlimited when one says so.
+ * `S:Mode$ CantPlayLand | Player$ You|Player|Opponent` (no Player$ means every player) forbids land plays instead and
+ * wins over any extra plays. A `ValidCard$` (a set, a chosen name), `Origin$`, or condition leaves it manual.
  * Lines with a condition, a dynamic amount (an SVar name), an `Affected$` that is not a bare player word, or other
  * continuous effects stay unsupported and keep a specific reason.
  */
@@ -21,7 +23,8 @@ struct LandPlayStatic
 {
     bool present = false;
     bool unlimited = false;
-    int extra = 0; ///< additional plays; ignored when unlimited
+    bool forbids = false; ///< `Mode$ CantPlayLand | Player$ You|Player|Opponent`: the plays drop to none
+    int extra = 0;        ///< additional plays; ignored when unlimited
     ValidSelector::PlayerWord target = ValidSelector::PlayerWord::None;
     QStringList reasons;
 
@@ -39,6 +42,9 @@ struct LandPlayStatic
 
     /// Lines without `AdjustLandPlays$` are not this static (present false).
     static LandPlayStatic parse(const ScriptAbility &ability);
+
+private:
+    static LandPlayStatic parseForbid(const ScriptAbility &ability);
 };
 
 } // namespace rules

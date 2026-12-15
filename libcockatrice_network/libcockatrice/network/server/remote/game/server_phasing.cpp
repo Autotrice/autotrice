@@ -45,8 +45,7 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
                 // FIZZLE-SINGLE-TARGET: a target that was legal and phased out is vanished for stack spells.
                 if (a->getTargetItem() == card && a->getStartCard() != card &&
                     a->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && a->getStartCard() &&
-                    a->getStartCard()->getZone() &&
-                    a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                    a->getStartCard()->getZone() && a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                     a->getStartCard()->setVanishedTargets(a->getStartCard()->getVanishedTargets() + 1);
                 }
             }
@@ -60,12 +59,18 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
     }
 }
 
-void out(GameEventStorage &ges, Server_Card *card, bool indirectly, const QSet<Server_Card *> &direct, QList<Server_Card *> &changed)
+void out(GameEventStorage &ges,
+         Server_Card *card,
+         bool indirectly,
+         const QSet<Server_Card *> &direct,
+         QList<Server_Card *> &changed)
 {
     card->setPhasedOut(true, indirectly);
     changed.append(card);
     send(ges, card, true);
     clearArrows(ges, card);
+    // CR 702.26b/702.26d: a permanent that phases in is a new object, so what it kept imprinted is forgotten.
+    card->setImprintedCards({});
     for (Server_Card *attached : card->getAttachedCards()) {
         if (!attached->getPhasedOut() && !direct.contains(attached)) {
             out(ges, attached, true, direct, changed);

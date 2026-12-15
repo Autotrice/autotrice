@@ -1039,11 +1039,9 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
-                         const CombatState &combat)
+                         const CombatState &combat,
+                         const Server_Player *you)
 {
-    if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
-        return; // blockers are still being chosen
-    }
     auto onBattlefield = [](const Server_Card *c) {
         return c && c->getZone() && c->getZone()->getPlayer() &&
                c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
@@ -1051,6 +1049,19 @@ void fillCombatRelations(rules::CardFacts &facts,
     auto keyOf = [](const Server_Card *c) { return qMakePair(c->getZone()->getPlayer()->getPlayerId(), c->getId()); };
     if (!onBattlefield(card)) {
         return;
+    }
+    // `attackingYou`: the attack is aimed at "you" or at a planeswalker/battle you control (the defender player of an
+    // attack on a permanent is its controller). Attackers are declared before blockers, so this is readable early.
+    const Server_AbstractPlayer *youPlayer =
+        you ? static_cast<const Server_AbstractPlayer *>(you)
+            : (source && source->getZone() ? source->getZone()->getPlayer() : nullptr); // the resolving controller
+    if (youPlayer) {
+        const CombatAttack *attack = combat.findAttack(keyOf(card).first, keyOf(card).second);
+        facts.attackingYouKnown = true;
+        facts.attackingYou = attack && attack->defenderPlayerId == youPlayer->getPlayerId();
+    }
+    if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
+        return; // blockers are still being chosen
     }
     if (onBattlefield(source)) {
         const CombatAttack *sourceAttack = combat.findAttack(keyOf(source).first, keyOf(source).second);
@@ -1627,6 +1638,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenKnown = true;
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
+        facts.chosenCardKnown = true;
+        const QList<Server_Card *> chosenCards = source->getChosenCards();
+        facts.isChosenCard =
+            std::any_of(chosenCards.cbegin(), chosenCards.cend(), [card](const Server_Card *c) { return c == card; });
         facts.imprintedKnown = true;
         const QList<Server_Card *> imprinted = source->getImprintedCards();
         facts.isImprinted =
@@ -1710,6 +1725,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenKnown = false;
             cachedBase.sourceChosenType.clear();
             cachedBase.sourceChosenColor.clear();
+            cachedBase.chosenCardKnown = false;
+            cachedBase.isChosenCard = false;
             cachedBase.imprintedKnown = false;
             cachedBase.isImprinted = false;
             baseMap->insert(card, std::move(cachedBase));
@@ -2071,7 +2088,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (source && source->getZone() && source->getZone()->getPlayer() &&
                     source->getZone()->getPlayer()->getGame()) {
                     fillCombatRelations(facts, card, source, nullptr,
-                                        source->getZone()->getPlayer()->getGame()->getCombat());
+                                        source->getZone()->getPlayer()->getGame()->getCombat(), controller);
                 }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());

@@ -88,6 +88,9 @@ struct CardFacts
     bool blockedBySource = false;
     bool blockingTriggeredAttackerKnown = false;
     bool blockingTriggeredAttacker = false;
+    /// `attackingYou`: the card attacks the resolving player or a planeswalker/battle that player controls.
+    bool attackingYouKnown = false;
+    bool attackingYou = false;
     bool tokenKnown = false; ///< isToken is meaningful
     bool isToken = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
@@ -111,6 +114,10 @@ struct CardFacts
     bool sourceChosenKnown = false;
     QString sourceChosenType;
     QString sourceChosenColor;
+    /// `ChosenCard`: the card is among the cards a ChooseCard link kept on the selector's source. chosenCardKnown is
+    /// false when the facts were built without a source, which makes the property unanswerable.
+    bool chosenCardKnown = false;
+    bool isChosenCard = false;
     /// CHOSEN-STATE: the card's colours as full names ("White", "Blue", ...), from its script's `Color:` line or mana
     /// cost. colorsKnown is false when the server can't tell (no script, or something may change colours).
     bool colorsKnown = false;

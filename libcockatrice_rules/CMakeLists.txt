@@ -31,7 +31,7 @@ add_library(
                              libcockatrice/rules/effects/cascade.cpp libcockatrice/rules/effects/dig_until.cpp libcockatrice/rules/effects/discard_unless.cpp libcockatrice/rules/effects/discover.cpp libcockatrice/rules/effects/immediate_trigger.cpp libcockatrice/rules/effects/library_look.cpp libcockatrice/rules/effects/library_search.cpp libcockatrice/rules/effects/play.cpp libcockatrice/rules/effects/prevent_damage.cpp libcockatrice/rules/effects/regenerate.cpp libcockatrice/rules/effects/set_state.cpp
                              libcockatrice/rules/effects/target_only.cpp libcockatrice/rules/effects/tap_untap.cpp libcockatrice/rules/effects/tap_untap_all.cpp libcockatrice/rules/effects/time_travel.cpp libcockatrice/rules/effects/phases.cpp libcockatrice/rules/effects/extra_turn.cpp libcockatrice/rules/effects/proliferate.cpp libcockatrice/rules/effects/dice.cpp
                              libcockatrice/rules/effects/mana.cpp libcockatrice/rules/effects/zone.cpp libcockatrice/rules/effects/zone_all.cpp
-                             libcockatrice/rules/effects/change_targets.cpp
+                             libcockatrice/rules/effects/change_targets.cpp libcockatrice/rules/effects/change_text.cpp
                              libcockatrice/rules/effects/alter_attribute.cpp
                              libcockatrice/rules/effects/debuff.cpp libcockatrice/rules/effects/fog.cpp libcockatrice/rules/effects/goad.cpp libcockatrice/rules/effects/charm_memory.cpp
                              libcockatrice/rules/effects/must_block.cpp
