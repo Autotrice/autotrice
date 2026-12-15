@@ -614,7 +614,8 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     result.token = token;
     if (restriction.limit > 0) {
         source->addActivation(limitKey, epoch);
-        token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
+        token->setActivationCounted(true,
+                                    epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
     }
     if (restriction.exhaust) {
         source->exhaust(key, token);
