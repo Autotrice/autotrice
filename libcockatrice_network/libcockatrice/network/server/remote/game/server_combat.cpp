@@ -62,6 +62,12 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     if (walking || keywordWalkActive()) {
         return removed;
     }
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureStaticIndex(*cache);
+        if (!cache->anyStaticGrantor && !cache->anyRemoveKeyword) {
+            return removed;
+        }
+    }
     walking = true;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
