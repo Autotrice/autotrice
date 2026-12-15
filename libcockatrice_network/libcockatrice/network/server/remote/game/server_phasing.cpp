@@ -45,8 +45,7 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
                 // FIZZLE-SINGLE-TARGET: a target that was legal and phased out is vanished for stack spells.
                 if (a->getTargetItem() == card && a->getStartCard() != card &&
                     a->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal && a->getStartCard() &&
-                    a->getStartCard()->getZone() &&
-                    a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
+                    a->getStartCard()->getZone() && a->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
                     a->getStartCard()->setVanishedTargets(a->getStartCard()->getVanishedTargets() + 1);
                 }
             }
@@ -60,7 +59,11 @@ void clearArrows(GameEventStorage &ges, Server_Card *card)
     }
 }
 
-void out(GameEventStorage &ges, Server_Card *card, bool indirectly, const QSet<Server_Card *> &direct, QList<Server_Card *> &changed)
+void out(GameEventStorage &ges,
+         Server_Card *card,
+         bool indirectly,
+         const QSet<Server_Card *> &direct,
+         QList<Server_Card *> &changed)
 {
     card->setPhasedOut(true, indirectly);
     changed.append(card);
