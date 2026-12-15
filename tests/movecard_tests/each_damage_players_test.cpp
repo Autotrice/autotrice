@@ -21,10 +21,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -335,7 +335,7 @@ TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(golem->getDamage(), 2); // the bear's toughness
+    EXPECT_EQ(golem->getDamage(), 2);                                    // the bear's toughness
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1); // the golem's 4 killed the bear
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);

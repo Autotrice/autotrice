@@ -20,14 +20,12 @@ bool supported(const char *ability, const char *extra = "")
 
 TEST(EachDamagePlayersSpecTest, PlayerTargets)
 {
-    EXPECT_TRUE(
-        supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player"));
+    EXPECT_TRUE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player"));
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ Valid Creature.YouCtrl | NumDmg$ Count$CardPower | "
                           "ValidTgts$ Opponent"));
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ ParentTarget | NumDmg$ 2 | ValidTgts$ Player"));
     // a player or a planeswalker, or a creature or a player, stays manual
-    EXPECT_FALSE(
-        supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Player,Planeswalker"));
+    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Player,Planeswalker"));
     EXPECT_FALSE(supported("EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature,Player | NumDmg$ 2"));
     EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | ValidTgts$ Any"));
 }
@@ -43,8 +41,7 @@ TEST(EachDamagePlayersSpecTest, DefinedPlayers)
     EXPECT_TRUE(supported("EachDamage | DefinedDamagers$ ParentTarget | Defined$ Opponent | NumDmg$ 2"));
     EXPECT_FALSE(supported("EachDamage | DefinedDamagers$ ParentTarget | Defined$ Bogus | NumDmg$ 2"));
     // Defined$ together with a target is still refused
-    EXPECT_FALSE(
-        supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | Defined$ You | ValidTgts$ Player"));
+    EXPECT_FALSE(supported("EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ 1 | Defined$ You | ValidTgts$ Player"));
 }
 
 TEST(EachDamagePlayersSpecTest, ToEachOther)
