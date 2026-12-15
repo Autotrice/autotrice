@@ -37,10 +37,10 @@ TEST(ChangezoneChooserPlayerSpecTest, YouRestatesWhoPicksTheTargets)
 TEST(ChangezoneChooserPlayerSpecTest, OtherPlayersOnATargetedCardMoveStayManual)
 {
     EXPECT_TRUE(reasons(line("Chooser$ Opponent").toLatin1().constData()).contains(kChooser));
-    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | Chooser$ Opponent")
-                    .contains(kChooser));
-    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | Defined$ Targeted | Chooser$ Opponent")
-                    .contains(kChooser));
+    EXPECT_TRUE(
+        reasons("Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | Chooser$ Opponent").contains(kChooser));
+    EXPECT_TRUE(
+        reasons("Origin$ Graveyard | Destination$ Hand | Defined$ Targeted | Chooser$ Opponent").contains(kChooser));
     EXPECT_TRUE(reasons(line("Chooser$ Targeted").toLatin1().constData()).contains(kChooser));
     EXPECT_TRUE(reasons(line("DefinedPlayer$ Opponent").toLatin1().constData()).contains(kPlayer));
     EXPECT_TRUE(reasons(line("DefinedPlayer$ True").toLatin1().constData()).contains(kPlayer));
@@ -102,4 +102,38 @@ TEST(ChangezoneChooserPlayerSpecTest, OpponentChoosesAnUntargetedPick)
     EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True | "
                         "Mandatory$ True | DefinedPlayer$ You | Chooser$ Player.Opponent")
                     .isEmpty());
+}
+
+TEST(ChangezoneChooserPlayerSpecTest, OtherChooserPutsThePickOnTopOrBottomOfTheOwnersLibrary)
+{
+    for (const char *position : {"0", "-1"}) {
+        const QString top = QStringLiteral("LibraryPosition$ ") + QString::fromLatin1(position);
+        for (const char *who : {"DefinedPlayer$ Opponent | Chooser$ You", "DefinedPlayer$ You | Chooser$ Opponent"}) {
+            const QString extra = QString::fromLatin1(who) + QStringLiteral(" | ") + top;
+            EXPECT_TRUE(reasons(search("Library", extra.toLatin1().constData()).toLatin1().constData()).isEmpty())
+                << extra.toStdString();
+            const QString ordered = extra + QStringLiteral(" | Reorder$ True | ChangeNum$ 2");
+            EXPECT_TRUE(reasons(search("Library", ordered.toLatin1().constData()).toLatin1().constData()).isEmpty())
+                << ordered.toStdString();
+        }
+    }
+}
+
+TEST(ChangezoneChooserPlayerSpecTest, OtherChooserLibraryShapesTheServerDoesNotReadStayManual)
+{
+    // Reorder$ into a hand, a remembered or tapped library move, an odd position, and OriginAlternative$.
+    EXPECT_TRUE(reasons(search("Hand", "DefinedPlayer$ Opponent | Chooser$ You | Reorder$ True").toLatin1().constData())
+                    .contains(kChooser));
+    EXPECT_TRUE(reasons(search("Library", "DefinedPlayer$ Opponent | Chooser$ You | LibraryPosition$ 0 | "
+                                          "RememberChanged$ True")
+                            .toLatin1()
+                            .constData())
+                    .contains(kChooser));
+    EXPECT_TRUE(
+        reasons(search("Library", "DefinedPlayer$ Opponent | Chooser$ You | LibraryPosition$ 2").toLatin1().constData())
+            .contains(kChooser));
+    EXPECT_TRUE(reasons(search("Exile", "DefinedPlayer$ Opponent | Chooser$ You | OriginAlternative$ Graveyard")
+                            .toLatin1()
+                            .constData())
+                    .contains(kChooser));
 }

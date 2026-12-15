@@ -261,8 +261,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
     const bool otherChooser = chooser && chooser != searcher;
-    if (otherChooser && (spec.destination == Zone::Battlefield || spec.destination == Zone::Library || spec.reorder ||
-                         !spec.originAlternatives.isEmpty())) {
+    // Another chooser: the owner's hand, graveyard, exile or library top/bottom. The battlefield (who controls the
+    // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
+    if (otherChooser && (spec.destination == Zone::Battlefield || !spec.originAlternatives.isEmpty() ||
+                         (spec.destination == Zone::Library && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
+                         (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
     // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them,
@@ -473,12 +476,15 @@ QString planSearchBy(const rules::ScriptAbility &link,
             if (spec.reorder && mode == SearchMode::Position && chosenCards.size() > 1) {
                 PromptSpec order;
                 order.kind = PromptSpec::OrderCards;
-                order.responderId = searcher->getPlayerId();
+                order.responderId = (otherChooser ? chooser : searcher)->getPlayerId(); // the chooser orders
                 order.min = order.max = int(chosenCards.size());
                 order.text =
                     spec.libraryPosition == -1
                         ? QStringLiteral("Put the cards on the bottom of your library in any order (first is highest)")
                         : QStringLiteral("Put the cards on top of your library in any order (first is on top)");
+                if (otherChooser) {
+                    order.text.replace(QLatin1String("your library"), QLatin1String("its owner's library"));
+                }
                 for (const PromptOption &option : prompt.options) {
                     if (keys.contains(option.key)) {
                         order.options.append(option);

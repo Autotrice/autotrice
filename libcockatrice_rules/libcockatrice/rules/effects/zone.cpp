@@ -345,16 +345,24 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     // chooser
     // (`You` or an opponent, searching the named player's library) only moves cards into the owner's hand, graveyard or
     // exile; the server reads the same shapes in planSearchBy.
-    // A targeted card move (`ValidTgts$` naming cards) or a `Defined$` move has no pick for an opponent to make: manual.
+    // A targeted card move (`ValidTgts$` naming cards) or a `Defined$` move has no pick for an opponent to make:
+    // manual.
     const bool movesNamedCards = ability.has(QStringLiteral("Defined")) ||
                                  (ability.has(QStringLiteral("ValidTgts")) && !targetsPlayersOnly(ability));
-    const bool opponent = (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) &&
-                          !movesNamedCards;
+    const bool opponent =
+        (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) && !movesNamedCards;
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
-    const bool otherSearch = (you || opponent) && !ability.has(QStringLiteral("Reorder")) &&
-                             !ability.has(QStringLiteral("OriginAlternative")) &&
-                             (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
-                              destination == QLatin1String("Exile"));
+    // B2: the pick may also go on top or at the bottom of the owner's library (`Reorder$` then lets the chooser order
+    // several); the server reads the same shape (SearchMode::Position in planSearchBy).
+    const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+    const bool toPosition = destination == QLatin1String("Library") &&
+                            (position == QLatin1String("0") || position == QLatin1String("-1")) &&
+                            !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Tapped"));
+    const bool otherSearch =
+        (you || opponent) && !ability.has(QStringLiteral("OriginAlternative")) &&
+        (toPosition || (!ability.has(QStringLiteral("Reorder")) &&
+                        (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
+                         destination == QLatin1String("Exile"))));
     if (ownOnly ? !(same || otherSearch) : !(same || you || targeted || named || opponent)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }
