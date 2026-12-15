@@ -183,6 +183,10 @@ struct CostShape
     QString xCounter;    ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
     QString counterType; ///< fixed `SubCounter<N/TYPE>`
     int counterAmount = 0;
+    /// `AddCounter<N/LOYALTY>`, `Mill<N>`, `PayEnergy<N>` (fixed N >= 1): the server reads them back from the cost.
+    bool loyaltyGain = false;
+    bool mill = false;
+    bool energy = false;
     bool hasMana = false;
     Cost mana;       ///< the mana part alone
     QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
@@ -192,6 +196,12 @@ struct CostShape
 QString costSelector(const QString &selector)
 {
     return QString(selector).replace(QLatin1Char(';'), QLatin1Char(','));
+}
+
+/// A cost part whose amount is a plain integer >= 1 (`Mill<2>`), not X.
+bool isFixedAmount(const CostPart &part)
+{
+    return !part.amountIsX && part.amount >= 1 && part.amountText.trimmed() == QString::number(part.amount);
 }
 
 /// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N, counters, and one
@@ -224,6 +234,16 @@ CostShape costShape(const ScriptAbility &ability)
                    part.amountText.trimmed() == QString::number(part.amount)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
+        } else if (part.kind == QLatin1String("AddCounter") && !shape.loyaltyGain && !part.amountIsX &&
+                   part.selector == QLatin1String("LOYALTY") && part.loyaltyDelta().value_or(0) >= 1 &&
+                   ability.api == QLatin1String("Mana")) {
+            shape.loyaltyGain = true;
+        } else if (part.kind == QLatin1String("Mill") && !shape.mill && isFixedAmount(part) &&
+                   part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
+            shape.mill = true;
+        } else if (part.kind == QLatin1String("PayEnergy") && !shape.energy && isFixedAmount(part) &&
+                   part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
+            shape.energy = true;
         } else if (part.kind == QLatin1String("Exert") && !shape.exert && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf() && cost.tap) {
             shape.exert = true;
@@ -264,6 +284,15 @@ CostShape costShape(const ScriptAbility &ability)
     if (!shape.counterType.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty())) {
         shape.blocker = QStringLiteral("SubCounter<%1/%2>").arg(shape.counterAmount).arg(shape.counterType);
     }
+    const bool otherCost = shape.sacSelf || !shape.sacValid.isEmpty() || !shape.tapValid.isEmpty() ||
+                           !shape.xCounter.isEmpty() || !shape.counterType.isEmpty() || shape.exert;
+    if ((shape.loyaltyGain || shape.mill || shape.energy) && otherCost) {
+        // one cost shape at a time: no printed card combines them
+        shape.blocker = shape.loyaltyGain ? QStringLiteral("AddCounter<LOYALTY>")
+                        : shape.mill      ? QStringLiteral("Mill")
+                                          : QStringLiteral("PayEnergy");
+        return shape;
+    }
     if (!shape.tapValid.isEmpty() &&
         (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty() || !shape.counterType.isEmpty())) {
         shape.blocker = tapRaw; // one pick per activation, and no printed card combines them
@@ -273,7 +302,8 @@ CostShape costShape(const ScriptAbility &ability)
         shape.blocker = QStringLiteral("Exert<1/CARDNAME>"); // no printed card combines them; one cost shape at a time
     }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && shape.tapValid.isEmpty() && !shape.hasMana &&
-        shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty()) {
+        shape.life == 0 && shape.xCounter.isEmpty() && shape.counterType.isEmpty() && !shape.loyaltyGain &&
+        !shape.mill && !shape.energy) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -532,6 +562,9 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
+    }
+    if ((shape.loyaltyGain || shape.mill || shape.energy) && !source.startsWith(QLatin1String("A:"))) {
+        return false; // the server reads these from the printed line's cost; a granted line has none to read
     }
     mana.source = source;
     mana.lifeCost = shape.life;
