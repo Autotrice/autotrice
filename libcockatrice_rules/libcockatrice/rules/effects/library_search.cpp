@@ -46,9 +46,7 @@ namespace
 QStringList selectorReasons(const QString &selector, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
-    const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
-                        CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-    for (const QString &part : ValidSelector::parse(selector, allowX).unsupported) {
+    for (const QString &part : ValidSelector::unsupportedWithSVars(selector, svars)) {
         reasons.append(QStringLiteral("valid:") + part);
     }
     return reasons;
