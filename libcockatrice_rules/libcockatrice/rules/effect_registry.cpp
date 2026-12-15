@@ -185,6 +185,7 @@ EffectRegistry::EffectRegistry()
     registerCopyPermanentChecks(*this);
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
+    registerChangeTextChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
     registerPlayChecks(*this);

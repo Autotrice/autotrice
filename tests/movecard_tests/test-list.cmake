@@ -74,6 +74,7 @@ set(MOVECARD_STANDARD_TESTS
   change_targets_test
   change_zone_forget_targets_test
   change_zone_forget_test
+  changetext_test
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
