@@ -495,4 +495,20 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
     return result;
 }
 
+QString landwalkSelectorText(const QString &keyword)
+{
+    const QString text = keyword.trimmed();
+    if (text.startsWith(QLatin1String("Landwalk:"))) {
+        // The reminder text ("Landwalk:Land.nonBasic:Nonbasic land") is the third field.
+        return text.section(QLatin1Char(':'), 1, 1).trimmed();
+    }
+    static const QStringList basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+    for (const QString &basic : basics) {
+        if (text == basic + QLatin1String("walk")) {
+            return basic;
+        }
+    }
+    return {};
+}
+
 } // namespace rules

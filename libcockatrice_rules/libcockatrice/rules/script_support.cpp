@@ -3091,6 +3091,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;
             prefixed(ClassSpec::problems(face));
+        } else if (entry.family == QLatin1String("Landwalk") || !landwalkSelectorText(line).isEmpty()) {
+            // LANDWALK-FORMS: `Landwalk:<ValidLand>` is judged against the defender's lands where blocks are declared
+            // (server_combat_restrictions.cpp); a selector the matcher can't read stays manual.
+            entry.recognised = true;
+            const QString selector = landwalkSelectorText(line);
+            if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
+            }
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;

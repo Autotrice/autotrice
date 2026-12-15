@@ -28,12 +28,7 @@
 /// @p keyword (`Landwalk:X` or `Xwalk`) be blocked as though they didn't have it.
 bool landwalkIgnored(Server_Game *game, const rules::CardScriptLibrary &library, const QString &keyword)
 {
-    QString type;
-    if (keyword.startsWith(QStringLiteral("Landwalk:"))) {
-        type = keyword.mid(9).trimmed();
-    } else if (keyword.endsWith(QStringLiteral("walk")) && keyword.size() > 4) {
-        type = keyword.left(keyword.size() - 4);
-    }
+    QString type = rules::landwalkSelectorText(keyword);
     if (type.isEmpty() || !game || !game->getAutomateCardEffects()) {
         return false;
     }
@@ -175,28 +170,20 @@ QString evasionReason(Server_Game *game,
     const Server_Player *defender =
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
     if (defender) {
-        static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
-                                           QStringLiteral("Mountain"), QStringLiteral("Forest")};
         for (const QString &keyword : attackerKeywords) {
-            QString type;
-            if (keyword.startsWith(QStringLiteral("Landwalk:"))) {
-                type = keyword.mid(9).trimmed();
-            } else {
-                for (const QString &basic : basics) {
-                    if (keyword == basic + QStringLiteral("walk")) {
-                        type = basic;
-                    }
-                }
-            }
-            if (type.isEmpty() || landwalkIgnored(defender->getGame(), library, keyword)) {
+            // LANDWALK-FORMS: `Landwalk:<ValidLand>` (basic type, snow, nonbasic, legendary, several types) or `Xwalk`.
+            const QString typeText = rules::landwalkSelectorText(keyword);
+            const rules::ValidSelector selector = rules::ValidSelector::parse(typeText);
+            if (typeText.isEmpty() || !selector.isSupported() ||
+                landwalkIgnored(defender->getGame(), library, keyword)) {
                 continue;
             }
             for (const Server_Card *land : serverrules::permanentsOf(defender)) {
                 const rules::CardFacts facts = serverrules::factsOf(library, land, true, false);
                 if (!land->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Land")) &&
-                    facts.types.contains(type)) {
+                    selector.matches(facts) == rules::Match::Yes) {
                     return QStringLiteral("%1 has %2 and the defending player controls a %3; it can't be blocked")
-                        .arg(nameOf(attacker), keyword, type);
+                        .arg(nameOf(attacker), keyword.section(QLatin1Char(':'), 0, 1), typeText);
                 }
             }
         }
