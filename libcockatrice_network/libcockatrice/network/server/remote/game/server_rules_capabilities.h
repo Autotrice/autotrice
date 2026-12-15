@@ -3,6 +3,7 @@
 
 #include <QString>
 #include <QtGlobal>
+#include <memory>
 
 class Response_CardSupport;
 
@@ -10,6 +11,7 @@ namespace rules
 {
 class CardScriptLibrary;
 struct CardFace;
+struct CardScript;
 }
 
 /**
@@ -52,11 +54,14 @@ bool faceFullyAutomated(const rules::CardFace &face);
 
 /// Fills @p out with the checkSupport verdict for @p cardName. With @p faceName empty a card that has several faces
 /// is reported by its least automated face; a name that is one face of a card selects that face. Returns false
-/// when @p faceName names no face of the card (out is then NO_SCRIPT).
+/// when @p faceName names no face of the card (out is then NO_SCRIPT). @p tokenScript, when set, is the script of a
+/// token on the table (cockatrice-commander#1199): it is judged instead of looking @p cardName up, since a script-made
+/// token ("Treasure Token") is no cardsfolder card.
 bool describeCardSupport(const rules::CardScriptLibrary *library,
                          const QString &cardName,
                          const QString &faceName,
-                         Response_CardSupport &out);
+                         Response_CardSupport &out,
+                         std::shared_ptr<const rules::CardScript> tokenScript = nullptr);
 
 } // namespace serverrules
 

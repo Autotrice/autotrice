@@ -111,6 +111,7 @@ const char *kReal[][2] = {
     {"d/dictate_of_karametra.txt", "Dictate of Karametra"},
     {"m/mox_amber.txt", "Mox Amber"},
     {"p/plaza_of_heroes.txt", "Plaza of Heroes"},
+    {"m/miraris_wake.txt", "Mirari's Wake"},
 };
 
 std::string makeDeck()
@@ -718,3 +719,25 @@ TEST_F(ManaBonusPickTest, FixedDualRockChoiceRockBonusPrefixAndMultipleBonusesWi
     EXPECT_FALSE(dual->getTapped());
 }
 } // namespace
+
+/// cockatrice-commander#1212: Mirari's Wake adds one more of what my land produced, only for my own lands.
+TEST_F(ManaTest, MirarisWakeDoublesOnlyMyLandsAndUndoRestores)
+{
+    startGame();
+    put(players[0], "Mirari's Wake");
+    Server_Card *mine = put(players[0], "Forest");
+    Server_Card *theirs = put(players[1], "Forest");
+    Server_Card *dork = put(players[0], "Test Dork");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], mine, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2);
+    ASSERT_EQ(tap(players[0], dork, ges).code, Response::RespOk); // not a land
+    EXPECT_EQ(pool(players[0], "g"), 3);
+    ASSERT_EQ(tap(players[1], theirs, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 1);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(mine->getTapped());
+}
