@@ -263,6 +263,7 @@ set(MOVECARD_STANDARD_TESTS
   event_triggers_test
   exchange_life_test
   facts_pumped_pt_test
+  immediate_remember_test
   imprint_effect_test
   keyword_grants_rest_test
   life_totals_replacement_test
