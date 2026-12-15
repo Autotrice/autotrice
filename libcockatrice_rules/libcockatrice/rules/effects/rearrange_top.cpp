@@ -1,12 +1,12 @@
 // RearrangeTopOfLibrary and RevealHand: the support side. The resolve side is game/effects/reveal_look_handler.cpp in
 // the network library.
 // RearrangeTopOfLibrary: the caster looks at the top N cards (a number up to kMaxLook) of their own library or a
-// targeted player's (`Defined$`, default You) and puts them back in any order, optionally shuffling instead (`MayShuffle$ True`). Having another
-// player do the rearranging (`RearrangePlayer$`) stays manual and reports
+// targeted player's (`Defined$`, default You) and puts them back in any order, optionally shuffling instead
+// (`MayShuffle$ True`). Having another player do the rearranging (`RearrangePlayer$`) stays manual and reports
 // `param:RearrangeTopOfLibrary.RearrangePlayer`. RevealHand: the named players show their whole hand to everyone, or
 // (`Look$ True`) only to the caster, and the cards can be remembered for the links after it. Imprinting, remembering
-// or the targeted players (`RememberRevealedPlayer$`, `RememberTargets$`) for `Defined$ Remembered`, and `Optional$ True`
-// lets the caster decline (the resolver's confirm). Imprinting and the unless payment stay manual and report
+// or the targeted players (`RememberRevealedPlayer$`, `RememberTargets$`) for `Defined$ Remembered`, and `Optional$
+// True` lets the caster decline (the resolver's confirm). Imprinting and the unless payment stay manual and report
 // `param:RevealHand.<key>`.
 // Reveal: the named player (default the controller) picks cards from their hand that match `RevealValid$` (any card
 // without it) and shows them to everyone: `NumCards$` of them (default 1), `AnyNumber$ True` (none up to all),
