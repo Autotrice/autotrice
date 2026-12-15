@@ -59,6 +59,7 @@ set(MOVECARD_STANDARD_TESTS
   cant_change_life_test
   cant_prevent_damage_test
   cant_target_test
+  cantbecast_forms_test
   cantplayland_test
   card_effects_test
   card_eot_buffs_test
@@ -507,6 +508,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   suspend_removed_test
+  suspend_x_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -529,6 +531,7 @@ set(MOVECARD_STANDARD_TESTS
   this_turn_entered_test
   timestamp_test
   timetravel_test
+  token_amount_expr_test
   token_ateot_test
   token_attached_test
   token_attacking_test

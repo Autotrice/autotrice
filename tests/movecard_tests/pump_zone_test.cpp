@@ -32,6 +32,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Standalone target (test-list.cmake only, not in grouped-tests.cmake), so it owns the global `rng`; the grouped
+// pump_perpetual_test takes it from movecard_rng.cpp instead.
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
@@ -285,6 +287,8 @@ TEST_F(PumpZoneTest, StackPumpZoneStaysManual)
 
 // A pump that is not perpetual ends as the card changes zone (CR 400.7), so it records nothing and the spell still
 // resolves; Duration$ Permanent is no exception.
+// Spec deviation, justified: a non-perpetual pump on a card outside the battlefield ends as the card changes zone
+// (CR 400.7), so nothing is recorded and the resolve only warns. The three *RecordsNothing tests pin that.
 TEST_F(PumpZoneTest, PermanentOffBattlefieldRecordsNothing)
 {
     startGame();
