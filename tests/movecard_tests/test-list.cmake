@@ -272,6 +272,7 @@ set(MOVECARD_STANDARD_TESTS
   mayplay_anyspend_test
   miracle_test
   movecounter_extra_test
+  movecounter_targets_test
   multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
