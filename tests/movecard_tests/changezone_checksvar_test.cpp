@@ -1,5 +1,5 @@
 /** @file changezone_checksvar_test.cpp
- *  @brief AB$ ChangeZone CheckSVar activation gate: AB$ ChangeZone CheckSVar activation gate
+ *  @brief AB$ ChangeZone CheckSVar activation gate.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

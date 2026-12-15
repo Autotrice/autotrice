@@ -16,8 +16,8 @@ cockatrice_add_grouped_tests(
 cockatrice_add_test(NAME attacks_player_spec_test SOURCES attacks_player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cast_loyalty_flash_spec_test SOURCES cast_loyalty_flash_spec_test.cpp LIBS libcockatrice_rules)
-# Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME changezone_checksvar_spec_test SOURCES changezone_checksvar_spec_test.cpp LIBS libcockatrice_rules)
+# Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME changezone_diff_cmc_spec_test SOURCES changezone_diff_cmc_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME choices_namecard_spec_test SOURCES choices_namecard_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_foretell_rest_spec_test SOURCES copy_foretell_rest_spec_test.cpp LIBS libcockatrice_rules)
