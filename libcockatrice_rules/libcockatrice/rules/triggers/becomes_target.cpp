@@ -1,6 +1,7 @@
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
 // ValidTarget$ is judged against the permanent; ValidSource$ only for who controls the source (SpellAbility.YouCtrl
-// or .OppCtrl). A player as target, Spell-only sources, FirstTime$ and any Valiant$ other than True keep the trigger
+// or .OppCtrl); ValidSource$ Spell[.YouCtrl|.OppCtrl] also requires the source be a spell, not an ability. A player as
+// target, Spell.Aura / Spell.Self sources, FirstTime$ and any Valiant$ other than True keep the trigger
 // manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control) is a once-a-turn limit,
 // counted per offer like ActivationLimit$ 1 (a declined offer gives its use back, a small deviation).
 
@@ -33,6 +34,15 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.activator = Filter::You;
     } else if (source == QLatin1String("SpellAbility.OppCtrl")) {
         spec.activator = Filter::Opponent;
+    } else if (source == QLatin1String("Spell")) {
+        spec.activator = Filter::Any;
+        spec.sourceSpellOnly = true;
+    } else if (source == QLatin1String("Spell.YouCtrl")) {
+        spec.activator = Filter::You;
+        spec.sourceSpellOnly = true;
+    } else if (source == QLatin1String("Spell.OppCtrl")) {
+        spec.activator = Filter::Opponent;
+        spec.sourceSpellOnly = true;
     } else {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
     }
@@ -41,6 +51,9 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
 bool targetMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     using Filter = TriggerSpec::PlayerFilter;
+    if (spec.sourceSpellOnly && !context.sourceIsSpell) {
+        return false;
+    }
     if (spec.activator != Filter::Any &&
         (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
         return false;
