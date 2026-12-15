@@ -85,6 +85,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   choices_namecard_test
   choose_color_spell_test
+  combat_static_forms_test
   connive_n_test
   clone_gain_ability_test
   control_change_preserve_test
