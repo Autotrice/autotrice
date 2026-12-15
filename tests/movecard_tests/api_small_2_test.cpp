@@ -452,6 +452,7 @@ TEST_F(ApiSmall2Test, SupportCheck)
         supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | NumDmg$ Count$CardPower"));
     EXPECT_TRUE(supported("DB$ EachDamage | ValidCards$ Creature.YouCtrl | EachToItself$ True | NumDmg$ 2"));
     EXPECT_FALSE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature,Player | NumDmg$ 2"));
+    // (grouped suite: its RNG_Abstract *rng comes from the shared test main)
     EXPECT_TRUE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | Defined$ Opponent | NumDmg$ 2"));
     EXPECT_FALSE(supported("DB$ EachDamage | ValidTgts$ Creature | NumDmg$ 2"));
     EXPECT_TRUE(supported("DB$ RemoveFromCombat | Defined$ Self"));
