@@ -65,7 +65,10 @@ TEST(ValidPlayerYouSpecTest, StaticsThatAreNotPurelyAPlayerKeywordStayManual)
 
 TEST(ValidPlayerYouSpecTest, ControlledByFormsNotInThisSliceStayRefused)
 {
-    // Not read yet: the server has no fact for them, so the parser must keep refusing rather than answering Unknown.
+    // Deferred, not forgotten: TargetedController / ChosenPlayer / ParentTarget need the server to fill new CardFacts
+    // fields in effect_support.cpp boardFor (next to controlledByTarget), which another in-flight slice owns; adding
+    // them to the parser alone would answer Unknown at resolve time. Spawner>... needs the spawning trigger's event
+    // stored on the delayed trigger/effect it creates, which nothing does yet. Until then the parser keeps refusing.
     for (const char *form : {"ControlledBy TargetedController", "ControlledBy ChosenPlayer",
                              "ControlledBy ParentTarget", "ControlledBy Spawner>TriggeredTarget"}) {
         const FaceSupport s = supportOf((std::string("A:SP$ Destroy | ValidTgts$ Creature.") + form).c_str());
@@ -79,7 +82,9 @@ TEST(ValidPlayerYouSpecTest, ControlledByFormsNotInThisSliceStayRefused)
 
 TEST(ValidPlayerYouSpecTest, ValidTgtsPlayerOnDamageGoesThroughPlayerSpec)
 {
-    // valid:Player already routes through PlayerSpec for a player-targeting API: checked, not changed here.
+    // valid:Player already routes through PlayerSpec for a player-targeting API (DealDamage etc.), so no change is
+    // needed there. Handlers without a player-target path (PutCounter, Pump, Destroy, ...) still refuse; the Pump
+    // case above pins that.
     const FaceSupport s = supportOf("A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1");
     ASSERT_EQ(s.abilities.size(), 1u);
     EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("valid:Player")));
