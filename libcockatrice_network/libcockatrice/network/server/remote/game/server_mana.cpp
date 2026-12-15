@@ -4209,7 +4209,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     for (const ManaRecord &earlier : history) {
         if (earlier.kind == ManaRecord::PayCost && earlier.cardId == spell->getId() &&
-            earlier.cardName == result.cardName) {
+            earlier.cardName == result.cardName &&
+            (earlier.cardZoneChanges < 0 || earlier.cardZoneChanges == spell->getZoneChanges())) {
             result.issues << QStringLiteral("this spell was already paid for");
             break;
         }
@@ -4449,6 +4450,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     ManaRecord record;
     record.kind = ManaRecord::PayCost;
     record.cardId = spell->getId();
+    record.cardZoneChanges = spell->getZoneChanges();
     record.cardName = result.cardName;
     record.lifePaid = result.spend.life;
     for (const ManaTapResult &tap : taps) {

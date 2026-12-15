@@ -441,6 +441,71 @@ QString planPumpArm(PlanArmContext &arm,
                 }
             }
         }
+        // CR 608.2c: a PumpAll following an earlier CreateTokens step in the same resolve (e.g. Grand Crescendo,
+        // Heroic Reinforcements) must also buff the newly created tokens that match ValidCards$.
+        QList<Step> tokenPumpSteps;
+        if (pumpZones.contains(QLatin1String(ZoneNames::TABLE))) {
+            for (const Step &prev : std::as_const(steps)) {
+                if (prev.kind != Step::CreateTokens || prev.tokenGroup < 0 || prev.tokens.isEmpty()) {
+                    continue;
+                }
+                Server_Player *tokenOwner = prev.controller ? prev.controller : caster;
+                if (targeted && tokenOwner != target.player) {
+                    continue;
+                }
+                QSet<QString> matchedScripts;
+                bool allMatched = true;
+                for (const auto &[script, amount] : prev.tokens) {
+                    if (amount <= 0) {
+                        continue;
+                    }
+                    rules::CardFacts tf = effectsupport::plannedTokenFacts(library, script, tokenOwner == caster,
+                                                                           prev.tapped, prev.tokenPt);
+                    effectsupport::applySpellChosenType(tf, &arm.remembered);
+                    const rules::Match m = selector.matches(tf);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(script, valid);
+                    }
+                    if (m == rules::Match::Yes) {
+                        matchedScripts.insert(script);
+                    } else {
+                        allMatched = false;
+                    }
+                }
+                if (matchedScripts.isEmpty()) {
+                    continue;
+                }
+                if (noUntap || endStepAction != 0 || doubleAtt || doubleDef) {
+                    return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
+                }
+                if (hasBuff && !durationOver) {
+                    Step grant{Step::Pump, {}, 0};
+                    grant.tokenGroup = prev.tokenGroup;
+                    if (!allMatched) {
+                        grant.tokenScripts = matchedScripts;
+                    }
+                    grant.buffs.append(proto);
+                    tokenPumpSteps.append(grant);
+                }
+            }
+        }
+        if (!doubleFailure.isEmpty()) {
+            return failOrSkipPump(doubleFailure);
+        }
+        if (skippedOffBattlefield) {
+            arm.skippedWarnings.append(
+                QStringLiteral("Pump: a non-perpetual pump on a card outside the battlefield ends when it changes "
+                               "zone; nothing is recorded"));
+        }
+        if (hasBuff || noUntap || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt || doubleDef) {
+            steps.append(step);
+            for (Step &grant : tokenPumpSteps) {
+                steps.append(std::move(grant));
+            }
+            ++supportedEffects;
+        }
+        outcome = ArmOutcome::Continue;
+        return {};
     }
     if (!doubleFailure.isEmpty()) {
         return failOrSkipPump(doubleFailure);

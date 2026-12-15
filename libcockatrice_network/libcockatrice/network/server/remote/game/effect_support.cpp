@@ -145,6 +145,13 @@ QString planTokens(const rules::CardScriptLibrary &library,
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
+            const bool missingXPaid =
+                ctx && ctx->svars && ctx->svars->value(effect.amountExpr).contains(QLatin1String("Count$xPaid")) &&
+                (!ctx->spell || ctx->spell->getXPaid() < 0);
+            if (missingXPaid) {
+                return QStringLiteral(
+                    "X was not paid through Pay Cost; use Pay Cost on the stack to set X or resolve this manually");
+            }
             return QStringLiteral("Token with a computed amount is not resolved by the server yet");
         }
         effect.amount = qMax(0, computed); // a count below one makes no tokens
@@ -174,7 +181,10 @@ QString planTokens(const rules::CardScriptLibrary &library,
         plan.tokens.append({name, effect.amount});
         plan.total += effect.amount;
         if (plan.total > MAX_TOKENS_PER_RESOLVE) {
-            return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
+            return QStringLiteral(
+                       "this action would create %1 tokens, which exceeds the %2-token cap and must be resolved "
+                       "manually")
+                .arg(plan.total)
                 .arg(MAX_TOKENS_PER_RESOLVE);
         }
     }

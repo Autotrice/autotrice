@@ -47,6 +47,7 @@ struct ManaRecord
         PoolEmptied,
     } kind = TapForMana;
     int cardId = -1;              ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
+    int cardZoneChanges = -1;     ///< PayCost: spell->getZoneChanges() when paid, so recasting from GY doesn't false-match
     QString cardName;             ///< empty for a face-down spell, so notices don't name it
     QMap<int, int> counterDeltas; ///< pool counter id -> net mana added (negative: spent)
     /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it

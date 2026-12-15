@@ -564,7 +564,10 @@ public:
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-                return QStringLiteral("this resolve would create too many copies; resolve it by hand");
+                return QStringLiteral(
+                           "this action would create more than %1 copies, which exceeds the %1-token cap and must be "
+                           "resolved manually")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
             }
             *ctx.tokensPlanned += int(chosen.size());
         }
@@ -613,7 +616,10 @@ public:
         }
         if (ctx.tokensPlanned) {
             if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
-                return QStringLiteral("this resolve would create too many copies; resolve it by hand");
+                return QStringLiteral(
+                           "this action would create more than %1 copies, which exceeds the %1-token cap and must be "
+                           "resolved manually")
+                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
             }
             ++*ctx.tokensPlanned;
         }
