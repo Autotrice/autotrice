@@ -105,6 +105,7 @@ set(MOVECARD_STANDARD_TESTS
   condition_remembered_test
   connive_n_test
   clone_gain_ability_test
+  continuous_addtrigger_condition_test
   continuous_checksvar_test
   control_change_preserve_test
   control_layer2_timestamp_test
@@ -571,6 +572,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
+  targets_none_attach_test
   targets_none_core_test
   targets_peek_rest_test
   tgtzone_stack_test
