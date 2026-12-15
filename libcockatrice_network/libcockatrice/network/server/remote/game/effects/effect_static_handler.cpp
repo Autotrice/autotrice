@@ -427,7 +427,14 @@ public:
         // FX-S4: which cards the effect remembers.
         QList<Server_Card *> cards;
         if (spec.rememberObjects == QLatin1String("Targeted")) {
-            for (const EffectTarget &target : ctx.targets) {
+            // No ValidTgts of its own: the parent link's targets (F1).
+            const QList<EffectTarget> &named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+            if (named.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, QStringLiteral("targets:none"), QStringLiteral("resolve"));
+                return QStringLiteral("this effect remembers a target, but there is none; apply it by hand");
+            }
+            for (const EffectTarget &target : named) {
                 if (!target.card) {
                     return QStringLiteral("this effect remembers a player; apply it by hand");
                 }
