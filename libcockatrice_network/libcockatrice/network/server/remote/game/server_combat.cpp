@@ -778,7 +778,7 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
                     if (word == QLatin1String("Landwalk") && landwalkIgnored(game, library, keyword)) {
                         break; // IgnoreLandWalk: blockable as though it didn't have the landwalk
                     }
-                    if ((word == QLatin1String("Shadow") || word == QLatin1String("Landwalk")) && !keywordsUnknown) {
+                    if (word != QLatin1String("CantBeBlockedBy") && !keywordsUnknown) {
                         // ILLEGAL-BLOCKS: judged by declareBlocker; only a block that is (or may be) illegal is listed.
                         QString illegal;
                         bool uncertain = false;
