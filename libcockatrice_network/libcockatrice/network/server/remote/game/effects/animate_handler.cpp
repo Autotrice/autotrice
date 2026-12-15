@@ -7,7 +7,8 @@
 // battlefield drops it, and undoing the resolve removes it. The P/T compute reads the set P/T as the base (layer 7b),
 // factsOf adds the types, and combat reads the keywords. Generic over every card: the numbers and types come from the
 // link and no card name is looked at. Colours (layer 5) and removed types (layer 4) ride the same buff;
-// UntilHostLeavesPlay and abilities stay manual (rules::AnimateSpec lists them in `unsupported`).
+// RemoveAllAbilities$ True rides the same buff (abilityLossOf reads it). UntilHostLeavesPlay and granted abilities stay
+// manual (rules::AnimateSpec lists them in `unsupported`).
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -328,6 +329,7 @@ public:
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
         buff.removeKeywords = spec.removeKeywords;
+        buff.removeAllAbilities = spec.removeAllAbilities;
         buff.addTypes = spec.types + spec.subTypes;
         if (spec.duration == rules::AnimateSpec::Permanent) {
             buff.duration = serverrules::Duration::permanent();

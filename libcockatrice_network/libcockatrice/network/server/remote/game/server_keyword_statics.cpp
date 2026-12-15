@@ -765,10 +765,48 @@ grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
-        if (!grant.supported()) {
+        if (!grant.supported() || grant.stack) {
             return; // a line the server can't read is manual: coverage names it
         }
         // A hand card belongs to its owner, who is the one "You" names: owner == controller of the source.
+        const bool mine = zone->getPlayer() == line.player;
+        rules::CardFacts facts = serverrules::factsOf(library, card, mine, line.source == card,
+                                                      line.source->getParentCard() == card, line.source);
+        facts.ownerKnown = true;
+        facts.youOwn = mine;
+        rules::Match match = grant.affected.matches(facts);
+        if (line.uncertain && match == rules::Match::Yes) {
+            match = rules::Match::Unknown;
+        }
+        if (match == rules::Match::Unknown) {
+            result.unknown = true;
+        } else if (match == rules::Match::Yes) {
+            for (const QString &keyword : grant.keywords) {
+                if (!result.keywords.contains(keyword)) {
+                    result.keywords.append(keyword);
+                }
+            }
+        }
+    });
+    return result;
+}
+
+GrantedKeywords
+grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    GrantedKeywords result;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!game || !zone || zone->getName() != ZoneNames::STACK || card->getFaceDown() || card->isOfferedAbility() ||
+        card->isOfferedTrigger()) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
+        if (!grant.supported() || !grant.stack) {
+            return;
+        }
+        // A spell is controlled by the player whose stack it is on, who is also who cast it.
         const bool mine = zone->getPlayer() == line.player;
         rules::CardFacts facts = serverrules::factsOf(library, card, mine, line.source == card,
                                                       line.source->getParentCard() == card, line.source);

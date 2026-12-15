@@ -1,4 +1,4 @@
-// SetState (Transform, Flip and TurnFaceDown): the resolve side. The support side is
+// SetState (Transform, Flip, TurnFaceDown and TurnFaceUp): the resolve side. The support side is
 // libcockatrice/rules/effects/set_state.cpp.
 // A transform or flip sets the permanent's AttrActiveFace to the other face of its own script, the same thing the
 // flip button does by hand. Turning face down is the ordinary Command_FlipCard, without a cost. Generic over every
@@ -32,6 +32,7 @@ const QString kFamily = QStringLiteral("SetState");
 
 // Undo data of a TurnFaceDown step. A step without kTurnedDown is a change of the active face.
 const QString kTurnedDown = QStringLiteral("turnedDown");
+const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kPtOverride = QStringLiteral("ptOverride");
 
 /// Shows the other face of the permanent. The face is worked out when this runs, so two links that name the same
@@ -123,6 +124,45 @@ private:
     Server_Card *card;
 };
 
+/// Turns a face-down permanent face up for no cost (the ordinary Command_FlipCard, so TurnFaceUp triggers fire). A
+/// permanent that is face up by the time this runs is left alone.
+class TurnFaceUpEffect : public PlannedEffect
+{
+public:
+    TurnFaceUpEffect(Server_AbstractPlayer *_controller, Server_Card *_card) : controller(_controller), card(_card)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(card->getId()) != card || !card->getFaceDown()) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(kTurnedUp, true);
+        if (card->getPtOverride()) {
+            undoStep.data.insert(kPtOverride, card->getPT());
+        }
+        Command_FlipCard cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_face_down(false);
+        ResponseContainer rc(-1);
+        if (controller->cmdFlipCard(cmd, rc, ges) == Response::RespOk) {
+            undoSteps.append(undoStep);
+        }
+    }
+
+private:
+    Server_AbstractPlayer *controller;
+    Server_Card *card;
+};
+
 class SetStateHandler : public EffectHandler
 {
 public:
@@ -143,8 +183,10 @@ public:
         // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it.
         spec.reasons.removeAll(QStringLiteral("condition:CheckSVar"));
         const bool turnDown = spec.mode == rules::SetStateSpec::TurnFaceDown;
+        const bool turnUp = spec.mode == rules::SetStateSpec::TurnFaceUp;
         if (!parsed || !spec.isSupported() ||
-            (spec.mode != rules::SetStateSpec::Transform && spec.mode != rules::SetStateSpec::Flip && !turnDown) ||
+            (spec.mode != rules::SetStateSpec::Transform && spec.mode != rules::SetStateSpec::Flip && !turnDown &&
+             !turnUp) ||
             (turnDown && spec.target == rules::SetStateSpec::Other)) {
             return QStringLiteral("this change of state is done by hand");
         }
@@ -153,7 +195,7 @@ public:
             (spec.target == rules::SetStateSpec::Targeted && spec.validTgts.isEmpty())) {
             // TARGETS-NONE-2: Defined$ Targeted / Enchanted / Equipped / Remembered, read by the shared resolver.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
-                                                                      ZoneNames::TABLE, subjects);
+                                                                     ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -179,12 +221,19 @@ public:
             if (turnDown && card->getFaceDown()) {
                 continue; // already face down: nothing to do
             }
+            if (turnUp && !card->getFaceDown()) {
+                continue; // already face up: nothing to do
+            }
             if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; turn it over by hand").arg(nameOf(card));
             }
-            if (card->getFaceDown() || card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty() ||
-                card->isOfferedTrigger()) {
+            if ((card->getFaceDown() && !turnUp) || card->getDestroyOnZoneChange() ||
+                !card->getTokenScript().isEmpty() || card->isOfferedTrigger()) {
                 return QStringLiteral("%1 is face down, a token or a copy; turn it over by hand").arg(nameOf(card));
+            }
+            if (turnUp) {
+                planned.append(std::make_shared<TurnFaceUpEffect>(controller, card));
+                continue;
             }
             const auto lookup = ctx.library->find(card->getName());
             if (!lookup) {
@@ -220,9 +269,17 @@ public:
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
         if (!permanent) {
+            if (step.data.contains(kTurnedUp)) {
+                return QStringLiteral("a permanent that was turned face up is no longer on the battlefield");
+            }
             return step.data.contains(kTurnedDown)
                        ? QStringLiteral("a permanent that was turned face down is no longer on the battlefield")
                        : QStringLiteral("a transformed permanent is no longer on the battlefield");
+        }
+        if (step.data.contains(kTurnedUp)) {
+            return permanent->getFaceDown()
+                       ? QStringLiteral("%1 has been turned face down since the resolve").arg(nameOf(permanent))
+                       : QString();
         }
         if (step.data.contains(kTurnedDown)) {
             return permanent->getFaceDown()
@@ -238,6 +295,10 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
+        if (step.data.contains(kTurnedUp)) {
+            undoTurnFaceUp(p, step, ges);
+            return;
+        }
         if (step.data.contains(kTurnedDown)) {
             undoTurnFaceDown(p, step, ges);
             return;
@@ -247,6 +308,23 @@ public:
     }
 
 private:
+    /// Hides the permanent again as if it had never been turned up (no trigger).
+    static void undoTurnFaceUp(Server_Player *p, const ResolveUndoStep &step, GameEventStorage &ges)
+    {
+        Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        card->setFaceDown(true);
+        Event_FlipCard event;
+        event.set_zone_name(ZoneNames::TABLE);
+        event.set_card_id(card->getId());
+        event.set_face_down(true);
+        ges.enqueueGameEvent(event, step.playerId);
+        if (step.data.contains(kPtOverride)) {
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrPT,
+                                 step.data.value(kPtOverride).toString());
+            card->setPtOverride(true);
+        }
+    }
+
     /// Shows the face again as if it had never been hidden. Not through cmdFlipCard: that is a permanent being turned
     /// face up, which triggers abilities.
     static void undoTurnFaceDown(Server_Player *p, const ResolveUndoStep &step, GameEventStorage &ges)

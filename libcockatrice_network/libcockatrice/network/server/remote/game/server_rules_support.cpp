@@ -1638,6 +1638,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenKnown = true;
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
+        facts.chosenCardKnown = true;
+        const QList<Server_Card *> chosenCards = source->getChosenCards();
+        facts.isChosenCard =
+            std::any_of(chosenCards.cbegin(), chosenCards.cend(), [card](const Server_Card *c) { return c == card; });
         facts.imprintedKnown = true;
         const QList<Server_Card *> imprinted = source->getImprintedCards();
         facts.isImprinted =
@@ -1721,6 +1725,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenKnown = false;
             cachedBase.sourceChosenType.clear();
             cachedBase.sourceChosenColor.clear();
+            cachedBase.chosenCardKnown = false;
+            cachedBase.isChosenCard = false;
             cachedBase.imprintedKnown = false;
             cachedBase.isImprinted = false;
             baseMap->insert(card, std::move(cachedBase));

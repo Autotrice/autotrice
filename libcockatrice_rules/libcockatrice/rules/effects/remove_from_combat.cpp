@@ -8,7 +8,8 @@
 //
 // ChangeCombatants (rule 508.4-style reselect of what an attacker attacks): the attacker is the ability's own permanent
 // (`Defined$ Self`) or the link's target (`ValidTgts$ Creature.attacking`). `Attacking$ True` lets the controller pick
-// any other player, planeswalker or battle; `Attacking$ Player.OpponentOf CardController` limits the pick to opponents.
+// any other player or planeswalker; `Attacking$ Player.OpponentOf CardController` is the same pick, since every other
+// player is an opponent (no teams). Battles are not offered.
 // Reassigning blockers (`Blockers$`), a card made earlier in the chain (`Defined$ Remembered`) and every other value
 // stay manual.
 

@@ -87,7 +87,8 @@ SpellFilter SpellFilter::parse(const QString &text)
             }
         }
         const QString base = dot < 0 ? part : part.left(dot);
-        alt.selector = ValidSelector::parse(rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')));
+        alt.selector =
+            ValidSelector::parse(rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')));
         filter.unsupported.append(alt.selector.unsupported);
         filter.alternatives.append(alt);
     }
@@ -163,9 +164,9 @@ Match TargetsFilter::matches(const SpellTargetFacts &target) const
 void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
-    static const QSet<QString> known = {"ValidCard", "ValidActivatingPlayer", "TriggerZones", "OptionalDecider",
-                                        "Execute", "PlayerTurn", "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid",
-                                        "IsSingleTarget"};
+    static const QSet<QString> known = {
+        "ValidCard",    "ValidActivatingPlayer", "TriggerZones", "OptionalDecider", "Execute",        "PlayerTurn",
+        "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid", "IsSingleTarget",  "OrderDuplicates"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -192,11 +193,17 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     if (trigger.has(QStringLiteral("IsSingleTarget"))) {
         // Only `True` on a TargetsValid$ trigger (the one that sees targets); anything else stays manual.
-        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True") && spec.hasTargetsValid) {
+        if (trigger.param(QStringLiteral("IsSingleTarget")).trimmed() == QLatin1String("True") &&
+            spec.hasTargetsValid) {
             spec.singleTarget = true;
         } else {
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));
         }
+    }
+    // OrderDuplicates$ True: identical triggers from several copies go on the stack in stack order; nothing to judge.
+    if (trigger.has(QStringLiteral("OrderDuplicates")) &&
+        trigger.param(QStringLiteral("OrderDuplicates")).trimmed() != QLatin1String("True")) {
+        spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.OrderDuplicates"));
     }
     const QString who = trigger.param(QStringLiteral("ValidActivatingPlayer")).trimmed();
     if (who.isEmpty() || who == QLatin1String("Player")) {
@@ -226,8 +233,8 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     const bool yourTurn = trigger.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True");
     const bool theirTurn = trigger.param(QStringLiteral("OpponentTurn")).trimmed() == QLatin1String("True");
-    if ((trigger.has(QStringLiteral("PlayerTurn")) && !yourTurn) || (trigger.has(QStringLiteral("OpponentTurn")) && !theirTurn) ||
-        (yourTurn && theirTurn)) {
+    if ((trigger.has(QStringLiteral("PlayerTurn")) && !yourTurn) ||
+        (trigger.has(QStringLiteral("OpponentTurn")) && !theirTurn) || (yourTurn && theirTurn)) {
         spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.Turn"));
     } else if (yourTurn) {
         spec.turn = TriggerSpec::TurnFilter::YourTurn;
