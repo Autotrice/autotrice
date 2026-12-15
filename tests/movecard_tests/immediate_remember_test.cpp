@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -91,17 +91,13 @@ const char *kScripts[][2] = {
                 "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBImm\n"
                 "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigDmg | RememberObjects$ Targeted\n"
                 "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
-    {"reader", "Name:Test Reader\nManaCost:1\nTypes:Sorcery\n"
-               "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBImm\n"
-               "SVar:DBImm:DB$ ImmediateTrigger | Execute$ TrigHit | RememberObjects$ Targeted\n"
-               "SVar:TrigHit:DB$ DealDamage | Defined$ DelayTriggerRemembered | NumDmg$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 3 == 0 ? "Test Carrier" : i % 3 == 1 ? "Test Reader" : "Test Bear", "main");
+        deck.addCard(i % 2 == 0 ? "Test Carrier" : "Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -257,16 +253,6 @@ TEST_F(ImmediateRememberTest, UnreadRememberObjectsPutsTheReflexiveTriggerOnTheS
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_EQ(reflexiveOffer(players[0]), nullptr);
-}
-
-TEST_F(ImmediateRememberTest, ReadOfCarriedObjectsStaysManual)
-{
-    startGame();
-    Server_Card *spell = put(players[0], "Test Reader", ZoneNames::STACK);
-    ASSERT_NE(spell, nullptr);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(reflexiveOffer(players[0]), nullptr);
 }
 

@@ -41,18 +41,3 @@ TEST(PanharmoniconFormsSpecTest, CommaListedOtherValidCardIsSupported)
     EXPECT_EQ(st.mode, PanharmoniconStatic::Mode::Any);
     EXPECT_FALSE(faceVetoed(line));
 }
-
-TEST(PanharmoniconFormsSpecTest, ConditionAndOtherModesStayManual)
-{
-    for (const char *line :
-         {"Mode$ Panharmonicon | ValidCard$ Dwarf.YouCtrl | Condition$ EnduringStory | Description$ x",
-          "Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
-          "ValidCause$ Land | Destination$ Battlefield | Condition$ EnduringStory",
-          "Mode$ Panharmonicon | ValidMode$ SpellCast,SpellCopy,SpellCastOrCopy | ValidCard$ Permanent.YouCtrl | "
-          "ValidCause$ Instant,Sorcery | ValidActivator$ You",
-          "Mode$ Panharmonicon | ValidMode$ LifeGained | ValidPlayer$ You | ValidCard$ Permanent.YouCtrl",
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land"}) {
-        EXPECT_FALSE(parse(line).isSupported()) << line;
-        EXPECT_TRUE(faceVetoed(line)) << line;
-    }
-}

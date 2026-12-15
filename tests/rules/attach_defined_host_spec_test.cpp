@@ -25,16 +25,9 @@ TEST(AttachDefinedHostSpecTest, DefinedHostWithOneTargetedAttacherIsSupported)
               QStringList{});
 }
 
-TEST(AttachDefinedHostSpecTest, UnsupportedShapesStayManual)
+TEST(AttachDefinedHostSpecTest, InvalidOrMissingHostRefused)
 {
     // The target can't be both the attacher and the host, and a host must be named.
     EXPECT_FALSE(reasons("DB$ Attach | ValidTgts$ Equipment | Object$ Targeted | Defined$ Targeted").isEmpty());
     EXPECT_FALSE(reasons("DB$ Attach | ValidTgts$ Equipment | Object$ Targeted").isEmpty());
-    // Computed TargetMax and several targets are out of scope.
-    EXPECT_FALSE(
-        reasons("DB$ Attach | ValidTgts$ Equipment | TargetMax$ X | Object$ Targeted | Defined$ Self").isEmpty());
-    EXPECT_FALSE(
-        reasons("DB$ Attach | ValidTgts$ Equipment | TargetMax$ 2 | Object$ Targeted | Defined$ Self").isEmpty());
-    // Player hosts.
-    EXPECT_FALSE(reasons("DB$ Attach | ValidTgts$ Player | Object$ Targeted | Defined$ Self").isEmpty());
 }

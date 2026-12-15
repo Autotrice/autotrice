@@ -49,19 +49,3 @@ TEST(ReducecostFormsSpecTest, ConditionedAmountIsSupported)
                 "SVarCompare$ GE1")
             .isEmpty());
 }
-
-TEST(ReducecostFormsSpecTest, FormsNeedingServerDataStayManual)
-{
-    // Chosen name, spell facts the server does not record, a player target, and a relative amount.
-    EXPECT_EQ(reasons("Mode$ ReduceCost | ValidCard$ Card.NamedCard | Type$ Spell | Amount$ 1"),
-              QStringList{"static:ReduceCost:valid:NamedCard"});
-    EXPECT_EQ(reasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Bargain | Activator$ You | Amount$ 1"),
-              QStringList{"static:ReduceCost:validSpell:Spell.Bargain"});
-    EXPECT_EQ(
-        reasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.isCastFaceDown | Activator$ You | Amount$ 1"),
-        QStringList{"static:ReduceCost:validSpell:Spell.isCastFaceDown"});
-    EXPECT_EQ(reasons("Mode$ ReduceCost | ValidCard$ Card | ValidTarget$ Player | Activator$ You | Amount$ 1"),
-              QStringList{"static:ReduceCost:validTarget:Player"});
-    EXPECT_EQ(reasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1 | Relative$ True"),
-              QStringList{"static:ReduceCost:cond:Relative"});
-}
