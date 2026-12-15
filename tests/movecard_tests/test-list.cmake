@@ -109,6 +109,7 @@ set(MOVECARD_STANDARD_TESTS
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test
+  hand_size_effect_test
   host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
