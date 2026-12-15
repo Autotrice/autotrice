@@ -208,7 +208,7 @@ private:
     bool shuffle;
     int libraryX;
     bool announceEmpty;
-    QStringList alsoFrom; ///< ORIGIN-ALT: zones searched besides the library
+    QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
 };
 
@@ -281,8 +281,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     // `NoShuffle$ True` is the same: a later link shuffles.
-    const bool shuffle =
-        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
+    const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
                                 : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
                                 : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
@@ -515,12 +514,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // ORIGIN-ALT: "reveal it": a restricted search of several zones to the hand names what it took.
     // "Reveal them, then shuffle and put those cards on top": a restricted search that orders its finds names them.
-    const bool reveal = paramTrue(link, QStringLiteral("Reveal")) ||
-                        // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
-                        (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
-                        (spec.reorder && mode == SearchMode::Position && valid != QLatin1String("Card")) ||
-                        (!spec.originAlternatives.isEmpty() && destination == QLatin1String(ZoneNames::HAND) &&
-                         valid != QLatin1String("Card"));
+    // B1: `NoReveal$ True` (the support check refuses it beside Reveal$ True) keeps the finds private.
+    const bool reveal = !paramTrue(link, QStringLiteral("NoReveal")) &&
+                        (paramTrue(link, QStringLiteral("Reveal")) ||
+                         // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
+                         (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
+                         (spec.reorder && mode == SearchMode::Position && valid != QLatin1String("Card")) ||
+                         (!spec.originAlternatives.isEmpty() && destination == QLatin1String(ZoneNames::HAND) &&
+                          valid != QLatin1String("Card")));
     if (ctx.remembered) {
         if (spec.forgetOtherRemembered) { // after the pick, which may read the old ones
             ctx.remembered->cards.clear();

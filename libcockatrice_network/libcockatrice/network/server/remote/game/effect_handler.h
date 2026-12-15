@@ -205,6 +205,9 @@ public:
     /// Makes the change through the ordinary primitives (so clients see normal events) and appends what
     /// undo needs to @p undoSteps: steps of kind ResolveUndoStep::Handler with `handler` set to the family.
     virtual void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) = 0;
+    /// F3-1: runs once after every step of the resolve (segment) has run, for state that a later link of the same
+    /// resolve may have moved on from (an imprinted card a later ChangeZone moved). Nothing for undo to record.
+    virtual void finish() {}
 };
 
 /// What plan() produced for one link.

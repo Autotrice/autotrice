@@ -94,6 +94,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_diff_cmc_test
   changezone_duration_test
   changezone_exiled_with_test
+  changezone_none_noreveal_test
   choices_namecard_test
   choose_color_spell_test
   choosesource_prevention_test
@@ -105,6 +106,7 @@ set(MOVECARD_STANDARD_TESTS
   condition_remembered_test
   connive_n_test
   clone_gain_ability_test
+  continuous_addability_test
   continuous_addtrigger_condition_test
   continuous_checksvar_test
   control_change_preserve_test
@@ -313,6 +315,7 @@ set(MOVECARD_STANDARD_TESTS
   noted_play_test
   object_identity_rest_test
   object_identity_test
+  object_memory_test
   overload_test
   exploit_test
   explore_test
@@ -574,6 +577,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_zone_all_test
   targets_none_attach_test
   targets_none_core_test
+  targets_none_gain_control_test
   targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test
