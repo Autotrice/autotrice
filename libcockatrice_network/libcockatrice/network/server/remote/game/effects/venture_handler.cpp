@@ -15,6 +15,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 
@@ -465,11 +466,22 @@ public:
             return {};
         }
 
+        Server_Player *venturer = ctx.caster;
         if (!defined.isEmpty() && defined != QLatin1String("You")) {
-            return QStringLiteral("venturing for %1 is not automated; venture by hand").arg(defined);
+            const QList<Server_Player *> named =
+                ctx.definedPlayers ? ctx.definedPlayers(defined) : QList<Server_Player *>{};
+            if (named.size() != 1 || !named.first()) {
+                const QString reason =
+                    QStringLiteral("venturing for %1 is not automated; venture by hand").arg(defined);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
+                                  ctx.spell ? ctx.spell->getName() : QString(), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+            venturer = named.first();
         }
         const bool undercity = link.param(QStringLiteral("Undercity")).trimmed() == QLatin1String("True");
-        return planVentureFor(ctx.caster, ctx, undercity, out);
+        return planVentureFor(venturer, ctx, undercity, out);
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override

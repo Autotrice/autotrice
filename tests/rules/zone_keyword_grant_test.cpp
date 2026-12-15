@@ -1,4 +1,5 @@
-// ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is supported; every other keyword stays manual.
+// ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` (and `Miracle:<cost>`) is supported; every other
+// keyword stays manual.
 // The lines are shaped like real Forge `S:` lines; the cards are not copied.
 
 #include <gtest/gtest.h>
@@ -38,9 +39,11 @@ TEST(ZoneKeywordGrant, PlainCyclingInHandIsSupported)
 
 TEST(ZoneKeywordGrant, OtherKeywordsStayManualWithAReason)
 {
-    for (const char *keyword : {"TypeCycling:Sliver:3", "Miracle:2", "Foretell", "Warp:3", "Ninjutsu:1 U B"}) {
-        const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
-                             QString::fromLatin1(keyword);
+    // Miracle:<cost> is read since KW-MIRACLE (miracle_spec_test); a bare Miracle has no cost to cast for.
+    for (const char *keyword : {"TypeCycling:Sliver:3", "Miracle", "Foretell", "Warp:3", "Ninjutsu:1 U B"}) {
+        const QString line =
+            QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ ") +
+            QString::fromLatin1(keyword);
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
         const FaceSupport s = checkSupport(face);

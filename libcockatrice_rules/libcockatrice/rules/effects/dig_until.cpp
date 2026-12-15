@@ -6,8 +6,12 @@
 // public. `ValidTgts$ Player|Opponent` digs a targeted player's library; `Shuffle$ True` shuffles it afterwards (no
 // undo). `GainControl$ True` puts the found card onto the caster's battlefield, whoever's library it came from; only
 // the battlefield can change controllers, so it needs `FoundDestination$ Battlefield`. `RememberFound$` /
-// `RememberRevealed$` feed `Defined$ Remembered`. `Amount$ N` (a literal) digs until N cards match. Trigger-named
-// players, `NoMoveRevealed$`, imprinting and the other destinations stay manual and report `param:` / `dig:` reasons.
+// `RememberRevealed$` feed `Defined$ Remembered`. `Amount$ N` (a literal) digs until N cards match. `ImprintFound$` /
+// `ImprintRevealed$` keep those cards on the source permanent (not from a spell); `NoMoveRevealed$ True` leaves the
+// revealed cards where they are (the found card too without a `FoundDestination$`); `OptionalFoundMove$ True` asks the
+// caster whether the found card moves (a declined one goes with the rest); `ForgetOtherRemembered$ True` clears the
+// remembered cards first. Trigger-named players and the other destinations stay manual and report `param:` / `dig:`
+// reasons.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -38,7 +42,12 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "Attacking",
                                           "ValidTgts",
                                           "Shuffle",
-                                          "GainControl"};
+                                          "GainControl",
+                                          "ImprintFound",
+                                          "ImprintRevealed",
+                                          "NoMoveRevealed",
+                                          "ForgetOtherRemembered",
+                                          "OptionalFoundMove"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
     reasons.removeAll(QStringLiteral("expr:DigUntil.Amount"));
@@ -76,8 +85,8 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                 reasons.append(QStringLiteral("dig:amount"));
             }
         } else {
-            const CountExpr num = svars ? CountExpr::parseAmount(ability.param(QStringLiteral("Amount")), *svars)
-                                        : CountExpr();
+            const CountExpr num =
+                svars ? CountExpr::parseAmount(ability.param(QStringLiteral("Amount")), *svars) : CountExpr();
             if (!num.isSupported() || num.usesTarget() || num.usesTriggerLifeAmount() ||
                 num.usesTriggerDamageAmount() || num.usesTriggerAmount() || num.usesTriggeredCard()) {
                 reasons.append(QStringLiteral("dig:amount"));
@@ -113,13 +122,25 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         reasons.append(QStringLiteral("dig:revealed-destination"));
     }
     if (rest == QLatin1String("Library") &&
-        ability.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed() != QLatin1String("-1")) {
+        ability.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed() !=
+            QLatin1String("-1")) {
         reasons.append(QStringLiteral("dig:library-position")); // only the bottom
     }
-    for (const QString &key : {QStringLiteral("RevealRandomOrder"), QStringLiteral("RememberFound"),
-                               QStringLiteral("RememberRevealed")}) {
+    for (const QString &key :
+         {QStringLiteral("RevealRandomOrder"), QStringLiteral("RememberFound"), QStringLiteral("RememberRevealed"),
+          QStringLiteral("ImprintFound"), QStringLiteral("ImprintRevealed"), QStringLiteral("NoMoveRevealed"),
+          QStringLiteral("ForgetOtherRemembered"), QStringLiteral("OptionalFoundMove")}) {
         if (ability.has(key) && ability.param(key).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:DigUntil.") + key);
+        }
+    }
+    // Imprinting keeps the cards on the source permanent; a spell (`SP$`) has none once it resolves, so it stays
+    // manual.
+    if (ability.kind == QLatin1String("SP")) {
+        for (const QString &key : {QStringLiteral("ImprintFound"), QStringLiteral("ImprintRevealed")}) {
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:DigUntil.") + key);
+            }
         }
     }
     return reasons;

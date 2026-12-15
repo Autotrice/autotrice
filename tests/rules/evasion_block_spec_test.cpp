@@ -1,4 +1,4 @@
-// Check fear, intimidate, skulk and horsemanship on blocks: Check fear, intimidate, skulk and horsemanship on blocks
+// Fear, intimidate, skulk and horsemanship on blocks: the Pump forms that grant them stay supported.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
