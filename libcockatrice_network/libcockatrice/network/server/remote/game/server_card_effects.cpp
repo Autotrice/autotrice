@@ -2062,36 +2062,133 @@ QString runResolveSegment(SegmentContext &seg,
                           QString *warningOut,
                           PromptCursor &prompts);
 
+/// F3-4: writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
+/// plan runs. The resolver binds the groups of tokens made so far just before it runs this step.
+class RememberWithTokensEffect : public PlannedEffect
+{
+public:
+    RememberWithTokensEffect(Server_Card *_source,
+                             QList<Server_Card *> _cards,
+                             QList<int> _players,
+                             QList<int> _groups,
+                             effecthandlers::RememberMode _mode)
+        : source(_source), cards(std::move(_cards)), players(std::move(_players)), groups(std::move(_groups)),
+          mode(_mode)
+    {
+    }
+
+    void bind(const QHash<int, QList<Server_Card *>> *made)
+    {
+        tokens = made;
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<Server_Card *> all = cards;
+        for (int group : groups) {
+            for (Server_Card *token : tokens ? tokens->value(group) : QList<Server_Card *>()) {
+                if (token && token->getZone() && token->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+                    !all.contains(token)) {
+                    all.append(token);
+                }
+            }
+        }
+        effecthandlers::makeRememberEffect(source, all, players, mode)->execute(ges, undoSteps);
+    }
+
+private:
+    Server_Card *source;
+    QList<Server_Card *> cards;
+    QList<int> players;
+    QList<int> groups;
+    effecthandlers::RememberMode mode;
+    const QHash<int, QList<Server_Card *>> *tokens = nullptr;
+};
+
+/// F3-4: the first link of the chain an offered token @p card stands for, or an invalid link. Reads the face the
+/// resolver reads: the grantor's face for a granted ability, the source's face for every other offer.
+rules::ScriptAbility offeredRoot(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 const Server_Card *card,
+                                 const QString &faceName,
+                                 const rules::CardFace *&faceOut)
+{
+    rules::ScriptAbility root;
+    faceOut = nullptr;
+    if (card->isOfferedAbility() && card->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+        const GrantedAbilityLine granted = grantedAbilityLineOf(library, card);
+        if (granted.face) {
+            faceOut = granted.face;
+            root = granted.line;
+        }
+        return root;
+    }
+    const FaceChoice choice = chooseFace(library, card, faceName);
+    if (!choice) {
+        return root;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    faceOut = &face;
+    if (card->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
+        const int index = card->getOfferedAbility();
+        if (index >= 0 && index < face.abilities.size()) {
+            root = face.abilities[index];
+        }
+        return root;
+    }
+    const int index = card->getOfferedTrigger();
+    const auto chainOf = [&face](const rules::ScriptAbility &triggerLine) {
+        const QString execute = triggerLine.param(QStringLiteral("Execute")).trimmed();
+        return face.svars.contains(execute) ? rules::ScriptAbility::parse(face.svars.value(execute))
+                                            : rules::ScriptAbility();
+    };
+    if (index == rules::kImmediateTriggerOffer) {
+        const QString execute = card->getOfferedTriggerSvar().trimmed();
+        if (face.svars.contains(execute)) {
+            root = rules::ScriptAbility::parse(face.svars.value(execute));
+        }
+    } else if (index == rules::kGrantedTriggerOffer) {
+        const QString svar = card->getOfferedTriggerSvar().trimmed();
+        if (face.svars.contains(svar)) {
+            root = chainOf(rules::effectTriggerLine(face.svars.value(svar)));
+        }
+    } else if (rules::isEffectTriggerOffer(index)) {
+        for (const EffectStatic &candidate : game->getEffectStatics()) {
+            if (candidate.id != rules::effectIdOfOffer(index)) {
+                continue;
+            }
+            const QString svar = candidate.triggers.value(rules::effectOrdinalOfOffer(index));
+            if (face.svars.contains(svar)) {
+                root = chainOf(rules::effectTriggerLine(face.svars.value(svar), true));
+            }
+        }
+    } else if (rules::isSagaOffer(index)) {
+        rules::sagaOfferLink(face, index, &root);
+    } else if (index >= 0 && index < face.triggers.size()) {
+        root = face.triggers[index];
+    }
+    return root;
+}
+
 /// F3-4: the offered trigger or ability @p card was refused. When it is a chain that remembers on a permanent that
 /// keeps its memory for another ability, a player resolves it by hand and the server cannot know what was remembered:
 /// the permanent's memory is unknown from now on. Changes no visible state.
-void noteRefusedRemember(const rules::CardScriptLibrary &library, Server_Card *card, const QString &faceName)
+void noteRefusedRemember(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         Server_Card *card,
+                         const QString &faceName)
 {
     Server_Card *source = card->getOfferedTriggerSource();
     if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
         !(card->isOfferedTrigger() || card->isOfferedAbility())) {
         return;
     }
-    const FaceChoice choice = chooseFace(library, card, faceName);
-    if (!choice) {
+    const rules::CardFace *face = nullptr;
+    const rules::ScriptAbility root = offeredRoot(game, library, card, faceName, face);
+    if (!face) {
         return;
     }
-    const rules::CardFace &face = choice.script->faces[choice.face];
-    rules::ScriptAbility root;
-    if (card->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
-        const int index = card->getOfferedAbility();
-        if (index >= 0 && index < face.abilities.size()) {
-            root = face.abilities[index];
-        }
-    } else {
-        const int index = card->getOfferedTrigger();
-        if (rules::isSagaOffer(index)) {
-            rules::sagaOfferLink(face, index, &root);
-        } else if (index >= 0 && index < face.triggers.size()) {
-            root = face.triggers[index];
-        }
-    }
-    if (root.isValid() && rules::chainRemembers(face, root) && rules::memoryUseOf(face).persistsRemembered) {
+    if (root.isValid() && rules::chainRemembers(*face, root) && rules::memoryUseOf(*face).persistsRemembered) {
         source->markRememberedMissed();
     }
 }
@@ -2116,7 +2213,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
     game->setCounterActor(actorBefore);
     if (!refusal.isEmpty()) {
-        noteRefusedRemember(library, card, faceName);
+        noteRefusedRemember(game, library, card, faceName);
     }
     if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
@@ -6347,7 +6444,7 @@ QString runResolveSegment(SegmentContext &seg,
         restoreChangedIfNoStep();
     }
     flushDeferredTokens();
-    flushGuard();                                   // F1-5: the last link's steps get their guard
+    flushGuard(); // F1-5: the last link's steps get their guard
     // F3-4: a permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
     // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
     // noteRefusedRemember).
@@ -6358,8 +6455,6 @@ QString runResolveSegment(SegmentContext &seg,
         if (use.persistsRemembered && rules::chainRemembers(face, firstLink)) {
             if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
                 // already unknown for good: nothing to write
-            } else if (!remembered.pendingTokenGroups.isEmpty()) {
-                sourcePermanent->markRememberedMissed(); // tokens not made yet cannot be recorded here
             } else {
                 const auto addStep = [&steps](const std::shared_ptr<PlannedEffect> &effect) {
                     Step step{Step::Handler, {}, 0};
@@ -6370,15 +6465,20 @@ QString runResolveSegment(SegmentContext &seg,
                     addStep(effecthandlers::makeRememberEffect(sourcePermanent, {}, {},
                                                                effecthandlers::RememberMode::Clear));
                 }
-                if (remembered.produced) {
+                if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
                     QList<int> playerIds;
                     for (const Server_Player *each : remembered.players) {
                         playerIds.append(each->getPlayerId());
                     }
                     const bool known = sourcePermanent->isRememberedKnown() || remembered.cleared;
-                    addStep(effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds,
-                                                               known ? effecthandlers::RememberMode::Append
-                                                                     : effecthandlers::RememberMode::Replace));
+                    const effecthandlers::RememberMode mode =
+                        known ? effecthandlers::RememberMode::Append : effecthandlers::RememberMode::Replace;
+                    if (remembered.pendingTokenGroups.isEmpty()) {
+                        addStep(effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds, mode));
+                    } else { // the tokens exist only once the plan runs
+                        addStep(std::make_shared<RememberWithTokensEffect>(sourcePermanent, remembered.cards, playerIds,
+                                                                           remembered.pendingTokenGroups, mode));
+                    }
                 }
             }
         }
@@ -7083,6 +7183,9 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
             }
             case Step::Handler:
+                if (auto *late = dynamic_cast<RememberWithTokensEffect *>(step.effect.get())) {
+                    late->bind(&tokenGroupCards);
+                }
                 step.effect->execute(ges, record.steps);
                 break;
             case Step::Prevent:
