@@ -1029,6 +1029,28 @@ private:
     QList<EnterPlan> plans;
 };
 
+/// B3 `AttachedTo$` on a hand pick: attaches the card that just entered to its host. The attachment is state of this
+/// battlefield visit, so undo needs no step of its own: moving the card back to the hand detaches it.
+class AttachEnteredEffect : public PlannedEffect
+{
+public:
+    AttachEnteredEffect(Server_Card *_card, Server_Player *_enterer, Server_Card *_host, Server_Player *_hostController)
+        : card(_card), enterer(_enterer), host(_host), hostController(_hostController)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        effecthandlers::attachEnteredCard(ges, enterer, enterer, card, host, hostController);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *enterer;
+    Server_Card *host;
+    Server_Player *hostController;
+};
+
 /// Emits CARD_PARTIALLY_RESOLVED after @p card is moved onto the battlefield when its entry still requires manual
 /// steps.
 class ManualEnterNoticeEffect : public PlannedEffect
@@ -1336,9 +1358,11 @@ public:
         // with no other entering state but counters (put on as it enters); any other shape stays manual rather than
         // entering unattached.
         // B3: or for a search of the caster's own library onto the battlefield (planLibrarySearch finds the host).
-        const bool attachedSearch = !ctx.targeted && spec.defined.isEmpty() &&
-                                    origin == QLatin1String(ZoneNames::DECK) && spec.chooser.isEmpty() &&
-                                    !spec.rememberChanged;
+        // B3: or for the caster's own pick from their hand (planChosen finds the host).
+        const bool attachedSearch =
+            !ctx.targeted && spec.defined.isEmpty() &&
+            (origin == QLatin1String(ZoneNames::DECK) || origin == QLatin1String(ZoneNames::HAND)) &&
+            spec.chooser.isEmpty() && !spec.rememberChanged;
         if (!spec.attachedTo.isEmpty() &&
             (ctx.targeted || (!attachedSearch && spec.defined != QLatin1String("Self")) ||
              (!attachedSearch && origin != QLatin1String(ZoneNames::GRAVE)) ||
@@ -2513,6 +2537,35 @@ private:
             }
             return {}; // nothing to put
         }
+        // B3 `AttachedTo$ Self | ParentTarget` on a hand pick: the permanent the picked card enters attached to. The
+        // pick is private, so a card that can't go onto the host refuses the whole move without naming it.
+        Server_Card *attachHost = nullptr;
+        Server_Player *attachController = nullptr;
+        if (!spec.attachedTo.isEmpty()) {
+            if (!fromHand || destination != QLatin1String(ZoneNames::TABLE) || wanted != 1 || caster != ctx.caster ||
+                link.has(QStringLiteral("DefinedPlayer")) || spec.gainControl) {
+                return manual;
+            }
+            if (spec.attachedTo == QLatin1String("Self")) {
+                attachHost = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            } else if (spec.attachedTo == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
+                attachHost = ctx.parentTargets.first().card;
+            }
+            Server_CardZone *hostZone = attachHost ? attachHost->getZone() : nullptr;
+            if (hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE)) {
+                attachController = qobject_cast<Server_Player *>(hostZone->getPlayer());
+            }
+            if (!attachHost || !attachController) {
+                return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
+            }
+            for (Server_Card *candidate : candidates) {
+                if (!effecthandlers::attachedToRefusal(ctx, candidate, caster, attachHost, attachController)
+                         .isEmpty()) {
+                    return QStringLiteral("a card this pick can take can't be attached to the permanent, or the "
+                                          "server can't tell; put it by hand");
+                }
+            }
+        }
         const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
@@ -2664,7 +2717,8 @@ private:
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
-                if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
+                if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, card, attachHost != nullptr);
+                    !reason.isEmpty()) {
                     manualEnterReasons.insert(card, reason);
                 }
             }
@@ -2740,6 +2794,11 @@ private:
         if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
             !reason.isEmpty() || enterPending) {
             return reason;
+        }
+        if (attachHost) {
+            for (Server_Card *card : chosen) {
+                out.effects.append(std::make_shared<AttachEnteredEffect>(card, caster, attachHost, attachController));
+            }
         }
         if (attackDefenderPlayerId >= 0) {
             for (Server_Card *card : chosen) {
