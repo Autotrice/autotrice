@@ -141,6 +141,9 @@ const char *kScripts[][2] = {
                   "ReplaceWith$ DrawTwo\n"
                   "SVar:DrawTwo:DB$ Draw | NumCards$ 2 | SubAbility$ DBLoseLife\n"
                   "SVar:DBLoseLife:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"},
+    {"bodyline", "Name:Test Body\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ MadeUpApi | Defined$ You\n"},
     {"dredger", "Name:Test Dredger\nManaCost:2 B\nTypes:Creature Imp\nPT:1/2\nK:Dredge:5\n"},
     {"maniac", "Name:Test Maniac\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
@@ -159,9 +162,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight", "Test Scrivener",
-          "Test Dredger", "Test Maniac", "Test Learn", "Test Cycler", "Test Connive", "Test Remember Draw"}) {
+    for (const char *name : {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight",
+                             "Test Scrivener", "Test Dredger", "Test Maniac", "Test Body", "Test Learn", "Test Cycler",
+                             "Test Connive", "Test Remember Draw"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Reflection", "main");
@@ -655,6 +658,104 @@ TEST_F(DrawReplaceTest, CyclingWithDredgeLeavesTheDrawManual)
     ASSERT_EQ(cycled.size(), 1);
     EXPECT_EQ(cycled[0].value(), 0);
     EXPECT_NE(QString::fromStdString(cycled[0].reason()).indexOf(QLatin1String("Test Dredger")), -1);
+}
+
+// C1-4: every caller still passes DrawBodies::Refuse, so a `ReplaceWith$ <DB$>` body leaves the draw manual.
+TEST_F(DrawReplaceTest, BodyLineStillRefusesADrawEffect)
+{
+    startGame();
+    put(players[0], "Test Body");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    const auto refusals = noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED);
+    ASSERT_EQ(refusals.size(), 1);
+    EXPECT_NE(QString::fromStdString(refusals[0].reason()).indexOf(QLatin1String("Test Body")), -1);
+}
+
+TEST_F(DrawReplaceTest, BodyLineStillRefusesConnive)
+{
+    startGame();
+    put(players[0], "Test Body");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Connive", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(DrawReplaceTest, BodyLineStillLeavesTheLearnDrawManual)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Body");
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Learn", ZoneNames::STACK);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Command_PromptResponse pickMode;
+    pickMode.set_prompt_id(lastPrompt(ges).prompt().prompt_id());
+    pickMode.add_option(1); // rummage
+    GameEventStorage second;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pickMode, rc, second), Response::RespOk);
+    Command_PromptResponse choose;
+    choose.set_prompt_id(lastPrompt(second).prompt().prompt_id());
+    choose.add_option(0);
+    GameEventStorage third;
+    // The body is seen while planning, so the whole Learn is refused before the discard.
+    EXPECT_NE(players[0]->cmdPromptResponse(choose, rc, third), Response::RespOk);
+
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), 1);
+}
+
+TEST_F(DrawReplaceTest, BodyLineStillLeavesTheCyclingDrawManual)
+{
+    startGame();
+    put(players[0], "Test Body");
+    Server_Card *cycler = put(players[0], "Test Cycler", ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::HAND);
+    cmd.set_card_id(cycler->getId());
+    cmd.set_cycle(true);
+    cmd.set_pay_cost(true);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore);
+    const auto cycled = noticesOf(ges, Event_GameLogNotice::CYCLED);
+    ASSERT_EQ(cycled.size(), 1);
+    EXPECT_EQ(cycled[0].value(), 0);
+    EXPECT_NE(QString::fromStdString(cycled[0].reason()).indexOf(QLatin1String("Test Body")), -1);
+}
+
+TEST_F(DrawReplaceTest, BodyLineStillRefusesTheMonarchDraw)
+{
+    startGame(true);
+    {
+        GameEventStorage ges;
+        game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
+    }
+    put(players[0], "Test Body");
+    uis[0]->notices.clear();
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    game->setActivePhase(kEndStep);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 0);
+    EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
 }
 
 TEST_F(DrawReplaceTest, TeferisInsightSkipsFirstDrawInDrawStepAndDoublesOthers)
