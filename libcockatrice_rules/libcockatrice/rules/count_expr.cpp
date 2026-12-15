@@ -147,7 +147,7 @@ struct CountExpr::Node
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
     QString namedCard;   ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
-    QString devotionColors; ///< Devotion: colour letters in WUBRG whose symbols count
+    QString devotionColors;      ///< Devotion: colour letters in WUBRG whose symbols count
     bool devotionChosen = false; ///< `Count$Devotion.Chosen`: the colour comes from BoardView::chosenColor
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     QString counterType;    ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
@@ -1268,8 +1268,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         sum += taken(id);
                     }
                     value = sum;
-                } else if (node.listName == QLatin1String("MaxOpp")) {
-                    int best = 0;
+                } else if (node.listName == QLatin1String("MaxOpp") || node.listName == QLatin1String("MaxAny")) {
+                    int best = node.listName == QLatin1String("MaxAny") ? taken(board.viewerId) : 0;
                     for (int id : board.opponentIds) {
                         best = qMax(best, taken(id));
                     }
@@ -1511,13 +1511,20 @@ bool parseSuffix(const QString &suffix,
         bool takesArg;
     };
     static const Entry table[] = {
-        {"Plus", OpKind::Plus, true},         {"Minus", OpKind::Minus, true},
-        {"Times", OpKind::Times, true},       {"NMinus", OpKind::NMinus, true},
-        {"LimitMax", OpKind::LimitMax, true}, {"LimitMin", OpKind::LimitMin, true},
-        {"Twice", OpKind::Twice, false},      {"Thrice", OpKind::Thrice, false},
-        {"HalfUp", OpKind::HalfUp, false},    {"HalfDown", OpKind::HalfDown, false},
-        {"DivideEvenlyDown", OpKind::DivideDown, true}, {"DivideEvenlyUp", OpKind::DivideUp, true},
-        {"Mod", OpKind::Mod, true},           {"Pow", OpKind::Pow, true},
+        {"Plus", OpKind::Plus, true},
+        {"Minus", OpKind::Minus, true},
+        {"Times", OpKind::Times, true},
+        {"NMinus", OpKind::NMinus, true},
+        {"LimitMax", OpKind::LimitMax, true},
+        {"LimitMin", OpKind::LimitMin, true},
+        {"Twice", OpKind::Twice, false},
+        {"Thrice", OpKind::Thrice, false},
+        {"HalfUp", OpKind::HalfUp, false},
+        {"HalfDown", OpKind::HalfDown, false},
+        {"DivideEvenlyDown", OpKind::DivideDown, true},
+        {"DivideEvenlyUp", OpKind::DivideUp, true},
+        {"Mod", OpKind::Mod, true},
+        {"Pow", OpKind::Pow, true},
         {"Abs", OpKind::Abs, false},
     };
     for (const Entry &entry : table) {
@@ -2337,6 +2344,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
+    if (keyword == QLatin1String("MaxCombatDamageThisTurn") && arg.isEmpty()) {
+        // The most combat damage any one player was dealt this turn ("if a player was dealt 6 or more").
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = QStringLiteral("MaxAny");
+        node->listProp = QStringLiteral("Combat");
+        return node;
+    }
     if (keyword == QLatin1String("MaxOppDamageThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistoryDamageTaken;
         node->listName = QStringLiteral("MaxOpp");
@@ -2844,8 +2858,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
     }
     const bool inlineExpr =
         trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("CastSA>Count$")) ||
-        trimmed.startsWith(QLatin1String("Targeted$")) ||
-        trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
+        trimmed.startsWith(QLatin1String("Targeted$")) || trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
         trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
         trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
         trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
