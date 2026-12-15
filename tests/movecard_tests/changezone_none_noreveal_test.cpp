@@ -116,13 +116,18 @@ const char *kScripts[][2] = {
     // B1: an exile pick that is not among remembered cards: "return a creature card you own from exile to your hand".
     {"exileback", "Name:Test Exile Back\nManaCost:1 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Exile | "
                   "Destination$ Hand | ChangeType$ Creature.YouOwn | ChangeNum$ 1\n"},
+    // B1: an untargeted pick among the caster's commanders in the command zone.
+    {"cmdback", "Name:Test Command Back\nManaCost:1 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Command | "
+                "Destination$ Hand | ChangeType$ Creature.YouOwn | ChangeNum$ 1\n"},
+    {"cmdfield", "Name:Test Command Field\nManaCost:2 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Command | "
+                 "Destination$ Battlefield | ChangeType$ Creature.YouOwn | ChangeNum$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Raise", "Test Retreat", "Test Quiet Alt", "Test Loud Alt", "Test Tax",
-                             "Test Exile Pick", "Test Exile Back"}) {
+                             "Test Exile Pick", "Test Exile Back", "Test Command Back", "Test Command Field"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -268,6 +273,24 @@ protected:
         }
         ResponseContainer rc(0);
         return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    /// Registers a bear as @p player's commander and moves it to their command zone.
+    static Server_Card *commanderOf(Server_Player *player)
+    {
+        Server_Card *bear = put(player, "Test Bear", ZoneNames::HAND);
+        if (!bear) {
+            return nullptr;
+        }
+        GameEventStorage reg;
+        player->registerCommander(bear, &reg, false);
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::COMMAND), 0, 0),
+                  Response::RespOk);
+        const QList<Server_Card *> cards = zone(player, ZoneNames::COMMAND)->getCards();
+        return cards.isEmpty() ? nullptr : cards.last();
     }
 
     static int sizeOf(Server_Player *player, const char *name)
@@ -447,6 +470,59 @@ TEST_F(ChangezoneNoneNorevealTest, ExilePickWithNothingMatchingChangesNothing)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Exile Back", ZoneNames::STACK);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
+}
+
+TEST_F(ChangezoneNoneNorevealTest, CommandZonePickReturnsTheCommanderToHandPrivatelyAndUndoes)
+{
+    startGame(true);
+    Server_Card *cmdr = commanderOf(players[0]);
+    ASSERT_NE(cmdr, nullptr);
+    Server_Card *spell = put(players[0], "Test Command Back", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    ASSERT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().options_size(), 1);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the others are not shown the options
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::COMMAND), 0);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand + 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::COMMAND), 1);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
+}
+
+TEST_F(ChangezoneNoneNorevealTest, CommandZonePickOntoTheBattlefieldIsNotACast)
+{
+    startGame(true);
+    Server_Card *cmdr = commanderOf(players[0]);
+    ASSERT_NE(cmdr, nullptr);
+    const int taxId = players[0]->getCommanderTaxCounterId(cmdr);
+    const int tax = taxId >= 0 ? players[0]->getCounters().value(taxId)->getCount() : 0;
+    Server_Card *spell = put(players[0], "Test Command Field", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::COMMAND), 0);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::TABLE), 1);
+    if (taxId >= 0) {
+        EXPECT_EQ(players[0]->getCounters().value(taxId)->getCount(), tax); // 903.8: only a cast adds tax
+    }
+}
+
+TEST_F(ChangezoneNoneNorevealTest, CommandZonePickWithNoCommanderChangesNothing)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Command Back", ZoneNames::STACK);
     const int hand = sizeOf(players[0], ZoneNames::HAND);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
