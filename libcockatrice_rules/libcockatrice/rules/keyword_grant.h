@@ -51,10 +51,15 @@ struct KeywordGrant
  * on every call, never stored). Every other keyword (TypeCycling, Flashback, Unearth, Foretell, ...), other zone,
  * gate, or extra parameter leaves the line unsupported with a
  * `zone-keyword:<keyword>` or `param:<key>` reason. `EffectZone$` may only be Battlefield (the default).
+ *
+ * STACK-CONVOKE: `AffectedZone$ Stack | AddKeyword$ Convoke` gives the keyword to the spells it names while they are
+ * on the stack, so the cast payment can tap creatures (`stack` is true; read by CostPayer). Improvise and every other
+ * keyword stay unsupported with a `zone-keyword:<keyword>` reason (the server pays no Improvise).
  */
 struct ZoneKeywordGrant
 {
-    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand
+    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand or Stack
+    bool stack = false;      ///< AffectedZone$ Stack (spells on the stack); false for Hand
     ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
