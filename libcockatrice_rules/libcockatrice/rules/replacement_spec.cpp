@@ -93,6 +93,14 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
         }
         return ReplacementSpec::Unsupported;
     }
+    if (r.api == QLatin1String("Counter")) {
+        static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer"};
+        if (onlyKeys(r, keys) && r.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
+            r.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen")) {
+            return ReplacementSpec::SelfCantBeCountered;
+        }
+        return ReplacementSpec::Unsupported;
+    }
     if (r.api != QLatin1String("Moved")) {
         return ReplacementSpec::Unsupported;
     }

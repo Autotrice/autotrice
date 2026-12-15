@@ -50,8 +50,8 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
     const Case cases[] = {
         {"Event$ Counter | ActiveZones$ Battlefield | ValidSA$ Spell | ReplaceWith$ Nothing",
          ReplacementSpec::CounterEvent, "replacement:Counter.Nothing", false},
-        {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen", ReplacementSpec::CounterEvent,
-         "replacement:Counter", true},
+        {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | IsPresent$ Card | Layer$ CantHappen",
+         ReplacementSpec::CounterEvent, "replacement:Counter", true},
         {"Event$ LoseMana | ValidPlayer$ You | ReplaceWith$ ConvertMana | ActiveZones$ Battlefield",
          ReplacementSpec::LoseManaEvent, "replacement:LoseMana.ConvertMana", false},
         {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True",

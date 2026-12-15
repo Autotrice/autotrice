@@ -1045,6 +1045,16 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
         }
         return *preventionOff;
     };
+    // "This spell can't be countered": an automated Counter aimed at the spell itself refuses.
+    if ((events & rules::ReplacementSpec::CounterEvent) && affected && !affected->getFaceDown()) {
+        if (const rules::CardFace *own = faceOf(library, affected)) {
+            for (const rules::ScriptAbility &r : own->replacements) {
+                if (rules::cachedReplacementSpec(*own, r).kind == rules::ReplacementSpec::SelfCantBeCountered) {
+                    return affected;
+                }
+            }
+        }
+    }
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
