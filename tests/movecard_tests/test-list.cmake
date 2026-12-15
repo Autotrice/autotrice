@@ -531,6 +531,7 @@ set(MOVECARD_STANDARD_TESTS
   this_turn_entered_test
   timestamp_test
   timetravel_test
+  token_amount_expr_test
   token_ateot_test
   token_attached_test
   token_attacking_test
