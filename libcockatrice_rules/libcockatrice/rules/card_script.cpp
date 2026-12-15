@@ -694,6 +694,35 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-MOBILIZE (CR 702.181): `K:Mobilize:<N>` is "whenever this creature attacks, create N tapped and attacking 1/1
+    // red Warrior tokens; sacrifice them at the beginning of the next end step". Written the way Forge scripts the
+    // pieces, so the generic Attacks trigger and Token paths run it. Only a plain positive N is expanded; an X amount
+    // or anything extra stays a bare keyword (manual). Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Mobilize") || !ok || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("MobilizeTrig") : QStringLiteral("MobilizeTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Mobilize %2 (Whenever this creature attacks, create %2 tapped and "
+                               "attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next "
+                               "end step.)")
+                    .arg(svar)
+                    .arg(amount)));
+            face.svars.insert(svar, QStringLiteral("DB$ Token | TokenAmount$ %1 | TokenScript$ r_1_1_warrior | "
+                                                   "TokenOwner$ You | TokenTapped$ True | TokenAttacking$ True | "
+                                                   "AtEOT$ Sacrifice")
+                                        .arg(amount));
+            ++instance;
+        }
+    }
     // KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
     // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast
     // it for free, and puts the rest on the bottom at random. Several instances are separate triggers.
