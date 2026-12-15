@@ -102,16 +102,18 @@ const char *kScripts[][2] = {
      "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.YouCtrl | Destination$ Graveyard | "
      "Discard$ True | EffectOnly$ True | Optional$ True | ReplaceWith$ Top | Description$ top\n"
      "SVar:Top:DB$ ChangeZone | Origin$ All | Destination$ Library | NoShuffle$ True | Defined$ ReplacedCard\n"},
+    {"madman", "Name:Test Madman\nManaCost:2 B\nTypes:Creature\nPT:2/2\nK:Madness:B\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 4 == 0   ? "Test Bear"
-                     : i % 4 == 1 ? "Test Leng"
-                     : i % 4 == 2 ? "Test Discarder"
-                                  : "Test Wrath",
+        deck.addCard(i % 5 == 0   ? "Test Bear"
+                     : i % 5 == 1 ? "Test Leng"
+                     : i % 5 == 2 ? "Test Discarder"
+                     : i % 5 == 3 ? "Test Wrath"
+                                  : "Test Madman",
                      "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -367,6 +369,36 @@ TEST_F(ReplacementDiscardLibraryTest, ManualMovesToTheGraveyardAreNotReplaced)
     put(players[0], "Test Leng", ZoneNames::TABLE);
     emptyHand(players[0]); // moves by hand: the player decides, the server never replaces them
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Wrath"), 1);
+}
+
+TEST_F(ReplacementDiscardLibraryTest, TwoOptionalLinesRefuseInsteadOfDiscardingToGraveyard)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Wrath", ZoneNames::HAND);
+    put(players[0], "Test Leng", ZoneNames::TABLE);
+    put(players[0], "Test Leng", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Discarder", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Wrath"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Wrath"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Discarder"), 1);
+}
+
+TEST_F(ReplacementDiscardLibraryTest, OptionalLineWithMadnessRefusesInsteadOfDiscardingToGraveyard)
+{
+    startGame();
+    emptyHand(players[0]);
+    put(players[0], "Test Madman", ZoneNames::HAND);
+    put(players[0], "Test Leng", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Discarder", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Madman"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Madman"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Madman"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Discarder"), 1);
 }
 
 } // namespace

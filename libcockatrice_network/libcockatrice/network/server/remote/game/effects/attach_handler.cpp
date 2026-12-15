@@ -13,6 +13,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -48,7 +49,11 @@ constexpr int kMaxChoices = 40;
 class AttachEffect : public PlannedEffect
 {
 public:
-    AttachEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_aura, Server_Card *_host, Server_Player *_hostController)
+    AttachEffect(Server_Game *_game,
+                 Server_Player *_caster,
+                 Server_Card *_aura,
+                 Server_Card *_host,
+                 Server_Player *_hostController)
         : game(_game), caster(_caster), aura(_aura), host(_host), hostController(_hostController)
     {
     }
@@ -265,6 +270,48 @@ private:
     Server_Player *hostController;
 };
 
+/// KW-RECONFIGURE: an activated `AB$ Unattach | Defined$ Self`: the source permanent comes off its host. Undo puts it
+/// back on that host and is refused once either card has left the battlefield or the source was moved on.
+class UnattachEffect : public PlannedEffect
+{
+public:
+    UnattachEffect(Server_Player *_controller, Server_Card *_source) : controller(_controller), source(_source)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        const Server_Card *before = source->getParentCard();
+        if (!table || table->getCard(source->getId()) != source || !before || !before->getZone() ||
+            !before->getZone()->getPlayer()) {
+            return; // the board moved on, or it is already unattached: nothing to do
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = source->getId();
+        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
+        undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
+        undoStep.data.insert(QStringLiteral("beforeCard"), before->getId());
+        undoStep.data.insert(QStringLiteral("timestampBefore"), source->getTimestamp());
+
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(source->getId());
+        ResponseContainer rc(0);
+        if (controller->cmdAttachCard(cmd, rc, ges) != Response::RespOk) {
+            return; // stays attached for the players to detach by hand
+        }
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Player *controller;
+    Server_Card *source;
+};
+
 /// ATTACH-NONSPELL: why @p attacher can't be attached to @p host, or empty. An Equipment goes on a creature, a
 /// Fortification on a land, an Aura on what its Enchant keyword allows; anything else is attached by hand.
 QString attachRefusal(const rules::CardScriptLibrary &library,
@@ -473,7 +520,27 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Attach")};
+        return {QStringLiteral("Attach"), QStringLiteral("Unattach")};
+    }
+
+    /// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self` detaches the source permanent. Changes nothing while planning.
+    static QString planUnattach(const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        Server_Card *source = ctx.sourcePermanent;
+        QString reason;
+        if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+            source->getZone()->getPlayer() != ctx.caster) {
+            reason = QStringLiteral("only a permanent you control can be unattached by the server");
+        } else if (source->getFaceDown() || source->getDestroyOnZoneChange()) {
+            reason = QStringLiteral("a copy or face-down permanent is unattached by hand");
+        }
+        if (!reason.isEmpty()) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
+                              QStringLiteral("Unattach"), reason, QStringLiteral("resolve"));
+            return reason;
+        }
+        out.effects.append(std::make_shared<UnattachEffect>(ctx.caster, source));
+        return {};
     }
 
     /// The one card `Defined$` names as the host. @p none is set when it names nothing (the step does nothing).
@@ -832,6 +899,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Unattach")) {
+            return planUnattach(ctx, out);
+        }
         if (link.kind == QLatin1String("DB") || link.has(QStringLiteral("Choices"))) {
             return planStep(link, ctx, out);
         }
@@ -853,7 +923,8 @@ public:
                 return QStringLiteral("%1 can't be attached to by the server; attach it by hand")
                     .arg(nameOf(ctx.targetCard));
             }
-            if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source); !protection.isEmpty()) {
+            if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source);
+                !protection.isEmpty()) {
                 return protection;
             }
             if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, source, ctx.targetCard);
@@ -914,7 +985,8 @@ public:
             out.effects.append(std::make_shared<AuraFizzleEffect>(ctx.caster, aura, illegal));
             return {}; // the resolver sends the spell to the graveyard, as for any spell that does nothing
         }
-        out.effects.append(std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
+        out.effects.append(
+            std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
         out.placesSpell = true;
         Q_UNUSED(link);
         return {};
@@ -922,6 +994,23 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("unattach")) {
+            Server_Player *owner = findLivePlayer(game, step.playerId);
+            Server_CardZone *ownTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *source = ownTable ? ownTable->getCard(step.cardId) : nullptr;
+            if (!source) {
+                return QStringLiteral("the unattached permanent is no longer on the battlefield");
+            }
+            if (source->getParentCard()) {
+                return QStringLiteral("the permanent has been attached somewhere since");
+            }
+            Server_Player *beforeOwner = findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
+            Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
+                return QStringLiteral("the permanent it was attached to is gone");
+            }
+            return {};
+        }
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("equip")) {
             Server_Player *owner = findLivePlayer(game, step.playerId);
             Server_CardZone *ownTable = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -931,12 +1020,14 @@ public:
             }
             Server_Player *hostOwner = findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt());
             Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *host = hostTable ? hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt()) : nullptr;
+            Server_Card *host =
+                hostTable ? hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt()) : nullptr;
             if (!host || source->getParentCard() != host) {
                 return QStringLiteral("the permanent is no longer attached where the ability put it");
             }
             if (step.data.contains(QStringLiteral("beforeCard"))) {
-                Server_Player *beforeOwner = findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
+                Server_Player *beforeOwner =
+                    findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
                 Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
                 if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
                     return QStringLiteral("the permanent it was attached to before is gone");
@@ -968,7 +1059,8 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("equip")) {
+        const QString mode = step.data.value(QStringLiteral("mode")).toString();
+        if (mode == QLatin1String("equip") || mode == QLatin1String("unattach")) {
             Server_Player *owner = findLivePlayer(game, step.playerId);
             Command_AttachCard cmd;
             cmd.set_start_zone(ZoneNames::TABLE);

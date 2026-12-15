@@ -350,6 +350,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         effectsupport::moveVerdict(library, arm.players, c, p, p, QStringLiteral("Hand"),
                                                    QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect);
                     if (verdict.choices.isEmpty()) {
+                        if (verdict.blocker) {
+                            return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
+                                .arg(nameOf(verdict.blocker));
+                        }
                         continue;
                     }
                     // Stays manual: an earlier step changed the board, or a result puts the card back in the hand or

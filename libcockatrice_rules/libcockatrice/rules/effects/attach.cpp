@@ -154,10 +154,32 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
+/// KW-RECONFIGURE: `AB$ Unattach | Defined$ Self`, the source permanent comes off what it is attached to. Only the
+/// source itself is detached; the timing and gate keys are read by the activation.
+QStringList checkUnattach(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"SorcerySpeed", "ActivationLimit"};
+    ScriptAbility rest = ability; // Defined$ is read here: only Self is the source permanent
+    rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Defined"); });
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.kind != QLatin1String("AB")) {
+        reasons.append(QStringLiteral("unattach:not-an-ability"));
+    }
+    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        reasons.append(QStringLiteral("unattach:defined"));
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerAttachChecks(EffectRegistry &registry)
 {
+    EffectCheck unattach;
+    unattach.check = checkUnattach;
+    unattach.changesBoard = true;
+    registry.add(QStringLiteral("Unattach"), unattach);
+
     EffectCheck check;
     check.check = checkAttach;
     check.changesBoard = true;

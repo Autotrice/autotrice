@@ -1012,6 +1012,33 @@ bool countersEvenIfUnpreventable(const rules::ScriptAbility &line)
     return line.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
 }
 
+/// A `GrantedCantBeCountered` line on @p permanent covers the spell @p spell (on a stack): the selectors judge it from
+/// the permanent's controller. A selector the server can't answer counts as covering, so the Counter refuses.
+bool grantShields(const rules::CardScriptLibrary &library,
+                  const rules::ReplacementSpec &grant,
+                  const Server_Card *permanent,
+                  const Server_Card *spell)
+{
+    if (!spell || spell->isOfferedTrigger() || spell->getFaceDown()) {
+        return false;
+    }
+    const Server_CardZone *stack = spell->getZone();
+    if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK)) {
+        return false;
+    }
+    const bool mine = stack->getPlayer() == permanent->getZone()->getPlayer();
+    const rules::CardFacts facts = serverrules::factsOf(library, spell, mine);
+    if (grant.counterGrant.hasValidCard && grant.counterGrant.validCard.matches(facts) == rules::Match::No) {
+        return false;
+    }
+    for (const rules::ValidSelector &selector : grant.counterGrant.spells) {
+        if (selector.matches(facts) != rules::Match::No) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The first face-up permanent whose replacement line blocks an automated move: one the server can't apply
 /// and, when @p redirectsBlock, also a supported graveyard redirect (callers that can't apply a redirect refuse).
 const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
@@ -1065,6 +1092,11 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     countersEvenIfUnpreventable(r) && someDamageUnpreventable()) {
                     return permanent;
                 }
+                if ((events & rules::ReplacementSpec::CounterEvent) &&
+                    spec.kind == rules::ReplacementSpec::GrantedCantBeCountered &&
+                    grantShields(library, spec, permanent, affected)) {
+                    return permanent;
+                }
                 const bool blocks =
                     spec.kind == rules::ReplacementSpec::Unsupported ||
                     (!appliesPrevention && spec.kind == rules::ReplacementSpec::DamagePrevention) ||
@@ -1111,6 +1143,26 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
     return nullptr;
 }
 } // namespace
+
+const Server_Card *grantedUncounterableBy(const rules::CardScriptLibrary &library,
+                                          const QList<Server_Player *> &players,
+                                          const Server_Card *spell)
+{
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::GrantedCantBeCountered &&
+                    grantShields(library, spec, permanent, spell)) {
+                    return permanent;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
 
 /// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
 /// in @p events (rules::ReplacementSpec::EventKind bits). Lines that only concern their own card

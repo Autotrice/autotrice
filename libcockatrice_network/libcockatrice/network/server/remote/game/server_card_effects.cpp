@@ -551,9 +551,16 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
 }
 
 /// The card's own script says it can't be countered: `K:CantBeCountered` or `R:Event$ Counter | ValidCard$ Card.Self`
-/// (Abrupt Decay). Effects that grant this to other spells (Cavern of Souls, Dovin's Veto) are not seen.
+/// (Abrupt Decay), or a battlefield permanent's `R:Event$ Counter | ValidSA$ Spell... | ActiveZones$ Battlefield`
+/// covers it (Rhythm of the Wild). Effect-granted forms (Cavern of Souls) are not seen.
 bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    if (const auto *owner =
+            card->getZone() ? dynamic_cast<const Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+        owner && owner->getGame() &&
+        effectsupport::grantedUncounterableBy(library, livePlayers(owner->getGame()), card)) {
+        return true;
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
     if (!face) {
         return false;
@@ -6373,6 +6380,31 @@ QString runResolveSegment(SegmentContext &seg,
         spellVerdict.zone = ZoneNames::EXILE;
     }
 
+    // KW-REBOUND (CR 702.88): a spell cast from its caster's hand that resolves is exiled with a REBOUND counter; the
+    // card's own upkeep trigger (CardScript::parse) offers the free cast. A countered or fizzled spell, a copy, and a
+    // spell cast from another zone take the usual route. Another exile or a Buyback return stays manual.
+    if (!pausing && !card->isOfferedTrigger() && !spellPlaced && !flashbackExile && !adventureExile && !fizzled &&
+        !card->getDestroyOnZoneChange() && !card->getFaceDown() &&
+        card->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+        face.keywords.contains(QStringLiteral("Rebound"))) {
+        if (buybackToHand || spellToExile) {
+            return QStringLiteral("%1 has Rebound and also moves itself; resolve it by hand").arg(nameOf(card));
+        }
+        const effectsupport::MoveVerdict reboundVerdict =
+            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+        if (reboundVerdict.blocker || reboundVerdict.redirector) {
+            const Server_Card *replacer = reboundVerdict.blocker ? reboundVerdict.blocker : reboundVerdict.redirector;
+            return QStringLiteral("%1 changes where the spell goes and it has Rebound; resolve it by hand")
+                .arg(nameOf(replacer));
+        }
+        spellVerdict = reboundVerdict;
+        spellVerdict.zone = ZoneNames::EXILE;
+        spellToExile = true;
+        exileCounters = rules::ZoneMoveSpec();
+        exileCounters.withCountersType = QStringLiteral("REBOUND");
+        exileCounters.withCountersAmount = 1;
+    }
+
     evalScope.reset();
     ResolveRecord localRecord;
     ResolveRecord &record = seg.existingRecord ? *seg.existingRecord : localRecord;
@@ -7394,6 +7426,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
     bool adventureExile = false;
     bool buybackToHand = false;
     bool spellToExile = false;
+    rules::ZoneMoveSpec exileCounters = st ? st->exileCounters : rules::ZoneMoveSpec();
     const bool fizzled = st ? st->fizzled : false;
     if (!spell->isOfferedTrigger()) {
         spellVerdict = moveVerdict(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
@@ -7429,6 +7462,21 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 spellVerdict.zone = ZoneNames::EXILE;
             }
         }
+        // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
+        if (st && !fizzled && !flashbackExile && !adventureExile && !buybackToHand && !spellToExile &&
+            !spell->getDestroyOnZoneChange() && !spell->getFaceDown() &&
+            spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
+            st->face.keywords.contains(QStringLiteral("Rebound"))) {
+            const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
+                *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
+            if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
+                spellToExile = true;
+                spellVerdict = reboundVerdict;
+                spellVerdict.zone = ZoneNames::EXILE;
+                exileCounters.withCountersType = QStringLiteral("REBOUND");
+                exileCounters.withCountersAmount = 1;
+            }
+        }
         if (spellVerdict.blocker || spellVerdict.zone == QLatin1String(ZoneNames::DECK)) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
@@ -7439,8 +7487,8 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             ? spell->getTokenScript()
             : QString();
     moveSpellOffStack(game, *libraryPtr, spell, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
-                      adventureExile, buybackToHand, spellToExile, st ? st->exileCounters : rules::ZoneMoveSpec(),
-                      spellVerdict, pending.paused->record, ges);
+                      adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record,
+                      ges);
 }
 
 } // namespace resolvepause
