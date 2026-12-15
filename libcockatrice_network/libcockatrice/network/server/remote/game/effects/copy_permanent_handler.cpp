@@ -644,7 +644,9 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     }
     const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
     if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-        return QStringLiteral("this would create more than %1 tokens; create them by hand")
+        return QStringLiteral(
+                   "this action would create more than %1 tokens, which exceeds the %1-token cap and must be resolved "
+                   "manually")
             .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
     }
     if (ctx.tokensPlanned) {
@@ -780,7 +782,9 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         }
         total += numCopies;
         if (total > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-            return QStringLiteral("this would create more than %1 tokens; create them by hand")
+            return QStringLiteral(
+                       "this action would create more than %1 tokens, which exceeds the %1-token cap and must be "
+                       "resolved manually")
                 .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
         }
         planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
@@ -927,7 +931,9 @@ QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
         }
         const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-            return QStringLiteral("this would create more than %1 tokens; create them by hand")
+            return QStringLiteral(
+                       "this action would create more than %1 tokens, which exceeds the %1-token cap and must be "
+                       "resolved manually")
                 .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
         }
         if (ctx.tokensPlanned) {
@@ -1048,7 +1054,9 @@ public:
                 return QStringLiteral("can't work out how many copies to make; copy by hand");
             }
             if (computed > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-                return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                return QStringLiteral(
+                           "this action would create more than %1 tokens, which exceeds the %1-token cap and must be "
+                           "resolved manually")
                     .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
             }
             if (computed <= 0) {
@@ -1176,7 +1184,9 @@ public:
                 }
                 const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
                 if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-                    return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                    return QStringLiteral(
+                               "this action would create more than %1 tokens, which exceeds the %1-token cap and must "
+                               "be resolved manually")
                         .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
                 }
                 if (ctx.tokensPlanned) {
