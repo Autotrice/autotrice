@@ -4,6 +4,7 @@
 #include "server_cardzone.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -314,6 +315,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                   bool payCost)
 {
     AbilityActivation result;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (player && player->getGame()) {
+        evalScope.emplace(player->getGame(), library);
+    }
     if (source->getFaceDown()) {
         return refused(result, QStringLiteral("face-down permanents are activated by hand"), true);
     }
@@ -486,6 +491,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
+    evalScope.reset();
     Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
                                                  stack->getCards().size(), 0,
                                                  annotationFor(ability, source->getName()), true, ges, false,
@@ -534,6 +540,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
 {
     gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(), key, {}, player);
     AbilityActivation result;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (player && player->getGame()) {
+        evalScope.emplace(player->getGame(), library);
+    }
     if (source->getFaceDown()) {
         return refused(result, QStringLiteral("face-down permanents are activated by hand"), true);
     }
@@ -575,6 +585,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
+    evalScope.reset();
     Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
                                                  stack->getCards().size(), 0,
                                                  annotationFor(granted.line, source->getName()), true, ges, false,

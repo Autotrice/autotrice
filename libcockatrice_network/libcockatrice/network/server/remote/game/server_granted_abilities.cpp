@@ -360,6 +360,12 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureStaticIndex(*cache);
+        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor) {
+            return result;
+        }
+    }
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
@@ -389,6 +395,12 @@ gainedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     const Server_CardZone *own = card ? card->getZone() : nullptr;
     if (!game || !own || own->getName() != ZoneNames::TABLE || card->getFaceDown() || !serverrules::exists(card)) {
         return result;
+    }
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureStaticIndex(*cache);
+        if (!cache->anyGainedAbilities && !cache->anyStaticGrantor) {
+            return result;
+        }
     }
     static const QList<QPair<QString, QString>> basics = {{QStringLiteral("Plains"), QStringLiteral("W")},
                                                           {QStringLiteral("Island"), QStringLiteral("U")},

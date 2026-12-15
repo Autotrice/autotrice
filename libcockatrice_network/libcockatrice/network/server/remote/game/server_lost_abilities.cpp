@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -219,7 +220,7 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
                 if (!ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     continue;
                 }
-                rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(ability, face->svars);
+                rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*face, ability);
                 if (spec.present) {
                     removers.append(
                         {player, source, face, &ability, nullptr, source->getTimestamp(), std::move(spec), false});

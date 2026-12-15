@@ -18,11 +18,28 @@ namespace serverrules
 namespace
 {
 thread_local BoardEvalCache *t_evalCache = nullptr;
+thread_local std::optional<bool> t_evalCacheOverride;
+
+bool defaultEvalCacheEnabled()
+{
+    static const bool enabled = qEnvironmentVariableIntValue("SERVATRICE_DISABLE_EVAL_CACHE") == 0;
+    return enabled;
+}
 } // namespace
+
+void setEvalCacheEnabledForTest(bool enabled)
+{
+    t_evalCacheOverride = enabled;
+}
+
+bool isEvalCacheEnabled()
+{
+    return t_evalCacheOverride.value_or(defaultEvalCacheEnabled());
+}
 
 BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library)
 {
-    if (!game) {
+    if (!game || !isEvalCacheEnabled()) {
         return;
     }
     if (t_evalCache && t_evalCache->game == game && t_evalCache->library == &library) {
@@ -92,6 +109,12 @@ void ensureStaticIndex(BoardEvalCache &cache)
         if (effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             cache.anyRemoveAllAbilities = true;
         }
+        if (effect.ability.has(QStringLiteral("AddTrigger"))) {
+            cache.anyTriggerGrant = true;
+        }
+        if (effect.ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+            cache.anyGainedAbilities = true;
+        }
         if (effect.ability.api == QLatin1String("Continuous") &&
             (effect.ability.has(QStringLiteral("SetColor")) || effect.ability.has(QStringLiteral("AddColor")))) {
             cache.anyColorEffectOrBuff = true;
@@ -138,6 +161,12 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.has(QStringLiteral("AddStaticAbility")) && !ability.has(QStringLiteral("Station"))) {
                     ref.hasStaticGrantor = true;
                     cache.anyStaticGrantor = true;
+                }
+                if (ability.has(QStringLiteral("AddTrigger"))) {
+                    cache.anyTriggerGrant = true;
+                }
+                if (ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+                    cache.anyGainedAbilities = true;
                 }
             }
             cache.cardsWithStatics.append(ref);

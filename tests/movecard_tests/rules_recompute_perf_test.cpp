@@ -8,8 +8,10 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -26,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -33,6 +36,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -112,6 +116,15 @@ const char *kScripts[][2] = {
      "Name:Test Suppressor\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
      "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | RemoveAllAbilities$ True\n"},
     {"test_vanilla_zero", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
+    {"test_swamp_maker", "Name:Test Swamp Maker\nTypes:Legendary Land\n"
+                         "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp\n"},
+    {"test_ooze_banner",
+     "Name:Test Ooze Banner\nManaCost:3 G G\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | SetPower$ 6 | SetToughness$ 6 | AddType$ Ooze\n"},
+    {"test_cost_reducer", "Name:Test Cost Reducer\nManaCost:3\nTypes:Artifact\n"
+                          "S:Mode$ ReduceCost | ValidCard$ Card.White | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"test_x_spell", "Name:Test X Spell\nManaCost:X W W\nTypes:Instant\n"
+                     "A:SP$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
 };
 
 std::string makeDeck()
@@ -120,7 +133,7 @@ std::string makeDeck()
     for (int i = 0; i < 15; ++i) {
         deck.addCard("Test Forest", "main");
     }
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 16; ++i) {
         deck.addCard("Test Bear", "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -134,6 +147,10 @@ std::string makeDeck()
         deck.addCard("Test Suppressor", "main");
     }
     deck.addCard("Test Vanilla Zero", "main");
+    deck.addCard("Test Swamp Maker", "main");
+    deck.addCard("Test Ooze Banner", "main");
+    deck.addCard("Test Cost Reducer", "main");
+    deck.addCard("Test X Spell", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -414,8 +431,19 @@ TEST_F(RulesRecomputePerfTest, ReadOnlyCommandsSkipRecompute)
         cmd.MutableExtension(Command_SetPhaseStops::ext)->set_phase_mask(1u << 3);
         ASSERT_EQ(send(players[0], cmd), Response::RespOk);
     }
+    {
+        Server_Card *xSpell = putQuiet(players[0], QStringLiteral("Test X Spell"), ZoneNames::HAND);
+        ASSERT_NE(xSpell, nullptr);
+        GameCommand cmd;
+        auto *pay = cmd.MutableExtension(Command_PayCost::ext);
+        pay->set_card_id(xSpell->getId());
+        pay->set_preview(true);
+        pay->set_x(3);
+        pay->set_zone(ZoneNames::HAND);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
 
-    // Read-only / cosmetic commands did not trigger SBAs.
+    // Read-only / cosmetic commands (including PayCost preview) did not trigger SBAs.
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(zero));
 
     // A state-mutating command still runs SBAs as expected.
@@ -429,6 +457,242 @@ TEST_F(RulesRecomputePerfTest, ReadOnlyCommandsSkipRecompute)
         ASSERT_EQ(send(players[0], cmd), Response::RespOk);
     }
     EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(zero));
+}
+
+TEST_F(RulesRecomputePerfTest, LargeBoardWithTypeChangersAndPayPreview)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Ooze Banner")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Cost Reducer")), nullptr);
+    Server_Card *xSpell = putQuiet(players[0], QStringLiteral("Test X Spell"), ZoneNames::HAND);
+    ASSERT_NE(xSpell, nullptr);
+
+    QList<Server_Card *> handBears;
+    for (int i = 0; i < 4; ++i) {
+        Server_Card *b = putQuiet(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+        ASSERT_NE(b, nullptr);
+        handBears.append(b);
+    }
+
+    double moveMs = 0.0;
+    double payMs = 0.0;
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < handBears.size(); ++i) {
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            GameCommand mvCmd;
+            auto *mv = mvCmd.MutableExtension(Command_MoveCard::ext);
+            mv->set_start_player_id(players[0]->getPlayerId());
+            mv->set_start_zone(ZoneNames::HAND);
+            mv->mutable_cards_to_move()->add_card()->set_card_id(handBears[i]->getId());
+            mv->set_target_player_id(players[0]->getPlayerId());
+            mv->set_target_zone(ZoneNames::TABLE);
+            mv->set_x(-1);
+            mv->set_y(0);
+            ASSERT_EQ(send(players[0], mvCmd), Response::RespOk);
+            moveMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            GameCommand payCmd;
+            auto *pay = payCmd.MutableExtension(Command_PayCost::ext);
+            pay->set_card_id(xSpell->getId());
+            pay->set_preview(true);
+            pay->set_x(4);
+            pay->set_understands_restriction_refusal(true);
+            pay->set_zone(ZoneNames::HAND);
+            ASSERT_EQ(send(players[0], payCmd), Response::RespOk);
+            const auto *re = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension());
+            ASSERT_NE(re, nullptr);
+            EXPECT_FALSE(re->paid());
+            payMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
+    }
+    const double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    std::cout
+        << "[PERF] LargeBoardWithTypeChangersAndPayPreview (4 moves + 4 previews on 87 perms w/ 2 type-changers): "
+        << totalMs << " ms total (move=" << moveMs << " ms, payPreview=" << payMs << " ms)" << std::endl;
+
+    // Layer 4 + Layer 7b + Layer 7c: Test Ooze Banner sets P0 creatures to base 6/6 Ooze, Test Anthem pumps to 7/7.
+    EXPECT_EQ(flyers.first()->getPT(), QStringLiteral("7/7"));
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, lands.first()).contains(QStringLiteral("Swamp")));
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, flyers.first()).contains(QStringLiteral("Ooze")));
+    EXPECT_LT(totalMs, 4000.0); // Generous debug margin vs ~16s+ pre-fix
+}
+
+TEST_F(RulesRecomputePerfTest, EvalCacheDifferentialEquivalence)
+{
+    struct ScenarioSnapshot
+    {
+        QList<int> responseCodes;
+        int validTargetCount = -1;
+        int payStatus = -1;
+        bool payPaid = true;
+        std::string payCost;
+        std::string payBaseCost;
+        int payShortfall = -1;
+        int paySources = -1;
+        int payAdjustments = -1;
+        QStringList p0TableSummary;
+        int stackTriggerOffers = 0;
+
+        bool operator==(const ScenarioSnapshot &o) const = default;
+    };
+
+    auto runScenario = [&](bool cacheEnabled) -> ScenarioSnapshot {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+
+        TearDown();
+        SetUp();
+
+        ScenarioSnapshot snap;
+        // Keep the differential board tiny (~10 permanents) so the uncached O(N^4) reference pass finishes in <100 ms
+        // in CI while still exercising every layer (type-changers, anthem, haste, RemoveAllAbilities, watchers, cost
+        // reduction, targeting, and graveyard cards).
+        QList<Server_Card *> lands;
+        QList<Server_Card *> flyers;
+        lands.append(putQuiet(players[0], QStringLiteral("Test Forest")));
+        flyers.append(putQuiet(players[0], QStringLiteral("Test Flyer")));
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Anthem")), nullptr);
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Haste Banner")), nullptr);
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Watcher")), nullptr);
+        EXPECT_NE(putQuiet(players[1], QStringLiteral("Test Bear")), nullptr);
+        EXPECT_NE(putQuiet(players[1], QStringLiteral("Test Watcher")), nullptr);
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE), nullptr);
+        Server_Card *bolt = putQuiet(players[0], QStringLiteral("Test Bolt"), ZoneNames::STACK);
+        EXPECT_NE(bolt, nullptr);
+        {
+            GameEventStorage ges;
+            game->recomputeStatics(ges);
+        }
+
+        // Add Layer-4 type changers, cost reducer, suppressor, and X-spell.
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Ooze Banner")), nullptr);
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Cost Reducer")), nullptr);
+        Server_Card *suppressor = putQuiet(players[1], QStringLiteral("Test Suppressor"));
+        Server_Card *xSpell = putQuiet(players[0], QStringLiteral("Test X Spell"), ZoneNames::HAND);
+        Server_Card *handBear = putQuiet(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+        EXPECT_NE(suppressor, nullptr);
+        EXPECT_NE(xSpell, nullptr);
+        EXPECT_NE(handBear, nullptr);
+
+        // 1. Attach RemoveAllAbilities suppressor to P0's first flyer.
+        {
+            GameCommand cmd;
+            auto *att = cmd.MutableExtension(Command_AttachCard::ext);
+            att->set_start_zone(ZoneNames::TABLE);
+            att->set_card_id(suppressor->getId());
+            att->set_target_player_id(players[0]->getPlayerId());
+            att->set_target_zone(ZoneNames::TABLE);
+            att->set_target_card_id(flyers[0]->getId());
+            snap.responseCodes.append(int(send(players[1], cmd)));
+        }
+        // 2. Move a Bear onto the battlefield (runs EnterBatch + offerTriggers + recomputeStatics + SBAs).
+        {
+            GameCommand cmd;
+            auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+            mv->set_start_player_id(players[0]->getPlayerId());
+            mv->set_start_zone(ZoneNames::HAND);
+            mv->mutable_cards_to_move()->add_card()->set_card_id(handBear->getId());
+            mv->set_target_player_id(players[0]->getPlayerId());
+            mv->set_target_zone(ZoneNames::TABLE);
+            mv->set_x(-1);
+            mv->set_y(0);
+            snap.responseCodes.append(int(send(players[0], cmd)));
+        }
+        // 3. Preview X=4 cost of Test X Spell from hand (with Test Cost Reducer reducing by {1}).
+        {
+            GameCommand cmd;
+            auto *pay = cmd.MutableExtension(Command_PayCost::ext);
+            pay->set_card_id(xSpell->getId());
+            pay->set_preview(true);
+            pay->set_x(4);
+            pay->set_understands_restriction_refusal(true);
+            pay->set_zone(ZoneNames::HAND);
+            snap.responseCodes.append(int(send(players[0], cmd)));
+            if (const auto *re = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension())) {
+                snap.payStatus = int(re->status());
+                snap.payPaid = re->paid();
+                snap.payCost = re->cost();
+                snap.payBaseCost = re->base_cost();
+                snap.payShortfall = re->shortfall();
+                snap.paySources = re->sources_size();
+                snap.payAdjustments = re->adjustments_size();
+            }
+        }
+        // 4. Query valid targets for Test Bolt on stack.
+        {
+            GameCommand cmd;
+            auto *q = cmd.MutableExtension(Command_QueryValidTargets::ext);
+            q->set_card_id(bolt->getId());
+            q->set_zone(ZoneNames::STACK);
+            snap.responseCodes.append(int(send(players[0], cmd)));
+            if (const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension())) {
+                snap.validTargetCount = re->legal_cards_size();
+            }
+        }
+        // 5. Tap a land and verify post-tap recompute matches.
+        {
+            GameCommand cmd;
+            auto *attr = cmd.MutableExtension(Command_SetCardAttr::ext);
+            attr->set_zone(ZoneNames::TABLE);
+            attr->set_card_id(lands[0]->getId());
+            attr->set_attribute(AttrTapped);
+            attr->set_attr_value("1");
+            snap.responseCodes.append(int(send(players[0], cmd)));
+        }
+
+        // Capture full P0 table state (effective P/T, haste, granted types) + total trigger offers across all stacks.
+        for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            QStringList granted = serverrules::grantedTypesOf(server.library, card);
+            granted.sort();
+            snap.p0TableSummary.append(QStringLiteral("%1|pt=%2|haste=%3|types=%4")
+                                           .arg(card->getName(), card->getPT(),
+                                                card->getHasteReported() ? QStringLiteral("1") : QStringLiteral("0"),
+                                                granted.join(QLatin1Char(','))));
+        }
+        for (int p = 0; p < 4; ++p) {
+            for (const Server_Card *c : zone(players[p], ZoneNames::STACK)->getCards()) {
+                if (c->isOfferedTrigger()) {
+                    ++snap.stackTriggerOffers;
+                }
+            }
+        }
+        return snap;
+    };
+
+    const ScenarioSnapshot cached = runScenario(true);
+    const ScenarioSnapshot uncached = runScenario(false);
+
+    EXPECT_EQ(cached.responseCodes, uncached.responseCodes);
+    EXPECT_EQ(cached.validTargetCount, uncached.validTargetCount);
+    EXPECT_EQ(cached.payStatus, uncached.payStatus);
+    EXPECT_EQ(cached.payPaid, uncached.payPaid);
+    EXPECT_EQ(cached.payCost, uncached.payCost);
+    EXPECT_EQ(cached.payBaseCost, uncached.payBaseCost);
+    EXPECT_EQ(cached.payShortfall, uncached.payShortfall);
+    EXPECT_EQ(cached.paySources, uncached.paySources);
+    EXPECT_EQ(cached.payAdjustments, uncached.payAdjustments);
+    EXPECT_EQ(cached.stackTriggerOffers, uncached.stackTriggerOffers);
+    EXPECT_EQ(cached.p0TableSummary, uncached.p0TableSummary);
+    // Sanity checks on expected rules outcomes.
+    EXPECT_EQ(cached.validTargetCount, 3); // P0 Flyer + P1 Bear + entering P0 handBear
+    EXPECT_EQ(cached.payCost, "3 W W");    // X=4 reduced by {1} from Test Cost Reducer
+    EXPECT_EQ(cached.payAdjustments, 1);
+    EXPECT_EQ(cached.stackTriggerOffers, 2); // 2 Test Watchers (P0 + P1) triggered by handBear entering
 }
 
 } // namespace

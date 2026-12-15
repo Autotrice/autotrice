@@ -2002,6 +2002,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         }
     } resolvingGuard(card);
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, library);
     if (card->getFaceDown()) {
         return QStringLiteral("face-down spells are resolved by hand");
     }
@@ -3960,6 +3962,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.remembered.amount = delayedAmount;
     seg.definedRefusal = definedRefusal;
     seg.hasCursor = (cursor != nullptr);
+    evalScope.reset();
     return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
 }
 
@@ -3975,6 +3978,8 @@ QString runResolveSegment(SegmentContext &seg,
     Server_Game *game = seg.game;
     Server_Player *caster = seg.caster;
     const rules::CardScriptLibrary &library = seg.library;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, library);
     Server_Card *card = seg.card;
     Server_CardZone *stack = seg.stack;
     const QString &faceName = seg.faceName;
@@ -6291,6 +6296,7 @@ QString runResolveSegment(SegmentContext &seg,
         spellVerdict.zone = ZoneNames::EXILE;
     }
 
+    evalScope.reset();
     ResolveRecord localRecord;
     ResolveRecord &record = seg.existingRecord ? *seg.existingRecord : localRecord;
     if (!seg.isResume) {

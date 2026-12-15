@@ -7,6 +7,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -1253,6 +1254,10 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
     if (count <= 0 || !target) {
         return count;
     }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
     const QString wanted = Server_Card::normalizeCounterType(counterType);
     QList<rules::ReplacementSpec::CounterAmount> lines;
     forEachCounterLine(
@@ -1285,6 +1290,10 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
 {
     if (count <= 0 || !target) {
         return count;
+    }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
     }
     QList<rules::ReplacementSpec::CounterAmount> lines;
     forEachCounterLine(
@@ -1933,6 +1942,7 @@ int replacedDamageAmount(Server_Game *game,
     if (counters) {
         *counters = 0;
     }
+    serverrules::BoardEvalScope evalScope(game, library);
     if (shieldUsed) {
         *shieldUsed = 0;
     }

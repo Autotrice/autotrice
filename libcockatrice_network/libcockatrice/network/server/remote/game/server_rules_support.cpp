@@ -24,6 +24,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
@@ -198,7 +199,7 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 {
     bool anyReadable = false;
     for (const rules::ScriptAbility &ability : printed.statics) {
-        const rules::PtStatic pt = rules::PtStatic::parse(ability, printed.svars);
+        const rules::PtStatic pt = rules::cachedPtStatic(printed, ability);
         if (pt.kind == rules::PtStatic::Cda) {
             anyReadable = true;
         } else if (pt.kind != rules::PtStatic::None && pt.defining) {
@@ -283,6 +284,21 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
     return grant;
 }
 
+rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bool *removesLandTypes)
+{
+    rules::TypeGrant grant = rules::cachedTypeGrant(face, ability);
+    bool remove = false;
+    if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
+        grant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"))) {
+        grant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+        remove = true;
+    }
+    if (removesLandTypes) {
+        *removesLandTypes = remove && grant.supported();
+    }
+    return grant;
+}
+
 void applyTypeGrants(QStringList &types, const QList<TypeGrantStep> &steps, bool *losesAbilities)
 {
     static const QStringList basicTypes = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
@@ -354,10 +370,16 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     }
     Server_Game *game = zone->getPlayer()->getGame();
     BoardEvalCache *cache = activeEvalCache(game, library);
+    const bool canCacheResult = cache && !abilityLossWalkActive() && !keywordWalkActive();
     if (cache) {
         ensureStaticIndex(*cache);
         if (cache->typeGrantCards.isEmpty()) {
             return granted;
+        }
+        if (canCacheResult) {
+            if (const auto it = cache->typeGrants.constFind(card); it != cache->typeGrants.cend()) {
+                return *it;
+            }
         }
     }
     grantingTypes = true;
@@ -368,7 +390,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 continue;
             }
             bool removesLand = false;
-            const rules::TypeGrant grant = typeGrantOf(ability, face->svars, &removesLand);
+            const rules::TypeGrant grant = typeGrantOf(*face, ability, &removesLand);
             if (!grant.supported()) {
                 continue;
             }
@@ -428,6 +450,9 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
     }
     grantingTypes = false;
+    if (canCacheResult) {
+        cache->typeGrants.insert(card, granted);
+    }
     return granted;
 }
 
@@ -617,7 +642,7 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
             if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
                 continue;
             }
-            const rules::ColorStatic color = rules::ColorStatic::parse(ability, ownFace->svars);
+            const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
             if (!color.supported() || !color.defining) {
                 continue;
             }
@@ -690,7 +715,7 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
         rules::ColorStatic setColor;
         AddColorStatic addColor;
         if (ability.has(QStringLiteral("SetColor"))) {
-            setColor = rules::ColorStatic::parse(ability, face->svars);
+            setColor = rules::cachedColorStatic(*face, ability);
             if (!setColor.supported() || setColor.defining) {
                 return;
             }
@@ -948,7 +973,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
         if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
             continue;
         }
-        const rules::ColorStatic color = rules::ColorStatic::parse(ability, face->svars);
+        const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
         if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
             continue;
         }
@@ -1223,10 +1248,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             return copy;
         }
     }
-    BoardEvalCache *baseCache =
-        (readHost && !grantingTypes && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
-    QHash<const Server_Card *, rules::CardFacts> *baseMap =
-        baseCache ? (keywordWalkActive() ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw) : nullptr;
+    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
+    QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
+    if (baseCache) {
+        if (grantingTypes) {
+            baseMap = keywordWalkActive() ? &baseCache->baseFactsNoTypeGrantsPrintedKw
+                                          : &baseCache->baseFactsNoTypeGrantsFullKw;
+        } else {
+            baseMap = keywordWalkActive() ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw;
+        }
+    }
     bool baseHit = false;
     if (baseMap) {
         if (const auto it = baseMap->constFind(card); it != baseMap->cend()) {
