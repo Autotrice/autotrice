@@ -1,5 +1,5 @@
 /** @file clone_target_test.cpp
- *  @brief Clone CloneTarget$ and its Duration forms: Clone CloneTarget$ and its Duration forms
+ *  @brief Clone CloneTarget$ Targeted and its Duration forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -257,103 +257,6 @@ QString planLine(CloneTargetTest &t,
     return handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
 }
 
-const QString kParent = QStringLiteral("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetMin$ 0 | "
-                                       "TargetMax$ 1 | Duration$ UntilEndOfTurn");
-
-TEST_F(CloneTargetTest, ParentTargetBecomesACopyOfThisLinksTargetUntilEndOfTurn)
-{
-    startGame();
-    Server_Card *bear = put(players[0], "Test Bear");
-    Server_Card *giant = put(players[1], "Test Giant");
-    ASSERT_NE(bear, nullptr);
-    ASSERT_NE(giant, nullptr);
-
-    EffectPlan plan;
-    ASSERT_EQ(planLine(*this, kParent, nullptr, giant, {bear}, plan).toStdString(), std::string());
-    ASSERT_EQ(plan.effects.size(), 1);
-    GameEventStorage ges;
-    QList<ResolveUndoStep> steps;
-    plan.effects.first()->execute(ges, steps);
-    ASSERT_EQ(steps.size(), 1);
-
-    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
-    EXPECT_TRUE(bear->isTempCopy()); // Duration$ UntilEndOfTurn: reverts at cleanup
-    EXPECT_EQ(serverrules::faceOf(server.library, bear)->pt, QString("5/5"));
-    EXPECT_TRUE(giant->getCopyOf().isEmpty()); // the copied card is untouched
-
-    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
-    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
-    handler->undo(game, steps.first(), ges);
-    EXPECT_TRUE(bear->getCopyOf().isEmpty());
-    EXPECT_FALSE(bear->isTempCopy());
-    EXPECT_EQ(serverrules::faceOf(server.library, bear)->pt, QString("2/2"));
-}
-
-TEST_F(CloneTargetTest, ParentTargetWithoutADurationIsPermanent)
-{
-    startGame();
-    Server_Card *bear = put(players[0], "Test Bear");
-    Server_Card *giant = put(players[1], "Test Giant");
-    EffectPlan plan;
-    ASSERT_EQ(
-        planLine(*this, "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature", nullptr, giant, {bear}, plan)
-            .toStdString(),
-        std::string());
-    GameEventStorage ges;
-    QList<ResolveUndoStep> steps;
-    plan.effects.first()->execute(ges, steps);
-    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
-    EXPECT_FALSE(bear->isTempCopy());
-}
-
-TEST_F(CloneTargetTest, ParentTargetCopiesEveryParentTarget)
-{
-    startGame();
-    Server_Card *bearA = put(players[0], "Test Bear");
-    Server_Card *bearB = put(players[2], "Test Bear");
-    Server_Card *giant = put(players[1], "Test Giant");
-    EffectPlan plan;
-    ASSERT_EQ(planLine(*this, kParent, nullptr, giant, {bearA, bearB}, plan).toStdString(), std::string());
-    ASSERT_EQ(plan.effects.size(), 2);
-    GameEventStorage ges;
-    for (const auto &effect : plan.effects) {
-        QList<ResolveUndoStep> steps;
-        effect->execute(ges, steps);
-    }
-    EXPECT_EQ(bearA->getCopyOf(), QString("Test Giant"));
-    EXPECT_EQ(bearB->getCopyOf(), QString("Test Giant"));
-}
-
-TEST_F(CloneTargetTest, ParentTargetRefusalsChangeNothing)
-{
-    startGame();
-    Server_Card *bear = put(players[0], "Test Bear");
-    Server_Card *otherBear = put(players[2], "Test Bear");
-    Server_Card *giant = put(players[1], "Test Giant");
-    // The permanent can't copy itself.
-    {
-        EffectPlan plan;
-        EXPECT_FALSE(planLine(*this, kParent, nullptr, bear, {bear}, plan).isEmpty());
-        EXPECT_TRUE(plan.effects.isEmpty());
-    }
-    // One parent target that can't become a copy (face down) refuses the whole link, even though the first could.
-    otherBear->setFaceDown(true);
-    {
-        EffectPlan plan;
-        EXPECT_FALSE(planLine(*this, kParent, nullptr, giant, {bear, otherBear}, plan).isEmpty());
-        EXPECT_TRUE(plan.effects.isEmpty());
-    }
-    otherBear->setFaceDown(false);
-    // No earlier target to change, or no target of its own.
-    {
-        EffectPlan plan;
-        EXPECT_FALSE(planLine(*this, kParent, nullptr, giant, {}, plan).isEmpty());
-        EXPECT_FALSE(planLine(*this, kParent, nullptr, nullptr, {bear}, plan).isEmpty());
-        EXPECT_TRUE(plan.effects.isEmpty());
-    }
-    EXPECT_TRUE(bear->getCopyOf().isEmpty());
-}
-
 TEST_F(CloneTargetTest, TargetedBecomesACopyOfTheChoicesPick)
 {
     startGame();
@@ -392,6 +295,59 @@ TEST_F(CloneTargetTest, TargetedWithNothingToCopyRefuses)
     EXPECT_TRUE(plan.effects.isEmpty());
 }
 
+TEST_F(CloneTargetTest, TargetedNonOptionalWithNoPickRefuses)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const QString line = "AB$ Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl";
+    EffectPlan plan;
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.targeted = true;
+    ctx.targetCard = bear;
+    ctx.targetZone = ZoneNames::TABLE;
+    ctx.targetController = players[0];
+    ctx.ask = [](const PromptSpec &, QStringList &keys) {
+        keys.clear();
+        return true;
+    };
+    EXPECT_FALSE(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).isEmpty());
+    EXPECT_TRUE(plan.effects.isEmpty());
+}
+
+TEST_F(CloneTargetTest, TargetedRefusesWhenEitherPermanentIsLeaving)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    const QString line = "AB$ Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl";
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    for (Server_Card *leaving : {bear, giant}) {
+        EffectPlanContext ctx;
+        ctx.game = game;
+        ctx.caster = players[0];
+        ctx.library = &server.library;
+        ctx.players = {players[0], players[1], players[2]};
+        ctx.targeted = true;
+        ctx.targetCard = bear;
+        ctx.targetZone = ZoneNames::TABLE;
+        ctx.targetController = players[0];
+        ctx.isLeaving = [leaving](const Server_Card *c) { return c == leaving; };
+        ctx.ask = [](const PromptSpec &spec, QStringList &keys) {
+            keys = {spec.options.last().key};
+            return true;
+        };
+        EffectPlan plan;
+        EXPECT_FALSE(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).isEmpty());
+        EXPECT_TRUE(plan.effects.isEmpty());
+    }
+}
+
 TEST_F(CloneTargetTest, OtherCloneTargetValuesStayManual)
 {
     startGame();
@@ -401,7 +357,9 @@ TEST_F(CloneTargetTest, OtherCloneTargetValuesStayManual)
          {"DB$ Clone | CloneTarget$ Self | ValidTgts$ Creature",
           "DB$ Clone | CloneTarget$ ReplacedCard | ValidTgts$ Creature",
           "DB$ Clone | CloneTarget$ Valid Creature.YouCtrl | Choices$ Creature | ValidTgts$ Creature",
-          "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilHostLeavesPlay"}) {
+          "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilEndOfTurn",
+          "DB$ Clone | CloneTarget$ Targeted | Choices$ Creature | ValidTgts$ Creature | Duration$ "
+          "UntilHostLeavesPlay"}) {
         EffectPlan plan;
         EXPECT_FALSE(planLine(*this, QString::fromLatin1(line), nullptr, giant, {bear}, plan).isEmpty()) << line;
         EXPECT_TRUE(plan.effects.isEmpty()) << line;

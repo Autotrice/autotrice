@@ -59,7 +59,7 @@ struct CopySpec
     /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
     /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
     QString controller;
-    QString definedName;   ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
+    QString definedName; ///< CopyPermanent `DefinedName$ <card name>`: a token copy of that card (no permanent copied)
     /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
     [[nodiscard]] bool targetsController() const
     {
@@ -67,12 +67,12 @@ struct CopySpec
     }
 
     // CopyPermanent token flags.
-    bool tapped = false;       ///< `TokenTapped$ True`
-    bool attacking = false;    ///< `TokenAttacking$ True`
-    bool populate = false;     ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
-    QStringList pumpKeywords;  ///< `PumpKeywords$ Haste & Flying`, in order
-    QStringList addTypes;      ///< `AddTypes$ Artifact & Legendary`, in order
-    QStringList addKeywords;   ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    bool tapped = false;      ///< `TokenTapped$ True`
+    bool attacking = false;   ///< `TokenAttacking$ True`
+    bool populate = false;    ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
+    QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
+    QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
+    QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
     /// Clone `NewName$ <name>`: "except its name is X" (CR 707.9b). The copy keeps that name, and a copy of the copy
     /// has it too.
     QString newName;
@@ -87,8 +87,8 @@ struct CopySpec
     bool removeSubTypes = false;  ///< CopyPermanent `RemoveSubTypes$ True`: the copy has none of the copied subtypes
     bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
     QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
-    bool setsColor = false;    ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
-    QStringList setColors;     ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
+    bool setsColor = false; ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
+    QStringList setColors;  ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -105,19 +105,20 @@ struct CopySpec
     QString choices; ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
     ValidSelector choicesSelector;
     /// `CloneTarget$`: which card becomes the copy; empty = the source card. `Targeted`: this link's own target becomes
-    /// a copy of what `Choices$` picks. `ParentTarget`: the earlier link's targets become copies of this link's target.
+    /// a copy of what `Choices$` picks.
     QString cloneTarget;
-    /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty = battlefield)
+    /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
+    /// battlefield)
     QString choiceZone;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
-    bool optional = false; ///< `Optional$ True`: "you may"
+    bool optional = false;       ///< `Optional$ True`: "you may"
     /// Clone `GainThisAbility$ True` on an activated (`AB$`) line: "except it has this ability". Only the activated
     /// form is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
     bool gainThisAbility = false;
     QString grantedAbility;
 
-    /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives, so
-    /// "gains haste until end of turn" is the same as the token having haste (the other keywords are not).
+    /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives,
+    /// so "gains haste until end of turn" is the same as the token having haste (the other keywords are not).
     [[nodiscard]] bool pumpIsHasteUntilEot() const
     {
         return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&

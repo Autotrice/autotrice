@@ -1,4 +1,4 @@
-// Clone CloneTarget$ Targeted / ParentTarget and the Duration$ forms that go with them.
+// Clone CloneTarget$ Targeted and the Duration$ forms that go with them.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -41,30 +41,22 @@ TEST(CloneTargetSpecTest, TargetedCloneIsSupported)
                           "Duration$ UntilEndOfTurn"));
 }
 
-TEST(CloneTargetSpecTest, ParentTargetCloneIsSupportedWithDurationForms)
-{
-    EXPECT_TRUE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1"));
-    EXPECT_TRUE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | "
-                          "Duration$ UntilEndOfTurn"));
-    EXPECT_TRUE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ Permanent"));
-}
-
 TEST(CloneTargetSpecTest, UnsupportedDurationStaysRefused)
 {
-    EXPECT_FALSE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilHostLeavesPlay"));
+    EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
+                           "Duration$ UntilHostLeavesPlay"));
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
                            "Duration$ UntilYourNextTurn"));
 }
 
 TEST(CloneTargetSpecTest, UnnamedFormsStayRefused)
 {
-    // Targeted needs both a target and a Choices$ pick; ParentTarget needs this link's own target and no Choices$.
+    // Targeted needs both a target and a Choices$ pick.
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other"));
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | ValidTgts$ Creature.YouCtrl"));
-    EXPECT_FALSE(supported("Clone | CloneTarget$ ParentTarget | Choices$ Creature"));
-    EXPECT_FALSE(supported("Clone | CloneTarget$ ParentTarget | Choices$ Creature | ValidTgts$ Creature"));
-    // Valid ..., Self and ReplacedCard stay manual.
+    // Valid ..., ParentTarget, Self and ReplacedCard stay manual.
     EXPECT_FALSE(supported("Clone | CloneTarget$ Valid Creature.YouCtrl | Choices$ Creature | ValidTgts$ Creature"));
+    EXPECT_FALSE(supported("Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature"));
     EXPECT_FALSE(supported("Clone | CloneTarget$ Self | ValidTgts$ Creature"));
     EXPECT_FALSE(supported("Clone | CloneTarget$ ReplacedCard | ValidTgts$ Creature"));
 }
