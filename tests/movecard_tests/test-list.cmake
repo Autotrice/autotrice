@@ -33,6 +33,7 @@ set(MOVECARD_STANDARD_TESTS
   ascend_blessing_test
   at_random_owner_test
   at_random_test
+  attach_defined_host_test
   attach_effect_test
   attach_move_aura_test
   attach_nonspell_test
