@@ -108,7 +108,8 @@ QString describeCost(const rules::Cost &cost)
 /// flying or reach), shadow (both or neither), protection from the blocker, and landwalk when the blocker's controller
 /// has the land type. Shadow and landwalk are only judged when the keywords of both are fully known and no
 /// `CanBlockIfShadow` static is around. Menace is judged by the caller (it needs a second blocker). Fear, intimidate,
-/// skulk and horsemanship are left to the players.
+/// skulk (power) and horsemanship are judged the same way, each only when the colours / types / power it needs are
+/// known.
 QString evasionReason(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       const Server_Card *attacker,
@@ -134,6 +135,42 @@ QString evasionReason(Server_Game *game,
         return attackerKeywords.contains(QStringLiteral("Shadow"))
                    ? QStringLiteral("%1 has shadow; only a creature with shadow can block it").arg(nameOf(attacker))
                    : QStringLiteral("%1 has shadow and can block only creatures with shadow").arg(nameOf(blocker));
+    }
+    // Horsemanship (CR 702.31): only a creature with horsemanship can block it.
+    if (attackerKeywords.contains(QStringLiteral("Horsemanship")) &&
+        !keywords.contains(QStringLiteral("Horsemanship"))) {
+        return QStringLiteral("%1 has horsemanship; only a creature with horsemanship can block it")
+            .arg(nameOf(attacker));
+    }
+    const bool fear = attackerKeywords.contains(QStringLiteral("Fear"));
+    const bool intimidate = attackerKeywords.contains(QStringLiteral("Intimidate"));
+    const bool skulk = attackerKeywords.contains(QStringLiteral("Skulk"));
+    if (fear || intimidate || skulk) {
+        // Judged only when the blocker's colours, types and power are fully known.
+        const rules::CardFacts attackerFacts = serverrules::factsOf(library, attacker, true, false);
+        const rules::CardFacts blockerFacts = serverrules::factsOf(library, blocker, false, false);
+        const bool blockerTypesKnown = blockerFacts.typesKnown && !blockerFacts.typesMutable;
+        const bool artifact = blockerTypesKnown && blockerFacts.types.contains(QStringLiteral("Artifact"));
+        if (skulk && blockerFacts.powerKnown && attackerFacts.powerKnown && blockerFacts.power > attackerFacts.power) {
+            return QStringLiteral("%1 has skulk; %2 has greater power and can't block it")
+                .arg(nameOf(attacker), nameOf(blocker));
+        }
+        if (fear && blockerTypesKnown && blockerFacts.colorsKnown && !artifact &&
+            !blockerFacts.colors.contains(QStringLiteral("Black"))) {
+            return QStringLiteral("%1 has fear; only artifact and/or black creatures can block it")
+                .arg(nameOf(attacker));
+        }
+        if (intimidate && blockerTypesKnown && blockerFacts.colorsKnown && attackerFacts.colorsKnown && !artifact) {
+            bool shares = false;
+            for (const QString &color : attackerFacts.colors) {
+                shares = shares || blockerFacts.colors.contains(color);
+            }
+            if (!shares) {
+                return QStringLiteral("%1 has intimidate; only artifact creatures and/or creatures that share a "
+                                      "color with it can block it")
+                    .arg(nameOf(attacker));
+            }
+        }
     }
     const Server_Player *defender =
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
