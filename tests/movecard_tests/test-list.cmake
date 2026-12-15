@@ -87,6 +87,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_color_spell_test
   connive_n_test
   clone_gain_ability_test
+  continuous_checksvar_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
