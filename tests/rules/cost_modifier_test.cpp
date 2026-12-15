@@ -82,8 +82,9 @@ TEST(CostModifierParse, RaiseWithAmountAndWithCost)
     const CostModifier opp = mod("Mode$ RaiseCost | ValidCard$ Card | Activator$ Opponent | Type$ Spell | Amount$ 1");
     EXPECT_EQ(opp.kind, CostModifier::Kind::Raise);
     EXPECT_EQ(opp.activator, CostModifier::Activator::Opponent);
-    const CostModifier black = mod("Mode$ RaiseCost | ValidCard$ Card.Unreadable | Activator$ You | Type$ Spell | Cost$ B | "
-                                   "Description$ Black spells you cast cost {B} more to cast.");
+    const CostModifier black =
+        mod("Mode$ RaiseCost | ValidCard$ Card.Unreadable | Activator$ You | Type$ Spell | Cost$ B | "
+            "Description$ Black spells you cast cost {B} more to cast.");
     EXPECT_FALSE(black.isSupported()); // Card.Black: colours are not a selector the server can match
     EXPECT_EQ(black.reasons.size(), 1);
     EXPECT_EQ(black.addMana.shards.size(), 1);
