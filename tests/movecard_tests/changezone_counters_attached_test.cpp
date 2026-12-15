@@ -18,9 +18,11 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -103,10 +105,20 @@ const char *kCounterSelf = "Name:Test Ghoul\nManaCost:B\nTypes:Creature Ghoul\nP
                            "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
                            "Destination$ Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 3\n";
 
+// B3: when a creature enters, search the library for an Aura and put it onto the battlefield attached to this card.
+const char *kSeeker = "Name:Test Seeker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                      "TriggerZones$ Battlefield | Execute$ TrigSearch\n"
+                      "SVar:TrigSearch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
+                      "ChangeType$ Aura.YouOwn | ChangeNum$ 1 | AttachedTo$ Self\n";
+const char *kPlainAura = "Name:Test Plain Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n";
+const char *kPlainLandAura = "Name:Test Plain Land Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Ghoul"}) {
+    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Ghoul", "Test Seeker", "Test Plain Aura",
+                             "Test Plain Land Aura"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -132,6 +144,9 @@ protected:
         server.library.addScript("aura", kAura);
         server.library.addScript("landaura", kLandAura);
         server.library.addScript("ghoul", kCounterSelf);
+        server.library.addScript("seeker", kSeeker);
+        server.library.addScript("plainaura", kPlainAura);
+        server.library.addScript("plainlandaura", kPlainLandAura);
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
@@ -221,7 +236,9 @@ protected:
     /// the offered trigger of the graveyard Aura. @p bear receives the Bear.
     Server_Card *enterBear(const QString &auraName, Server_Card *&bear)
     {
-        put(players[0], auraName, ZoneNames::GRAVE);
+        if (!auraName.isEmpty()) {
+            put(players[0], auraName, ZoneNames::GRAVE);
+        }
         bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
         if (!bear) {
             return nullptr;
@@ -359,4 +376,74 @@ TEST_F(ChangezoneCountersAttachedTest, AnIllegalHostLeavesTheAuraInTheGraveyardW
     ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getCounters().isEmpty());
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
+namespace
+{
+Event_PromptRequest promptOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+} // namespace
+
+TEST_F(ChangezoneCountersAttachedTest, SearchPutsTheAuraOntoTheBattlefieldAttachedToTheSource)
+{
+    startGame();
+    Server_Card *seeker = put(players[0], QStringLiteral("Test Seeker"), ZoneNames::TABLE);
+    ASSERT_NE(seeker, nullptr);
+    // only the Plain Aura may stay in the library to be found
+    for (const char *other : {"Test Plain Land Aura", "Test Aura", "Test Land Aura"}) {
+        put(players[0], QString::fromLatin1(other), ZoneNames::HAND);
+    }
+    Server_Card *bear = nullptr;
+    Server_Card *offer = enterBear(QString(), bear);
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const auto code = players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    ASSERT_EQ(code, Response::RespOk);
+    const Event_PromptRequest prompt = promptOf(ges);
+    ASSERT_EQ(prompt.prompt().options_size(), 1);
+    Command_PromptResponse answerCmd;
+    answerCmd.set_prompt_id(prompt.prompt().prompt_id());
+    answerCmd.add_option(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answerCmd, rc, done), Response::RespOk);
+    Server_Card *aura = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QStringLiteral("Test Plain Aura")) {
+            aura = card;
+        }
+    }
+    ASSERT_NE(aura, nullptr);
+    EXPECT_EQ(aura->getParentCard(), seeker);
+}
+
+TEST_F(ChangezoneCountersAttachedTest, SearchThatCouldFindAnAuraThatCannotAttachChangesNothing)
+{
+    startGame(); // the library holds an Aura that can only enchant a land, and the host is a creature
+    Server_Card *seeker = put(players[0], QStringLiteral("Test Seeker"), ZoneNames::TABLE);
+    ASSERT_NE(seeker, nullptr);
+    Server_Card *bear = nullptr;
+    Server_Card *offer = enterBear(QString(), bear);
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    EXPECT_EQ(promptOf(ges).prompt().options_size(), 0);
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        EXPECT_FALSE(card->getName().contains(QStringLiteral("Aura")));
+    }
+    EXPECT_TRUE(seeker->getAttachedCards().isEmpty());
 }
