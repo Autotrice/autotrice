@@ -69,8 +69,6 @@ void out(GameEventStorage &ges,
     changed.append(card);
     send(ges, card, true);
     clearArrows(ges, card);
-    // CR 702.26b/702.26d: a permanent that phases in is a new object, so what it kept imprinted is forgotten.
-    card->setImprintedCards({});
     for (Server_Card *attached : card->getAttachedCards()) {
         if (!attached->getPhasedOut() && !direct.contains(attached)) {
             out(ges, attached, true, direct, changed);

@@ -200,7 +200,7 @@ protected:
     }
 };
 
-TEST_F(PhasingImprintTest, PhasingOutForgetsTheImprint)
+TEST_F(PhasingImprintTest, PhasingOutKeepsTheImprint)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -212,13 +212,28 @@ TEST_F(PhasingImprintTest, PhasingOutForgetsTheImprint)
     GameEventStorage ges;
     phasing::phaseOut(ges, bear);
     EXPECT_TRUE(bear->getPhasedOut());
-    EXPECT_TRUE(bear->getImprintedCards().isEmpty());
+    EXPECT_EQ(bear->getImprintedCards().size(), 1); // CR 702.26d: phasing is not a zone change
 
-    phasing::phaseIn(ges, bear); // a new object: the old imprint does not come back
-    EXPECT_TRUE(bear->getImprintedCards().isEmpty());
+    phasing::phaseIn(ges, bear);
+    ASSERT_EQ(bear->getImprintedCards().size(), 1); // same object comes back with its imprint
+    EXPECT_EQ(bear->getImprintedCards().first(), kept);
 }
 
-TEST_F(PhasingImprintTest, AttachedCardPhasedOutWithItForgetsToo)
+TEST_F(PhasingImprintTest, PhasingOutKeepsChosenCards)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *picked = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear && picked);
+    bear->setChosenCards({picked});
+    GameEventStorage ges;
+    phasing::phaseOut(ges, bear);
+    phasing::phaseIn(ges, bear);
+    ASSERT_EQ(bear->getChosenCards().size(), 1);
+    EXPECT_EQ(bear->getChosenCards().first(), picked);
+}
+
+TEST_F(PhasingImprintTest, AttachedCardPhasedOutWithItKeepsItsImprint)
 {
     startGame();
     Server_Card *host = put(players[0], "Test Bear");
@@ -231,7 +246,10 @@ TEST_F(PhasingImprintTest, AttachedCardPhasedOutWithItForgetsToo)
     GameEventStorage ges;
     phasing::phaseOut(ges, host);
     EXPECT_TRUE(aura->getPhasedOutIndirectly());
-    EXPECT_TRUE(aura->getImprintedCards().isEmpty());
+    EXPECT_EQ(aura->getImprintedCards().size(), 1);
+    phasing::phaseIn(ges, host);
+    EXPECT_FALSE(aura->getPhasedOut());
+    EXPECT_EQ(aura->getImprintedCards().size(), 1);
 }
 
 TEST_F(PhasingImprintTest, PhasedInCardKeepsAnImprintMadeAfterwards)
