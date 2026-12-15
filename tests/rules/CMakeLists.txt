@@ -16,6 +16,7 @@ cockatrice_add_grouped_tests(
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME condition_remembered_spec_test SOURCES condition_remembered_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME continuous_addtrigger_condition_spec_test SOURCES continuous_addtrigger_condition_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME targets_none_core_spec_test SOURCES targets_none_core_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_filters_spec_test SOURCES trigger_filters_spec_test.cpp LIBS libcockatrice_rules)
