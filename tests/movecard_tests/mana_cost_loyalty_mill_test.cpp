@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -103,6 +104,8 @@ const char *kScripts[][2] = {
                "A:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ G\n"},
     {"energy", "Name:Test Energy Land\nTypes:Land\nA:AB$ Mana | Cost$ T PayEnergy<2> | Produced$ R\n"},
     {"miller", "Name:Test Miller\nTypes:Land\nA:AB$ Mana | Cost$ T Mill<2> | Produced$ U\n"},
+    {"dualMiller", "Name:Test Dual Miller\nTypes:Land\nA:AB$ Mana | Cost$ T Mill<1> | Produced$ U\n"
+                   "A:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"riderMiller", "Name:Test Rider Miller\nTypes:Land\n"
                     "A:AB$ Mana | Cost$ T Mill<1> | Produced$ U | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
@@ -111,7 +114,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Walker", "Test Energy Land", "Test Miller", "Test Rider Miller"}) {
+    for (const char *name : {"Test Walker", "Test Energy Land", "Test Miller", "Test Rider Miller", "Test Dual Miller"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -455,6 +458,41 @@ TEST_F(ManaCostLoyaltyMillTest, AutomationOffLeavesTheCostsToThePlayer)
     tap(players[0], land, ges);
     EXPECT_EQ(energy(players[0]), 4);
     EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+TEST_F(ManaCostLoyaltyMillTest, AutoPayerNeverOffersASourceWithAnExtraCost)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Walker");
+    Server_Card *energyLand = put(players[0], "Test Energy Land");
+    Server_Card *miller = put(players[0], "Test Miller");
+    Server_Card *forest = put(players[0], "Forest");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 3, nullptr));
+    giveEnergy(players[0], 5); // affordable, so only the exclusion keeps them out
+
+    const QList<ManaSource> offered = ManaTapper(game, players[0], server.library).sources();
+    bool sawForest = false;
+    for (const ManaSource &source : offered) {
+        EXPECT_NE(source.cardId, walker->getId());
+        EXPECT_NE(source.cardId, energyLand->getId());
+        EXPECT_NE(source.cardId, miller->getId());
+        sawForest = sawForest || source.cardId == forest->getId();
+    }
+    EXPECT_TRUE(sawForest) << "a plain tap source is still offered";
+
+}
+
+TEST_F(ManaCostLoyaltyMillTest, TapAnyPrefersThePlainAbilityOverOneWithAnExtraCost)
+{
+    startGame();
+    Server_Card *dual = put(players[0], "Test Dual Miller");
+    const int graveBefore = zoneSize(players[0], ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], dual, ges, -1).code, Response::RespOk);
+    EXPECT_TRUE(dual->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1) << "the plain ability ran";
+    EXPECT_EQ(pool(players[0], "u"), 0);
+    EXPECT_EQ(zoneSize(players[0], ZoneNames::GRAVE), graveBefore) << "nothing was milled";
 }
 
 } // namespace
