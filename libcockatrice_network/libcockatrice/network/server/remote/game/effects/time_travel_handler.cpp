@@ -1,0 +1,220 @@
+// TimeTravel: the resolve side. The support side is libcockatrice/rules/effects/time_travel.cpp.
+//
+// CR 701.56: for each suspended card the caster owns (a face-up card in their exile with a time counter) and each
+// permanent they control with a time counter, they may add one time counter or remove one. The caster answers one
+// PICK_MODE prompt per object, in battlefield-then-exile order, offering add, remove and "leave it". Add and remove
+// are always both legal here, since only objects with at least one time counter are asked about. The undo step lists
+// every counter changed with the value it reached and refuses when one has changed since.
+
+#include "../../server_response_containers.h"
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_gap_recorder.h"
+#include "../server_mutators.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("TimeTravel");
+const QString kTime = QStringLiteral("time");
+const QString kAdd = QStringLiteral("add");
+const QString kRemove = QStringLiteral("remove");
+const QString kLeave = QStringLiteral("leave");
+
+/// Most objects one resolve asks about; a bigger board is left for the players.
+constexpr int kMaxObjects = 30;
+
+int timeCounters(const Server_Card *card)
+{
+    return qMax(0, card->getCounter(card->counterIdForType(kTime)));
+}
+
+class TimeTravelEffect : public PlannedEffect
+{
+public:
+    struct Change
+    {
+        Server_Player *holder; ///< whose zone the card is in
+        QString zoneName;
+        int cardId;
+        int delta; ///< +1 or -1
+    };
+
+    TimeTravelEffect(QList<Change> _changes, Server_Player *_caster) : changes(std::move(_changes)), caster(_caster)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QVariantList done; // flattened (player id, zone, card id, delta, value after)
+        for (const Change &change : changes) {
+            Server_CardZone *zone = change.holder->getZones().value(change.zoneName);
+            Server_Card *card = zone ? zone->getCard(change.cardId) : nullptr;
+            if (!card) {
+                continue; // it left since the question was asked: skip, never refuse
+            }
+            const int before = timeCounters(card);
+            if (change.delta < 0 && before <= 0) {
+                continue;
+            }
+            (void)mutators::setCardCounterByType(ges, change.holder->getPlayerId(), zone, card, kTime,
+                                                 qMax(0, before + change.delta));
+            const int after = timeCounters(card);
+            if (after != before) {
+                done << change.holder->getPlayerId() << change.zoneName << card->getId() << (after - before) << after;
+            }
+        }
+        if (done.isEmpty()) {
+            return;
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = caster->getPlayerId();
+        step.data.insert(QStringLiteral("changes"), done);
+        undoSteps.append(step);
+    }
+
+private:
+    QList<Change> changes;
+    Server_Player *caster;
+};
+
+class TimeTravelHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("TimeTravel")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const auto refuse = [&](const QString &reason) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        };
+        if (ctx.targeted) {
+            return refuse(QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api));
+        }
+        struct Object
+        {
+            Server_Player *holder;
+            QString zoneName;
+            Server_Card *card;
+        };
+        QList<Object> objects;
+        // Permanents the caster controls with a time counter, then suspended cards they own (face-up in exile).
+        if (Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
+            for (Server_Card *card : table->getCards()) {
+                if (timeCounters(card) > 0) {
+                    objects.append({ctx.caster, ZoneNames::TABLE, card});
+                }
+            }
+        }
+        if (Server_CardZone *exile = ctx.caster->getZones().value(ZoneNames::EXILE)) {
+            for (Server_Card *card : exile->getCards()) {
+                if (!card->getFaceDown() && timeCounters(card) > 0) {
+                    objects.append({ctx.caster, ZoneNames::EXILE, card});
+                }
+            }
+        }
+        if (objects.isEmpty()) {
+            return {}; // nothing to time travel
+        }
+        if (objects.size() > kMaxObjects) {
+            return refuse(QStringLiteral("too many objects with time counters to ask about; time travel by hand"));
+        }
+        QList<TimeTravelEffect::Change> changes;
+        for (const Object &object : objects) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickMode;
+            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.text = QStringLiteral("Time travel: add or remove a time counter on %1 (now %2)")
+                              .arg(nameOf(object.card))
+                              .arg(timeCounters(object.card));
+            PromptOption add;
+            add.key = kAdd;
+            add.label = QStringLiteral("Add a time counter");
+            PromptOption remove;
+            remove.key = kRemove;
+            remove.label = QStringLiteral("Remove a time counter");
+            PromptOption leave;
+            leave.key = kLeave;
+            leave.label = QStringLiteral("Leave it as it is");
+            for (PromptOption *o : {&add, &remove, &leave}) {
+                o->playerId = object.holder->getPlayerId();
+                o->zoneName = object.zoneName;
+                o->cardId = object.card->getId();
+            }
+            prompt.options = {add, remove, leave};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question, or why the stored answer no longer fits
+            }
+            const QString key = keys.value(0);
+            if (key == kAdd || key == kRemove) {
+                changes.append({object.holder, object.zoneName, object.card->getId(), key == kAdd ? 1 : -1});
+            }
+        }
+        if (!changes.isEmpty()) {
+            out.effects.append(std::make_shared<TimeTravelEffect>(changes, ctx.caster));
+        }
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        const QVariantList changes = step.data.value(QStringLiteral("changes")).toList();
+        for (int i = 0; i + 4 < changes.size(); i += 5) {
+            Server_Player *p = findLivePlayer(game, changes[i].toInt());
+            Server_CardZone *zone = p ? p->getZones().value(changes[i + 1].toString()) : nullptr;
+            const Server_Card *card = zone ? zone->getCard(changes[i + 2].toInt()) : nullptr;
+            if (!card) {
+                return QStringLiteral("a card that changed its time counters is no longer where it was");
+            }
+            if (timeCounters(card) != changes[i + 4].toInt()) {
+                return QStringLiteral("the time counters on %1 have changed since the resolve").arg(nameOf(card));
+            }
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        const QVariantList changes = step.data.value(QStringLiteral("changes")).toList();
+        for (int i = 0; i + 4 < changes.size(); i += 5) {
+            Server_Player *p = findLivePlayer(game, changes[i].toInt());
+            Server_CardZone *zone = p ? p->getZones().value(changes[i + 1].toString()) : nullptr;
+            Server_Card *card = zone ? zone->getCard(changes[i + 2].toInt()) : nullptr;
+            if (card) {
+                (void)mutators::setCardCounterByType(ges, p->getPlayerId(), zone, card, kTime,
+                                                     qMax(0, changes[i + 4].toInt() - changes[i + 3].toInt()));
+            }
+        }
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeTimeTravelHandler()
+{
+    return std::make_shared<TimeTravelHandler>();
+}

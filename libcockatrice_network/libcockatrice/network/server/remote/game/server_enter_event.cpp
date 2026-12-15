@@ -186,29 +186,45 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
                                      const rules::CardScriptLibrary &library,
                                      const QSet<const Server_Card *> &excluded)
 {
+    auto cardHasUncertain = [&](const Server_Card *card, const rules::CardFace *face) {
+        if (excluded.contains(card) || card->getFaceDown() || !face) {
+            return false;
+        }
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (!rules::changesTypes(ability) || !hasBattlefieldEffectZone(ability)) {
+                continue;
+            }
+            const rules::TypeGrant grant = serverrules::typeGrantOf(*face, ability);
+            static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                  "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+            bool subtypesOnly = grant.supported() && !grant.removal.any();
+            for (const QString &type : grant.types) {
+                subtypesOnly = subtypesOnly && !cardTypes.contains(type);
+            }
+            if (!subtypesOnly) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!players.isEmpty()) {
+        if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
+            serverrules::ensureStaticIndex(*cache);
+            for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                if (cardHasUncertain(ref.card, ref.printedFace)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
     for (const Server_Player *player : players) {
         for (const Server_Card *card : serverrules::permanentsOf(player)) {
             if (excluded.contains(card) || card->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, card);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &ability : face->statics) {
-                if (!rules::changesTypes(ability) || !hasBattlefieldEffectZone(ability)) {
-                    continue;
-                }
-                const rules::TypeGrant grant = serverrules::typeGrantOf(ability, face->svars);
-                static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
-                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
-                bool subtypesOnly = grant.supported() && !grant.removal.any();
-                for (const QString &type : grant.types) {
-                    subtypesOnly = subtypesOnly && !cardTypes.contains(type);
-                }
-                if (!subtypesOnly) {
-                    return true;
-                }
+            if (cardHasUncertain(card, serverrules::printedFaceOf(library, card))) {
+                return true;
             }
         }
     }
@@ -1475,13 +1491,24 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         quint64 timestamp = 0;
     };
     QList<TypeSource> typeSources;
-    for (const Server_Player *p : players) {
-        for (const Server_Card *src : serverrules::permanentsOf(p)) {
-            if (boardExcluded.contains(src) || src->getFaceDown()) {
+    serverrules::BoardEvalCache *evalCache = serverrules::activeEvalCache(game, library);
+    if (evalCache) {
+        serverrules::ensureStaticIndex(*evalCache);
+        for (const serverrules::BoardEvalCache::StaticCardRef &ref : evalCache->cardsWithStatics) {
+            if (boardExcluded.contains(ref.card) || !ref.printedFace) {
                 continue;
             }
-            if (const rules::CardFace *sFace = serverrules::printedFaceOf(library, src)) {
-                typeSources.append({p, src, sFace, false, src->getTimestamp()});
+            typeSources.append({ref.player, ref.card, ref.printedFace, false, ref.card->getTimestamp()});
+        }
+    } else {
+        for (const Server_Player *p : players) {
+            for (const Server_Card *src : serverrules::permanentsOf(p)) {
+                if (boardExcluded.contains(src) || src->getFaceDown()) {
+                    continue;
+                }
+                if (const rules::CardFace *sFace = serverrules::printedFaceOf(library, src)) {
+                    typeSources.append({p, src, sFace, false, src->getTimestamp()});
+                }
             }
         }
     }
@@ -1509,7 +1536,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             bool removesLand = false;
-            const rules::TypeGrant grant = serverrules::typeGrantOf(ability, ts.face->svars, &removesLand);
+            const rules::TypeGrant grant = serverrules::typeGrantOf(*ts.face, ability, &removesLand);
             rules::CardFacts matchFactsMutable = makeFactsForSource(ts.player, ts.card, ts.isSelf);
             matchFactsMutable.typesMutable = true;
             if (!grant.supported()) {
@@ -1812,14 +1839,25 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         }
     };
 
-    for (const Server_Player *p : players) {
-        for (const Server_Card *src : serverrules::permanentsOf(p)) {
-            if (boardExcluded.contains(src) || src->getFaceDown()) {
+    if (evalCache) {
+        for (const serverrules::BoardEvalCache::StaticCardRef &ref : evalCache->colorStaticCards) {
+            if (boardExcluded.contains(ref.card) || !ref.printedFace) {
                 continue;
             }
-            if (const rules::CardFace *sFace = serverrules::printedFaceOf(library, src)) {
-                for (const rules::ScriptAbility &ability : sFace->statics) {
-                    evalColorLine(p, src, sFace, ability, nullptr, src->getTimestamp(), false);
+            for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
+                evalColorLine(ref.player, ref.card, ref.printedFace, ability, nullptr, ref.card->getTimestamp(), false);
+            }
+        }
+    } else {
+        for (const Server_Player *p : players) {
+            for (const Server_Card *src : serverrules::permanentsOf(p)) {
+                if (boardExcluded.contains(src) || src->getFaceDown()) {
+                    continue;
+                }
+                if (const rules::CardFace *sFace = serverrules::printedFaceOf(library, src)) {
+                    for (const rules::ScriptAbility &ability : sFace->statics) {
+                        evalColorLine(p, src, sFace, ability, nullptr, src->getTimestamp(), false);
+                    }
                 }
             }
         }
@@ -1996,22 +2034,42 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         bool uncertain = false;
     };
     QList<Remover> removers;
-    for (const Server_Player *p : players) {
-        for (const Server_Card *src : serverrules::permanentsOf(p)) {
-            if (boardExcluded.contains(src) || src->getFaceDown()) {
-                continue;
-            }
-            const rules::CardFace *sFace = serverrules::printedFaceOf(library, src);
-            if (!sFace) {
-                continue;
-            }
-            for (const rules::ScriptAbility &ability : sFace->statics) {
-                if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+    if (evalCache) {
+        if (evalCache->anyRemoveAllAbilities) {
+            for (const serverrules::BoardEvalCache::StaticCardRef &ref : evalCache->cardsWithStatics) {
+                if (!ref.hasRemoveAllAbilities || boardExcluded.contains(ref.card) || !ref.printedFace) {
                     continue;
                 }
-                rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*sFace, ability);
-                if (spec.present) {
-                    removers.append({p, src, sFace, &ability, nullptr, std::move(spec), false, false});
+                for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
+                    if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+                        continue;
+                    }
+                    rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
+                    if (spec.present) {
+                        removers.append(
+                            {ref.player, ref.card, ref.printedFace, &ability, nullptr, std::move(spec), false, false});
+                    }
+                }
+            }
+        }
+    } else {
+        for (const Server_Player *p : players) {
+            for (const Server_Card *src : serverrules::permanentsOf(p)) {
+                if (boardExcluded.contains(src) || src->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFace *sFace = serverrules::printedFaceOf(library, src);
+                if (!sFace) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &ability : sFace->statics) {
+                    if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+                        continue;
+                    }
+                    rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*sFace, ability);
+                    if (spec.present) {
+                        removers.append({p, src, sFace, &ability, nullptr, std::move(spec), false, false});
+                    }
                 }
             }
         }
@@ -2133,7 +2191,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                         if (!rules::changesTypes(ab) || !hasBattlefieldEffectZone(ab)) {
                             continue;
                         }
-                        const rules::TypeGrant grant = serverrules::typeGrantOf(ab, face->svars);
+                        const rules::TypeGrant grant = serverrules::typeGrantOf(*face, ab);
                         if (grant.supported() && matchQuietly(grant.affected, fMut) == rules::Match::No) {
                             continue;
                         }
@@ -3562,6 +3620,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
     }
 
+    QList<const Server_Card *> tokensToRefresh;
     for (int i = 0; i < count; ++i) {
         Server_Card *card = committedCards.at(i);
         Server_Player *controller = controllers.at(i);
@@ -3680,7 +3739,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
             }
         }
         if (plan.token) {
-            refreshTokenHistory(game, library, card);
+            tokensToRefresh.append(card);
+        }
+    }
+
+    if (!tokensToRefresh.isEmpty()) {
+        serverrules::BoardEvalScope evalScope(game, library);
+        for (const Server_Card *token : tokensToRefresh) {
+            refreshTokenHistory(game, library, token);
         }
     }
 
@@ -3692,6 +3758,7 @@ void EnterBatch::refreshTokenHistory(Server_Game *game,
                                      const Server_Card *token)
 {
     if (game && token && !token->getFaceDown()) {
+        serverrules::BoardEvalScope evalScope(game, library);
         refreshTokenMove(game->editTurnHistory(), library, token);
     }
 }
