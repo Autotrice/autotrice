@@ -103,6 +103,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_attacking_test
   dig_optional_dest_test
   dig_until_params_test
+  diguntil_amount_player_test
   doubled_triggers_mutate_test
   draw_replace_test
   each_damage_players_test
@@ -414,6 +415,7 @@ set(MOVECARD_STANDARD_TESTS
   player_protection_test
   populate_test
   power_up_test
+  pump_activator_test
   pump_zone_test
   put_counter_remember_test
   prevent_damage_amount_test
@@ -509,6 +511,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   suspend_removed_test
+  suspend_x_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -531,6 +534,7 @@ set(MOVECARD_STANDARD_TESTS
   this_turn_entered_test
   timestamp_test
   timetravel_test
+  token_amount_expr_test
   token_ateot_test
   token_attached_test
   token_attacking_test

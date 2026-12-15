@@ -1,5 +1,5 @@
 /** @file etb_counter_forms_test.cpp
- *  @brief K:etbCounter forms that are still unparsed: K:etbCounter forms that are still unparsed
+ *  @brief K:etbCounter forms with a reminder-text fourth part, resolved on the server.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

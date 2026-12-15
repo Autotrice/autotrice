@@ -1,4 +1,4 @@
-// Phasing: Imprinted cleanup when a card phases out: Phasing: Imprinted cleanup when a card phases out
+// Phasing: Imprinted cleanup when a card phases out
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
