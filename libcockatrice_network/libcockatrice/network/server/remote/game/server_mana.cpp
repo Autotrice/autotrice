@@ -3495,7 +3495,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue;
             }
             rules::Match holds = rules::Match::Yes;
-            if (alt.condition.conditional) {
+            if (alt.prowl) {
+                // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
+                holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
+            } else if (alt.condition.conditional) {
                 const QList<Server_Player *> players = serverrules::livePlayers(game);
                 const rules::BoardView board = serverrules::buildBoard(
                     players, *library, player, spell, serverrules::anyTypeChangingStatic(players, *library));
@@ -3506,7 +3509,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 break;
             }
             unavailable << (holds == rules::Match::No
-                                ? QStringLiteral("alt-cost: its condition isn't met")
+                                ? (alt.prowl ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
+                                                              "to a player this turn")
+                                             : QStringLiteral("alt-cost: its condition isn't met"))
                                 : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
         }
         if (!chosen) {
