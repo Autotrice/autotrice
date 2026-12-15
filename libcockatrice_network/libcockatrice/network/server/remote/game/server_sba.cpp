@@ -82,6 +82,18 @@ bool enchantsPlayer(const rules::CardFace &face)
     return false;
 }
 
+/// Bestow isn't modelled: a bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f), so
+/// any card with it is left to the players.
+bool hasBestow(const rules::CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.trimmed().startsWith(QLatin1String("Bestow"), Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QString cardLabel(const Server_Card *card)
 {
     return card->getName();
@@ -145,11 +157,6 @@ QString findingKey(const SbaFinding &finding)
 QString cardKey(int playerId, const Server_Card *card)
 {
     return QStringLiteral("%1:%2:%3").arg(playerId).arg(card->getId()).arg(card->getPT());
-}
-
-QString auraKey(int playerId, const Server_Card *card)
-{
-    return QStringLiteral("aura:%1:%2").arg(playerId).arg(card->getId());
 }
 
 /// The ids and values of @p card's counters named @p type.
@@ -521,24 +528,16 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         int toughness;
     };
     QList<Moved> moved;
-    struct MovedAura
-    {
-        int controllerId;
-        int cardId;
-        QString name;
-    };
-    QList<MovedAura> movedAuras;
+    QList<Moved> movedAuras; // #1179: Auras whose host left the battlefield, put into the graveyard (toughness unused)
     QMap<QString, QString> leftReasons; // "player:card" -> why the server left it
-    QMap<QString, QString> auraLeftReasons; // "player:card" -> why the server left an unattached aura
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
     const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
     for (int pass = 0; pass < 8; ++pass) {
         QList<QPair<Server_Player *, Server_Card *>> candidates;
-        QList<QPair<Server_Player *, Server_Card *>> auraCandidates;
         QMap<QString, int> toughnessOfCandidate;
         for (const SbaFinding &finding : computeAdvisorySbas(game, library)) {
-            if (finding.kind != SbaFinding::ZeroToughness && finding.kind != SbaFinding::UnattachedAura) {
+            if (finding.kind != SbaFinding::ZeroToughness) {
                 continue;
             }
             auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
@@ -547,23 +546,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             if (!card) {
                 continue;
             }
-            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId());
-            if (finding.kind == SbaFinding::UnattachedAura) {
-                if (!card->getWasAttachedOnTable()) {
-                    continue;
-                }
-                const QString key = auraKey(finding.playerId, card);
-                if (afterUndo) {
-                    state.declined.insert(key); // the player took this move back: leave it alone until attached
-                    continue;
-                }
-                if (state.declined.contains(key) || auraLeftReasons.contains(local)) {
-                    continue;
-                }
-                auraCandidates.append({player, card});
-                continue;
-            }
             const QString key = cardKey(finding.playerId, card);
+            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId());
             if (afterUndo) {
                 state.declined.insert(key); // the player took this move back: leave it alone until its P/T changes
                 continue;
@@ -595,16 +579,34 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
-        const QList<creaturedamage::ZeroToughnessMove> auraResults =
-            auraCandidates.isEmpty() ? QList<creaturedamage::ZeroToughnessMove>()
-                                     : creaturedamage::moveZeroToughness(game, library, auraCandidates, record, ges);
-        for (const creaturedamage::ZeroToughnessMove &result : auraResults) {
-            const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
-            if (result.moved) {
-                movedAuras.append({result.controllerId, result.cardId, result.name});
-                movedAny = true;
-            } else {
-                auraLeftReasons.insert(local, result.reason);
+        // CR 704.5m, only for an Aura that fell off a permanent that left the battlefield (#1179). One a player put on
+        // the battlefield by hand and hasn't attached yet keeps the notice: the server can't tell it from one that
+        // is about to be attached.
+        QList<QPair<Server_Player *, Server_Card *>> auras;
+        for (const SbaFinding &finding : afterUndo ? QList<SbaFinding>() : computeAdvisorySbas(game, library)) {
+            if (finding.kind != SbaFinding::UnattachedAura) {
+                continue;
+            }
+            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
+            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+            const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
+            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
+            if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) || leftReasons.contains(local)) {
+                continue;
+            }
+            auras.append({player, card});
+        }
+        if (!auras.isEmpty()) {
+            for (const creaturedamage::ZeroToughnessMove &result :
+                 creaturedamage::moveZeroToughness(game, library, auras, record, ges)) {
+                const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
+                if (result.moved) {
+                    movedAuras.append({result.controllerId, result.cardId, result.name, 0});
+                    movedAny = true;
+                } else {
+                    leftReasons.insert(local, result.reason);
+                }
             }
         }
         // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
@@ -638,10 +640,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         game->recomputeStatics(ges);
     }
     if (!record.steps.isEmpty()) {
-        record.casterPlayerId = !moved.isEmpty() ? moved.first().controllerId
-                                                 : (!movedAuras.isEmpty()
-                                                        ? movedAuras.first().controllerId
-                                                        : (lethalController >= 0 ? lethalController : cancelController));
+        record.casterPlayerId = !moved.isEmpty()        ? moved.first().controllerId
+                                : !movedAuras.isEmpty() ? movedAuras.first().controllerId
+                                : lethalController >= 0 ? lethalController
+                                                        : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
     }
@@ -670,16 +672,18 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                       .toStdString());
         notices.append(pending);
     }
-    for (const MovedAura &m : movedAuras) {
+    for (const Moved &m : movedAuras) {
         PendingNotice pending;
         pending.playerId = m.controllerId;
         pending.notice.set_notice_type(Event_GameLogNotice::SBA_UNATTACHED_AURA);
         pending.notice.set_card_id(m.cardId);
         pending.notice.set_card_name(m.name.toStdString());
         pending.notice.set_zone_name(ZoneNames::TABLE);
-        pending.notice.set_reason(QStringLiteral("%1 was not attached to anything and was put into its owner's graveyard; undo the last resolve to take it back")
-                                      .arg(m.name)
-                                      .toStdString());
+        pending.notice.set_reason(
+            QStringLiteral("%1 was attached to nothing after what it enchanted left the battlefield, "
+                           "and was put into its owner's graveyard; undo the last resolve to take it back")
+                .arg(m.name)
+                .toStdString());
         notices.append(pending);
     }
     QSet<QString> present;
@@ -712,13 +716,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 break;
             case SbaFinding::UnattachedAura: {
                 pending.notice.set_notice_type(Event_GameLogNotice::SBA_UNATTACHED_AURA);
-                const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0, -1));
-                QString why = auraLeftReasons.value(local);
-                if (why.isEmpty() && first && state.declined.contains(auraKey(finding.playerId, first))) {
-                    why = QStringLiteral("a player undid the move");
-                }
+                const QString why =
+                    leftReasons.value(QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0, -1)));
                 if (!why.isEmpty()) {
-                    reason += QStringLiteral("; move it to the graveyard by hand (%1)").arg(why);
+                    reason += QStringLiteral("; the server left it (%1)").arg(why);
                 }
                 break;
             }
@@ -779,16 +780,14 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     state.notified = notified;
 
-    // A declined creature stays declined only while it is still at zero toughness with the same P/T;
-    // a declined unattached Aura stays declined only while it remains unattached.
+    // A declined creature stays declined only while it is still at zero toughness with the same P/T.
     QSet<QString> declined;
     for (const SbaFinding &finding : findings) {
-        if (finding.kind != SbaFinding::ZeroToughness && finding.kind != SbaFinding::UnattachedAura) {
+        if (finding.kind != SbaFinding::ZeroToughness) {
             continue;
         }
         if (const Server_Card *card = tableCard(game, finding.playerId, finding.cardIds.value(0, -1))) {
-            const QString key = finding.kind == SbaFinding::UnattachedAura ? auraKey(finding.playerId, card)
-                                                                           : cardKey(finding.playerId, card);
+            const QString key = cardKey(finding.playerId, card);
             if (state.declined.contains(key)) {
                 declined.insert(key);
             }

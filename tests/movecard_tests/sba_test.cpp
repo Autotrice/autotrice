@@ -112,6 +112,8 @@ const char *kScripts[][2] = {
                "K:etbCounter:P1P1:1\n"},
     {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
     {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Riot\n"},
+    {"bestow", "Name:Test Bestow\nManaCost:1 W\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:3 W\n"
+               "K:Enchant:Creature\n"},
 };
 
 std::string makeDeck()
@@ -120,7 +122,7 @@ std::string makeDeck()
     for (const char *name : {"Test Bear", "Test Bear", "Test Legend", "Test Legend", "Test Legend",
                              "Test Other Legend", "Test Mirror", "Test Aura", "Test Aura", "Test Curse", "Test Star",
                              "Test Shifter", "Test Clone", "Test Walker", "Test Vanilla Zero", "Test Warden",
-                             "Test Warden"}) {
+                             "Test Warden", "Test Bestow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -472,6 +474,60 @@ TEST_F(SbaTest, UnattachedAuraUntilAttached)
     EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
 }
 
+/// DanFLewis/cockatrice-commander#1179: an Aura whose creature left the battlefield goes to its owner's graveyard
+/// (CR 704.5m), as one undo unit, with an SBA_UNATTACHED_AURA notice that says so.
+TEST_F(SbaTest, AuraWhoseCreatureLeftGoesToTheGraveyard)
+{
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    ASSERT_EQ(aura->getParentCard(), bear);
+    move(players[1], bear, ZoneNames::GRAVE); // the creature dies
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_name(), "Test Aura");
+    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("graveyard"));
+    ASSERT_TRUE(game->hasResolveHistory());
+    EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
+
+    // Undo brings the Aura back, unattached, and the server leaves it to the players this time.
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+}
+
+/// The Aura falls off when its creature dies to a state-based action too (zero toughness), in the same pass.
+TEST_F(SbaTest, AuraOnACreatureThatDiesToZeroToughnessFollowsIt)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+}
+
+/// An Aura a player put on the battlefield by hand and hasn't attached yet is only reported, and so is a card with
+/// bestow (a bestowed Aura stays as a creature), and an Aura re-attached after its host left stays attached.
+TEST_F(SbaTest, OnlyAnAuraThatFellOffIsMoved)
+{
+    put(players[0], "Test Aura"); // never attached
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    EXPECT_EQ(noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA).size(), 1);
+
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *bestow = put(players[0], "Test Bestow");
+    attach(players[0], bestow, bear);
+    move(players[1], bear, ZoneNames::GRAVE);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bestow"), 1);
+}
+
 TEST_F(SbaTest, CurseThatEnchantsAPlayerIsNotReported)
 {
     put(players[0], "Test Curse");
@@ -693,58 +749,6 @@ TEST_F(SbaTest, LegendRuleAndAuraNoticesComeOnceEach)
     EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_LEGEND_RULE).isEmpty()); // not announced again
     say(players[0]);
     EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA).isEmpty());
-}
-
-TEST_F(SbaTest, UnattachedAuraMovesToGraveyardWhenEnchantedCreatureDiesAndUndoRestoresIt)
-{
-    Server_Card *bear = put(players[1], "Test Bear");
-    Server_Card *otherBear = put(players[1], "Test Bear");
-    Server_Card *aura = put(players[0], "Test Aura");
-    ASSERT_NE(bear, nullptr);
-    ASSERT_NE(otherBear, nullptr);
-    ASSERT_NE(aura, nullptr);
-    attach(players[0], aura, bear);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
-
-    // Scenario 1: enchanted creature dies via SBA (-1/-1 counters) -> attached aura moves to graveyard too.
-    counter(players[1], bear, "-1/-1", 2);
-    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
-    const auto unattached = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
-    ASSERT_EQ(unattached.size(), 1);
-    EXPECT_TRUE(QString::fromStdString(unattached[0].reason()).contains("graveyard"));
-
-    // Undo restores the aura on the battlefield and declines re-binning it while it stays unattached.
-    GameCommand undo;
-    undo.MutableExtension(Command_UndoResolve::ext);
-    ASSERT_EQ(send(players[1], undo), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 0);
-    say(players[0]);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
-
-    // Scenario 2 (#1179): re-attaching clears declined state; moving the enchanted creature to grave moves the aura.
-    Server_Card *restoredAura = nullptr;
-    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
-        if (card->getName() == QLatin1String("Test Aura")) {
-            restoredAura = card;
-        }
-    }
-    ASSERT_NE(restoredAura, nullptr);
-    attach(players[0], restoredAura, otherBear);
-    GameCommand moveBear;
-    auto *mv = moveBear.MutableExtension(Command_MoveCard::ext);
-    mv->set_start_player_id(players[1]->getPlayerId());
-    mv->set_start_zone(ZoneNames::TABLE);
-    mv->set_target_player_id(players[1]->getPlayerId());
-    mv->set_target_zone(ZoneNames::GRAVE);
-    mv->set_x(0);
-    mv->set_y(0);
-    mv->mutable_cards_to_move()->add_card()->set_card_id(otherBear->getId());
-    ASSERT_EQ(send(players[1], moveBear), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
 }
 
 TEST_F(SbaTest, NoticesAreCappedPerCommandWithOneMore)

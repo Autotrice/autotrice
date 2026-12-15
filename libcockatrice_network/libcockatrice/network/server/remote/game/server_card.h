@@ -387,10 +387,6 @@ struct CardRulesState
     /// -1 off the battlefield. Preserved across battlefield control changes; cleared on leaving TABLE.
     /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
     int defaultControllerId = -1;
-    /// SBA-704.5m: true once this permanent has been attached to another permanent on the battlefield, so an Aura that
-    /// loses its bearer moves to the graveyard automatically while an unattached Aura dragged onto TABLE stays advisory.
-    /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
-    bool wasAttachedOnTable = false;
     /// EXHAUST: the exhaust abilities this object has activated ("A:<index>" or a granted ability's key). Z: cleared by
     /// any change of zone (a new object); R: no (server-only); U: yes (restore()).
     QSet<QString> exhausted;
@@ -429,6 +425,8 @@ class Server_Card : public Server_ArrowTarget
 private:
     Server_CardZone *zone;
     int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
+    /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
+    bool hostLeftBattlefield = false;
     int id;
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
@@ -944,6 +942,18 @@ public:
     {
         commander = _commander;
     }
+    /// DanFLewis/cockatrice-commander#1179: this card was attached to a permanent that left the battlefield, and has
+    /// been attached to nothing since. An Aura in that state is put into its owner's graveyard by the state-based
+    /// actions (CR 704.5m); one a player put on the battlefield by hand and has not attached yet is only reported.
+    /// Cleared by attaching it and by any zone change.
+    bool getHostLeftBattlefield() const
+    {
+        return hostLeftBattlefield;
+    }
+    void setHostLeftBattlefield(bool value)
+    {
+        hostLeftBattlefield = value;
+    }
     Server_Card *getParentCard() const
     {
         return parentCard;
@@ -1347,10 +1357,6 @@ public:
         doesntUntap = _doesntUntap;
     }
     void setParentCard(Server_Card *_parentCard);
-    bool getWasAttachedOnTable() const
-    {
-        return rules.wasAttachedOnTable;
-    }
     void addAttachedCard(Server_Card *card)
     {
         attachedCards.append(card);
