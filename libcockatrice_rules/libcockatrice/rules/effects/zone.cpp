@@ -215,6 +215,26 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
+/// B3: `AttachedTo$ Self | ParentTarget` on the caster's own pick from their hand onto the battlefield: the one card
+/// picked enters attached to the source or to the parent link's target. The server checks each card the pick may take
+/// can be attached to that host. Another host, several cards, another chooser or any other entering state stays manual.
+QStringList handPickAttachedToReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AttachedTo"))) {
+        return {};
+    }
+    const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
+              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+              ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
+    for (const char *key : {"DefinedPlayer", "Chooser", "Reorder", "Tapped", "Attacking", "Imprint", "Shuffle",
+                            "AtRandom", "RememberChanged", "ForgetOtherRemembered"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
+}
+
 /// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
 /// Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1`, on a targeted move. The
 /// target's owner picks. `LibraryPosition$` is the top (0, or left out) or second from the top (1, Deem Inferior;
@@ -501,8 +521,10 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "Shuffle",
                                           "WithCountersType",
                                           "WithCountersAmount",
-                                          "AtRandom"};
+                                          "AtRandom",
+                                          "AttachedTo"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(handPickAttachedToReasons(ability));
     // W13-COUNTERS-PICK: "put a creature card from your hand onto the battlefield with a counter on it".
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, QStringLiteral("Battlefield"), svars));
     reasons.append(shuffleReasons(ability, true));
