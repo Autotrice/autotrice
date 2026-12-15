@@ -117,6 +117,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     unlockedDoors.clear();
     timestamp = 0;
     defaultControllerId = -1;
+    wasAttachedOnTable = false;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -666,6 +667,9 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     parentCard = _parentCard;
     if (parentCard) {
         parentCard->addAttachedCard(this);
+        if (zone && zone->getName() == ZoneNames::TABLE) {
+            rules.wasAttachedOnTable = true;
+        }
     }
 }
 

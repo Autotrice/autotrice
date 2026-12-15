@@ -387,6 +387,10 @@ struct CardRulesState
     /// -1 off the battlefield. Preserved across battlefield control changes; cleared on leaving TABLE.
     /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
     int defaultControllerId = -1;
+    /// SBA-704.5m: true once this permanent has been attached to another permanent on the battlefield, so an Aura that
+    /// loses its bearer moves to the graveyard automatically while an unattached Aura dragged onto TABLE stays advisory.
+    /// Z: cleared on leaving TABLE; R: no (server-only); U: yes (restore() copies the struct).
+    bool wasAttachedOnTable = false;
     /// EXHAUST: the exhaust abilities this object has activated ("A:<index>" or a granted ability's key). Z: cleared by
     /// any change of zone (a new object); R: no (server-only); U: yes (restore()).
     QSet<QString> exhausted;
@@ -1343,6 +1347,10 @@ public:
         doesntUntap = _doesntUntap;
     }
     void setParentCard(Server_Card *_parentCard);
+    bool getWasAttachedOnTable() const
+    {
+        return rules.wasAttachedOnTable;
+    }
     void addAttachedCard(Server_Card *card)
     {
         attachedCards.append(card);

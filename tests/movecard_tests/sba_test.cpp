@@ -695,6 +695,58 @@ TEST_F(SbaTest, LegendRuleAndAuraNoticesComeOnceEach)
     EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA).isEmpty());
 }
 
+TEST_F(SbaTest, UnattachedAuraMovesToGraveyardWhenEnchantedCreatureDiesAndUndoRestoresIt)
+{
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *otherBear = put(players[1], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(otherBear, nullptr);
+    ASSERT_NE(aura, nullptr);
+    attach(players[0], aura, bear);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+
+    // Scenario 1: enchanted creature dies via SBA (-1/-1 counters) -> attached aura moves to graveyard too.
+    counter(players[1], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+    const auto unattached = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    ASSERT_EQ(unattached.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(unattached[0].reason()).contains("graveyard"));
+
+    // Undo restores the aura on the battlefield and declines re-binning it while it stays unattached.
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 0);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+
+    // Scenario 2 (#1179): re-attaching clears declined state; moving the enchanted creature to grave moves the aura.
+    Server_Card *restoredAura = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Aura")) {
+            restoredAura = card;
+        }
+    }
+    ASSERT_NE(restoredAura, nullptr);
+    attach(players[0], restoredAura, otherBear);
+    GameCommand moveBear;
+    auto *mv = moveBear.MutableExtension(Command_MoveCard::ext);
+    mv->set_start_player_id(players[1]->getPlayerId());
+    mv->set_start_zone(ZoneNames::TABLE);
+    mv->set_target_player_id(players[1]->getPlayerId());
+    mv->set_target_zone(ZoneNames::GRAVE);
+    mv->set_x(0);
+    mv->set_y(0);
+    mv->mutable_cards_to_move()->add_card()->set_card_id(otherBear->getId());
+    ASSERT_EQ(send(players[1], moveBear), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+}
+
 TEST_F(SbaTest, NoticesAreCappedPerCommandWithOneMore)
 {
     for (int i = 0; i < 12; ++i) {

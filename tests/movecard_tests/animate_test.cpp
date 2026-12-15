@@ -23,7 +23,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -860,4 +863,106 @@ TEST_F(AnimateTest, StaticSetColorAppliesInFactsOf)
     EXPECT_TRUE(bleached.colorsKnown);
     EXPECT_TRUE(bleached.colors.isEmpty());
     Q_UNUSED(bleach);
+}
+
+TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
+{
+    startGame();
+    Server_Card *schemer = put(players[0], "Test Schemer", ZoneNames::TABLE);
+    Server_Card *shrine = put(players[0], "Test Shrine", ZoneNames::TABLE);
+    Server_Card *oppSchemer = put(players[1], "Test Schemer", ZoneNames::TABLE);
+    Server_Card *oppShrine = put(players[1], "Test Shrine", ZoneNames::TABLE);
+    ASSERT_NE(schemer, nullptr);
+    ASSERT_NE(shrine, nullptr);
+    ASSERT_NE(oppSchemer, nullptr);
+    ASSERT_NE(oppShrine, nullptr);
+    shrine->setSummoningSick(false);
+    oppShrine->setSummoningSick(false);
+
+    constexpr int kDeclareAttackers = 5;
+    constexpr int kDeclareBlockers = 6;
+
+    const auto combatNoticeReason = [](const GameEventStorage &ges) {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return QString();
+    };
+    const auto declareAttack = [](Server_Player *player, const Server_Card *card, int defender, GameEventStorage &ges) {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_defender_player_id(defender);
+        ResponseContainer rc(0);
+        return player->cmdDeclareAttacker(cmd, rc, ges);
+    };
+    const auto declareBlock = [](Server_Player *player, const Server_Card *card, int attackerPlayer,
+                                 const Server_Card *attacker, GameEventStorage &ges) {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_attacker_player_id(attackerPlayer);
+        cmd.set_attacker_card_id(attacker->getId());
+        ResponseContainer rc(0);
+        return player->cmdDeclareBlocker(cmd, rc, ges);
+    };
+    const auto animate = [&](Server_Player *player, Server_Card *source, Server_Card *target) {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        Server_Card *ability = player->getZones().value(ZoneNames::STACK)->getCards().last();
+        EXPECT_EQ(arrow(player, ability, target), Response::RespOk);
+        EXPECT_EQ(resolve(player, ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        game->recomputeStatics(ges);
+    };
+
+    // Before animation: attacking with an ordinary enchantment is refused because it is not a creature.
+    game->setActivePhase(kDeclareAttackers);
+    {
+        GameEventStorage ges;
+        EXPECT_NE(declareAttack(players[0], shrine, 1, ges), Response::RespOk);
+        EXPECT_NE(combatNoticeReason(ges).indexOf(QLatin1String("is not a creature")), -1)
+            << combatNoticeReason(ges).toStdString();
+    }
+
+    // Animate both shrines via Test Schemer; both can now attack and block as 4/4 creatures.
+    game->setActivePhase(4); // main phase 1
+    animate(players[0], schemer, shrine);
+    animate(players[1], oppSchemer, oppShrine);
+
+    game->setActivePhase(kDeclareAttackers);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(declareAttack(players[0], shrine, 1, ges), Response::RespOk)
+            << combatNoticeReason(ges).toStdString();
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk)
+            << combatNoticeReason(ges).toStdString();
+    }
+
+    game->setActivePhase(kDeclareBlockers);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(declareBlock(players[1], oppShrine, 0, shrine, ges), Response::RespOk)
+            << combatNoticeReason(ges).toStdString();
+    }
+
+    // Undo removes both animations; declaring shrine as an attacker is refused again once combat resets.
+    game->setActivePhase(9); // main phase 2 ends combat and clears attackersConfirmed
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    shrine->setTapped(false);
+    game->setActivePhase(kDeclareAttackers);
+    {
+        GameEventStorage ges;
+        EXPECT_NE(declareAttack(players[0], shrine, 1, ges), Response::RespOk);
+        EXPECT_NE(combatNoticeReason(ges).indexOf(QLatin1String("is not a creature")), -1)
+            << combatNoticeReason(ges).toStdString();
+    }
 }
