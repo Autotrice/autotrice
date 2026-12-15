@@ -7,9 +7,40 @@
 namespace rules
 {
 
+LandPlayStatic LandPlayStatic::parseForbid(const ScriptAbility &ability)
+{
+    LandPlayStatic result;
+    result.present = true;
+    result.forbids = true;
+    static const QSet<QString> allowed = {"Player", "EffectZone"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (key == QLatin1String("Mode") || isIgnoredParam(key) || key == QLatin1String("Secondary") ||
+            allowed.contains(key)) {
+            continue;
+        }
+        // ValidCard$ (a set or a chosen name), Origin$ and conditions are not read: the static stays manual.
+        result.reasons.append(QStringLiteral("static-param:CantPlayLand.") + key);
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield")) {
+        result.reasons.append(QStringLiteral("zone:CantPlayLand.EffectZone.") + zone);
+    }
+    // No Player$ names every player ("Players can't play lands.").
+    const QString who = ability.param(QStringLiteral("Player"), QStringLiteral("Player")).trimmed();
+    result.target = ValidSelector::parsePlayerWord(who);
+    if (result.target == ValidSelector::PlayerWord::None) {
+        result.reasons.append(QStringLiteral("valid:") + who);
+    }
+    return result;
+}
+
 LandPlayStatic LandPlayStatic::parse(const ScriptAbility &ability)
 {
     LandPlayStatic result;
+    if (ability.isValid() && ability.kind == QLatin1String("Mode") && ability.api == QLatin1String("CantPlayLand")) {
+        return parseForbid(ability);
+    }
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         !ability.has(QStringLiteral("AdjustLandPlays"))) {
         return result;

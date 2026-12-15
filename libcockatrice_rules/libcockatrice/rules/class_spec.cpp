@@ -65,6 +65,31 @@ bool hasGate(const ScriptAbility &line)
     return false;
 }
 
+/// `Mode$ ClassLevelGained | ClassLevel$ N | ValidCard$ Card.Self | ...` as the equivalent CounterAdded trigger: level
+/// N is reached when the Nth-1 LEVEL counter lands (CounterAmount compares the running LEVEL total, see
+/// server_mutators.cpp). Empty when the line names another level, or any card but Card.Self (an absent ValidCard stays
+/// manual: it may mean any Class).
+QString levelTrigger(const ScriptAbility &line, int level)
+{
+    if (line.param(QStringLiteral("ClassLevel")).trimmed().toInt() != level) {
+        return {};
+    }
+    if (line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        return {};
+    }
+    QStringList parts = {QStringLiteral("Mode$ CounterAdded"), QStringLiteral("ValidCard$ Card.Self"),
+                         QStringLiteral("CounterType$ ") + ClassSpec::levelCounter(),
+                         QStringLiteral("CounterAmount$ EQ%1").arg(level - 1)};
+    for (const auto &pair : line.params) {
+        if (pair.first == QLatin1String("Mode") || pair.first == QLatin1String("ClassLevel") ||
+            pair.first == QLatin1String("ValidCard")) {
+            continue;
+        }
+        parts.append(pair.first + QStringLiteral("$ ") + pair.second);
+    }
+    return parts.join(QLatin1String(" | "));
+}
+
 QList<ClassLevel> analyse(const CardFace &face, QStringList &reasons)
 {
     QList<ClassLevel> levels;
@@ -90,7 +115,9 @@ QList<ClassLevel> analyse(const CardFace &face, QStringList &reasons)
             if (!line.isValid() || line.kind != QLatin1String("Mode")) {
                 reasons.append(QStringLiteral("keyword:Class.svar-missing"));
             } else if (line.api == QLatin1String("ClassLevelGained")) {
-                reasons.append(QStringLiteral("keyword:Class.level-trigger"));
+                if (levelTrigger(line, level.level).isEmpty()) {
+                    reasons.append(QStringLiteral("keyword:Class.level-trigger"));
+                }
             } else if (hasGate(line)) {
                 reasons.append(QStringLiteral("keyword:Class.gated"));
             }
@@ -151,6 +178,14 @@ void ClassSpec::synthesize(CardFace &face)
                 .arg(level.level)));
         const QString gate = QStringLiteral(" | IsPresent$ Card.Self+counters_GE%1_%2").arg(level.level - 1).arg(levelCounter());
         for (const QString &name : level.triggers) {
+            const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            if (line.api == QLatin1String("ClassLevelGained")) {
+                const QString trigger = levelTrigger(line, level.level);
+                if (!trigger.isEmpty()) {
+                    face.triggers.append(ScriptAbility::parse(trigger));
+                }
+                continue;
+            }
             face.triggers.append(ScriptAbility::parse(face.svars.value(name) + gate));
         }
         for (const QString &name : level.statics) {
