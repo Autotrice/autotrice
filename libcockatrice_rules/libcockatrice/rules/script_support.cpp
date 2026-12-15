@@ -3108,6 +3108,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
             entry.recognised = true;
+        } else if (line.trimmed() == QLatin1String("Start your engines")) {
+            // SPEED: the server gives the controller speed 1 when the permanent enters and they have none
+            // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Crew")) {
             // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`; a non-numeric N stays manual.
             entry.recognised = true;

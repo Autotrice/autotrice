@@ -151,6 +151,8 @@ struct BoardView
     std::optional<bool> youAreMonarch;
     /// Whether you have the city's blessing (`Condition$ Blessing`, `Count$Blessing.A.B`); unset when not tracked.
     std::optional<bool> youHaveCitysBlessing;
+    /// Your speed, 0..4 (`Count$YourSpeed`, `Condition$ MaxSpeed`); unset when the game does not track it.
+    std::optional<int> yourSpeed;
     /// Names of dungeons this player has completed (CR 704.5t, `DungeonsCompleted$Amount` / `$DifferentCardNames` /
     /// `$Valid Card.named...`); unset when the server does not track it.
     std::optional<QStringList> completedDungeons;
