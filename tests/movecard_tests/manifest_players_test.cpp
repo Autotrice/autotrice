@@ -18,10 +18,10 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -89,10 +89,9 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"oppmanifest", "Name:Test Opp Manifest\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | DefinedPlayer$ Opponent\n"},
     {"allmanifest", "Name:Test All Manifest\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Manifest | DefinedPlayer$ Player\n"},
-    {"oppcounter",
-     "Name:Test Opp Counter\nManaCost:2 U\nTypes:Sorcery\n"
-     "A:SP$ Manifest | DefinedPlayer$ Opponent | RememberManifested$ True | SubAbility$ DBPut\n"
-     "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"oppcounter", "Name:Test Opp Counter\nManaCost:2 U\nTypes:Sorcery\n"
+                   "A:SP$ Manifest | DefinedPlayer$ Opponent | RememberManifested$ True | SubAbility$ DBPut\n"
+                   "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"},
 };
 
 std::string makeDeck()

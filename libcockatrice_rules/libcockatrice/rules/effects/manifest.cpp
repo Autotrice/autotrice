@@ -40,7 +40,8 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }
-    // MANIFEST-REMEMBER: the manifested cards are remembered for later links (`Defined$ Remembered`). Incubate has none.
+    // MANIFEST-REMEMBER: the manifested cards are remembered for later links (`Defined$ Remembered`). Incubate has
+    // none.
     if (ability.has(QStringLiteral("RememberManifested")) && ability.api == QLatin1String("Incubate")) {
         reasons.append(QStringLiteral("param:Incubate.RememberManifested"));
     }
