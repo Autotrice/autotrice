@@ -1,5 +1,5 @@
 /** @file facedown_selector_test.cpp
- *  @brief faceDown selector predicate: faceDown selector predicate
+ *  @brief faceDown selector predicate (Creature.faceDown+YouCtrl) and its last-known state when a creature leaves
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -89,14 +89,18 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
+    {"urn",
+     "Name:Test Urn\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.faceDown+YouCtrl | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Gain 1 life.\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard("Test Bear", "main");
+        deck.addCard(i < 3 ? "Test Urn" : "Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -172,6 +176,17 @@ protected:
         ASSERT_TRUE(game->getGameStarted());
     }
 
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
     static Server_CardZone *zone(Server_Player *player, const char *name)
     {
         return player->getZones().value(name, nullptr);
@@ -228,6 +243,41 @@ TEST_F(FacedownSelectorTest, FaceUpPermanentDoesNotMatch)
     EXPECT_FALSE(facts.faceDown);
     EXPECT_EQ(rules::ValidSelector::parse("Creature.faceDown+YouCtrl").matches(facts), rules::Match::No);
     EXPECT_EQ(rules::ValidSelector::parse("Creature.!faceDown+YouCtrl").matches(facts), rules::Match::Yes);
+}
+
+// LKI: a face-down creature that leaves the battlefield is judged as it was (face down), not as the face-up card it
+// becomes in the graveyard.
+TEST_F(FacedownSelectorTest, FaceDownCreatureLeavingBattlefieldMatchesLastKnownState)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Urn"), nullptr);
+    Server_Card *down = put(players[0], "Test Bear");
+    ASSERT_NE(down, nullptr);
+    down->setFaceDown(true);
+    CardToMove move;
+    move.set_card_id(down->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(FacedownSelectorTest, FaceUpCreatureLeavingBattlefieldDoesNotTrigger)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Urn"), nullptr);
+    Server_Card *up = put(players[0], "Test Bear");
+    ASSERT_NE(up, nullptr);
+    CardToMove move;
+    move.set_card_id(up->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    game->offerTriggers(ges);
+    EXPECT_EQ(offers(players[0]).size(), 0);
 }
 
 } // namespace
