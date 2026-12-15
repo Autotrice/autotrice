@@ -15,6 +15,7 @@ cockatrice_add_grouped_tests(
 # New tests appended below continue to work standalone with zero merge conflicts.
 cockatrice_add_test(NAME animate_remove_all_spec_test SOURCES animate_remove_all_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME animate_remove_keywords_spec_test SOURCES animate_remove_keywords_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME assimilate_spec_test SOURCES assimilate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attach_defined_host_spec_test SOURCES attach_defined_host_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attacks_player_spec_test SOURCES attacks_player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME becomes_target_spell_spec_test SOURCES becomes_target_spell_spec_test.cpp LIBS libcockatrice_rules)
