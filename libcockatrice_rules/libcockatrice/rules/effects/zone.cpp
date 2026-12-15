@@ -603,16 +603,17 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
     return reasons;
 }
 
-/// ZONE-EXILE-PICK: the caster picks from their own exile, untargeted ("you may put a land card from among the exiled
-/// cards onto the battlefield", "return a creature card you own from exile to your hand"). B1: Forge reads a move with
-/// no `ValidTgts$` and no `Defined$` as a hidden pick even when `Hidden$` is left out, so only `Hidden$ False` (or a
-/// target or a Defined$ card) leaves this form. `ChangeType$` is required; it may or may not name the remembered cards.
-/// To the hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the remembered set. Another
-/// chooser and any other entering state stay manual.
+/// ZONE-EXILE-PICK: the caster picks from their own exile (or, B1, their command zone), untargeted ("you may put a land
+/// card from among the exiled cards onto the battlefield", "return a creature card you own from exile to your hand").
+/// B1: Forge reads a move with no `ValidTgts$` and no `Defined$` as a hidden pick even when `Hidden$` is left out, so
+/// only `Hidden$ False` (or a target or a Defined$ card) leaves this form. `ChangeType$` is required; it may or may not
+/// name the remembered cards. To the hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the
+/// remembered set. Another chooser and any other entering state stay manual.
 bool exilePickForm(const ScriptAbility &ability)
 {
+    const QString from = ability.param(QStringLiteral("Origin")).trimmed();
     if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
-        ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile")) {
+        (from != QLatin1String("Exile") && from != QLatin1String("Command"))) {
         return false;
     }
     const QString hidden = ability.param(QStringLiteral("Hidden")).trimmed();
@@ -655,6 +656,12 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
     reasons.append(forgetOtherReasons(ability));
+    // B1: `Origin$ Command` is the same pick from the caster's command zone (their commanders). Nothing there is
+    // remembered, so ForgetChanged$ has nothing to forget.
+    if (ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
+        ability.has(QStringLiteral("ForgetChanged"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
     return reasons;
 }
 

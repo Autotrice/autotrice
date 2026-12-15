@@ -72,5 +72,22 @@ TEST(ChangezoneNoneNorevealSpecTest, ExilePickOtherShapesStayManual)
     EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Creature | Hidden$ False"));
     EXPECT_FALSE(
         supported("ChangeZone | ValidTgts$ Player | Origin$ Exile | Destination$ Hand | ChangeType$ Creature"));
-    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Hand | ChangeType$ Card"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Hand | ChangeType$ Card | Hidden$ False"));
+}
+
+TEST(ChangezoneNoneNorevealSpecTest, UntargetedCommandZonePickIsSupported)
+{
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Command | Destination$ Hand | ChangeType$ Card.YouOwn"));
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Command | Destination$ Battlefield | ChangeType$ Creature | Hidden$ "
+                          "True | ChangeNum$ 1"));
+}
+
+TEST(ChangezoneNoneNorevealSpecTest, CommandZonePickOtherShapesStayManual)
+{
+    // A pick needs ChangeType$; other destinations, a target and ForgetChanged$ are not read.
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Hand"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Graveyard | ChangeType$ Card"));
+    EXPECT_FALSE(
+        supported("ChangeZone | Origin$ Command | Destination$ Hand | ChangeType$ Card | ForgetChanged$ True"));
+    EXPECT_FALSE(supported("ChangeZone | ValidTgts$ Player | Origin$ Command | Destination$ Hand | ChangeType$ Card"));
 }

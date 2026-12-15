@@ -1,0 +1,481 @@
+/** @file replacement_body_test.cpp
+ *  @brief C1-3: runchain-body-planner: C1-3: runchain-body-planner
+ *         Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/effects/replacement_body.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_card_effects.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class ReplacementBodyTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+};
+
+/// A made-up handler family: `DB$ BodyProbe` plans one effect that counts its runs, `BodyPlaces` also sets
+/// placesSpell, `BodyAsk` asks one question first.
+struct ProbeLog
+{
+    int planned = 0;
+    int executed = 0;
+    Server_Card *spellSeen = nullptr;
+    Server_Card *sourceSeen = nullptr;
+    Server_Player *casterSeen = nullptr;
+    bool freshRemembered = false;
+    QList<Server_Player *> replacedSeen;
+    QList<Server_Player *> opponentsSeen;
+    QList<Server_Player *> unknownSeen;
+};
+
+class ProbeEffect : public PlannedEffect
+{
+public:
+    explicit ProbeEffect(ProbeLog *_log) : log(_log)
+    {
+    }
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
+    {
+        ++log->executed;
+    }
+
+private:
+    ProbeLog *log;
+};
+
+class ProbeHandler : public EffectHandler
+{
+public:
+    explicit ProbeHandler(ProbeLog *_log) : log(_log)
+    {
+    }
+    QString family() const override
+    {
+        return QStringLiteral("BodyProbe");
+    }
+    QStringList apis() const override
+    {
+        return {QStringLiteral("BodyProbe"), QStringLiteral("BodyPlaces"), QStringLiteral("BodyAsk")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        ++log->planned;
+        log->spellSeen = ctx.spell;
+        log->sourceSeen = ctx.sourcePermanent;
+        log->casterSeen = ctx.caster;
+        log->freshRemembered = ctx.remembered && ctx.remembered->cards.isEmpty() && !ctx.remembered->produced;
+        log->replacedSeen = ctx.definedPlayers(QStringLiteral("ReplacedPlayer"));
+        log->opponentsSeen = ctx.definedPlayers(QStringLiteral("Opponent"));
+        log->unknownSeen = ctx.definedPlayers(QStringLiteral("TargetedPlayer"));
+        if (link.api == QLatin1String("BodyPlaces")) {
+            out.placesSpell = true;
+        }
+        if (link.api == QLatin1String("BodyAsk")) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickPlayer;
+            QStringList keys;
+            if (!ctx.ask(spec, keys)) {
+                return {};
+            }
+        }
+        out.effects.append(std::make_shared<ProbeEffect>(log));
+        return {};
+    }
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+
+private:
+    ProbeLog *log;
+};
+
+class ReplacementBodyPlanTest : public ReplacementBodyTest
+{
+protected:
+    ProbeLog probeLog;
+    QMap<QString, QString> outerSvars;
+    rules::CardFace face;
+    rules::ReplacementSpec spec;
+    QList<Server_Player *> playerList;
+    int tokensPlanned = 0;
+    EffectPlanContext outer;
+    Server_Card *source = nullptr;
+
+    void SetUp() override
+    {
+        ReplacementBodyTest::SetUp();
+        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>(&probeLog));
+        startGame();
+        playerList = {players[0], players[1], players[2]};
+        source = put(players[0], "Test Bear");
+        outer.game = game;
+        outer.caster = players[1];
+        outer.library = &server.library;
+        outer.spell = nullptr;
+        outer.svars = &outerSvars;
+        outer.players = playerList;
+        outer.tokensPlanned = &tokensPlanned;
+    }
+
+    void TearDown() override
+    {
+        EffectHandlerRegistry::instance().remove(QStringLiteral("BodyProbe"));
+        ReplacementBodyTest::TearDown();
+    }
+
+    void setBody(const QString &first)
+    {
+        spec.runChain =
+            rules::ReplacementSpec::RunChain{QStringLiteral("Body"), rules::ScriptAbility::parse(first), false};
+    }
+
+    QString plan(QList<std::shared_ptr<PlannedEffect>> &out, bool enforce = false)
+    {
+        effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[1], face, spec, enforce};
+        return effecthandlers::planReplacementBody(request, out);
+    }
+
+    int librarySize(Server_Player *p)
+    {
+        return zone(p, ZoneNames::DECK)->getCards().size();
+    }
+    int graveSize(Server_Player *p)
+    {
+        return zone(p, ZoneNames::GRAVE)->getCards().size();
+    }
+};
+
+TEST_F(ReplacementBodyPlanTest, DigBodyMovesCardsAndUndoPutsThemBack)
+{
+    setBody("DB$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Graveyard");
+    const int lib = librarySize(players[0]);
+    const int otherLib = librarySize(players[1]);
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(plan(effects), QString());
+    ASSERT_FALSE(effects.isEmpty());
+    // Planning changed nothing.
+    EXPECT_EQ(librarySize(players[0]), lib);
+    EXPECT_EQ(graveSize(players[0]), 0);
+
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    for (const auto &effect : effects) {
+        effect->execute(ges, undoSteps);
+    }
+    EXPECT_EQ(librarySize(players[0]), lib - 2);
+    EXPECT_EQ(graveSize(players[0]), 2);
+    EXPECT_EQ(librarySize(players[1]), otherLib); // the replaced player's library is not "You"
+    ASSERT_FALSE(undoSteps.isEmpty());
+
+    for (const ResolveUndoStep &step : undoSteps) {
+        const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(step.handler);
+        ASSERT_NE(handler, nullptr);
+        ASSERT_EQ(handler->checkUndo(game, step), QString());
+    }
+    for (int i = int(undoSteps.size()) - 1; i >= 0; --i) {
+        EffectHandlerRegistry::instance().findFamily(undoSteps[i].handler)->undo(game, undoSteps[i], ges);
+    }
+    EXPECT_EQ(librarySize(players[0]), lib);
+    EXPECT_EQ(graveSize(players[0]), 0);
+}
+
+TEST_F(ReplacementBodyPlanTest, ReplacementSVarsComeFromTheReplacingFaceNotTheOuterSpell)
+{
+    face.svars.insert("X", "Number$1");
+    outerSvars.insert("X", "Number$5");
+    setBody("DB$ Dig | Defined$ You | DigNum$ X | ChangeNum$ All | DestinationZone$ Graveyard");
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(plan(effects), QString());
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    for (const auto &effect : effects) {
+        effect->execute(ges, undoSteps);
+    }
+    EXPECT_EQ(graveSize(players[0]), 1);
+}
+
+TEST_F(ReplacementBodyPlanTest, ContextNamesTheControllerSourceAndReplacedPlayer)
+{
+    setBody("DB$ BodyProbe | SubAbility$ Next");
+    face.svars.insert("Next", "DB$ BodyProbe");
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(plan(effects), QString());
+    EXPECT_EQ(probeLog.planned, 2);
+    EXPECT_EQ(effects.size(), 2);
+    EXPECT_EQ(probeLog.casterSeen, players[0]); // the replacing permanent's controller, not the outer caster
+    EXPECT_EQ(probeLog.spellSeen, source);
+    EXPECT_EQ(probeLog.sourceSeen, source);
+    EXPECT_TRUE(probeLog.freshRemembered);
+    ASSERT_EQ(probeLog.replacedSeen.size(), 1);
+    EXPECT_EQ(probeLog.replacedSeen.first(), players[1]);
+    EXPECT_EQ(probeLog.opponentsSeen, (QList<Server_Player *>{players[1], players[2]}));
+    EXPECT_TRUE(probeLog.unknownSeen.isEmpty());
+
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    for (const auto &effect : effects) {
+        effect->execute(ges, undoSteps);
+    }
+    EXPECT_EQ(probeLog.executed, 2);
+}
+
+TEST_F(ReplacementBodyPlanTest, RefusalsLeaveTheBoardAndOutputUntouched)
+{
+    const int lib = librarySize(players[0]);
+    const auto expectRefused = [&](const QString &body, bool enforce = false) {
+        setBody(body);
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        probeLog = {};
+        EXPECT_NE(plan(effects, enforce), QString()) << body.toStdString();
+        EXPECT_TRUE(effects.isEmpty()) << body.toStdString();
+        EXPECT_EQ(librarySize(players[0]), lib);
+        EXPECT_EQ(graveSize(players[0]), 0);
+    };
+    expectRefused("DB$ Frobnicate");                      // no handler
+    expectRefused("DB$ BodyProbe | ValidTgts$ Player");   // targets
+    expectRefused("DB$ BodyPlaces");                      // places the spell
+    expectRefused("DB$ BodyProbe", true);                 // the allow-list is empty
+    expectRefused("DB$ BodyProbe | SubAbility$ Missing"); // a link that doesn't parse
+    expectRefused("DB$ BodyProbe | SubAbility$ Loop");    // loop
+    face.svars.insert("Loop", "DB$ BodyProbe | SubAbility$ Loop");
+    expectRefused("DB$ BodyProbe | SubAbility$ Loop");
+    // A later refusing link discards the effects of the earlier ones.
+    face.svars.insert("Bad", "DB$ Frobnicate");
+    expectRefused("DB$ BodyProbe | SubAbility$ Bad");
+    EXPECT_EQ(probeLog.executed, 0);
+}
+
+TEST_F(ReplacementBodyPlanTest, ChainsOfMoreThanEightLinksAreRefused)
+{
+    for (int i = 1; i <= 9; ++i) {
+        face.svars.insert(QStringLiteral("L%1").arg(i),
+                          i < 9 ? QStringLiteral("DB$ BodyProbe | SubAbility$ L%1").arg(i + 1)
+                                : QStringLiteral("DB$ BodyProbe"));
+    }
+    setBody("DB$ BodyProbe | SubAbility$ L1"); // 10 links
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_NE(plan(effects), QString());
+    EXPECT_TRUE(effects.isEmpty());
+    face.svars.insert("L7", "DB$ BodyProbe"); // body + L1..L7 = 8 links
+    EXPECT_EQ(plan(effects), QString());
+    EXPECT_EQ(effects.size(), 8);
+}
+
+TEST_F(ReplacementBodyPlanTest, AnUnansweredQuestionStopsThePlan)
+{
+    setBody("DB$ BodyAsk | SubAbility$ Next");
+    face.svars.insert("Next", "DB$ BodyProbe");
+    int asked = 0;
+    outer.ask = [&](const PromptSpec &, QStringList &) {
+        ++asked;
+        return false;
+    };
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_EQ(plan(effects), QString());
+    EXPECT_EQ(asked, 1);
+    EXPECT_EQ(probeLog.planned, 1); // the second link is not planned until the answer arrives
+    EXPECT_EQ(probeLog.executed, 0);
+}
+
+TEST_F(ReplacementBodyPlanTest, ABodyWithoutAChainIsRefused)
+{
+    spec.runChain.reset();
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_NE(plan(effects), QString());
+}
+
+} // namespace
