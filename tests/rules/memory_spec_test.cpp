@@ -11,7 +11,8 @@ namespace
 {
 MemoryUse useOf(const char *body)
 {
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n") + QString::fromLatin1(body);
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n") + QString::fromLatin1(body);
     return memoryUseOf(CardScript::parse(text).faces[0]);
 }
 } // namespace
@@ -22,7 +23,7 @@ TEST(MemorySpecTest, SameChainOnlyDoesNotPersist)
                        "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBClean\n"
                        "SVar:X:Remembered$Amount\n"
                        "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n")
-                    .persistsRemembered);
+                     .persistsRemembered);
 }
 
 TEST(MemorySpecTest, NothingRememberedDoesNotPersist)
@@ -42,13 +43,14 @@ TEST(MemorySpecTest, TwoAbilitiesPersist)
 
 TEST(MemorySpecTest, ReadThroughACountSvarPersists)
 {
-    EXPECT_TRUE(useOf("T:Mode$ ChangesZone | ValidCard$ Card.Self | Destination$ Battlefield | Execute$ TrigExile\n"
-                      "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
-                      "RememberChanged$ True\n"
-                      "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigPump\n"
-                      "SVar:TrigPump:DB$ Pump | Defined$ You | NumAtt$ X\n"
-                      "SVar:X:Count$ValidExile Card.IsRemembered\n")
-                    .persistsRemembered);
+    EXPECT_TRUE(
+        useOf("T:Mode$ ChangesZone | ValidCard$ Card.Self | Destination$ Battlefield | Execute$ TrigExile\n"
+              "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+              "RememberChanged$ True\n"
+              "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigPump\n"
+              "SVar:TrigPump:DB$ Pump | Defined$ You | NumAtt$ X\n"
+              "SVar:X:Count$ValidExile Card.IsRemembered\n")
+            .persistsRemembered);
 }
 
 TEST(MemorySpecTest, ReadByAStaticPersists)
@@ -87,11 +89,12 @@ TEST(MemorySpecTest, SagaChapterThatBothRemembersAndReadsInOneChainDoesNot)
 TEST(MemorySpecTest, ReaderThatRemembersFirstDoesNotCount)
 {
     // The second ability remembers before it reads, so it never reads the first one's memory.
-    EXPECT_FALSE(useOf("A:AB$ Destroy | Cost$ T | ValidTgts$ Creature | RememberTargets$ True\n"
-                       "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigRemember\n"
-                       "SVar:TrigRemember:DB$ Destroy | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DBRead\n"
-                       "SVar:DBRead:DB$ Draw | Defined$ Remembered | NumCards$ 1\n")
-                     .persistsRemembered);
+    EXPECT_FALSE(
+        useOf("A:AB$ Destroy | Cost$ T | ValidTgts$ Creature | RememberTargets$ True\n"
+              "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigRemember\n"
+              "SVar:TrigRemember:DB$ Destroy | ValidTgts$ Creature | RememberTargets$ True | SubAbility$ DBRead\n"
+              "SVar:DBRead:DB$ Draw | Defined$ Remembered | NumCards$ 1\n")
+            .persistsRemembered);
 }
 
 TEST(MemorySpecTest, UnsupportedRememberingAbilityIsFlagged)

@@ -4573,7 +4573,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return planned;
     };
-    bool memoryCleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran in this chain
+    bool memoryCleared = false;                  // F3-4: a `ClearRemembered$ True` Cleanup ran in this chain
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     handlerContext.remembered = &remembered;
     rememberedForPlayers = &remembered;
@@ -6269,9 +6269,9 @@ QString runResolveSegment(SegmentContext &seg,
     // F3-4: a permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
     // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
     // noteRefusedRemember).
-    if (!seg.planOnly && pausedAtLink < 0 && !syntheticInitiativeOffer && sourcePermanent && sourcePermanent->getZone() &&
-        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !conditionLapsed && !fizzled &&
-        !choiceResolvedToNoOp) {
+    if (!seg.planOnly && pausedAtLink < 0 && !syntheticInitiativeOffer && sourcePermanent &&
+        sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        !conditionLapsed && !fizzled && !choiceResolvedToNoOp) {
         const rules::MemoryUse use = rules::memoryUseOf(face);
         if (use.persistsRemembered && rules::chainRemembers(face, firstLink)) {
             if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
@@ -6294,9 +6294,9 @@ QString runResolveSegment(SegmentContext &seg,
                         playerIds.append(each->getPlayerId());
                     }
                     const bool known = sourcePermanent->isRememberedKnown() || memoryCleared;
-                    addStep(effecthandlers::makeRememberEffect(
-                        sourcePermanent, remembered.cards, playerIds,
-                        known ? effecthandlers::RememberMode::Append : effecthandlers::RememberMode::Replace));
+                    addStep(effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds,
+                                                               known ? effecthandlers::RememberMode::Append
+                                                                     : effecthandlers::RememberMode::Replace));
                 }
             }
         }
