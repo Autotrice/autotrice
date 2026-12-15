@@ -102,6 +102,7 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copypermanent_defined_test
+  count_trigger_remembered_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
@@ -389,6 +390,7 @@ set(MOVECARD_STANDARD_TESTS
   one_of_branches_resolve_test
   opp_non_triggered_resolver_test
   optional_attack_cost_test
+  panharmonicon_forms_test
   pay_cost_test
   payment_undo_test
   peek_reveal_kinship_test
