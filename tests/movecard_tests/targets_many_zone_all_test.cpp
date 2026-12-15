@@ -1,5 +1,5 @@
 /** @file targets_many_zone_all_test.cpp
- *  @brief ChangeZoneAll with several targets: ChangeZoneAll with several targets
+ *  @brief ChangeZoneAll with TargetMin$/TargetMax$ above 1: each target player's zone in turn, undone as one unit.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

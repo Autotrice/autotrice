@@ -165,12 +165,12 @@ bool isInteger(const QString &value)
 bool takesSeveralTargets(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") ||
-           api == QLatin1String("ChangeZone") || api == QLatin1String("ChangeZoneAll") ||
-           api == QLatin1String("Fight") || api == QLatin1String("TargetOnly") || api == QLatin1String("Pump") ||
-           api == QLatin1String("Tap") || api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("MoveCounter") || api == QLatin1String("Phases") || api == QLatin1String("Detain") ||
-           api == QLatin1String("ExchangeLife") || api == QLatin1String("Goad") || api == QLatin1String("Protection");
+           api == QLatin1String("ChangeZone") || api == QLatin1String("Fight") || api == QLatin1String("TargetOnly") ||
+           api == QLatin1String("Pump") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+           api == QLatin1String("PutCounter") || api == QLatin1String("MultiplyCounter") ||
+           api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
+           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
+           api == QLatin1String("Goad") || api == QLatin1String("Protection") || api == QLatin1String("ChangeZoneAll");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -429,9 +429,9 @@ bool isCounterApi(const QString &api)
 /// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
-    static const QSet<QString> apis = {"Mana",          "MultiplyCounter", "MakeCard", "Investigate",
-                                       "UntapAll",      "TapAll",          "DigUntil", "CopySpellAbility",
-                                       "CopyPermanent", "ChangeZone",      "StoreSVar"};
+    static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",   "UntapAll",
+                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone",
+                                       "StoreSVar"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
@@ -1391,8 +1391,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
-    bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
+    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger

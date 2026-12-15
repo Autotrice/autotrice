@@ -95,10 +95,11 @@ void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xR
 /// permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on the battlefield.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {
-        "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
-        "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
-        "Tapped",     "Defined",         "TargetMin",       "TargetMax"};
+    static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
+                                          "GainControl",     "ValidTgts",       "Shuffle",
+                                          "RememberChanged", "LibraryPosition", "RandomOrder",
+                                          "UseAllOriginZones", "Tapped",         "Defined",
+                                          "TargetMin",       "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // TargetedPlayer / TargetedController / TriggeredPlayer / Remembered stay manual until script_support chain
@@ -150,12 +151,21 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn. Only
         // fixed bounds are read; a computed one (TargetMax$ X) stays manual.
-        const auto fixedBound = [&](const char *key) {
+        // A bound that does not parse, or a minimum above the maximum, stays manual.
+        const auto fixedBound = [&](const char *key, int &value) {
+            if (!ability.has(QLatin1String(key))) {
+                return true;
+            }
             bool ok = false;
-            return !ability.has(QLatin1String(key)) || (ability.param(QLatin1String(key)).trimmed().toInt(&ok), ok);
+            value = ability.param(QLatin1String(key)).trimmed().toInt(&ok);
+            return ok;
         };
+        int minTargets = 0;
+        int maxTargets = 1;
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
-                         fixedBound("TargetMin") && fixedBound("TargetMax");
+                         fixedBound("TargetMin", minTargets) && fixedBound("TargetMax", maxTargets) &&
+                         (!ability.has(QStringLiteral("TargetMin")) || !ability.has(QStringLiteral("TargetMax")) ||
+                          minTargets <= maxTargets);
     }
     if (!ability.has(QStringLiteral("ChangeType"))) {
         reasons.append(QStringLiteral("valid:ChangeZoneAll.nothing-valid"));
