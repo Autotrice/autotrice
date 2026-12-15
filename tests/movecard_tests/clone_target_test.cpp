@@ -320,6 +320,29 @@ TEST_F(CloneTargetTest, TargetedNonOptionalWithNoPickRefuses)
     EXPECT_TRUE(plan.effects.isEmpty());
 }
 
+TEST_F(CloneTargetTest, TargetedPendingPromptPlansNothingAndIsNotARefusal)
+{
+    // ask() false = the pick is still open; the plan is made again once it is answered.
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const QString line = "AB$ Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl";
+    EffectPlan plan;
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.targeted = true;
+    ctx.targetCard = bear;
+    ctx.targetZone = ZoneNames::TABLE;
+    ctx.targetController = players[0];
+    ctx.ask = [](const PromptSpec &, QStringList &) { return false; };
+    EXPECT_TRUE(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).isEmpty());
+    EXPECT_TRUE(plan.effects.isEmpty());
+}
+
 TEST_F(CloneTargetTest, TargetedRefusesWhenEitherPermanentIsLeaving)
 {
     startGame();
