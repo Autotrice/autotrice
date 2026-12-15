@@ -281,6 +281,7 @@ set(MOVECARD_STANDARD_TESTS
   facts_pumped_pt_test
   immediate_remember_test
   imprint_effect_test
+  infectkw_test
   keyword_grants_rest_test
   landwalkkw_test
   life_totals_replacement_test
