@@ -208,7 +208,7 @@ private:
     bool shuffle;
     int libraryX;
     bool announceEmpty;
-    QStringList alsoFrom; ///< ORIGIN-ALT: zones searched besides the library
+    QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
 };
 
@@ -274,15 +274,14 @@ QString planSearchBy(const rules::ScriptAbility &link,
                spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) {
         return manual;
     }
-    int wanted = 1; // ChangeNum$: an integer, or an X / Count$ amount worked out from the board now
-    if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 1 ||
+    int wanted = 1; // ChangeNum$: an integer, or an X / Count$ amount worked out from the board now (0 takes nothing)
+    if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 0 ||
         !spec.defined.isEmpty()) {
         return manual;
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     // `NoShuffle$ True` is the same: a later link shuffles.
-    const bool shuffle =
-        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
+    const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
                                 : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
                                 : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
@@ -387,7 +386,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
-        } else if (!candidates.isEmpty()) {
+        } else if (!candidates.isEmpty() &&
+                   wanted > 0) { // a count that works out to 0 takes nothing, but still shuffles
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards
