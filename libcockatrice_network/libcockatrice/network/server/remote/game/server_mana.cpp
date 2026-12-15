@@ -661,16 +661,15 @@ bool lineMayApply(const rules::ReplacementSpec &spec,
     }
     if (line.hasValidCard) {
         const bool attachedTo = holderCard && holderCard->getParentCard() == source;
-        const rules::Match match =
-            line.validCard.matches(serverrules::factsOf(library, source, holder == activator, holderCard == source,
-                                                        attachedTo, holderCard ? holderCard : effectCard));
+        const rules::Match match = line.validCard.matches(
+            serverrules::factsOf(library, source, holder == activator, holderCard == source, attachedTo,
+                                 holderCard ? holderCard : effectCard));
         if (match == rules::Match::No) {
             return false;
         }
     }
     using Who = rules::ReplacementSpec::ManaProduce;
-    if ((line.activator == Who::You && holder != activator) ||
-        (line.activator == Who::Opponent && holder == activator)) {
+    if ((line.activator == Who::You && holder != activator) || (line.activator == Who::Opponent && holder == activator)) {
         return false;
     }
     if (line.hasAmount && !line.unreadable && amount && !line.amount.test(*amount, line.amount.value)) {
@@ -2005,8 +2004,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             }
             // F4-S2: restricted mana is spent only on what its restriction allows; No and Unknown (an unreadable
             // restriction, or no purpose given) are never auto-paid.
-            if (ability.restricted &&
-                (!purpose || restrictionAnswer(ability.restriction, *purpose, card) != rules::Match::Yes)) {
+            if (ability.restricted && (!purpose || restrictionAnswer(ability.restriction, *purpose, card) !=
+                                                       rules::Match::Yes)) {
                 continue;
             }
             if (!serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
@@ -2126,11 +2125,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         Server_CardZone *graveZone = player->getZones().value(ZoneNames::GRAVE, nullptr);
         for (const ManaRecord::AltExiled &exiled : record.altExiled) {
             const bool inGrave = exiled.discarded && !exiled.redirected;
-            const Server_Card *card =
-                (inGrave ? graveZone : exileZone) ? (inGrave ? graveZone : exileZone)->getCard(exiled.cardId) : nullptr;
+            const Server_Card *card = (inGrave ? graveZone : exileZone)
+                                          ? (inGrave ? graveZone : exileZone)->getCard(exiled.cardId)
+                                          : nullptr;
             if (!card || card->getName() != exiled.name) {
                 return (inGrave ? QStringLiteral("%1 is no longer in the graveyard")
-                                : QStringLiteral("%1 is no longer exiled"))
+                                         : QStringLiteral("%1 is no longer exiled"))
                     .arg(exiled.name);
             }
         }
@@ -2818,8 +2818,8 @@ CostChanges costChanges(Server_Game *game,
     return out;
 }
 
-/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost
-/// is still paid); any other replacement, or the card redirecting itself (madness), leaves the payment by hand.
+/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost is
+/// still paid); any other replacement, or the card redirecting itself (madness), leaves the payment by hand.
 bool discardCostBlocked(Server_Game *game,
                         Server_Player *player,
                         const rules::CardScriptLibrary &library,
@@ -3414,8 +3414,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
-                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still
-                // apply.
+                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still apply.
                 if (!freeThroughStatic && !keywordAltApplied && !staticPrice.altMana.isEmpty()) {
                     cost.mana = rules::ManaCost::parse(staticPrice.altMana);
                     cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
@@ -3631,8 +3630,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     bool toExile = false;
                     if (discard && discardCostBlocked(game, player, *library, source, toExile)) {
-                        return refusedPayment(
-                            result, QStringLiteral("%1 can't simply be discarded: pay by hand").arg(result.cardName));
+                        return refusedPayment(result, QStringLiteral("%1 can't simply be discarded: pay by hand")
+                                                          .arg(result.cardName));
                     }
                     altChosen << source->getId();
                 } else {
@@ -3819,8 +3818,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         purpose.facts.youControl = true;
         switch (request.purposeKind) {
             case rules::SpendPurpose::Ability:
-                // Cycling and unearth are activated abilities of the card (CR 702.29a, 702.84a), from hand or
-                // graveyard. A face-down card says nothing of itself.
+                // Cycling and unearth are activated abilities of the card (CR 702.29a, 702.84a), from hand or graveyard.
+                // A face-down card says nothing of itself.
                 if (!spell->getFaceDown()) {
                     purpose.facts = serverrules::factsOf(*library, spell, true);
                 }
@@ -3847,8 +3846,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (abilitySource) {
                 purpose.kind = rules::SpendPurpose::Ability;
                 purpose.facts = serverrules::factsOf(*library, abilitySource, true);
-                purpose.onBattlefield =
-                    abilitySource->getZone() && abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                purpose.onBattlefield = abilitySource->getZone() &&
+                                        abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             }
         } else {
             purpose.kind = rules::SpendPurpose::Spell;
@@ -4264,15 +4263,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 forcedNoSpent += lot.count;
             }
             const bool forced = request.force && request.hasPayment;
-            result.issues << (answer == rules::Match::No
-                                  ? (forced ? QStringLiteral(
-                                                  "%1 pays only for %2; paid anyway (the caster chose to ignore the "
-                                                  "restriction)")
-                                            : QStringLiteral("%1 pays only for %2; paid anyway"))
-                                        .arg(what, lot.restriction.describe())
-                                  : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
-                                                   "this, paid anyway")
-                                        .arg(what, lot.restriction.describe()));
+            result.issues
+                << (answer == rules::Match::No
+                        ? (forced ? QStringLiteral("%1 pays only for %2; paid anyway (the caster chose to ignore the "
+                                                   "restriction)")
+                                    : QStringLiteral("%1 pays only for %2; paid anyway"))
+                              .arg(what, lot.restriction.describe())
+                        : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
+                                         "this, paid anyway")
+                              .arg(what, lot.restriction.describe()));
         }
     }
     if (plan.status == rules::PaymentPlan::Insufficient && !request.hasPayment && pool.total() > sure.total()) {
