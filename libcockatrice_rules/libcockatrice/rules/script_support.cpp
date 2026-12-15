@@ -1093,13 +1093,15 @@ void checkParams(const ScriptAbility &ability,
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default. PUMP-PERPETUAL: a perpetual pump
             // also reaches cards in hands, graveyards and exile (not through targets); other pumps there stay manual.
-            const bool perpetual = ability.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Perpetual") &&
-                                   !ability.has(QStringLiteral("ValidTgts"));
+            // PUMP-ZONE-FORMS: a Hand, Graveyard, Library or Exile pump without targets is accepted for every duration
+            // (only a Perpetual one follows the card; any other ends as the card changes zone, CR 400.7, so the
+            // server records nothing for it). Stack stays manual.
+            const bool offBattlefield = !ability.has(QStringLiteral("ValidTgts"));
             for (const QString &zone : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const QString name = zone.trimmed();
                 if (name != QLatin1String("Battlefield") &&
-                    !(perpetual && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
-                                    name == QLatin1String("Exile")))) {
+                    !(offBattlefield && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
+                                         name == QLatin1String("Exile") || name == QLatin1String("Library")))) {
                     reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
                     break;
                 }
@@ -3148,10 +3150,13 @@ struct CachedFaceSupport
     qsizetype staticsCount = 0;
     qsizetype replacementsCount = 0;
     bool prepareSpell = false;
+    /// EffectRegistry::generation() when the verdict was made: a check registered or removed since makes it stale.
+    quint64 registryGeneration = 0;
 
     [[nodiscard]] bool matches(const CardFace &face) const
     {
-        return abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
+        return registryGeneration == EffectRegistry::instance().generation() &&
+               abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
                staticsCount == face.statics.size() && replacementsCount == face.replacements.size() &&
                prepareSpell == face.prepareSpell && name == face.name && manaCost == face.manaCost &&
                types == face.types && pt == face.pt && colors == face.colors && copyFaceFrom == face.copyFaceFrom &&
@@ -3177,6 +3182,8 @@ FaceSupport checkSupport(const CardFace &face)
         }
     }
 
+    // Read before the checks run, so a registration made meanwhile leaves this verdict stale rather than current.
+    const quint64 registryGeneration = EffectRegistry::instance().generation();
     FaceSupport result;
 
     bool cdaPower = false;
@@ -3303,6 +3310,7 @@ FaceSupport checkSupport(const CardFace &face)
         face.statics.size(),
         face.replacements.size(),
         face.prepareSpell,
+        registryGeneration,
     });
     {
         QWriteLocker locker(&supportCacheLock());

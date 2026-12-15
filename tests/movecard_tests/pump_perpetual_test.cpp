@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// `RNG_Abstract *rng` comes from movecard_rng.cpp (grouped runner).
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -292,8 +293,8 @@ TEST_F(PumpPerpetualTest, SupportCheck)
         check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Battlefield,Exile | Duration$ Perpetual").isEmpty());
     EXPECT_TRUE(check("DB$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand | Duration$ Perpetual")
                     .isEmpty());
-    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand").contains("param:Pump.PumpZone"));
-    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Library | Duration$ Perpetual")
+    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand").isEmpty()); // PUMP-ZONE-FORMS
+    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack | Duration$ Perpetual")
                     .contains("param:Pump.PumpZone"));
 }
 

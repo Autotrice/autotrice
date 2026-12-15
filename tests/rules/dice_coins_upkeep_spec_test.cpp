@@ -54,12 +54,11 @@ TEST(DiceCoinsUpkeepSpecTest, SupportedRollDiceAndFlipCoinForms)
 
 TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
 {
+    // RollDice Modifier$ and FlipCoin Amount$ / FlipUntilYouLose$ run since #1231 (dice_modifiers_spec_test).
     EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ToVisitYourAttractions$ True\n")
                     .contains(QStringLiteral("param:RollDice.ToVisitYourAttractions")));
     EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Amount$ X | Sides$ 6\nSVar:X:Count$YouCtrl\n")
                     .contains(QStringLiteral("param:RollDice.Amount")));
-    EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 20 | Modifier$ 2\n")
-                    .contains(QStringLiteral("param:RollDice.Modifier")));
     EXPECT_TRUE(
         abilityReasons("A:SP$ RollDice | Sides$ 6 | EvenOddResults$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 1\n")
             .contains(QStringLiteral("param:RollDice.EvenOddResults")));
@@ -72,13 +71,6 @@ TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
         abilityReasons(
             "A:SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
             .contains(QStringLiteral("param:FlipCoin.ValidTgts")));
-    EXPECT_TRUE(
-        abilityReasons(
-            "A:SP$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
-            .contains(QStringLiteral("param:FlipCoin.FlipUntilYouLose")));
-    EXPECT_TRUE(
-        abilityReasons("A:SP$ FlipCoin | Amount$ 2 | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")
-            .contains(QStringLiteral("param:FlipCoin.Amount")));
     EXPECT_TRUE(
         abilityReasons(
             "A:SP$ FlipCoin | TargetType$ Creature | WinSubAbility$ DBW\nSVar:DBW:DB$ GainLife | LifeAmount$ 1\n")

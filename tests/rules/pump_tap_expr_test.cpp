@@ -57,7 +57,12 @@ TEST(PumpTapExpr, NamedCardCount)
 TEST(PumpTapExpr, PumpAllZone)
 {
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Battlefield")).isEmpty());
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Hand")).contains("param:PumpAll.PumpZone"));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Hand"))
+            .isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Stack"))
+            .contains("param:PumpAll.PumpZone"));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"))
                     .contains("param:PumpAll.Duration"));
