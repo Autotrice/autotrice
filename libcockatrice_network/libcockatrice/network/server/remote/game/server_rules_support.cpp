@@ -1769,6 +1769,32 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 fillNameRefFromFacts(src, facts.sourceNameRef);
                 fillTypeRefFromFacts(src, onTable(source) && isTableMutable(), facts.sourceTypeRef);
             }
+            // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
+            auto fillCardSetRefs = [&](const QList<Server_Card *> &cards,
+                                       rules::CardFacts::NameRef &names,
+                                       rules::CardFacts::CreatureTypeRef &typeRef) {
+                bool namesKnown = true;
+                typeRef.known = true;
+                for (const Server_Card *c : cards) {
+                    if (!c || !exists(c)) {
+                        continue;
+                    }
+                    appendCardName(library, c, names, namesKnown);
+                    const rules::CardFacts cf =
+                        (c == card) ? facts : buildFacts(library, c, false, false, false, nullptr, false);
+                    typeRef.known = typeRef.known && cf.typesKnown;
+                    typeRef.typesMutable = typeRef.typesMutable || cf.typesMutable || (onTable(c) && isTableMutable());
+                    typeRef.changeling = typeRef.changeling || cf.changeling;
+                    for (const QString &t : cf.types) {
+                        if (!typeRef.types.contains(t)) {
+                            typeRef.types.append(t);
+                        }
+                    }
+                }
+                names.known = namesKnown;
+            };
+            fillCardSetRefs(source->getChosenCards(), facts.chosenCardNames, facts.chosenCardTypeRef);
+            fillCardSetRefs(source->getImprintedCards(), facts.imprintedNames, facts.imprintedTypeRef);
             if (const Server_Card *hostCard = source->getParentCard(); hostCard && exists(hostCard)) {
                 if (hostCard == card) {
                     fillNameRefFromFacts(facts, facts.attachedHostNameRef);

@@ -216,8 +216,14 @@ struct CardFacts
     NameRef nonTokenNames;               ///< `NonToken` (nontoken permanents on the battlefield)
     NameRef otherYourBattlefieldNames;   ///< `OtherYourBattlefield` (other permanents you control)
     NameRef roomYouCtrlNames;            ///< `Room.YouCtrl` (unlocked door names of Rooms you control)
+    NameRef chosenCardNames;             ///< `ChosenCard` (names of the cards a ChooseCard link kept on the source)
+    NameRef imprintedNames;              ///< `Imprinted` (names of the cards imprinted on the source)
     CreatureTypeRef sourceTypeRef;       ///< bare / `Self`
     CreatureTypeRef attachedHostTypeRef; ///< `Enchanted` / `Equipped`
+    /// `ChosenCard` / `Imprinted` for `sharesCreatureTypeWith`: the union over every such card (any shared subtype
+    /// counts), so known is true only when every card's types are known.
+    CreatureTypeRef chosenCardTypeRef;
+    CreatureTypeRef imprintedTypeRef;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
