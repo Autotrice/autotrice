@@ -86,6 +86,9 @@ struct CastRestrictionStatic
     /// hand is refused.
     bool notFromCasterHand = false;
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
+    /// `EffectZone$ Command` on a CastWithFlash: only meaningful inside a `DB$ Effect` (the Effect lives in the command
+    /// zone); a card's own static line with it stays manual.
+    bool commandZone = false;
     StaticCondition condition;
     QStringList reasons;
 

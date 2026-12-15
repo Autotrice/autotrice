@@ -155,6 +155,7 @@ EffectRegistry::EffectRegistry()
     registerProliferateChecks(*this);
     registerDiceChecks(*this);
     registerAmassChecks(*this);
+    registerAssimilateChecks(*this);
     registerManifestChecks(*this);
     registerTimeTravelChecks(*this);
     registerProtectionChecks(*this);

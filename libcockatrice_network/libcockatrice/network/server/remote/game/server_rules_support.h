@@ -131,7 +131,8 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,
                          const Server_Card *triggerAttacker,
-                         const CombatState &combat);
+                         const CombatState &combat,
+                         const Server_Player *you = nullptr);
 
 /// What a `Mode$ SpellCast` trigger sees of @p card just cast: factsOf plus its colours (the script's `Colors:` line,
 /// else those of its mana cost; a `Colors:colorless` card has none). Colours are unknown for a card with no script.

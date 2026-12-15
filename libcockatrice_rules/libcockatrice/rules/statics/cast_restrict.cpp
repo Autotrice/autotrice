@@ -18,6 +18,10 @@ bool checkCastRestriction(const CardFace &, const ScriptAbility &ability, QStrin
     if (!spec.present()) {
         return false;
     }
+    if (spec.commandZone) {
+        // Only an Effect's own static lives in the command zone; on a card it never applies.
+        reasons.append(QStringLiteral("static:CastWithFlash:zone:Command"));
+    }
     for (const QString &reason : spec.reasons) {
         reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
     }

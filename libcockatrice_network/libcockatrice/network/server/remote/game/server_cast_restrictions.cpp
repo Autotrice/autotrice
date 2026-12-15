@@ -69,7 +69,7 @@ bool eachProvider(Server_Game *game,
         }
         for (const rules::ScriptAbility &line : face->statics) {
             rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(line);
-            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone)) {
+            if (spec.kind != kind || !spec.isSupported() || (onlyEveryZone && !spec.everyZone) || spec.commandZone) {
                 continue;
             }
             if (visit({controller, card, face, spec})) {

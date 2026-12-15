@@ -90,7 +90,7 @@ TEST(CastLoyaltyFlashSpecTest, CmcGreaterStillManualForTurnsAndActivations)
 
 TEST(CastLoyaltyFlashSpecTest, DeferredFormsStayManual)
 {
-    // CantRegenerate and a named card stay manual in this slice.
-    EXPECT_FALSE(coverageReasons("Mode$ CantRegenerate | ValidCard$ Creature").isEmpty());
+    // A named card stays manual in this slice (CantRegenerate is supported since static-cantregenerate).
+    EXPECT_TRUE(coverageReasons("Mode$ CantRegenerate | ValidCard$ Creature").isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ CantBeCast | ValidCard$ Card.NamedCard | Caster$ Player").isEmpty());
 }
