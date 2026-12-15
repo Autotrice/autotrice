@@ -108,18 +108,22 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"class", "Name:Test Class\nManaCost:1 G\nTypes:Enchantment Class\n"
-              "K:Class:2:1 G:AddTrigger$ Land2\n"
-              "K:Class:3:2 G:AddStaticAbility$ Boost3 | AddTrigger$ Land3\n"
-              "SVar:Land2:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ Gain2 | TriggerDescription$ Landfall 2\n"
-              "SVar:Gain2:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
-              "SVar:Land3:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | TriggerZones$ Battlefield | Execute$ Gain3 | TriggerDescription$ Landfall 3\n"
-              "SVar:Gain3:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"
-              "SVar:Boost3:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Description$ Creatures get +1/+0.\n"},
-    {"leveltrig", "Name:Test Level Trigger Class\nManaCost:1 G\nTypes:Enchantment Class\n"
-                  "K:Class:2:1:AddTrigger$ Lv\n"
-                  "SVar:Lv:Mode$ ClassLevelGained | ClassLevel$ 3 | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ D\n"
-                  "SVar:D:DB$ Draw | NumCards$ 1\n"},
+    {"class",
+     "Name:Test Class\nManaCost:1 G\nTypes:Enchantment Class\n"
+     "K:Class:2:1 G:AddTrigger$ Land2\n"
+     "K:Class:3:2 G:AddStaticAbility$ Boost3 | AddTrigger$ Land3\n"
+     "SVar:Land2:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | TriggerZones$ "
+     "Battlefield | Execute$ Gain2 | TriggerDescription$ Landfall 2\n"
+     "SVar:Gain2:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+     "SVar:Land3:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | TriggerZones$ "
+     "Battlefield | Execute$ Gain3 | TriggerDescription$ Landfall 3\n"
+     "SVar:Gain3:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"
+     "SVar:Boost3:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Description$ Creatures get +1/+0.\n"},
+    {"leveltrig",
+     "Name:Test Level Trigger Class\nManaCost:1 G\nTypes:Enchantment Class\n"
+     "K:Class:2:1:AddTrigger$ Lv\n"
+     "SVar:Lv:Mode$ ClassLevelGained | ClassLevel$ 3 | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ D\n"
+     "SVar:D:DB$ Draw | NumCards$ 1\n"},
     {"classrepl", "Name:Test Replacement Class\nManaCost:1 G\nTypes:Enchantment Class\n"
                   "K:Class:2:1:AddReplacementEffect$ Re\n"
                   "SVar:Re:Event$ Moved | ValidCard$ Card.Self | ReplaceWith$ X\n"},
