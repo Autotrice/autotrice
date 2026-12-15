@@ -79,9 +79,9 @@ TEST(ChangezoneChangenumExprSpecTest, LiteralZeroStaysManual)
                            "ChangeType$ Creature | ChangeNum$ 0"));
 }
 
-// The named cards of the spec, with their real Forge scripts (Oracle text dropped). Each verdict below is the
+// Representative script shapes matching the spec, using synthetic test cards. Each verdict below is the
 // engine's current answer for that shape, pinned so a change to it is deliberate.
-FaceSupport realCard(const char *script)
+FaceSupport testCard(const char *script)
 {
     return checkSupport(CardScript::parse(QString::fromLatin1(script)).faces[0]);
 }
@@ -95,46 +95,46 @@ QStringList allReasons(const FaceSupport &s)
     return all;
 }
 
-TEST(ChangezoneChangenumExprSpecTest, AndromedanAutomatonsRealScript)
+TEST(ChangezoneChangenumExprSpecTest, TestEtbSelfNamedSearch)
 {
-    const FaceSupport s = realCard(
-        "Name:Andromedan Automatons\n"
+    const FaceSupport s = testCard(
+        "Name:Test Etb Searcher\n"
         "ManaCost:2 W\n"
         "Types:Artifact Creature Android\n"
         "PT:3/1\n"
         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigSearch | "
         "OptionalDecider$ You | TriggerDescription$ When this creature enters, you may search your library for any "
-        "number of cards named Andromedan Automatons, reveal them, put them into your hand, then shuffle.\n"
-        "SVar:TrigSearch:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.namedAndromedan "
-        "Automatons | ChangeNum$ X | ShuffleNonMandatory$ True\n"
-        "SVar:X:Count$ValidLibrary Card.YouOwn+namedAndromedan Automatons\n");
+        "number of cards named Test Etb Searcher, reveal them, put them into your hand, then shuffle.\n"
+        "SVar:TrigSearch:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.namedTest Etb "
+        "Searcher | ChangeNum$ X | ShuffleNonMandatory$ True\n"
+        "SVar:X:Count$ValidLibrary Card.YouOwn+namedTest Etb Searcher\n");
     // Verified already working: the ETB search with a Count$ValidLibrary X is fully supported.
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
-TEST(ChangezoneChangenumExprSpecTest, BattalionFootSoldierRealScript)
+TEST(ChangezoneChangenumExprSpecTest, TestEtbCardnameSearch)
 {
-    const FaceSupport s = realCard(
-        "Name:Battalion Foot Soldier\n"
+    const FaceSupport s = testCard(
+        "Name:Test Etb Squad\n"
         "ManaCost:2 W\n"
         "Types:Creature Human Soldier\n"
         "PT:2/2\n"
         "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChange | "
         "OptionalDecider$ You | TriggerDescription$ When CARDNAME enters, you may search your library for any number "
-        "of cards named Battalion Foot Soldier, reveal them, put them into your hand, then shuffle.\n"
-        "SVar:TrigChange:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.namedBattalion Foot "
-        "Soldier | ChangeNum$ X | ShuffleNonMandatory$ True\n"
-        "SVar:X:Count$ValidLibrary Card.YouOwn+namedBattalion Foot Soldier\n");
+        "of cards named Test Etb Squad, reveal them, put them into your hand, then shuffle.\n"
+        "SVar:TrigChange:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.namedTest Etb "
+        "Squad | ChangeNum$ X | ShuffleNonMandatory$ True\n"
+        "SVar:X:Count$ValidLibrary Card.YouOwn+namedTest Etb Squad\n");
     // Verified already working: the ETB search with a Count$ValidLibrary X is fully supported.
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(",").toStdString();
 }
 
-TEST(ChangezoneChangenumExprSpecTest, BoreasChargerRealScript)
+TEST(ChangezoneChangenumExprSpecTest, TestLtbChooseOpponentPlainsSearch)
 {
-    const FaceSupport s = realCard(
-        "Name:Boreas Charger\n"
+    const FaceSupport s = testCard(
+        "Name:Test Ltb Plains Searcher\n"
         "ManaCost:2 W\n"
         "Types:Creature Pegasus\n"
         "PT:2/1\n"
@@ -160,10 +160,10 @@ TEST(ChangezoneChangenumExprSpecTest, BoreasChargerRealScript)
     EXPECT_TRUE(allReasons(s).contains(QStringLiteral("valid:ChosenCtrl")));
 }
 
-TEST(ChangezoneChangenumExprSpecTest, CounterboreRealScript)
+TEST(ChangezoneChangenumExprSpecTest, TestCounterAndSameNameExile)
 {
-    const FaceSupport s = realCard(
-        "Name:Counterbore\n"
+    const FaceSupport s = testCard(
+        "Name:Test Same Name Counter\n"
         "ManaCost:3 U U\n"
         "Types:Instant\n"
         "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | SubAbility$ ExileYard | SpellDescription$ Counter "
