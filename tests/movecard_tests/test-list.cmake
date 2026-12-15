@@ -115,6 +115,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_optional_dest_test
   dig_until_params_test
   diguntil_amount_player_test
+  discover_remember_test
   doubled_triggers_mutate_test
   draw_replace_test
   each_damage_players_test
