@@ -1,5 +1,4 @@
-// DigUntil Amount$ expression and a targeted player's library: DigUntil Amount$ expression and a targeted player's
-// library Scripts are made-up cards.
+// DigUntil Amount$ expression and a targeted player's library. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

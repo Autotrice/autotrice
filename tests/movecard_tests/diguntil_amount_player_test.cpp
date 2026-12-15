@@ -1,6 +1,5 @@
 /** @file diguntil_amount_player_test.cpp
- *  @brief DigUntil Amount$ expression and a targeted player's library: DigUntil Amount$ expression and a targeted
- * player's library Uses made-up scripts only.
+ *  @brief DigUntil Amount$ expression and a targeted player's library. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -8,6 +7,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -341,7 +341,14 @@ TEST_F(DiguntilAmountPlayerTest, TargetedPlayerSpellWithoutTargetRefusesAndChang
     const int libBefore = zoneSize(players[1], ZoneNames::DECK);
     const int ownLibBefore = zoneSize(players[0], ZoneNames::DECK);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    int gaps = 0;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code == QLatin1String("refused:resolve") && gap.card == spell->getName()) {
+            gaps += gap.count;
+        }
+    }
+    EXPECT_EQ(gaps, 1);
     EXPECT_EQ(zoneSize(players[1], ZoneNames::DECK), libBefore);
     EXPECT_EQ(zoneSize(players[0], ZoneNames::DECK), ownLibBefore);
 }
