@@ -1,5 +1,5 @@
 /** @file targets_none_core_test.cpp
- *  @brief A1: targets:none in script_support.cpp: A1: targets:none in script_support.cpp
+ *  @brief A1: PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -317,7 +317,9 @@ TEST_F(TargetsNoneCoreTest, AutomationOffLeavesTheCountersAlone)
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(echo, nullptr);
     GameEventStorage ges;
-    resolve(players[0], echo, ges);
+    // Automation off: the server declines the card as a plain spell (not a refusal), so nothing resolves.
+    const Response::ResponseCode rc = resolve(players[0], echo, ges);
+    EXPECT_NE(rc, Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_EQ(plusOnes(bear), 0);
 }
 

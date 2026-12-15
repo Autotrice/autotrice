@@ -1,4 +1,4 @@
-// A1: targets:none in script_support.cpp: A1: targets:none in script_support.cpp
+// A1: PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -67,6 +67,13 @@ TEST(TargetsNoneCoreSpecTest, OtherApisWithoutSubjectStayManual)
     EXPECT_FALSE(supported("Destroy"));
     EXPECT_FALSE(supported("DealDamage | NumDmg$ 2"));
     EXPECT_FALSE(supported("Counter"));
+}
+
+TEST(TargetsNoneCoreSpecTest, CounterDefinedYouStaysManual)
+{
+    // `You` names a player; the server's counter arm resolves cards only, so the parser must not accept it.
+    EXPECT_FALSE(supported("PutCounter | Defined$ You | CounterType$ P1P1 | CounterNum$ 1"));
+    EXPECT_FALSE(supported("RemoveCounter | Defined$ You | CounterType$ P1P1 | CounterNum$ 1"));
 }
 
 TEST(TargetsNoneCoreSpecTest, MoveCounterAndPutCounterAllUnchanged)
