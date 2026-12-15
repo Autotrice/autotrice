@@ -1661,6 +1661,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenKnown = true;
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
+        facts.sourceChosenModeKnown = true;
+        facts.sourceChosenMode = source->getChosenMode();
         facts.chosenCardKnown = true;
         const QList<Server_Card *> chosenCards = source->getChosenCards();
         facts.isChosenCard =
@@ -1673,6 +1675,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.isSource = isSource;
     facts.sourceAttachedTo = sourceAttachedTo;
+    // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
+    if (const Server_Card *partner = card->getPairedWith()) {
+        facts.paired = true;
+        facts.pairedWithSource = source && partner == source;
+    }
     if (readHost) {
         auto *cardPlayer = card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
         auto *sourcePlayer =
@@ -1748,6 +1755,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenKnown = false;
             cachedBase.sourceChosenType.clear();
             cachedBase.sourceChosenColor.clear();
+            cachedBase.sourceChosenModeKnown = false;
+            cachedBase.sourceChosenMode.clear();
+            cachedBase.pairedWithSource = false;
             cachedBase.chosenCardKnown = false;
             cachedBase.isChosenCard = false;
             cachedBase.imprintedKnown = false;

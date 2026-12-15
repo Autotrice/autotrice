@@ -19,10 +19,11 @@ bool supported(const char *ability, const char *extra = "")
 }
 } // namespace
 
-TEST(SoulbondBandingSpecTest, PairedSelectorStaysManual)
+TEST(SoulbondBandingSpecTest, PairedSelectorReadsTheRecordedPair)
 {
-    EXPECT_FALSE(supported("Destroy | ValidTgts$ Creature.Paired"));
-    EXPECT_FALSE(supported("DestroyAll | ValidCards$ Creature.PairedWith"));
+    // E3: the selectors parse; the server answers Unknown (manual) unless it recorded the pair.
+    EXPECT_TRUE(supported("Destroy | ValidTgts$ Creature.Paired"));
+    EXPECT_TRUE(supported("DestroyAll | ValidCards$ Creature.PairedWith"));
 }
 
 TEST(SoulbondBandingSpecTest, GrantingBandingStaysManual)

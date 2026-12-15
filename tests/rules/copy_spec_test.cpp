@@ -110,7 +110,7 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
     EXPECT_EQ(longPump.unsupported, (QStringList{"duration:UntilYourNextTurn"}));
     const CopySpec protection = parseLine("DB$ CopyPermanent | Defined$ Self | PumpKeywords$ Protection from red");
     EXPECT_FALSE(protection.isSupported());
-    const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Paired");
+    const CopySpec colorSelector = parseLine("SP$ CopyPermanent | ValidTgts$ Creature.Unreadable");
     EXPECT_FALSE(colorSelector.isSupported());
     const CopySpec manyTargets = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2");
     EXPECT_EQ(manyTargets.unsupported, QStringList{}); // the tokens of each target

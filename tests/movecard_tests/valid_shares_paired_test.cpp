@@ -19,11 +19,14 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -91,6 +94,10 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:2/2\n"},
     {"cub", "Name:Test Cub\nManaCost:1 G\nTypes:Creature Bear\nPT:1/1\n"},
+    {"siege", "Name:Test Siege\nManaCost:1 R\nTypes:Enchantment\n"
+              "A:AB$ GenericChoice | Cost$ 0 | Choices$ Khans,Dragons | SetChosenMode$ True\n"
+              "SVar:Khans:DB$ Nothing | SpellDescription$ Khans\n"
+              "SVar:Dragons:DB$ Nothing | SpellDescription$ Dragons\n"},
 };
 
 std::string makeDeck()
@@ -100,8 +107,21 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Wolf", "main");
         deck.addCard("Test Cub", "main");
+        deck.addCard("Test Siege", "main");
     }
     return deck.writeToString_Native().toStdString();
+}
+
+Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
 }
 
 class ValidSharesPairedTest : public ::testing::Test
@@ -212,6 +232,29 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Server_Card *activate(Server_Player *player, Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::STACK)->getCards().last();
+    }
+
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(promptId);
+        for (unsigned o : options) {
+            cmd.add_option(o);
+        }
+        ResponseContainer rc(0);
+        return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -296,12 +339,66 @@ TEST_F(ValidSharesPairedTest, SharesWithTargetedAndTriggeredCardReadTheScope)
     EXPECT_EQ(name.matches(serverrules::factsOf(lib, bear, true)), rules::Match::Unknown);
 }
 
-TEST_F(ValidSharesPairedTest, PairedAndChosenModeStayRefused)
+TEST_F(ValidSharesPairedTest, PairedFactsReadTheRecordedPair)
 {
-    // No pair state or recorded mode choice exists on the server, so these stay manual.
-    EXPECT_FALSE(rules::ValidSelector::parse("Creature.Paired").isSupported());
-    EXPECT_FALSE(rules::ValidSelector::parse("Creature.PairedWith").isSupported());
-    EXPECT_FALSE(rules::ValidSelector::parse("Card.ChosenMode").isSupported());
+    startGame();
+    Server_Card *source = put(players[0], "Test Wolf");
+    Server_Card *partner = put(players[0], "Test Bear");
+    Server_Card *loner = put(players[0], "Test Cub");
+    ASSERT_TRUE(source && partner && loner);
+    const rules::CardScriptLibrary &lib = server.library;
+    const rules::ValidSelector paired = rules::ValidSelector::parse("Creature.Paired");
+    const rules::ValidSelector with = rules::ValidSelector::parse("Creature.PairedWith");
+    ASSERT_TRUE(paired.isSupported());
+    ASSERT_TRUE(with.isSupported());
+    // nothing recorded: a hand-made pair is invisible, so the answer is Unknown (the ability stays manual)
+    EXPECT_EQ(paired.matches(serverrules::factsOf(lib, partner, true, false, false, source)), rules::Match::Unknown);
+    partner->setPairedWith(source);
+    source->setPairedWith(partner);
+    EXPECT_EQ(paired.matches(serverrules::factsOf(lib, partner, true, false, false, source)), rules::Match::Yes);
+    EXPECT_EQ(with.matches(serverrules::factsOf(lib, partner, true, false, false, source)), rules::Match::Yes);
+    EXPECT_EQ(with.matches(serverrules::factsOf(lib, partner, true, false, false, loner)), rules::Match::Unknown);
+    EXPECT_EQ(with.matches(serverrules::factsOf(lib, partner, true)), rules::Match::Unknown);
+    EXPECT_EQ(paired.matches(serverrules::factsOf(lib, loner, true, false, false, source)), rules::Match::Unknown);
+    // a partner that moved zones is a new object: no longer paired
+    Server_Card *left = put(players[0], "Test Bear");
+    left->setPairedWith(source);
+    EXPECT_EQ(left->getPairedWith(), source);
+    GameEventStorage ges;
+    CardToMove move;
+    move.set_card_id(source->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    EXPECT_EQ(left->getPairedWith(), nullptr);
+}
+
+TEST_F(ValidSharesPairedTest, GenericChoiceRecordsTheChosenModeAndUndoClearsIt)
+{
+    startGame();
+    Server_Card *siege = put(players[0], "Test Siege");
+    ASSERT_NE(siege, nullptr);
+    const rules::CardScriptLibrary &lib = server.library;
+    const rules::ValidSelector khans = rules::ValidSelector::parse("Card.ChosenModeKhans");
+    const rules::ValidSelector dragons = rules::ValidSelector::parse("Card.ChosenModeDragons");
+    ASSERT_TRUE(khans.isSupported());
+    EXPECT_EQ(khans.matches(serverrules::factsOf(lib, siege, true, true, false, siege)), rules::Match::No);
+    EXPECT_EQ(khans.matches(serverrules::factsOf(lib, siege, true)), rules::Match::Unknown);
+    Server_Card *token = activate(players[0], siege, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    ASSERT_EQ(ask.prompt().options_size(), 2);
+    EXPECT_TRUE(siege->getChosenMode().isEmpty()) << "nothing recorded before the answer";
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {1}, answered), Response::RespOk);
+    EXPECT_EQ(siege->getChosenMode(), "Dragons");
+    EXPECT_EQ(dragons.matches(serverrules::factsOf(lib, siege, true, true, false, siege)), rules::Match::Yes);
+    EXPECT_EQ(khans.matches(serverrules::factsOf(lib, siege, true, true, false, siege)), rules::Match::No);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_TRUE(siege->getChosenMode().isEmpty());
 }
 
 } // namespace

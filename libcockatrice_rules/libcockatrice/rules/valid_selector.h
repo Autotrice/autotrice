@@ -123,6 +123,15 @@ struct CardFacts
     bool sourceChosenKnown = false;
     QString sourceChosenType;
     QString sourceChosenColor;
+    /// E3: `ChosenMode<Name>`: the mode the source recorded (GenericChoice `SetChosenMode$ True`);
+    /// sourceChosenModeKnown is false when the facts were built without a source.
+    bool sourceChosenModeKnown = false;
+    QString sourceChosenMode;
+    /// E3: Soulbond pair state. `paired`: the card has a recorded partner; `pairedWithSource`: that partner is the
+    /// selector's source. Both stay false (the selectors answer Unknown) when no pair was recorded, since a pair made
+    /// by hand is invisible to the server.
+    bool paired = false;
+    bool pairedWithSource = false;
     /// `ChosenCard`: the card is among the cards a ChooseCard link kept on the selector's source. chosenCardKnown is
     /// false when the facts were built without a source, which makes the property unanswerable.
     bool chosenCardKnown = false;

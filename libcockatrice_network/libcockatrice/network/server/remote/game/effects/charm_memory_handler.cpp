@@ -60,6 +60,34 @@ private:
     CardRulesState::CharmPick pick;
 };
 
+const QString kModeFamily = QStringLiteral("ChosenModeRecord");
+
+/// E3: sets the source's chosen mode; undo puts the old one back.
+class ChosenModeEffect : public PlannedEffect
+{
+public:
+    ChosenModeEffect(Server_Card *_source, const QString &_mode) : source(_source), mode(_mode)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = source->getZone()->getPlayer()->getPlayerId();
+        undoStep.cardId = source->getId();
+        undoStep.counterType = kModeFamily;
+        undoStep.data.insert(QStringLiteral("old"), source->getChosenMode());
+        undoSteps.append(undoStep);
+        source->setChosenMode(mode);
+    }
+
+private:
+    Server_Card *source;
+    QString mode;
+};
+
 Server_Card *sourceOf(Server_Game *game, const ResolveUndoStep &step)
 {
     auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
@@ -87,12 +115,20 @@ public:
 
     QStringList apis() const override
     {
-        return {kFamily};
+        return {kFamily, kModeFamily};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         Server_Card *source = ctx.sourcePermanent;
+        if (link.api == kModeFamily) {
+            out.counts = false;
+            const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+            if (rememberer(source) && !mode.isEmpty()) {
+                out.effects.append(std::make_shared<ChosenModeEffect>(source, mode));
+            }
+            return {}; // a source that left the battlefield has nothing to record on
+        }
         const QStringList modes = link.param(QStringLiteral("Modes")).split(',', Qt::SkipEmptyParts);
         if (!ctx.game || !ctx.caster || !rememberer(source) || modes.isEmpty() ||
             !knownRestriction(link.param(QStringLiteral("Restriction")).trimmed())) {
@@ -117,6 +153,12 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         Server_Card *source = sourceOf(game, step);
+        if (step.counterType == kModeFamily) {
+            if (source) {
+                source->setChosenMode(step.data.value(QStringLiteral("old")).toString());
+            }
+            return;
+        }
         if (source && !source->getCharmPicks().isEmpty() && source->getCharmPicks().last() == pickOf(step)) {
             source->charmPicks().removeLast();
         }

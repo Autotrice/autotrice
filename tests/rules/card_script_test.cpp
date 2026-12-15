@@ -549,9 +549,9 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
         return supportForTrigger(line, svar).abilities[0].reasons;
     };
     EXPECT_EQ(reasons("Mode$ Clash | Execute$ TrigDraw"), QStringList{"trigger:Clash"});
-    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Paired | "
+    EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Unreadable | "
                       "Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Paired"});
+              QStringList{"trigger-valid:Creature.Unreadable"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
                       "Execute$ TrigDraw"),
               QStringList{"trigger-valid:Card.Self+kicked 2"});
@@ -574,8 +574,8 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
                       "Execute$ TrigDraw"),
               QStringList{"trigger-zone:Destination.Ante"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                      "ValidCard$ Creature.Paired | Execute$ TrigDraw"),
-              QStringList{"trigger-valid:Creature.Paired"});
+                      "ValidCard$ Creature.Unreadable | Execute$ TrigDraw"),
+              QStringList{"trigger-valid:Creature.Unreadable"});
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "Static$ True"),
               QStringList{"trigger-param:ChangesZone.Static"});
@@ -861,11 +861,11 @@ TEST(ScriptSupport, DefinedPlayersAndValidCardsAreChecked)
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player"));
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 2 | Defined$ Player.controlsCreature"));
-    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.Paired"));
+    face.abilities.append(ScriptAbility::parse("SP$ DestroyAll | ValidCards$ Creature.Unreadable"));
     const FaceSupport s = checkSupport(face);
     EXPECT_TRUE(s.abilities[0].supported);
     EXPECT_EQ(s.abilities[1].reasons, QStringList{"defined:Draw.Player.controlsCreature"});
-    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:Paired"});
+    EXPECT_EQ(s.abilities[2].reasons, QStringList{"valid:Unreadable"});
 }
 
 // TakeInitiative and BecomeMonarch without Defined$ default to the caster, as in Forge.
@@ -905,7 +905,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
         "SP$ Destroy | NoRegen$ True",
         "SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBounce",
         "SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Creature",
-        "SP$ Destroy | ValidTgts$ Creature.Paired",
+        "SP$ Destroy | ValidTgts$ Creature.Unreadable",
         "SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2",
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ 2 | ValidTgts$ Creature",
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | LibraryPosition$ -1 | ValidTgts$ Creature",
@@ -923,7 +923,7 @@ TEST(ScriptSupport, SingleTargetEffectsAreChecked)
     EXPECT_EQ(s.abilities[1].reasons, QStringList{}) << "two targeted links split the arrows (TGT-LINKS)";
     EXPECT_EQ(s.abilities[2].reasons,
               (QStringList{"zone:ChangeZone.Origin.Hand", "zone:ChangeZone.Destination.Battlefield"}));
-    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Paired"});
+    EXPECT_EQ(s.abilities[3].reasons, QStringList{"valid:Unreadable"});
     EXPECT_TRUE(s.abilities[4].supported) << s.abilities[4].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[5].supported) << s.abilities[5].reasons.join(", ").toStdString();
     EXPECT_TRUE(s.abilities[6].supported) << s.abilities[6].reasons.join(", ").toStdString();
@@ -1075,12 +1075,12 @@ TEST(TargetSpec, SplitsPlayersFromCards)
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, false)), Match::Yes);
     EXPECT_EQ(cards.cards.matches(known({"Creature"}, true)), Match::No);
 
-    const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.Paired");
+    const TargetSpec anyUnsupported = TargetSpec::parse("Any,Creature.Unreadable");
     EXPECT_FALSE(anyUnsupported.isSupported());
-    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"Paired"});
+    EXPECT_EQ(anyUnsupported.unsupported, QStringList{"Unreadable"});
 
     EXPECT_EQ(TargetSpec::parse("Player.!CardOwner").unsupported, QStringList{"Player.!CardOwner"});
-    EXPECT_EQ(TargetSpec::parse("Creature.Paired").unsupported, QStringList{"Paired"});
+    EXPECT_EQ(TargetSpec::parse("Creature.Unreadable").unsupported, QStringList{"Unreadable"});
 }
 
 namespace
@@ -1368,7 +1368,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
           "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddPower$ 1",
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
           "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ TestNeverSupported",
-          "Mode$ Continuous | AddPower$ 1", "Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1",
+          "Mode$ Continuous | AddPower$ 1", "Mode$ Continuous | Affected$ Creature.Unreadable | AddPower$ 1",
           "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Bogus$ Foo"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
     }
@@ -1595,7 +1595,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.ExiledWithSource$CardPower").contains("valid:$CardPower"));
-    EXPECT_TRUE(reasonsFor("Count$Valid Creature.Paired").contains("valid:Paired"));
+    EXPECT_TRUE(reasonsFor("Count$Valid Creature.Unreadable").contains("valid:Unreadable"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
@@ -1788,13 +1788,13 @@ TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 TEST(ScriptSupport, ContinuousStaticReasons)
 {
     CardFace face;
-    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1"));
+    face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.Unreadable | AddPower$ 1"));
     face.statics.append(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AffectedZone$ Hand"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | AddPower$ 1"));
     face.statics.append(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo"));
     const FaceSupport s = checkSupport(face);
-    EXPECT_TRUE(s.vetoReasons.contains("valid:Paired"));
+    EXPECT_TRUE(s.vetoReasons.contains("valid:Unreadable"));
     EXPECT_TRUE(s.vetoReasons.contains("zone:Continuous.AffectedZone.Hand"));
     EXPECT_TRUE(s.vetoReasons.contains("static:Continuous.no-Affected"));
     EXPECT_TRUE(s.vetoReasons.contains("static-param:Continuous.SetPower"));
@@ -2035,7 +2035,7 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace cond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Land.YouCtrl");
     EXPECT_EQ(ReplacementSpec::parse(cond, cond.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_FALSE(checkSupport(cond).vetoed);
-    CardFace badCond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Creature.Paired");
+    CardFace badCond = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | ConditionPresent$ Creature.Unreadable");
     EXPECT_EQ(ReplacementSpec::parse(badCond, badCond.replacements[0]).kind, ReplacementSpec::Unsupported);
     EXPECT_TRUE(checkSupport(badCond).vetoed);
     CardFace unless = face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ PayLife<2> | UnlessPayer$ You");

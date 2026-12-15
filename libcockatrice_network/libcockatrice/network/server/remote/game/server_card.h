@@ -230,6 +230,12 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
+    /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
+    QString chosenMode;
+    /// E3: Soulbond pair state: the creature this one is paired with (identity record, so a partner that left is
+    /// no longer paired). Z: any reset; R: no; U: yes (whole-struct snapshot; the pairing step undoes it).
+    RememberedObject pairedWith;
     /// CHARM-CHOICE-TAIL: the modes this permanent's `Charm` abilities with `ChoiceRestriction$` chose ("choose one
     /// that hasn't been chosen"), oldest first. `ability` is the Charm's `Choices$` text, `epoch` the game's turn epoch
     /// and `playerId` who chose. Z: any reset (a new object remembers nothing); R: no (server-only, the prompt only
@@ -1102,6 +1108,23 @@ public:
     const QList<CardRulesState::CharmPick> &getCharmPicks() const
     {
         return rules.charmPicks;
+    }
+    const QString &getChosenMode() const
+    {
+        return rules.chosenMode;
+    }
+    void setChosenMode(const QString &value)
+    {
+        rules.chosenMode = value;
+    }
+    /// E3: the partner this card is paired with, or nullptr (never paired, or the partner is a new object now).
+    Server_Card *getPairedWith() const
+    {
+        return sameObject(rules.pairedWith);
+    }
+    void setPairedWith(Server_Card *partner)
+    {
+        rules.pairedWith = partner ? recordObject(partner) : RememberedObject{};
     }
     void setChosenType(const QString &value)
     {

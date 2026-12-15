@@ -109,7 +109,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
         {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
-        {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
+        {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
         // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
