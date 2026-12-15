@@ -59,6 +59,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/branch_spec.h>
+#include <libcockatrice/rules/cant_regenerate.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/change_targets.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -253,10 +254,60 @@ bool cantRegenerate(const rules::ScriptAbility &link)
     return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
 }
 
-/// Whether a regeneration shield (MASS-S5) would replace the destruction of @p card on @p controller's battlefield.
-bool wouldRegenerate(Server_Game *game, const Server_Player *controller, const Server_Card *card)
+/// `Mode$ CantRegenerate` statics: whether a face-up permanent's static covers @p card, so a shield on it is not used.
+/// Each ValidCard$ is judged from the static's source (`Self`, `Other`, `YouCtrl`); a gated static counts only while
+/// its condition holds. A part the server can't read never covers (the support check keeps such a card manual).
+bool cantBeRegenerated(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Player *cardController,
+                       const Server_Card *card)
 {
-    return controller && game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Player *controller : players) {
+        for (const Server_Card *source : serverrules::permanentsOf(controller)) {
+            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
+                                              ? nullptr
+                                              : serverrules::faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &line : face->statics) {
+                const rules::CantRegenerateStatic spec = rules::CantRegenerateStatic::parse(line);
+                if (!spec.isSupported()) {
+                    continue;
+                }
+                if (spec.hasCard) {
+                    const rules::CardFacts facts =
+                        serverrules::factsOf(library, card, cardController && cardController == controller,
+                                             card == source, source->getParentCard() == card, source);
+                    if (spec.card.matches(facts) != rules::Match::Yes) {
+                        continue;
+                    }
+                }
+                if (spec.condition.conditional) {
+                    rules::BoardView board = serverrules::buildBoard(
+                        players, library, controller, source, serverrules::anyTypeChangingStatic(players, library));
+                    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+                    if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// Whether a regeneration shield (MASS-S5) would replace the destruction of @p card on @p controller's battlefield:
+/// it has one and no CantRegenerate static covers it.
+bool wouldRegenerate(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     const Server_Player *controller,
+                     const Server_Card *card)
+{
+    return controller && game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0 &&
+           !cantBeRegenerated(game, library, controller, card);
 }
 
 /// Uses up one regeneration shield on @p card: it is tapped and its damage healed instead of being destroyed. The
@@ -5263,7 +5314,7 @@ QString runResolveSegment(SegmentContext &seg,
                             .arg(nameOf(permanent), valid);
                     }
                     if (m == rules::Match::Yes && !isIndestructible(library, permanent) && !cantRegenerate(link) &&
-                        wouldRegenerate(game, p, permanent)) {
+                        wouldRegenerate(game, library, p, permanent)) {
                         if (regenerating.contains(permanent) || plannedDamage.contains(permanent)) {
                             return QStringLiteral("%1 would regenerate twice; resolve it by hand")
                                 .arg(nameOf(permanent));
@@ -5333,7 +5384,7 @@ QString runResolveSegment(SegmentContext &seg,
                     continue; // the spell still resolves; the target survives
                 }
                 if (api == QLatin1String("Destroy") && !cantRegenerate(link) &&
-                    wouldRegenerate(game, each.controller, each.card)) {
+                    wouldRegenerate(game, library, each.controller, each.card)) {
                     if (regenerating.contains(each.card) || plannedDamage.contains(each.card)) {
                         return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(each.card));
                     }
@@ -6214,7 +6265,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
-                } else if (wouldRegenerate(game, damageController.value(creature), creature)) {
+                } else if (wouldRegenerate(game, library, damageController.value(creature), creature)) {
                     if (regenerating.contains(creature)) {
                         return QStringLiteral("%1 would regenerate twice; resolve it by hand").arg(nameOf(creature));
                     }
@@ -8711,7 +8762,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
             flags.append({m.card, QStringLiteral("it is indestructible")});
             continue;
         }
-        if (wouldRegenerate(game, m.controller, m.card)) {
+        if (wouldRegenerate(game, library, m.controller, m.card)) {
             regenerated.append(m);
             continue;
         }

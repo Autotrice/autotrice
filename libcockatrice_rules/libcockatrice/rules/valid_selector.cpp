@@ -698,6 +698,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                              "!isDamaged",
                                              "attackedThisTurn",
                                              "!attackedThisTurn",
+                                             "attackingYou",
+                                             "!attackingYou",
                                              "faceDown",
                                              "!faceDown",
                                              "equipped",
@@ -955,6 +957,10 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.blockingTriggeredAttackerKnown ? Match::Unknown
                 : card.blockingTriggeredAttacker     ? Match::Yes
                                                      : Match::No;
+        } else if (prop == QLatin1String("attackingYou")) {
+            m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("!attackingYou")) {
+            m = !card.attackingYouKnown ? Match::Unknown : card.attackingYou ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("blocking")) {
             m = !card.blockingKnown ? Match::Unknown : card.blocking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsCommander")) {
