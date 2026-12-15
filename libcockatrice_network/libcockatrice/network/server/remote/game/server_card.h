@@ -425,6 +425,8 @@ class Server_Card : public Server_ArrowTarget
 private:
     Server_CardZone *zone;
     int lastTablePlayerId = -1; ///< transient: tracks TABLE -> TABLE player transitions for ManualOverride detection
+    /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
+    bool hostLeftBattlefield = false;
     int id;
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
@@ -939,6 +941,18 @@ public:
     void setCommander(bool _commander)
     {
         commander = _commander;
+    }
+    /// DanFLewis/cockatrice-commander#1179: this card was attached to a permanent that left the battlefield, and has
+    /// been attached to nothing since. An Aura in that state is put into its owner's graveyard by the state-based
+    /// actions (CR 704.5m); one a player put on the battlefield by hand and has not attached yet is only reported.
+    /// Cleared by attaching it and by any zone change.
+    bool getHostLeftBattlefield() const
+    {
+        return hostLeftBattlefield;
+    }
+    void setHostLeftBattlefield(bool value)
+    {
+        hostLeftBattlefield = value;
     }
     Server_Card *getParentCard() const
     {

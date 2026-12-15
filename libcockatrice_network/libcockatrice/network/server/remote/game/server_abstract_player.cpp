@@ -851,8 +851,12 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         // Make a copy of the list because the original one gets modified during the loop
         QList<Server_Card *> attachedCards = card->getAttachedCards();
+        const bool hostLeaves = startzone->getName() == ZoneNames::TABLE;
         for (auto &attachedCard : attachedCards) {
             attachedCard->getZone()->getPlayer()->unattachCard(ges, attachedCard);
+            if (hostLeaves) {
+                attachedCard->setHostLeftBattlefield(true); // #1179: an Aura left this way goes to the graveyard
+            }
         }
     }
 

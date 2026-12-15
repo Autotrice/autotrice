@@ -82,6 +82,18 @@ bool enchantsPlayer(const rules::CardFace &face)
     return false;
 }
 
+/// Bestow isn't modelled: a bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f), so
+/// any card with it is left to the players.
+bool hasBestow(const rules::CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.trimmed().startsWith(QLatin1String("Bestow"), Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QString cardLabel(const Server_Card *card)
 {
     return card->getName();
@@ -516,6 +528,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         int toughness;
     };
     QList<Moved> moved;
+    QList<Moved> movedAuras; // #1179: Auras whose host left the battlefield, put into the graveyard (toughness unused)
     QMap<QString, QString> leftReasons; // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
@@ -566,6 +579,36 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
+        // CR 704.5m, only for an Aura that fell off a permanent that left the battlefield (#1179). One a player put on
+        // the battlefield by hand and hasn't attached yet keeps the notice: the server can't tell it from one that
+        // is about to be attached.
+        QList<QPair<Server_Player *, Server_Card *>> auras;
+        for (const SbaFinding &finding : afterUndo ? QList<SbaFinding>() : computeAdvisorySbas(game, library)) {
+            if (finding.kind != SbaFinding::UnattachedAura) {
+                continue;
+            }
+            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
+            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+            const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
+            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
+            if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) || leftReasons.contains(local)) {
+                continue;
+            }
+            auras.append({player, card});
+        }
+        if (!auras.isEmpty()) {
+            for (const creaturedamage::ZeroToughnessMove &result :
+                 creaturedamage::moveZeroToughness(game, library, auras, record, ges)) {
+                const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
+                if (result.moved) {
+                    movedAuras.append({result.controllerId, result.cardId, result.name, 0});
+                    movedAny = true;
+                } else {
+                    leftReasons.insert(local, result.reason);
+                }
+            }
+        }
         // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
         QList<creaturedamage::Damaged> lethal;
         if (!afterUndo) {
@@ -597,8 +640,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         game->recomputeStatics(ges);
     }
     if (!record.steps.isEmpty()) {
-        record.casterPlayerId = !moved.isEmpty() ? moved.first().controllerId
-                                                 : (lethalController >= 0 ? lethalController : cancelController);
+        record.casterPlayerId = !moved.isEmpty()        ? moved.first().controllerId
+                                : !movedAuras.isEmpty() ? movedAuras.first().controllerId
+                                : lethalController >= 0 ? lethalController
+                                                        : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
     }
@@ -625,6 +670,20 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                       .arg(m.name)
                                       .arg(m.toughness)
                                       .toStdString());
+        notices.append(pending);
+    }
+    for (const Moved &m : movedAuras) {
+        PendingNotice pending;
+        pending.playerId = m.controllerId;
+        pending.notice.set_notice_type(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+        pending.notice.set_card_id(m.cardId);
+        pending.notice.set_card_name(m.name.toStdString());
+        pending.notice.set_zone_name(ZoneNames::TABLE);
+        pending.notice.set_reason(
+            QStringLiteral("%1 was attached to nothing after what it enchanted left the battlefield, "
+                           "and was put into its owner's graveyard; undo the last resolve to take it back")
+                .arg(m.name)
+                .toStdString());
         notices.append(pending);
     }
     QSet<QString> present;
@@ -655,9 +714,15 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 pending.notice.set_notice_type(Event_GameLogNotice::SBA_LEGEND_RULE);
                 pending.notice.set_value(finding.cardIds.size());
                 break;
-            case SbaFinding::UnattachedAura:
+            case SbaFinding::UnattachedAura: {
                 pending.notice.set_notice_type(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+                const QString why =
+                    leftReasons.value(QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0, -1)));
+                if (!why.isEmpty()) {
+                    reason += QStringLiteral("; the server left it (%1)").arg(why);
+                }
                 break;
+            }
             case SbaFinding::SagaFinished:
                 pending.notice.set_notice_type(Event_GameLogNotice::SBA_SAGA_SACRIFICE);
                 pending.notice.set_value(finding.amount);
