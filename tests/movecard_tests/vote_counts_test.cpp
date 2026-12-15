@@ -1,5 +1,5 @@
 /** @file vote_counts_test.cpp
- *  @brief Vote counts: StoreVoteNum and player votes: Vote counts: StoreVoteNum and player votes
+ *  @brief StoreVoteNum vote counts and Defined$ Opponent/You voters
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
