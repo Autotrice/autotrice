@@ -119,6 +119,7 @@ set(RULES_GROUPED_TESTS
     changezone_num_test
     changezone_condsvar_test
     changezone_mandatory_test
+    changezone_shuffle_spec_test
     defined_spec_test
     deal_damage_defined_support_test
     player_spec_test
