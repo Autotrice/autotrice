@@ -312,9 +312,12 @@ QString planLibraryRemembered(const rules::ScriptAbility &link,
                               EffectPlan &out);
 /// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
-/// Why a card can't be put onto the battlefield by the server (an Aura, counters, a veto), or an empty string
-/// (effects/zone_handler.cpp).
+/// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
+/// (effects/zone_handler.cpp). Handlers that put such a card onto the battlefield emit emitManualEnterNotice so players
+/// resolve the manual part by hand.
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);
+/// Emits Event_GameLogNotice::CARD_PARTIALLY_RESOLVED for @p card on the battlefield with manual follow-up @p reason.
+void emitManualEnterNotice(GameEventStorage &ges, int casterPlayerId, const Server_Card *card, const QString &reason);
 
 /// Why the server can't copy @p card (not on the battlefield, face down, a token or a copy, no script), or an empty
 /// string (effects/copy_permanent_handler.cpp).
