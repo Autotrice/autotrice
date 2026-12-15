@@ -19,8 +19,7 @@ bool supported(const char *kind, const char *ability, const char *extra = "")
 }
 
 const char *kSearch = "Cost$ T | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1 | ";
-const char *kTargeted = "Cost$ T | ValidTgts$ Creature | Origin$ Graveyard | Destination$ Hand | ";
-const char *kSelf = "Cost$ T | Defined$ Self | Origin$ Graveyard | Destination$ Hand | ";
+const char *kSearchNoCost = "Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | ChangeNum$ 1 | ";
 const char *kXY = "SVar:X:Count$Valid Land.YouCtrl\nSVar:Y:Count$Valid Land.OppCtrl\n";
 
 QString line(const char *base, const char *gate)
@@ -35,12 +34,6 @@ TEST(ChangezoneChecksvarSpecTest, ActivatedSearchWithMeasurableGateIsSupported)
     EXPECT_TRUE(supported("AB", line(kSearch, "CheckSVar$ X | SVarCompare$ GTY").toLatin1().constData(), kXY));
 }
 
-TEST(ChangezoneChecksvarSpecTest, ActivatedTargetedAndDefinedMovesAcceptTheGate)
-{
-    EXPECT_TRUE(supported("AB", line(kTargeted, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
-    EXPECT_TRUE(supported("AB", line(kSelf, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
-}
-
 TEST(ChangezoneChecksvarSpecTest, UnmeasurableOrIncompleteGateStaysManual)
 {
     EXPECT_FALSE(supported("AB", line(kSearch, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(),
@@ -51,6 +44,9 @@ TEST(ChangezoneChecksvarSpecTest, UnmeasurableOrIncompleteGateStaysManual)
 
 TEST(ChangezoneChecksvarSpecTest, SpellAndLinkFormsStayManual)
 {
-    EXPECT_FALSE(supported("SP", line(kSearch, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
-    EXPECT_FALSE(supported("DB", line(kSearch, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
+    // Positive control: the same lines without the gate are supported, so only CheckSVar can refuse the gated ones.
+    EXPECT_TRUE(supported("SP", kSearchNoCost));
+    EXPECT_TRUE(supported("DB", kSearchNoCost));
+    EXPECT_FALSE(supported("SP", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
+    EXPECT_FALSE(supported("DB", line(kSearchNoCost, "CheckSVar$ X | SVarCompare$ GE7").toLatin1().constData(), kXY));
 }

@@ -21,8 +21,6 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -200,21 +198,6 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
-    }
-
-    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
-    {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card ? card->getId() : 12345);
-        ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
-    }
-
-    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
-    {
-        Command_UndoResolve cmd;
-        ResponseContainer rc(0);
-        return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
 
