@@ -185,6 +185,9 @@ const char *kSlow = "Name:Test Slow\nManaCost:1 G\nTypes:Creature Slug\nPT:1/1\n
                     "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n";
 const char *kAuraCard = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                         "A:SP$ Attach | Cost$ 1 W | ValidTgts$ Creature\n";
+const char *kWalker = "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n";
+const char *kReanimateAny = "Name:Test Reanimate Any\nManaCost:1 B\nTypes:Sorcery\n"
+                            "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Permanent\n";
 
 // CHANGEZONE-V2: real Forge scripts (ability lines verbatim).
 const char *kPersist =
@@ -235,7 +238,8 @@ std::string makeDeck()
                              "Test Orphan",      "Test Top",          "Test Bottom",  "Test Drop",
                              "Test Grave Two",   "Test Grave Forced", "Test Grave X", "Test Pick Bounce",
                              "Test Pick Forced", "Test Bear",         "Test Bear",    "Persist",
-                             "Evil Reawakened",  "Aether Gust",       "Arc Blade",    "Deem Inferior"}) {
+                             "Evil Reawakened",  "Aether Gust",       "Arc Blade",    "Deem Inferior",
+                             "Test Reanimate Any", "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -286,6 +290,8 @@ protected:
         server.library.addScript("bear", kBear);
         server.library.addScript("slow", kSlow);
         server.library.addScript("aura", kAuraCard);
+        server.library.addScript("walker", kWalker);
+        server.library.addScript("reanimateany", kReanimateAny);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("persist", kPersist);
         server.library.addScript("evilreawakened", kEvilReawakened);
@@ -1546,6 +1552,36 @@ TEST_F(ZoneEffectTest, AetherGustOwnerPutsTheSpellOnTopAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library);
+}
+
+TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNotice)
+{
+    startGame();
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Reanimate Any", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(walker->getId()), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCard(walker->getId()) == nullptr);
+
+    bool foundNotice = false;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                foundNotice = true;
+                EXPECT_EQ(QString::fromStdString(notice.card_name()), QStringLiteral("Test Walker"));
+                EXPECT_TRUE(QString::fromStdString(notice.reason()).contains(QStringLiteral("resolve its entry by hand")))
+                    << notice.reason();
+            }
+        }
+    }
+    EXPECT_TRUE(foundNotice);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
 }
 
 } // namespace
