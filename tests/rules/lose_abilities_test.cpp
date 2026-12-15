@@ -97,7 +97,7 @@ TEST(LoseAbilitiesTest, UnsupportedValuesZonesAndCombinationsStayManual)
     const QString withTypeRemoval =
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                        "RemoveCreatureTypes$ True | RemoveAllAbilities$ True");
-    EXPECT_FALSE(reasonsFor(withTypeRemoval).isEmpty());
+    EXPECT_TRUE(reasonsFor(withTypeRemoval).isEmpty()); // layer 4 is TypeGrant's, layer 6 is this static's
 
     const QString withLandTypes = QStringLiteral(
         "Mode$ Continuous | Affected$ Land | AddType$ Swamp | RemoveLandTypes$ True | RemoveAllAbilities$ True");

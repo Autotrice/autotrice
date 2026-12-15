@@ -136,7 +136,7 @@ const char *kScripts[][2] = {
                "RemoveCardTypes$ True | SetPower$ 3 | SetToughness$ 4 | AddKeyword$ Hexproof\n"},
     {"merchant", "Name:Test Merchant\nManaCost:U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | RemoveAllAbilities$ True | "
-                 "AddType$ Citizen | RemoveCreatureTypes$ True\n"},
+                 "AddType$ Citizen | RemoveCreatureTypes$ True | SetName$ Humble Merchant\n"},
 };
 
 std::string makeDeck()
