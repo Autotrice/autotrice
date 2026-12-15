@@ -304,6 +304,7 @@ set(MOVECARD_STANDARD_TESTS
   manifest_players_test
   mayplay_anyspend_test
   miracle_test
+  mobilizekw_test
   movecounter_extra_test
   movecounter_targets_test
   mrestrict_test
