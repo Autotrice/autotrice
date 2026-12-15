@@ -3091,6 +3091,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Bargain")) {
+            // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is paid by
+            // hand; only the bare keyword is a shape. The spell's script reads the bargained state through
+            // Count$Bargained / Card.Self+bargained, which the server doesn't record yet, so those stay refused
+            // (count:Bargained, valid:bargained) and the spell resolves by hand.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Bargain")) {
+                entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
+            }
         } else if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
             // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
             entry.recognised = true;
