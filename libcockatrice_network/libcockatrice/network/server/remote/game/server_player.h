@@ -42,6 +42,18 @@ private:
     QList<int> madnessQueue;
     /// MADNESS-MORE: set while an undone discard takes its madness cards back, so no new question opens meanwhile.
     bool madnessHold = false;
+    /// KW-MIRACLE: spells cast through a miracle question, with their zone-change count on the stack and the keyword
+    /// (`Miracle:<cost>`) read when the question opened (a granted keyword is gone once the card leaves the hand).
+    struct MiracleCast
+    {
+        const Server_Card *spell = nullptr;
+        int zoneChanges = -1;
+        QString keyword;
+    };
+    QList<MiracleCast> miracleCasts;
+    /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
+    /// is set when a grant the server can't decide might give it one.
+    QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
     // stay valid until their owner's clearZones() (concede, game end) deletes the cards. Before that,
@@ -165,7 +177,9 @@ public:
     Response::ResponseCode drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary = true);
     /// Notes the trigger events of @p drawn cards this player just drew (one Drawn per card, numbered by the turn's
     /// draw count, and the library-to-hand batch). A hand-made draw and a resolved Draw effect both call it.
-    void noteDrawEvents(int drawn);
+    /// KW-MIRACLE: with @p miracleGes (a hand-made draw only) the first card drawn this turn asks its owner to cast it
+    /// for its miracle cost; a Draw effect passes none and leaves that to manual play (it would open mid-resolve).
+    void noteDrawEvents(int drawn, GameEventStorage *miracleGes = nullptr);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
@@ -269,6 +283,13 @@ public:
     /// madness cost; when the question can't be asked the card goes to the graveyard as the rule says.
     void openMadnessPrompt(Server_Card *card, GameEventStorage &ges);
     Response::ResponseCode answerMadness(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
+    /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
+    bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
+    Response::ResponseCode answerMiracle(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-MIRACLE: the `Miracle:<cost>` keyword @p spell was cast for from hand by its miracle question, or empty. Only
+    /// while the spell is still the object that went onto the stack (its zone-change count is unchanged).
+    QString miracleKeywordOf(const Server_Card *spell) const;
     /// KW-MADNESS: the card in exile (state Pending) goes to its owner's graveyard instead.
     void madnessToGraveyard(int cardId, GameEventStorage &ges);
     /// MADNESS-MORE: a card just exiled for madness (state Pending) joins this player's waiting list, in discard order.

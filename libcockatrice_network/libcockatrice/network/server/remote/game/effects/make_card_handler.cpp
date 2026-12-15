@@ -1,8 +1,8 @@
 // MakeCard: the resolve side. The support side is libcockatrice/rules/effects/make_card.cpp.
 // A conjured card is a real card (not a token) that the card database knows: the server takes the name from the card
 // script library, as the Token handler reads its token scripts, and refuses a name it has no script for. It is made in
-// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The undo step deletes
-// the cards.
+// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The undo
+// step deletes the cards.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -10,12 +10,14 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 
 #include <QVariant>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
@@ -23,17 +25,30 @@
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
+using effecthandlers::nameOf;
 
 namespace
 {
 
 const QString kFamily = QStringLiteral("MakeCard");
 
+/// The card with id @p id in @p zone. A library addresses cards by position, so it is searched by id.
+Server_Card *findById(Server_CardZone *zone, int id)
+{
+    for (Server_Card *card : zone->getCards()) {
+        if (card->getId() == id) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 class MakeCardEffect : public PlannedEffect
 {
 public:
-    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount, int _gridRow)
-        : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount), gridRow(_gridRow)
+    MakeCardEffect(Server_Player *_player, QString _name, QString _zone, int _amount, int _gridRow, bool _onTop)
+        : player(_player), name(std::move(_name)), zoneName(std::move(_zone)), amount(_amount), gridRow(_gridRow),
+          onTop(_onTop)
     {
     }
 
@@ -43,16 +58,21 @@ public:
         if (!zone) {
             return;
         }
-        const bool hidden = zoneName == QLatin1String(ZoneNames::HAND);
+        const bool library = zoneName == QLatin1String(ZoneNames::DECK);
+        const bool hidden = zoneName == QLatin1String(ZoneNames::HAND) || library;
         QVariantList created;
         for (int i = 0; i < amount; ++i) {
             // A card made in the hand is created face down so only its owner is told the name, then turned up again.
             const bool onTable = zoneName == QLatin1String(ZoneNames::TABLE);
+            // A library position is an index: the top is 0, else a random one (the cards are shuffled in).
+            const int size = int(zone->getCards().size());
             const int x = onTable ? qMax(0, zone->getFreeGridColumn(-1, gridRow, name, false))
-                                     : int(zone->getCards().size());
-            Server_Card *card =
-                player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(), false, ges, hidden);
-            if (hidden) {
+                                  : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
+            Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(),
+                                                        false, ges, hidden);
+            if (library) {
+                card->setFaceDown(false); // nobody sees a library card, so there is no flip to announce
+            } else if (hidden) {
                 card->setFaceDown(false);
                 Event_SetCardAttr event;
                 event.set_zone_name(zone->getName().toStdString());
@@ -81,6 +101,7 @@ private:
     QString zoneName;
     int amount;
     int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
+    bool onTop;  ///< Library only: `LibraryPosition$ 0` puts the cards on top instead of at random places.
 };
 
 class MakeCardHandler : public EffectHandler
@@ -118,6 +139,12 @@ public:
         if (!found) {
             return QStringLiteral("the card database has no card named %1; make it by hand").arg(name);
         }
+        const bool onTop = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0");
+        if (link.has(QStringLiteral("LibraryPosition")) && !(onTop && zoneName == QLatin1String(ZoneNames::DECK))) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                              QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
+            return manual;
+        }
         if (link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True")) {
             return manual; // the made cards don't exist while the chain is planned
         }
@@ -125,11 +152,10 @@ public:
             return QStringLiteral("the zone is unavailable");
         }
         const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
-        const int gridRow =
-            found.script->faces.isEmpty()
-                ? 0
-                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow));
+        const int gridRow = found.script->faces.isEmpty()
+                                ? 0
+                                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
+        out.effects.append(std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop));
         return {};
     }
 
@@ -141,7 +167,7 @@ public:
             return QStringLiteral("the player who conjured is no longer in the game");
         }
         for (const QVariant &id : step.data.value(QStringLiteral("ids")).toList()) {
-            if (!zone->getCard(id.toInt())) {
+            if (!findById(zone, id.toInt())) {
                 return QStringLiteral("a conjured card has left %1").arg(zone->getName());
             }
         }
@@ -154,7 +180,7 @@ public:
         Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zone")).toString());
         const QVariantList ids = step.data.value(QStringLiteral("ids")).toList();
         for (int i = int(ids.size()) - 1; i >= 0; --i) {
-            Server_Card *card = zone->getCard(ids[i].toInt());
+            Server_Card *card = findById(zone, ids[i].toInt());
             if (!card) {
                 continue;
             }

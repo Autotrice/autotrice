@@ -52,6 +52,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
@@ -149,7 +150,7 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name, bool 
             continue;
         }
         if (hasTypeWord(face, type)) {
-            return QStringLiteral("%1 needs a choice or counters to enter; put it onto the battlefield by hand")
+            return QStringLiteral("%1 needs a choice or counters to enter; resolve its entry by hand")
                 .arg(name);
         }
     }
@@ -158,12 +159,11 @@ QString faceEntersReason(const rules::CardFace *face, const QString &name, bool 
         const bool etbByHand = keyword.startsWith(QLatin1String("etbCounter")) &&
                                !rules::EtbCounter::parse(keyword, face->svars).isValid();
         if (etbByHand || (!attaching && keyword.startsWith(QLatin1String("Enchant")))) {
-            return QStringLiteral("%1 enters with counters or a host; put it onto the battlefield by hand").arg(name);
+            return QStringLiteral("%1 enters with counters or a host; resolve its entry by hand").arg(name);
         }
     }
     if (rules::checkSupport(*face).etbVetoed) {
-        return QStringLiteral("%1 has a static or replacement the server can't apply; put it onto the "
-                              "battlefield by hand")
+        return QStringLiteral("%1 has a static or replacement the server can't apply; resolve its entry by hand")
             .arg(name);
     }
     return {};
@@ -1031,6 +1031,30 @@ private:
     QList<Server_Card *> expectedCards;
     QList<Server_Player *> controllers;
     QList<EnterPlan> plans;
+};
+
+/// Emits CARD_PARTIALLY_RESOLVED after @p card is moved onto the battlefield when its entry still requires manual steps.
+class ManualEnterNoticeEffect : public PlannedEffect
+{
+public:
+    ManualEnterNoticeEffect(Server_Card *_card, Server_Player *_player, QString _reason)
+        : card(_card), player(_player), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        if (!card || !player || reason.isEmpty() || !card->getZone() ||
+            card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        effecthandlers::emitManualEnterNotice(ges, player->getPlayerId(), card, reason);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *player;
+    QString reason;
 };
 
 PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
@@ -2562,6 +2586,7 @@ private:
             }
             chosen = ordered;
         }
+        QHash<const Server_Card *, QString> manualEnterReasons;
         for (Server_Card *card : chosen) {
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
@@ -2573,7 +2598,7 @@ private:
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
-                    return reason;
+                    manualEnterReasons.insert(card, reason);
                 }
             }
         }
@@ -2633,6 +2658,9 @@ private:
             if (destination == QLatin1String(ZoneNames::TABLE)) {
                 enterItems.append(makePreMoveEnterItem(card, enterer, QString(), false, spec.tapped, pickCounterType,
                                                        pickCounterAmount));
+                if (const QString reason = manualEnterReasons.value(card); !reason.isEmpty()) {
+                    out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, enterer, reason));
+                }
             }
             Server_Player *owner = fromHand ? caster : holderOf(card);
             if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && owner && !toShuffle.contains(owner)) {
@@ -2923,8 +2951,10 @@ private:
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
             QString enterFace;
+            QString manualEnterReason;
             if (spec.transformed) {
-                if (const QString reason = backFaceToEnter(ctx, card, enterFace); !reason.isEmpty()) {
+                if (const QString reason = backFaceToEnter(ctx, card, enterFace, &manualEnterReason);
+                    !reason.isEmpty()) {
                     return reason;
                 }
                 // GainControl$ True returns it under the caster's control; a card owned by someone else stays manual.
@@ -2934,9 +2964,7 @@ private:
                 }
             }
             if (destination == QLatin1String(ZoneNames::TABLE) && !spec.transformed) {
-                if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
-                    return reason;
-                }
+                manualEnterReason = entersBattlefieldReason(ctx, card);
             }
             Server_Player *taker = nullptr;
             if (spec.gainControl && destination == QLatin1String(ZoneNames::TABLE) && ctx.caster &&
@@ -2960,6 +2988,9 @@ private:
                                                                        spec.withCountersType, rememberedCounterAmount));
             Server_Player *entererCtl = taker ? taker : owner;
             if (destination == QLatin1String(ZoneNames::TABLE)) {
+                if (!manualEnterReason.isEmpty()) {
+                    out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, entererCtl, manualEnterReason));
+                }
                 enterItems.append(makePreMoveEnterItem(card, entererCtl, enterFace, false, spec.tapped,
                                                        spec.withCountersType, rememberedCounterAmount));
                 if (spec.attacking) {
@@ -2991,8 +3022,12 @@ private:
     }
 
     /// The name of the other face of @p card (the second face of its own script), which it enters with when returned
-    /// transformed. Returns why the server can't do that, or an empty string.
-    static QString backFaceToEnter(const EffectPlanContext &ctx, const Server_Card *card, QString &enterFace)
+    /// transformed. Returns why the server can't do that, or an empty string; when @p manualReasonOut is given and the
+    /// back face still needs manual follow-up (e.g. a Planeswalker's loyalty counters), records it there.
+    static QString backFaceToEnter(const EffectPlanContext &ctx,
+                                   const Server_Card *card,
+                                   QString &enterFace,
+                                   QString *manualReasonOut = nullptr)
     {
         const auto lookup = ctx.library->find(card->getName());
         if (!lookup || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
@@ -3003,7 +3038,12 @@ private:
             return QStringLiteral("%1 has no other face to return as; do it by hand").arg(nameOf(card));
         }
         enterFace = layout.faceNames.at(1);
-        return faceEntersReason(&lookup.script->faces[1], enterFace);
+        const QString reason = faceEntersReason(&lookup.script->faces[1], enterFace);
+        if (manualReasonOut) {
+            *manualReasonOut = reason;
+            return {};
+        }
+        return reason;
     }
 
     static QString planFromGraveyard(const EffectPlanContext &ctx,
@@ -3044,15 +3084,21 @@ private:
         // FACEDOWN: a face-down permanent's printed face has no triggers or statics while it is face down (CR
         // 708.2a), so the usual entersBattlefieldReason checks (which read the printed face) do not apply.
         QString enterFace;
+        QString manualEnterReason;
         if (destination == QLatin1String(ZoneNames::TABLE) && !faceDown) {
             const rules::CardFace *enterFaceScript = attachHost ? serverrules::faceOf(*ctx.library, card) : nullptr;
-            const QString reason = attachHost ? (enterFaceScript ? faceEntersReason(enterFaceScript, nameOf(card), true)
-                                                                 : QStringLiteral("no card script for %1; attach it by hand")
-                                                                       .arg(nameOf(card)))
-                                   : transformed ? backFaceToEnter(ctx, card, enterFace)
-                                                 : entersBattlefieldReason(ctx, card);
-            if (!reason.isEmpty()) {
-                return reason;
+            if (attachHost) {
+                if (!enterFaceScript) {
+                    return QStringLiteral("no card script for %1; attach it by hand").arg(nameOf(card));
+                }
+                manualEnterReason = faceEntersReason(enterFaceScript, nameOf(card), true);
+            } else if (transformed) {
+                if (const QString reason = backFaceToEnter(ctx, card, enterFace, &manualEnterReason);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                manualEnterReason = entersBattlefieldReason(ctx, card);
             }
         }
         if (enterFaceOut) {
@@ -3074,6 +3120,10 @@ private:
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(
             ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
             faceDownPower, faceDownToughness, enterFace, attachHost, hostController));
+        if (!manualEnterReason.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(std::make_shared<ManualEnterNoticeEffect>(card, entererOf(owner, taker, destination),
+                                                                         manualEnterReason));
+        }
         return {};
     }
 
@@ -3126,9 +3176,28 @@ QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, co
 {
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
     if (!face) {
-        return QStringLiteral("no card script for %1; put it onto the battlefield by hand").arg(nameOf(card));
+        return QStringLiteral("no card script for %1; resolve its entry by hand").arg(nameOf(card));
     }
     return faceEntersReason(face, nameOf(card));
+}
+
+void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,
+                                             int casterPlayerId,
+                                             const Server_Card *card,
+                                             const QString &reason)
+{
+    if (reason.isEmpty()) {
+        return;
+    }
+    rules::reportGap(QStringLiteral("manual:enter-notice"), reason);
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    notice.set_card_id(card ? card->getId() : -1);
+    notice.set_card_name(nameOf(card).toStdString());
+    notice.set_zone_name(ZoneNames::TABLE);
+    notice.set_value(0);
+    notice.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(notice, casterPlayerId);
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
@@ -3186,9 +3255,9 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
             continue;
         }
         const rules::CardFace *face = library ? serverrules::faceOf(*library, card) : nullptr;
-        if (!face || !faceEntersReason(face, nameOf(card)).isEmpty()) {
-            continue; // needs a choice to enter (an Aura, a planeswalker): the player returns it by hand
-        }
+        const QString manualReason =
+            face ? faceEntersReason(face, nameOf(card))
+                 : QStringLiteral("no card script for %1; resolve its entry by hand").arg(nameOf(card));
         Server_CardZone *from = owner->getZones().value(ZoneNames::EXILE);
         Server_CardZone *to = owner->getZones().value(ZoneNames::TABLE);
         if (!from || !to) {
@@ -3196,6 +3265,9 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         }
         LeaveRememberedEffect effect(game, card, owner, ZoneNames::EXILE, ZoneNames::TABLE, 0, false);
         effect.execute(ges, record.steps);
+        if (!manualReason.isEmpty() && to->getCard(card->getId()) == card) {
+            effecthandlers::emitManualEnterNotice(ges, owner->getPlayerId(), card, manualReason);
+        }
         if (casterId < 0) {
             casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo
         }

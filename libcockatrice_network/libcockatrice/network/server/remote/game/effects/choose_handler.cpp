@@ -9,6 +9,7 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -58,6 +59,9 @@ void store(Server_Player *player, GameEventStorage &ges, Server_Card *card, cons
     card->setChosenColor(color);
     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                               annotationWith(card->getAnnotation(), card->chosenSummary()));
+    if (player) {
+        serverrules::invalidateActiveEvalCache(player->getGame());
+    }
 }
 
 class ChooseEffect : public PlannedEffect
@@ -112,13 +116,13 @@ public:
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
         const bool spellChoice = !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
                                  !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
-                                 ctx.spell->getZone()->getName() == ZoneNames::STACK &&
-                                 spec.kind != rules::ChooseSpec::Color;
+                                 ctx.spell->getZone()->getName() == ZoneNames::STACK;
         if (spellChoice) {
             const QStringList readers = rules::chosenTypeSpellReaderReasons(link, svars);
             if (!readers.isEmpty()) {
-                return QStringLiteral("a later part of this spell reads the chosen type in a way the server can't "
-                                      "give it to; choose by hand");
+                return QStringLiteral("a later part of this spell reads the chosen %1 in a way the server can't "
+                                      "give it to; choose by hand")
+                    .arg(spec.kind == rules::ChooseSpec::Color ? QStringLiteral("color") : QStringLiteral("type"));
             }
         }
         Server_Card *source = spellChoice ? ctx.spell : ctx.sourcePermanent;
@@ -172,9 +176,10 @@ public:
         }
         if (spellChoice) {
             if (!spec.options.contains(value)) {
-                return QStringLiteral("the type chosen is not on offer; choose by hand");
+                return QStringLiteral("the %1 chosen is not on offer; choose by hand")
+                    .arg(isColor ? QStringLiteral("color") : QStringLiteral("type"));
             }
-            ctx.remembered->spellChosenType = value;
+            (isColor ? ctx.remembered->spellChosenColor : ctx.remembered->spellChosenType) = value;
             out.counts = false; // the choice alone changes nothing on the board, and nothing outlives the resolve
             return {};
         }
@@ -375,6 +380,7 @@ public:
         } else {
             source->setChosenCards(after);
         }
+        serverrules::invalidateActiveEvalCache(controller->getGame());
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kStateFamily;
@@ -461,8 +467,8 @@ public:
                 if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
                     continue;
                 }
-                if (spec.chooserCards && player->getPlayerId() != (spec.chooserId >= 0 ? spec.chooserId
-                                                                                     : ctx.caster->getPlayerId())) {
+                if (spec.chooserCards &&
+                    player->getPlayerId() != (spec.chooserId >= 0 ? spec.chooserId : ctx.caster->getPlayerId())) {
                     continue;
                 }
                 if (Server_CardZone *zone = player->getZones().value(zoneName)) {
@@ -491,7 +497,7 @@ public:
                 serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
             if (spec.exile || spec.graveyard || spec.hand) {
                 facts.offBattlefield = true; // `Permanent` must not match an instant in hand
-                facts.ownerKnown = true; // outside the battlefield the zone's player owns the card
+                facts.ownerKnown = true;     // outside the battlefield the zone's player owns the card
                 facts.youOwn = player == ctx.caster;
                 facts.rememberedKnown = ctx.remembered->produced;
                 facts.isRemembered = ctx.remembered->cards.contains(card);
@@ -674,6 +680,7 @@ public:
         } else {
             source->setChosenCards(before);
         }
+        serverrules::invalidateActiveEvalCache(game);
     }
 };
 
@@ -718,9 +725,8 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
     return std::make_shared<ChooseDirectionHandler>();
 }
 
-std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source,
-                                                                 const QList<Server_Card *> &cards,
-                                                                 bool skipUnmoved)
+std::shared_ptr<PlannedEffect>
+effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved)
 {
     return std::make_shared<CardStateEffect>(source, true, cards, skipUnmoved);
 }

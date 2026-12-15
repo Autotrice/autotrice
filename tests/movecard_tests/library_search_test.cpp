@@ -155,14 +155,21 @@ const char *kScripts[][2] = {
     {"gem", "Name:Test Gem\nManaCost:2\nTypes:Artifact\n"},
     {"idol", "Name:Test Idol\nManaCost:5\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"},
+    {"walkersearch", "Name:Test Walker Tutor\nManaCost:2 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                     "Destination$ Battlefield | ChangeType$ Planeswalker | ChangeNum$ 1\n"},
 };
 
-std::string makeDeck(int unscripted = 0, bool split = false)
+std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false)
 {
     DeckList deck;
     if (split) {
         deck.addCard("Test Instant Tutor", "main");
         deck.addCard("Test Left // Test Right", "main");
+    }
+    if (includeWalker) {
+        deck.addCard("Test Walker Tutor", "main");
+        deck.addCard("Test Walker", "main");
     }
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
@@ -220,6 +227,7 @@ protected:
     Server_Player *players[3] = {};
     int unscriptedCards = 0; ///< copies of a card with no script in every deck
     bool splitCard = false;  ///< a split card and a tutor for instants in every deck
+    bool includeWalker = false; ///< a planeswalker and a planeswalker-to-battlefield tutor in every deck
 
     void SetUp() override
     {
@@ -272,7 +280,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(unscriptedCards, splitCard));
+            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -1051,4 +1059,38 @@ TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
     EXPECT_EQ(shuffles, 1); // only the DB$ Shuffle link, not the search itself
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() >= 1, true);
     EXPECT_NE(undoResolve(players[0]), Response::RespOk);
+}
+
+TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNotice)
+{
+    includeWalker = true;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Walker Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    EXPECT_EQ(table->getCards().first()->getName(), QStringLiteral("Test Walker"));
+
+    bool foundNotice = false;
+    for (const auto *item : done.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+            if (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                foundNotice = true;
+                EXPECT_EQ(QString::fromStdString(notice.card_name()), QStringLiteral("Test Walker"));
+                EXPECT_TRUE(QString::fromStdString(notice.reason()).contains(QStringLiteral("resolve its entry by hand")))
+                    << notice.reason();
+            }
+        }
+    }
+    EXPECT_TRUE(foundNotice);
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // library search shuffles and cannot be undone
+    EXPECT_EQ(table->getCards().size(), 1);
 }

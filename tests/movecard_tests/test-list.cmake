@@ -20,6 +20,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_chosen_color_test
   animate_half_pt_test
   animate_remembered_test
+  animate_remove_keywords_test
   animate_test
   animate_parent_target_test
   animate_triggers_test
@@ -82,6 +83,9 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   choices_namecard_test
+  choose_color_spell_test
+  connive_n_test
+  clone_gain_ability_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
@@ -90,14 +94,18 @@ set(MOVECARD_STANDARD_TESTS
   dice_modifiers_test
   dig_attacking_test
   dig_optional_dest_test
+  dig_until_params_test
   doubled_triggers_mutate_test
   draw_replace_test
+  each_damage_players_test
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
   facedown_selector_test
+  fight_keywords_test
   gain_control_newcontroller_test
   host_identity_test
   changezone_facedown_test
@@ -254,11 +262,15 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   filter_mana_test
   lose_abilities_server_test
+  make_card_seek_test
   mana_convert_validtgts_test
   mana_cost_loyalty_mill_test
   mana_riders_test
+  manifest_players_test
   mayplay_anyspend_test
+  miracle_test
   movecounter_extra_test
+  multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
@@ -439,6 +451,7 @@ set(MOVECARD_STANDARD_TESTS
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test
+  reveal_hand_params_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
@@ -538,6 +551,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_history_test
   descend_spent_gate_resolve_test
   turn_hooks_test
+  two_piles_zones_test
   undo_fidelity_test
   unearth_timing_test
   unless_nonmana_test
@@ -547,7 +561,9 @@ set(MOVECARD_STANDARD_TESTS
   valid_samename_test
   valid_selector_player_emblem_server_test
   valid_selector_shares_server_test
+  venture_rooms_test
   venture_test
+  vote_counts_test
   vote_test
   w23_8_storesvar_test
   wheels_test

@@ -96,6 +96,8 @@ struct RememberedCards
     /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
     /// (no permanent keeps it); the later links read it as `ChosenType`. Empty when none ran. Dies with the plan.
     std::optional<QString> spellChosenType;
+    /// The colour a ChooseColor link of this resolve chose for an instant or sorcery; read as `ChosenColor`.
+    std::optional<QString> spellChosenColor;
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
@@ -310,9 +312,12 @@ QString planLibraryRemembered(const rules::ScriptAbility &link,
                               EffectPlan &out);
 /// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
-/// Why a card can't be put onto the battlefield by the server (an Aura, counters, a veto), or an empty string
-/// (effects/zone_handler.cpp).
+/// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
+/// (effects/zone_handler.cpp). Handlers that put such a card onto the battlefield emit emitManualEnterNotice so players
+/// resolve the manual part by hand.
 QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);
+/// Emits Event_GameLogNotice::CARD_PARTIALLY_RESOLVED for @p card on the battlefield with manual follow-up @p reason.
+void emitManualEnterNotice(GameEventStorage &ges, int casterPlayerId, const Server_Card *card, const QString &reason);
 
 /// Why the server can't copy @p card (not on the battlefield, face down, a token or a copy, no script), or an empty
 /// string (effects/copy_permanent_handler.cpp).
