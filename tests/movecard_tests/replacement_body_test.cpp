@@ -662,4 +662,34 @@ TEST_F(DrawOutcomeTest, EmptyLibraryBodyCountsDoubledDraws)
     EXPECT_EQ(plan.outcomes[1].body, body);
 }
 
+// CR 614.5: a body that draws is planned again for its own draw with the lines already applied, so it cannot
+// trigger itself, and two such permanents each apply once and then stop.
+TEST_F(DrawOutcomeTest, ABodyThatDrawsDoesNotTriggerItself)
+{
+    Server_Card *a = put(players[0], "Test Body A");
+    Server_Card *b = put(players[0], "Test Body B");
+    effectsupport::DrawCheckContext ctx;
+    QList<const Server_Card *> applied;
+    for (int guard = 0; guard < 5; ++guard) {
+        const auto plan = planDraw(1, DrawBodies::Allow, ctx);
+        if (plan.outcomes.isEmpty()) {
+            break;
+        }
+        ASSERT_EQ(plan.outcomes.size(), 1);
+        applied.append(plan.outcomes.first().body);
+        ctx.usedReplacements.insert({plan.outcomes.first().body, plan.outcomes.first().body->getZoneChanges(),
+                                     plan.outcomes.first().lineIndex});
+    }
+    // With both on the board the first plan is a choice and refuses; once one is used the other runs once.
+    EXPECT_TRUE(applied.isEmpty());
+    ctx.usedReplacements.insert(useOf(a));
+    const auto last = planDraw(1, DrawBodies::Allow, ctx);
+    ASSERT_EQ(last.outcomes.size(), 1);
+    EXPECT_EQ(last.outcomes.first().body, b);
+    ctx.usedReplacements.insert(useOf(b));
+    const auto done = planDraw(1, DrawBodies::Allow, ctx);
+    EXPECT_TRUE(done.outcomes.isEmpty());
+    EXPECT_EQ(done.draws, 1);
+}
+
 } // namespace
