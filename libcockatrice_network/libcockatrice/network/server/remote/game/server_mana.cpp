@@ -661,15 +661,16 @@ bool lineMayApply(const rules::ReplacementSpec &spec,
     }
     if (line.hasValidCard) {
         const bool attachedTo = holderCard && holderCard->getParentCard() == source;
-        const rules::Match match = line.validCard.matches(
-            serverrules::factsOf(library, source, holder == activator, holderCard == source, attachedTo,
-                                 holderCard ? holderCard : effectCard));
+        const rules::Match match =
+            line.validCard.matches(serverrules::factsOf(library, source, holder == activator, holderCard == source,
+                                                        attachedTo, holderCard ? holderCard : effectCard));
         if (match == rules::Match::No) {
             return false;
         }
     }
     using Who = rules::ReplacementSpec::ManaProduce;
-    if ((line.activator == Who::You && holder != activator) || (line.activator == Who::Opponent && holder == activator)) {
+    if ((line.activator == Who::You && holder != activator) ||
+        (line.activator == Who::Opponent && holder == activator)) {
         return false;
     }
     if (line.hasAmount && !line.unreadable && amount && !line.amount.test(*amount, line.amount.value)) {
@@ -719,6 +720,57 @@ QString producingReplacer(Server_Game *game,
 }
 } // namespace manareplace
 
+namespace
+{
+/// The loyalty, mill and energy parts of a printed mana ability's cost (`AddCounter<N/LOYALTY>`, `Mill<N>`,
+/// `PayEnergy<N>`), read back from its `Cost$`: ManaAbility keeps only what the other cost parts need.
+struct NonManaCost
+{
+    int loyalty = 0;
+    int mill = 0;
+    int energy = 0;
+    [[nodiscard]] bool any() const
+    {
+        return loyalty > 0 || mill > 0 || energy > 0;
+    }
+};
+
+NonManaCost nonManaCostOf(const rules::CardFace &face, const rules::ManaAbility &ability)
+{
+    NonManaCost out;
+    if (!ability.source.startsWith(QLatin1String("A:"))) {
+        return out;
+    }
+    bool ok = false;
+    const int index = ability.source.mid(2).toInt(&ok);
+    if (!ok || index < 0 || index >= face.abilities.size()) {
+        return out;
+    }
+    const rules::Cost cost = rules::Cost::parse(face.abilities[index].param(QStringLiteral("Cost")));
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("AddCounter")) {
+            out.loyalty += part.loyaltyDelta().value_or(0);
+        } else if (part.kind == QLatin1String("Mill")) {
+            out.mill += part.amount;
+        } else if (part.kind == QLatin1String("PayEnergy")) {
+            out.energy += part.amount;
+        }
+    }
+    return out;
+}
+
+/// The player's energy counter id, -1 when they have never had energy.
+int energyCounterId(const Server_Player *player)
+{
+    for (const Server_Counter *counter : player->getCounters()) {
+        if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
+            return counter->getId();
+        }
+    }
+    return -1;
+}
+} // namespace
+
 ManaTapper::ManaTapper(Server_Game *_game, Server_Player *_player, const rules::CardScriptLibrary &_library)
     : game(_game), player(_player), library(_library)
 {
@@ -758,6 +810,60 @@ ManaTapResult ManaTapper::tap(Server_Card *card,
     return result;
 }
 
+namespace
+{
+/// `Mill<N>` in a mana ability's cost: the top N cards of the player's library go to the graveyard. The milled cards
+/// are held as the resolver's own Mill step in `record.riderRecord`, so undoing the mana puts them back. check() has
+/// already refused a short library and any replacer.
+void payMillCost(Server_Game *game,
+                 Server_Player *player,
+                 const rules::CardScriptLibrary &library,
+                 ManaTapResult &checked,
+                 GameEventStorage &ges)
+{
+    ManaRecord &record = checked.record;
+    if (record.kind != ManaRecord::TapForMana || checked.abilityIndex < 0 || !checked.abilityKey.isEmpty()) {
+        return;
+    }
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    Server_Card *card = table ? table->getCard(record.cardId) : nullptr;
+    const serverrules::FaceChoice chosen = card ? serverrules::chooseFace(library, card) : serverrules::FaceChoice{};
+    if (!card || !chosen.script || !chosen) {
+        return;
+    }
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+    if (checked.abilityIndex >= abilities.size()) {
+        return;
+    }
+    const int amount = nonManaCostOf(face, abilities[checked.abilityIndex]).mill;
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
+    Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
+    if (amount <= 0 || !deck || !grave) {
+        return;
+    }
+    auto resolved = std::make_shared<ResolveRecord>();
+    resolved->noSpell = true; // no spell: the mana ability is not on the stack
+    resolved->casterPlayerId = player->getPlayerId();
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Mill;
+    step.playerId = player->getPlayerId();
+    for (int i = 0; i < amount && !deck->getCards().isEmpty(); ++i) {
+        Server_Card *milled = deck->getCards().at(0);
+        CardToMove top;
+        top.set_card_id(0); // the library is addressed by position, not card id
+        if (mutators::moveCard(player, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+            break;
+        }
+        step.milledCardIds.append(milled->getId());
+    }
+    if (!step.milledCardIds.isEmpty()) {
+        resolved->steps.append(step);
+        record.riderRecord = resolved;
+    }
+}
+} // namespace
+
 void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
 {
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
@@ -777,6 +883,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     if (!checked.record.sacrificed) {
         apply(checked, ges);
+        payMillCost(game, player, library, checked, ges);
         runRider(checked, ges);
         return;
     }
@@ -914,6 +1021,16 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
                                            checked.record.xBefore - checked.record.xRemoved);
         }
     }
+    if (checked.record.kind == ManaRecord::TapForMana && checked.record.loyaltyRecorded) {
+        // PW-LOYALTY: `AddCounter<N/LOYALTY>` raises the permanent's loyalty and uses its turn's loyalty activation.
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *card = table ? table->getCard(checked.record.loyaltySourceId) : nullptr) {
+            mutators::setCardCounterByType(ges, player->getPlayerId(), table, card, QStringLiteral("loyalty"),
+                                           checked.record.loyaltyBefore + checked.record.loyaltyDelta);
+            card->recordLoyaltyAct(game->getTurnEpoch());
+        }
+    }
+
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
     }
@@ -1142,6 +1259,46 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         return refused(QStringLiteral("you have %1 life and it costs %2 to tap")
                            .arg(player->getLifeTotal())
                            .arg(ability.lifeCost));
+    }
+    // `AddCounter<N/LOYALTY>`, `Mill<N>`, `PayEnergy<N>` (read back from the printed cost; granted lines never have
+    // them).
+    const NonManaCost extra = nonManaCostOf(chosen.script->faces[chosen.face], ability);
+    if (extra.energy > 0) {
+        const int energyId = energyCounterId(player);
+        const Server_Counter *energy = energyId >= 0 ? player->getCounters().value(energyId, nullptr) : nullptr;
+        if (!energy || energy->getCount() < extra.energy) {
+            return refused(QStringLiteral("you have %1 energy and it costs %2")
+                               .arg(energy ? energy->getCount() : 0)
+                               .arg(extra.energy));
+        }
+    }
+    if (extra.loyalty > 0) {
+        // PW-LOYALTY: the same once-a-turn limit a loyalty ability paid through PayCost has.
+        if (card->getLoyaltyActCount(game->getTurnEpoch()) >=
+            serverrules::loyaltyActivationLimit(game, library, card)) {
+            return refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(card->getName()));
+        }
+    }
+    if (extra.mill > 0) {
+        // The milled cards are undone with the resolver's own Mill step, held in the rider slot, so no rider with it.
+        if (!ability.riderSvar.isEmpty()) {
+            return refused(QStringLiteral("it mills and runs an extra effect; tap it by hand"), true);
+        }
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
+        const int deckSize = deck ? int(deck->getCards().size()) : 0;
+        if (deckSize < extra.mill) {
+            return refused(QStringLiteral("your library has %1 cards and it mills %2").arg(deckSize).arg(extra.mill));
+        }
+        for (int i = 0; i < extra.mill; ++i) {
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(library, serverrules::livePlayers(game), deck->getCards().at(i), player,
+                                           player, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+            if (verdict.blocker || verdict.redirector) {
+                return refused(QStringLiteral("%1 changes where cards go; mill them by hand")
+                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                               true);
+            }
+        }
     }
     if (ability.selfDamage > 0) {
         if (!player->hasLifeCounter()) {
@@ -1465,6 +1622,17 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         record.tappedIds.append(tapPick->getId());
         record.tappedNames.append(tapPick->getName());
     }
+    if (extra.energy > 0) {
+        record.counterDeltas[energyCounterId(player)] -= extra.energy;
+    }
+    if (extra.loyalty > 0) {
+        record.loyaltyRecorded = true;
+        record.loyaltySourceId = card->getId();
+        record.loyaltySourceName = card->getName();
+        record.loyaltyDelta = extra.loyalty;
+        record.loyaltyBefore = card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
+        record.loyaltyPrevEpoch = card->getLoyaltyPaidEpoch();
+    }
     record.riderSvar = ability.riderSvar;
     record.xCounter = ability.counterCostType.isEmpty() ? ability.xCounter : ability.counterCostType;
     record.xRemoved = xRemoved;
@@ -1529,7 +1697,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exerts || ability.doesntUntap ||
                   !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || ability.exhaust ||
                   ability.activationLimit > 0 || !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() ||
-                  !ability.counterCostType.isEmpty() || ability.doublePool;
+                  !ability.counterCostType.isEmpty() || ability.doublePool || extra.any();
     r.produced = produced;
     r.record = record;
     return r;
@@ -1687,7 +1855,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             // MANA-TAPX: so does `T tapXType<1/Valid>`.
             // STORAGE-MANA: `{1}, remove X counters` asks before it removes anything, so it stays in too.
             if (plainTapOnly && ((!a.taps && a.xCounter.isEmpty()) || a.sacrificesSelf || a.exerts || a.exhaust ||
-                                 a.activationLimit > 0)) {
+                                 a.activationLimit > 0 || nonManaCostOf(face, a).any())) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));
@@ -1828,7 +1996,7 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 !ability.sacValid.isEmpty() || !ability.tapValid.isEmpty() || !ability.taps ||
                 !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts || ability.doesntUntap ||
                 ability.activationLimit > 0 || !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() ||
-                ability.anyDifferent || ability.doublePool) {
+                ability.anyDifferent || ability.doublePool || nonManaCostOf(face, ability).any()) {
                 continue; // life, damage, mana, a sacrifice, another permanent or a once-only use is never spent by the
                           // auto-payer
             }
@@ -1837,8 +2005,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
             }
             // F4-S2: restricted mana is spent only on what its restriction allows; No and Unknown (an unreadable
             // restriction, or no purpose given) are never auto-paid.
-            if (ability.restricted && (!purpose || restrictionAnswer(ability.restriction, *purpose, card) !=
-                                                       rules::Match::Yes)) {
+            if (ability.restricted &&
+                (!purpose || restrictionAnswer(ability.restriction, *purpose, card) != rules::Match::Yes)) {
                 continue;
             }
             if (!serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
@@ -1917,6 +2085,13 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
                 toUntap.append(card);
             }
         }
+        if (record.loyaltyRecorded) {
+            const Server_Card *source = table ? table->getCard(record.loyaltySourceId) : nullptr;
+            if (!source || source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) !=
+                               record.loyaltyBefore + record.loyaltyDelta) {
+                return QStringLiteral("%1's loyalty changed since").arg(record.cardName);
+            }
+        }
         // A source sacrificed for running out of counters comes back with them from the leave step.
         if (record.xRemoved > 0 && !(record.sacrificed && record.sacrificedCardId < 0)) {
             const Server_Card *card = table ? table->getCard(record.cardId) : nullptr;
@@ -1951,12 +2126,11 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         Server_CardZone *graveZone = player->getZones().value(ZoneNames::GRAVE, nullptr);
         for (const ManaRecord::AltExiled &exiled : record.altExiled) {
             const bool inGrave = exiled.discarded && !exiled.redirected;
-            const Server_Card *card = (inGrave ? graveZone : exileZone)
-                                          ? (inGrave ? graveZone : exileZone)->getCard(exiled.cardId)
-                                          : nullptr;
+            const Server_Card *card =
+                (inGrave ? graveZone : exileZone) ? (inGrave ? graveZone : exileZone)->getCard(exiled.cardId) : nullptr;
             if (!card || card->getName() != exiled.name) {
                 return (inGrave ? QStringLiteral("%1 is no longer in the graveyard")
-                                         : QStringLiteral("%1 is no longer exiled"))
+                                : QStringLiteral("%1 is no longer exiled"))
                     .arg(exiled.name);
             }
         }
@@ -2156,7 +2330,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             mutators::moveCard(player, ges, exiled, {&back}, hand, int(hand->getCards().size()), 0);
         }
     }
-    if (record.loyaltyRecorded && record.kind == ManaRecord::PayCost && table) {
+    if (record.loyaltyRecorded && table) {
         if (Server_Card *source = table->getCard(record.loyaltySourceId)) {
             mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, QStringLiteral("loyalty"),
                                            record.loyaltyBefore);
@@ -2644,8 +2818,8 @@ CostChanges costChanges(Server_Game *game,
     return out;
 }
 
-/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost is
-/// still paid); any other replacement, or the card redirecting itself (madness), leaves the payment by hand.
+/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost
+/// is still paid); any other replacement, or the card redirecting itself (madness), leaves the payment by hand.
 bool discardCostBlocked(Server_Game *game,
                         Server_Player *player,
                         const rules::CardScriptLibrary &library,
@@ -3240,7 +3414,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
-                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still apply.
+                // MAYPLAY-ALT: a `MayPlayAltManaCost$` static swaps the mana part; other costs and increases still
+                // apply.
                 if (!freeThroughStatic && !keywordAltApplied && !staticPrice.altMana.isEmpty()) {
                     cost.mana = rules::ManaCost::parse(staticPrice.altMana);
                     cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
@@ -3456,8 +3631,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     bool toExile = false;
                     if (discard && discardCostBlocked(game, player, *library, source, toExile)) {
-                        return refusedPayment(result, QStringLiteral("%1 can't simply be discarded: pay by hand")
-                                                          .arg(result.cardName));
+                        return refusedPayment(
+                            result, QStringLiteral("%1 can't simply be discarded: pay by hand").arg(result.cardName));
                     }
                     altChosen << source->getId();
                 } else {
@@ -3644,8 +3819,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         purpose.facts.youControl = true;
         switch (request.purposeKind) {
             case rules::SpendPurpose::Ability:
-                // Cycling and unearth are activated abilities of the card (CR 702.29a, 702.84a), from hand or graveyard.
-                // A face-down card says nothing of itself.
+                // Cycling and unearth are activated abilities of the card (CR 702.29a, 702.84a), from hand or
+                // graveyard. A face-down card says nothing of itself.
                 if (!spell->getFaceDown()) {
                     purpose.facts = serverrules::factsOf(*library, spell, true);
                 }
@@ -3672,8 +3847,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (abilitySource) {
                 purpose.kind = rules::SpendPurpose::Ability;
                 purpose.facts = serverrules::factsOf(*library, abilitySource, true);
-                purpose.onBattlefield = abilitySource->getZone() &&
-                                        abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+                purpose.onBattlefield =
+                    abilitySource->getZone() && abilitySource->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             }
         } else {
             purpose.kind = rules::SpendPurpose::Spell;
@@ -4089,15 +4264,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 forcedNoSpent += lot.count;
             }
             const bool forced = request.force && request.hasPayment;
-            result.issues
-                << (answer == rules::Match::No
-                        ? (forced ? QStringLiteral("%1 pays only for %2; paid anyway (the caster chose to ignore the "
-                                                   "restriction)")
-                                    : QStringLiteral("%1 pays only for %2; paid anyway"))
-                              .arg(what, lot.restriction.describe())
-                        : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
-                                         "this, paid anyway")
-                              .arg(what, lot.restriction.describe()));
+            result.issues << (answer == rules::Match::No
+                                  ? (forced ? QStringLiteral(
+                                                  "%1 pays only for %2; paid anyway (the caster chose to ignore the "
+                                                  "restriction)")
+                                            : QStringLiteral("%1 pays only for %2; paid anyway"))
+                                        .arg(what, lot.restriction.describe())
+                                  : QStringLiteral("%1 pays only for %2; the server can't tell whether it may pay for "
+                                                   "this, paid anyway")
+                                        .arg(what, lot.restriction.describe()));
         }
     }
     if (plan.status == rules::PaymentPlan::Insufficient && !request.hasPayment && pool.total() > sure.total()) {

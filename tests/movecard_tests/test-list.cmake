@@ -251,6 +251,7 @@ set(MOVECARD_STANDARD_TESTS
   filter_mana_test
   lose_abilities_server_test
   mana_convert_validtgts_test
+  mana_cost_loyalty_mill_test
   mana_riders_test
   mayplay_anyspend_test
   movecounter_extra_test
