@@ -1,3 +1,4 @@
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file zone_effect_test.cpp
  *  @brief Tests for ChangeZone out of a graveyard (ZONE-S2) and the battlefield-origin moves that share the family.
  *  @ingroup Tests
@@ -39,7 +40,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -231,14 +231,14 @@ const char *kDeemInferior =
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise",       "Test Reanimate",    "Test Hate",    "Test Hate Zone",
-                             "Test Bounce Zone", "Test Bounce",       "Test Aura",    "Test Slow",
-                             "Test Cheat",       "Test Cheat Any",    "Test Flicker", "Test Flicker Counters",
-                             "Test Blink",       "Test Snatch",       "Test Steal",   "Test Millexile",
-                             "Test Orphan",      "Test Top",          "Test Bottom",  "Test Drop",
-                             "Test Grave Two",   "Test Grave Forced", "Test Grave X", "Test Pick Bounce",
-                             "Test Pick Forced", "Test Bear",         "Test Bear",    "Persist",
-                             "Evil Reawakened",  "Aether Gust",       "Arc Blade",    "Deem Inferior",
+    for (const char *name : {"Test Raise",         "Test Reanimate",    "Test Hate",    "Test Hate Zone",
+                             "Test Bounce Zone",   "Test Bounce",       "Test Aura",    "Test Slow",
+                             "Test Cheat",         "Test Cheat Any",    "Test Flicker", "Test Flicker Counters",
+                             "Test Blink",         "Test Snatch",       "Test Steal",   "Test Millexile",
+                             "Test Orphan",        "Test Top",          "Test Bottom",  "Test Drop",
+                             "Test Grave Two",     "Test Grave Forced", "Test Grave X", "Test Pick Bounce",
+                             "Test Pick Forced",   "Test Bear",         "Test Bear",    "Persist",
+                             "Evil Reawakened",    "Aether Gust",       "Arc Blade",    "Deem Inferior",
                              "Test Reanimate Any", "Test Walker"}) {
         deck.addCard(name, "main");
     }
@@ -677,8 +677,8 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | "
                                                       "ChangeNum$ 2 | Mandatory$ True | Reorder$ True"))
                     .isEmpty());
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
                     .isEmpty());
     // What stays manual.
     EXPECT_FALSE(checkAbilityLink(
@@ -1083,16 +1083,17 @@ TEST_F(ZoneEffectTest, HiddenGraveyardPickSupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
                                                       "Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(
-                     ScriptAbility::parse(
-                         "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | Chooser$ Opponent"))
-                     .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse(
+                        "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | Chooser$ Opponent"))
+                    .isEmpty()); // B2: the opponent chooses
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Graveyard"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"))
-                     .isEmpty());
+    // B1: with no ValidTgts$ and no Defined$ the pick is hidden even when Hidden$ is left out.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"))
+                    .isEmpty());
 }
 
 TEST_F(ZoneEffectTest, HiddenGraveyardPickChoosesUpToTwoAndUndoes)
@@ -1166,14 +1167,15 @@ TEST_F(ZoneEffectTest, BattlefieldPickSupportCheck)
         checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ "
                                               "Exile | Mandatory$ True | ChangeType$ Permanent.Other+YouCtrl")),
         QStringList{});
-    // What stays manual: a filter the server can't answer, another chooser, no Hidden$.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | "
-                                                       "Destination$ Hand | ChangeType$ Creature | Chooser$ Opponent"))
-                     .isEmpty());
+    // What stays manual: a filter the server can't answer, a chooser nobody can name, no Hidden$.
     EXPECT_FALSE(
-        checkAbilityLink(
-            ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature"))
+        checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | "
+                                              "Destination$ Hand | ChangeType$ Creature | Chooser$ Remembered"))
             .isEmpty());
+    // B1: no ValidTgts$ and no Defined$ is a hidden pick without Hidden$ too.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature"))
+                    .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | "
                                                        "Destination$ Battlefield | ChangeType$ Creature"))
                      .isEmpty());
@@ -1574,7 +1576,8 @@ TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNoti
             if (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
                 foundNotice = true;
                 EXPECT_EQ(QString::fromStdString(notice.card_name()), QStringLiteral("Test Walker"));
-                EXPECT_TRUE(QString::fromStdString(notice.reason()).contains(QStringLiteral("resolve its entry by hand")))
+                EXPECT_TRUE(
+                    QString::fromStdString(notice.reason()).contains(QStringLiteral("resolve its entry by hand")))
                     << notice.reason();
             }
         }

@@ -37,6 +37,10 @@ TEST(ChangezoneChooserPlayerSpecTest, YouRestatesWhoPicksTheTargets)
 TEST(ChangezoneChooserPlayerSpecTest, OtherPlayersOnATargetedCardMoveStayManual)
 {
     EXPECT_TRUE(reasons(line("Chooser$ Opponent").toLatin1().constData()).contains(kChooser));
+    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | Chooser$ Opponent")
+                    .contains(kChooser));
+    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | Defined$ Targeted | Chooser$ Opponent")
+                    .contains(kChooser));
     EXPECT_TRUE(reasons(line("Chooser$ Targeted").toLatin1().constData()).contains(kChooser));
     EXPECT_TRUE(reasons(line("DefinedPlayer$ Opponent").toLatin1().constData()).contains(kPlayer));
     EXPECT_TRUE(reasons(line("DefinedPlayer$ True").toLatin1().constData()).contains(kPlayer));
@@ -50,12 +54,52 @@ TEST(ChangezoneChooserPlayerSpecTest, ChooserYouKeepsTheRestOfTheLineChecked)
 
 TEST(ChangezoneChooserPlayerSpecTest, FormsThatAlreadyWorkStayAutomated)
 {
-    // Skipped by this slice (already supported): an untargeted pick by an opponent-named single player.
+    // Skipped by this slice (already supported): an untargeted pick by the named single player.
     EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True | "
                         "Mandatory$ True | DefinedPlayer$ You | Chooser$ You")
                     .isEmpty());
-    // Another player's pick from a library stays manual.
-    EXPECT_TRUE(reasons("Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
-                        "DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True")
+}
+
+namespace
+{
+const char *kSearch = "Origin$ Library | ChangeType$ Card | ChangeNum$ 1 | Shuffle$ True | ";
+QString search(const char *destination, const char *extra)
+{
+    return QString::fromLatin1(kSearch) + QStringLiteral("Destination$ ") + QString::fromLatin1(destination) +
+           QStringLiteral(" | ") + QString::fromLatin1(extra);
+}
+} // namespace
+
+TEST(ChangezoneChooserPlayerSpecTest, ChooserSearchesAnotherPlayersLibrary)
+{
+    for (const char *destination : {"Exile", "Graveyard", "Hand"}) {
+        EXPECT_TRUE(
+            reasons(search(destination, "DefinedPlayer$ Opponent | Chooser$ You").toLatin1().constData()).isEmpty())
+            << destination;
+        EXPECT_TRUE(
+            reasons(search(destination, "DefinedPlayer$ You | Chooser$ Opponent").toLatin1().constData()).isEmpty())
+            << destination;
+    }
+}
+
+TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchShapesStayManual)
+{
+    // The card would enter under the chooser's control or go to a position: not read.
+    EXPECT_TRUE(reasons(search("Battlefield", "DefinedPlayer$ Opponent | Chooser$ You").toLatin1().constData())
                     .contains(kChooser));
+    // A chooser the server can't name stays manual.
+    EXPECT_TRUE(reasons(search("Exile", "DefinedPlayer$ Opponent | Chooser$ Targeted").toLatin1().constData())
+                    .contains(kChooser));
+    EXPECT_TRUE(reasons(search("Exile", "DefinedPlayer$ Opponent | Chooser$ Remembered").toLatin1().constData())
+                    .contains(kChooser));
+}
+
+TEST(ChangezoneChooserPlayerSpecTest, OpponentChoosesAnUntargetedPick)
+{
+    EXPECT_TRUE(reasons("Origin$ Hand | Destination$ Exile | ChangeType$ Card | Hidden$ True | Mandatory$ True | "
+                        "Chooser$ Opponent")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | Hidden$ True | "
+                        "Mandatory$ True | DefinedPlayer$ You | Chooser$ Player.Opponent")
+                    .isEmpty());
 }

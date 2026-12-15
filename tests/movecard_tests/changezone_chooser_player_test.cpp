@@ -21,9 +21,11 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -94,12 +96,18 @@ const char *kScripts[][2] = {
     {"other", "Name:Test Other\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
               "Chooser$ Opponent\n"},
+    {"snatch", "Name:Test Snatch\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+               "DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
+    {"askopp", "Name:Test Askopp\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+               "DefinedPlayer$ You | Chooser$ Opponent | Shuffle$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Other"}) {
+    for (const char *name : {"Test Raise", "Test Other", "Test Snatch", "Test Askopp"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -226,6 +234,18 @@ protected:
     }
 };
 
+static Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
 static int count(Server_Player *player, const char *zoneName, const QString &name)
 {
     int n = 0;
@@ -287,6 +307,88 @@ TEST_F(ChangezoneChooserPlayerTest, AutomationOffMovesNothing)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+// B2: the caster (`Chooser$ You`) searches each opponent's library and picks what goes to that opponent's exile.
+TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyTheCasterIsAsked)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Snatch", ZoneNames::STACK);
+    const int deckB = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int deckC = zone(players[2], ZoneNames::DECK)->getCards().size();
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    Event_PromptRequest request = requestOf(asked);
+    ASSERT_GE(request.prompt().options_size(), 1);
+    int answered = 0;
+    while (request.prompt().options_size() > 0) {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        GameEventStorage wrong;
+        EXPECT_NE(players[1]->cmdPromptResponse(reply, rc, wrong), Response::RespOk) << "an opponent can't pick";
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+        ++answered;
+        request = requestOf(done);
+        if (answered > 4) {
+            break;
+        }
+    }
+    EXPECT_EQ(answered, 2) << "one pick per opponent's library";
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckB - 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().size(), deckC - 1);
+
+    // The shuffle can't be taken back, so the undo is refused and nothing changes (as for any library search).
+    GameEventStorage undo;
+    EXPECT_NE(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+// B2: `Chooser$ Opponent` with two opponents: the caster picks which one, then only that opponent searches.
+TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLibrary)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Askopp", ZoneNames::STACK);
+    const int deckA = zone(players[0], ZoneNames::DECK)->getCards().size();
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    const Event_PromptRequest who = requestOf(asked);
+    ASSERT_EQ(who.prompt().options_size(), 2) << "one option per opponent";
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0) << "nothing moves until answered";
+
+    Command_PromptResponse pick;
+    pick.set_prompt_id(who.prompt().prompt_id());
+    pick.add_option(1); // the second opponent
+    GameEventStorage wrong;
+    EXPECT_NE(players[1]->cmdPromptResponse(pick, rc, wrong), Response::RespOk) << "only the caster picks";
+    GameEventStorage chosen;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, chosen), Response::RespOk);
+
+    const Event_PromptRequest search = requestOf(chosen);
+    ASSERT_GE(search.prompt().options_size(), 1);
+    Command_PromptResponse take;
+    take.set_prompt_id(search.prompt().prompt_id());
+    take.add_option(0);
+    GameEventStorage notChooser;
+    EXPECT_NE(players[0]->cmdPromptResponse(take, rc, notChooser), Response::RespOk) << "the caster can't search here";
+    EXPECT_NE(players[1]->cmdPromptResponse(take, rc, notChooser), Response::RespOk) << "nor the other opponent";
+    GameEventStorage done;
+    ASSERT_EQ(players[2]->cmdPromptResponse(take, rc, done), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1)
+        << "the card is exiled from its owner's library";
+    EXPECT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckA - 1);
+
+    GameEventStorage undo;
+    EXPECT_NE(undoResolve(players[0], undo), Response::RespOk); // the shuffle can't be taken back
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
 }
 
 } // namespace

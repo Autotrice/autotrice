@@ -11,6 +11,7 @@
 #include "effects/guarded_effect.h"
 #include "effects/link_condition_gate.h"
 #include "effects/minigame_expand.h"
+#include "effects/replacement_body.h"
 #include "effects/resolve_arms.h"
 #include "effects/token_replace.h"
 #include "effects/vote_expand.h"
@@ -516,7 +517,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     const bool needKw = !spec.cards.keywordsRead().isEmpty();
-    rules::CardFacts facts = factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
+    rules::CardFacts facts =
+        factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
     if (!onBattlefield) {
         facts.ownerKnown = true; // every non-battlefield zone (graveyard, exile, ...) belongs to its owner
         facts.youOwn = controller == caster;
@@ -5193,7 +5195,7 @@ QString runResolveSegment(SegmentContext &seg,
                 dctx.librarySizeDelta = -milledSoFar.value(p);
                 dctx.drawnThisTurnDelta = int(plannedDrawn.value(p).size());
                 const effectsupport::DrawReplacementPlan drawPlan =
-                    effectsupport::planDrawReplacement(game, library, p, drawn, dctx);
+                    effectsupport::planDrawReplacement(game, library, p, drawn, dctx, effectsupport::DrawBodies::Allow);
                 if (drawPlan.refusedBy) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, drawPlan.gapApi,
                                       drawPlan.refusalReason, QStringLiteral("resolve"));
@@ -5201,14 +5203,60 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int already = milledSoFar.value(p);
-                const int size = deck ? int(deck->getCards().size()) : 0;
-                const int taken = qMax(0, qMin(drawPlan.draws, size - already));
-                for (int i = 0; i < taken; ++i) {
-                    plannedDrawn[p].append(deck->getCards().at(already + i));
+                const auto planDraw = [&](int amount) {
+                    const int already = milledSoFar.value(p);
+                    const int size = deck ? int(deck->getCards().size()) : 0;
+                    const int taken = qMax(0, qMin(amount, size - already));
+                    for (int i = 0; i < taken; ++i) {
+                        plannedDrawn[p].append(deck->getCards().at(already + i));
+                    }
+                    milledSoFar[p] = already + taken;
+                    steps.append({Step::Draw, {p}, amount});
+                };
+                // C1-5: a replaced draw is a list of outcomes in order: cards drawn, or a permanent's body run once.
+                // The body is planned after the draws before it, so it sees the library they leave.
+                if (drawPlan.outcomes.isEmpty()) {
+                    planDraw(drawPlan.draws);
                 }
-                milledSoFar[p] = already + taken;
-                steps.append({Step::Draw, {p}, drawPlan.draws});
+                for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
+                    if (!outcome.body) {
+                        planDraw(outcome.draws);
+                        continue;
+                    }
+                    Server_Card *bodyCard = const_cast<Server_Card *>(outcome.body);
+                    Server_Player *bodyController = nullptr;
+                    for (Server_Player *candidate : players) {
+                        if (candidate == outcome.bodyController) {
+                            bodyController = candidate;
+                        }
+                    }
+                    const rules::CardFace *bodyFace = faceOf(library, bodyCard);
+                    if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
+                        outcome.lineIndex >= bodyFace->replacements.size()) {
+                        const QString reason =
+                            QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        return reason;
+                    }
+                    const rules::ReplacementSpec bodySpec =
+                        rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
+                    const effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
+                                                                         *bodyFace,      bodySpec};
+                    QList<std::shared_ptr<PlannedEffect>> bodyEffects;
+                    if (const QString reason = effecthandlers::planReplacementBody(request, bodyEffects);
+                        !reason.isEmpty()) {
+                        return reason; // planReplacementBody recorded the gap itself (refuse())
+                    }
+                    for (const std::shared_ptr<PlannedEffect> &effect : bodyEffects) {
+                        Step step{Step::Handler, {}, 0};
+                        step.effect = effect;
+                        steps.append(step);
+                    }
+                    if (halted) {
+                        return prompts.refusal; // the body asked a question; empty when the cursor holds it
+                    }
+                }
                 if (drawPlan.loseLife > 0) {
                     steps.append({Step::Life, {p}, -drawPlan.loseLife});
                 }
@@ -7773,8 +7821,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 return;
             }
         } else {
-            refuse(Response_ValidTargets::UNSUPPORTED,
-                   QStringLiteral("the target of this trigger is chosen by hand"));
+            refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("the target of this trigger is chosen by hand"));
             return;
         }
     } else {
@@ -7793,10 +7840,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.sourcePermanent = spell->getOfferedTriggerSource();
     queryContext.players = livePlayers(game);
     queryContext.targeted = true;
-    queryContext.plannedAscend = !spell->isOfferedTrigger() && !spell->isOfferedAbility() &&
-                                 face.keywords.contains(QStringLiteral("Ascend")) &&
-                                 !game->hasCitysBlessing(caster->getPlayerId()) &&
-                                 serverrules::countControlledPermanents(caster) >= 10;
+    queryContext.plannedAscend =
+        !spell->isOfferedTrigger() && !spell->isOfferedAbility() && face.keywords.contains(QStringLiteral("Ascend")) &&
+        !game->hasCitysBlessing(caster->getPlayerId()) && serverrules::countControlledPermanents(caster) >= 10;
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {

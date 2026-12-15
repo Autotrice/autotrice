@@ -90,6 +90,56 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
     return out ? QString() : QStringLiteral("can't tell who chooses (%1); resolve it by hand").arg(who);
 }
 
+/// B2: like chooserFor, but `Chooser$ Opponent` / `Player.Opponent` names one opponent of the caster: the only live
+/// one, or the one the caster picks when there are several. @p pending is set when that question is still unanswered:
+/// the caller must stop at once and return an empty string (the resolver reports the question).
+inline QString chooserOrAsk(const rules::ScriptAbility &link,
+                            const EffectPlanContext &ctx,
+                            Server_Player *owner,
+                            Server_Player *&out,
+                            bool &pending)
+{
+    pending = false;
+    const QString who = link.param(QStringLiteral("Chooser")).trimmed();
+    if ((who != QLatin1String("Opponent") && who != QLatin1String("Player.Opponent")) ||
+        who == link.param(QStringLiteral("DefinedPlayer")).trimmed()) {
+        return chooserFor(link, ctx, owner, out);
+    }
+    out = nullptr;
+    QList<Server_Player *> opponents;
+    for (Server_Player *p : ctx.players) {
+        if (p && p != ctx.caster && !p->getConceded()) {
+            opponents.append(p);
+        }
+    }
+    if (opponents.isEmpty()) {
+        return QStringLiteral("there is no opponent to choose; resolve it by hand");
+    }
+    if (opponents.size() == 1) {
+        out = opponents.first();
+        return {};
+    }
+    PromptSpec prompt;
+    prompt.kind = PromptSpec::PickPlayer;
+    prompt.text = QStringLiteral("Choose the opponent who makes the choice");
+    for (Server_Player *p : opponents) {
+        prompt.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                               QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+    }
+    QStringList keys;
+    if (!ctx.ask(prompt, keys)) {
+        pending = true;
+        return {};
+    }
+    const int id = keys.isEmpty() ? -1 : keys.first().mid(1).toInt();
+    for (Server_Player *p : opponents) {
+        if (p->getPlayerId() == id) {
+            out = p;
+        }
+    }
+    return out ? QString() : QStringLiteral("no opponent was chosen; resolve it by hand");
+}
+
 /// The players who act for @p link, conceded ones dropped. Returns a refusal reason (with @p out empty) for a form the
 /// server does not read; an empty @p out with an empty return means nobody is left to act.
 inline QString
