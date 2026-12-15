@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  bargainkw_test
   awakenkw_test
   becomes_target_spell_test
   becomes_target_valiant_test
@@ -443,6 +444,7 @@ set(MOVECARD_STANDARD_TESTS
   player_protection_test
   populate_test
   power_up_test
+  prevent_damage_params_test
   prowlkw_test
   pump_activator_test
   pump_zone_test

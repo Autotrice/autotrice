@@ -2,15 +2,16 @@
 //
 // A prevention shield is an until-end-of-turn buff (EndOfTurnBuff::preventAmount) on one permanent, cleared by the
 // turn-ended hook with the other buffs. The resolver's damage steps and the combat damage deal use it up
-// (effectsupport::usePreventShields): the next that much damage dealt to the permanent is not dealt. This handler grants
-// the shield and undoes both that grant and a use. A shield on a player is keyed with card id -1 (the resolver's player damage steps and combat
-// damage to a player use it too); manual damage never passes through a shield.
+// (effectsupport::usePreventShields): the next that much damage dealt to the permanent is not dealt. This handler
+// grants the shield and undoes both that grant and a use. A shield on a player is keyed with card id -1 (the resolver's
+// player damage steps and combat damage to a player use it too); manual damage never passes through a shield.
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
@@ -30,7 +31,10 @@ const QString kGrant = QStringLiteral("grant");
 class GrantPreventionEffect : public PlannedEffect
 {
 public:
-    GrantPreventionEffect(Server_Game *_game, Server_Card *_card, Server_AbstractPlayer *_controller, int _amount,
+    GrantPreventionEffect(Server_Game *_game,
+                          Server_Card *_card,
+                          Server_AbstractPlayer *_controller,
+                          int _amount,
                           const QString &_sourceName)
         : game(_game), card(_card), controller(_controller), amount(_amount), sourceName(_sourceName)
     {
@@ -75,8 +79,116 @@ public:
         return {QStringLiteral("PreventDamage")};
     }
 
+    /// A divided shield (DividedAsYouChoose$) puts one shield on each of several targets.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
+    /// DividedAsYouChoose$ N: the caster splits N among the targets (at least 1 each) through a DIVIDE prompt; one
+    /// target takes it all without asking. Each target gets its own shield of its share.
+    static QString planDivided(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        const auto refuse = [&](const QString &reason) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        };
+        if (!link.has(QStringLiteral("ValidTgts")) || !ctx.targeted ||
+            (ctx.targetCard && ctx.targetZone != ZoneNames::TABLE)) {
+            return refuse(QStringLiteral("a divided shield needs its targets; prevent the damage by hand"));
+        }
+        QList<EffectTarget> hit = ctx.targets;
+        if (hit.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
+            hit.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
+        }
+        for (EffectTarget &each : hit) {
+            if (each.card) {
+                if (!each.controller || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+                    return refuse(QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand")
+                                      .arg(nameOf(each.card)));
+                }
+            } else if (each.player) {
+                each.controller = each.player; // a shield on a player is keyed to the player with card id -1
+            } else {
+                return refuse(QStringLiteral("a target of this effect is gone; prevent the damage by hand"));
+            }
+        }
+        int total = 0;
+        if (hit.isEmpty() || !effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), ctx, &total) ||
+            total < 1) {
+            return refuse(
+                QStringLiteral("the divided amount to prevent can't be worked out; prevent the damage by hand"));
+        }
+        if (hit.size() > total) {
+            return refuse(QStringLiteral("%1 targets share only %2 damage to prevent, but each needs at least 1; "
+                                         "prevent the damage by hand")
+                              .arg(hit.size())
+                              .arg(total));
+        }
+        QList<int> split;
+        if (hit.size() == 1) {
+            split.append(total);
+        } else {
+            PromptSpec spec;
+            spec.kind = PromptSpec::Divide;
+            spec.min = 1; // the least any one target may get
+            spec.max = total;
+            spec.total = total;
+            spec.text = QStringLiteral("Divide %1 damage to prevent among the targets").arg(total);
+            for (int i = 0; i < hit.size(); ++i) {
+                PromptOption o;
+                o.suggested = total / hit.size() + (i < total % hit.size() ? 1 : 0);
+                if (hit[i].card) {
+                    o.key = QStringLiteral("c%1").arg(hit[i].card->getId());
+                    o.label = hit[i].card->getName();
+                    o.playerId = hit[i].controller->getPlayerId();
+                    o.zoneName = ZoneNames::TABLE;
+                    o.cardId = hit[i].card->getId();
+                } else {
+                    o.key = QStringLiteral("p%1").arg(hit[i].player->getPlayerId());
+                    o.label = hit[i].player->getPlayerName();
+                    o.playerId = hit[i].player->getPlayerId();
+                }
+                spec.options.append(o);
+            }
+            QStringList amounts;
+            if (!ctx.ask || !ctx.ask(spec, amounts)) {
+                return {}; // the question is pending (or refused by the resolver); nothing is planned
+            }
+            for (const QString &each : amounts) {
+                split.append(each.toInt());
+            }
+            if (split.size() != hit.size()) {
+                return refuse(
+                    QStringLiteral("the division of the prevented damage is not readable; prevent it by hand"));
+            }
+        }
+        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        for (int i = 0; i < hit.size(); ++i) {
+            if (split[i] < 1) {
+                return refuse(QStringLiteral("each target needs at least 1 damage prevented; prevent it by hand"));
+            }
+        }
+        for (int i = 0; i < hit.size(); ++i) {
+            out.effects.append(
+                std::make_shared<GrantPreventionEffect>(ctx.game, hit[i].card, hit[i].controller, split[i], source));
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.has(QStringLiteral("DividedAsYouChoose"))) {
+            return planDivided(link, ctx, out);
+        }
+        if (ctx.targets.size() > 1) {
+            // Several arrows without a divided total: the shield would land on the first target only.
+            const QString reason = QStringLiteral("this effect takes one target; prevent the damage by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         Server_Card *card = nullptr;
         Server_AbstractPlayer *controller = nullptr;
         if (link.has(QStringLiteral("ValidTgts"))) {
@@ -86,8 +198,7 @@ public:
                 controller = ctx.targetPlayer;
             } else if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target; prevent the damage by hand");
-            }
-            else {
+            } else {
                 card = ctx.targetCard;
                 controller = ctx.targetController;
             }
@@ -106,7 +217,8 @@ public:
             controller = card->getZone()->getPlayer();
         }
         if (!controller || (card && ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand").arg(card ? nameOf(card) : QString());
+            return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand")
+                .arg(card ? nameOf(card) : QString());
         }
         const QString text = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
         int amount = EndOfTurnBuff::kPreventAll;
@@ -124,7 +236,8 @@ public:
             }
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, card, controller, qMin(amount, EndOfTurnBuff::kPreventAll), source));
+        out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, card, controller,
+                                                                   qMin(amount, EndOfTurnBuff::kPreventAll), source));
         return {};
     }
 

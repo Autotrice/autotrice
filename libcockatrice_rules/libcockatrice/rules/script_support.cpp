@@ -788,7 +788,11 @@ void checkParams(const ScriptAbility &ability,
             // Several arrows are read for the effects that act on each target. Either bound may also be an amount
             // the server works out when the spell resolves (`X`, `Count$...`): a bound it can't count is an
             // expression the audit names; anything else stays manual (targets:many).
-            if (!takesSeveralTargets(ability.api)) {
+            // PreventDamage takes several targets only when it divides its shield among them.
+            const bool dividedShield = ability.api == QLatin1String("PreventDamage") &&
+                                       ability.has(QStringLiteral("DividedAsYouChoose")) &&
+                                       ability.has(QStringLiteral("ValidTgts"));
+            if (!takesSeveralTargets(ability.api) && !dividedShield) {
                 reasons.append(QStringLiteral("targets:many"));
                 continue;
             }
@@ -3140,6 +3144,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Bargain")) {
+            // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is paid by
+            // hand; only the bare keyword is a shape. The spell's script reads the bargained state through
+            // Count$Bargained / Card.Self+bargained, which the server doesn't record yet, so those stay refused
+            // (count:Bargained, valid:bargained) and the spell resolves by hand.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Bargain")) {
+                entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
+            }
         } else if (entry.family == QLatin1String("Dredge")) {
             // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual
             // while a usable Dredge card sits in the graveyard, so the player dredges by hand and no draw is made
