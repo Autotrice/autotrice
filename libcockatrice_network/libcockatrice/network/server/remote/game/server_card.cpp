@@ -388,6 +388,15 @@ void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
     rules.imprintedCards = records(cards);
 }
 
+void Server_Card::rerecordImprintedCards(const QList<Server_Card *> &cards)
+{
+    for (RememberedObject &each : rules.imprintedCards) {
+        if (each.recorded && cards.contains(qobject_cast<Server_Card *>(each.object.data()))) {
+            each = recordObject(qobject_cast<Server_Card *>(each.object.data()));
+        }
+    }
+}
+
 void Server_Card::setDamage(int _damage)
 {
     rules.damage = qBound(0, _damage, MAX_COUNTER_VALUE);

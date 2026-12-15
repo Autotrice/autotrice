@@ -391,6 +391,13 @@ public:
         undoSteps.append(step);
     }
 
+    void finish() override
+    {
+        if (imprint && source->getZone()) {
+            source->rerecordImprintedCards(cards);
+        }
+    }
+
 private:
     Server_Card *source;
     bool imprint;

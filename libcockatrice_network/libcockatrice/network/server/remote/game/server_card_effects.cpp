@@ -7033,6 +7033,12 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
         }
     }
+    // F3-1: a card a later link moved is still the one this resolve imprinted (CR 400.7 is for later resolves).
+    for (const Step &plannedStep : steps) {
+        if (plannedStep.kind == Step::Handler && plannedStep.effect) {
+            plannedStep.effect->finish();
+        }
+    }
 
     for (const Flag &flag : flags) {
         Event_GameLogNotice notice;

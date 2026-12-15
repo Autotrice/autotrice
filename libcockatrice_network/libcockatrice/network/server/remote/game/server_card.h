@@ -1110,6 +1110,8 @@ public:
     QList<Server_Card *> getImprintedCards() const;
     void setChosenCards(const QList<Server_Card *> &cards);
     void setImprintedCards(const QList<Server_Card *> &cards);
+    /// F3-1: takes a fresh record of each of @p cards already imprinted, after a later link of the same resolve moved it.
+    void rerecordImprintedCards(const QList<Server_Card *> &cards);
     /// NOTED-CARD: {name, providerId, ...}.
     QStringList getNotedCards() const
     {

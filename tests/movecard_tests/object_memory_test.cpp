@@ -283,4 +283,22 @@ TEST_F(ObjectMemoryTest, ImprintEffectThenResetAndImprintAgain)
     EXPECT_EQ(source->getImprintedCards(), QList<Server_Card *>({a}));
 }
 
+TEST_F(ObjectMemoryTest, LaterLinkMoveOfAnImprintedCardIsKeptAtTheEndOfTheResolve)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    auto imprint = effecthandlers::makeImprintEffect(source, {a});
+    imprint->execute(ges, undo);
+    sendTo(players[0], a, ZoneNames::HAND); // a later link of the same resolve moves it
+    imprint->finish();
+    EXPECT_EQ(source->getImprintedCards(), QList<Server_Card *>({a}));
+    // a move in a later resolve is still a new object
+    sendTo(players[0], a, ZoneNames::GRAVE);
+    EXPECT_TRUE(source->getImprintedCards().isEmpty());
+}
+
 } // namespace
