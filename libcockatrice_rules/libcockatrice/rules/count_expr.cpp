@@ -129,7 +129,8 @@ struct CountExpr::Node
         HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                                ///< any other player controls
         HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
-        DungeonsCompleted,     ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
+        HistoryOpponentsAttacked, ///< PlayerCountPropertyYou$OpponentsAttackedThisTurn
+        DungeonsCompleted,        ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
     };
     struct Op
     {
@@ -1056,6 +1057,18 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->landPlays.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryOpponentsAttacked:
+            if (board.turnHistory) {
+                // Distinct other players the viewer's creatures attacked this turn (a planeswalker counts for its
+                // owner).
+                int count = 0;
+                const auto byDefender = board.turnHistory->attackedOpponentsByPlayer.value(board.viewerId);
+                for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
+                    count += (it.key() != board.viewerId && !it.value().isEmpty()) ? 1 : 0;
+                }
+                value = count;
+            }
+            break;
         case Node::HighestOppLifeLost:
             if (board.turnHistory && !board.opponentIds.isEmpty()) {
                 int best = 0;
@@ -1879,6 +1892,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPropertyYou$LandsPlayed")) {
         node->kind = Node::HistoryLandsPlayed;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
+        node->kind = Node::HistoryOpponentsAttacked;
         return node;
     }
     if (head == QLatin1String("PlayerCountPropertyYou$LifeLostThisTurn")) {
