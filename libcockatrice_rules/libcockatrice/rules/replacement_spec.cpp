@@ -793,6 +793,69 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
     return out;
 }
 
+/// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to ..., prevent that damage": `PreventionEffect$
+/// True | ReplaceWith$ <DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile>` (the Effect retires
+/// itself after one use) with `ValidSource$ Card.ChosenCardStrict[+props],Emblem.ChosenCard`. The filters are read here;
+/// the line stays an Effect's line the server can't apply until a ChooseSource handler supplies the chosen source, so
+/// @c reasons keeps `prevent:ValidSource`.
+static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace &face, const ScriptAbility &r)
+{
+    if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
+        return {};
+    }
+    const ScriptAbility body =
+        ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+        body.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+        body.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        return {};
+    }
+    // Every alternative must be the chosen card (`Card.ChosenCardStrict`) or the chosen emblem; extra properties after
+    // a `+` (a colour or type word) narrow the chosen source and are read by the selector.
+    static const QRegularExpression chosen(QStringLiteral("^(?:Card\\.ChosenCardStrict|Emblem\\.ChosenCard)(?:\\+(.+))?$"));
+    const QString sourceText = r.param(QStringLiteral("ValidSource")).trimmed();
+    QStringList narrowing;
+    bool allChosen = !sourceText.isEmpty();
+    for (const QString &raw : sourceText.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QRegularExpressionMatch m = chosen.match(raw.trimmed());
+        if (!m.hasMatch()) {
+            allChosen = false;
+            break;
+        }
+        if (!m.captured(1).isEmpty() && !raw.trimmed().startsWith(QLatin1String("Emblem"))) {
+            // "A red source" (`RedSource`) is a damage source that is red; the selector reads the colour itself.
+            static const QRegularExpression colorSource(
+                QStringLiteral("(?<=^|\\+)(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
+            QString props = m.captured(1);
+            props.replace(colorSource, QStringLiteral("\\1"));
+            narrowing.append(QStringLiteral("Card.") + props);
+        }
+    }
+    if (!allChosen) {
+        return {};
+    }
+    ScriptAbility filters = r;
+    filters.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidSource"); });
+    ReplacementSpec::Prevention out = parsePrevention(filters, true);
+    if (!out.present) {
+        return {};
+    }
+    out.chosenSource = true;
+    out.nextOnly = true;
+    out.anySource = false;
+    if (!narrowing.isEmpty()) {
+        out.source = ValidSelector::parse(narrowing.join(QLatin1Char(',')));
+        if (!out.source.isSupported()) {
+            out.reasons.append(QStringLiteral("prevent:ValidSource"));
+        }
+    }
+    out.reasons.append(QStringLiteral("prevent:ValidSource")); // no server handler picks the source yet
+    out.reasons.removeDuplicates();
+    return out;
+}
+
 /// LIFE-GAIN-REPLACE: a permanent's `Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$
 /// <SVar>` line whose body is `DB$ ReplaceEffect | VarName$ LifeGained | VarValue$
 /// ReplaceCount$LifeGained/Plus.<N>|Twice`. Anything else (a condition, another player, a non-literal amount, another
@@ -1307,6 +1370,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     // PREVENT-TOKEN: applied only when an Effect holds the line; the kind stays Unsupported for a permanent's own.
     if (const Prevention tokens = parsePreventionTokens(face, line); tokens.present) {
         spec.prevention = tokens;
+    } else if (const Prevention chosen = parsePreventionNextFromChosen(face, line); chosen.present) {
+        spec.prevention = chosen;
     }
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
