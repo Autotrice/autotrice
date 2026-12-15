@@ -20,6 +20,7 @@ cockatrice_add_test(NAME cantplayland_spec_test SOURCES cantplayland_spec_test.c
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cast_loyalty_flash_spec_test SOURCES cast_loyalty_flash_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changecombatants_spec_test SOURCES changecombatants_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME changetext_spec_test SOURCES changetext_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changezone_changenum_expr_spec_test SOURCES changezone_changenum_expr_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changezone_checksvar_spec_test SOURCES changezone_checksvar_spec_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
