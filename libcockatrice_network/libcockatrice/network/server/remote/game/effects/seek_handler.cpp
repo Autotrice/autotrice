@@ -157,14 +157,14 @@ public:
         QList<Server_Card *> picked;
         QSet<const Server_Card *> taken;
         for (const QString &text : selectorTexts) {
-            const rules::ValidSelector selector = rules::ValidSelector::parse(text, true);
+            const rules::ValidSelector selector = rules::ValidSelector::parse(text, true, false, false, true);
             if (!selector.isSupported()) {
                 return manual;
             }
             std::optional<int> selectorX;
             if (selector.usesX()) {
                 int xv = 0;
-                if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                if (!effectsupport::evalAmount(selector.xVar, ctx, &xv)) {
                     return manual;
                 }
                 selectorX = xv;

@@ -94,3 +94,27 @@ TEST(ValidCompareNegatedSpecTest, MixedVarsAndUnknownStayUnsupported)
     EXPECT_FALSE(ValidSelector::parse("Creature.!bogusProp", true, true, false, true).isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEfoo", true, true, false, true).isSupported());
 }
+
+TEST(ValidCompareNegatedSpecTest, UnsupportedWithSVarsReadsNamedSVar)
+{
+    QMap<QString, QString> svars;
+    svars.insert("Foo", "Count$xPaid");
+    EXPECT_TRUE(ValidSelector::unsupportedWithSVars("Creature.cmcLEFoo", &svars).isEmpty());
+    EXPECT_TRUE(ValidSelector::unsupportedWithSVars("Creature.!cmcLEFoo", &svars).isEmpty());
+    EXPECT_FALSE(ValidSelector::unsupportedWithSVars("Creature.cmcLEFoo", nullptr).isEmpty());
+    EXPECT_FALSE(ValidSelector::unsupportedWithSVars("Creature.cmcLEBar", &svars).isEmpty());
+    EXPECT_FALSE(ValidSelector::unsupportedWithSVars("Creature.bogusProp", &svars).isEmpty());
+}
+
+TEST(ValidCompareNegatedSpecTest, SeekAcceptsNamedSVar)
+{
+    const QString seek = QStringLiteral("Name:T\nManaCost:1\nTypes:Sorcery\n"
+                                        "A:SP$ Seek | Type$ Creature.cmcLEFoo\nSVar:Foo:Count$xPaid\n");
+    const FaceSupport s = checkSupport(CardScript::parse(seek).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported);
+    const QString bad = QStringLiteral("Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ Seek | Type$ Creature.cmcLEFoo\n");
+    const FaceSupport b = checkSupport(CardScript::parse(bad).faces[0]);
+    ASSERT_EQ(b.abilities.size(), 1);
+    EXPECT_FALSE(b.abilities[0].supported);
+}
