@@ -585,6 +585,11 @@ QString grantedAbilityToken(const rules::CardFace &face, const QString &svar)
     return face.name + QChar(0x1f) + svar;
 }
 
+int grantedAbilityLimitKey(const QString &grantToken)
+{
+    return grantedActivationKey(QStringLiteral("granted-ability"), grantToken);
+}
+
 GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library, const Server_Card *token)
 {
     GrantedAbilityLine result;
