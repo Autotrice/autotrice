@@ -789,7 +789,11 @@ void checkParams(const ScriptAbility &ability,
             // Several arrows are read for the effects that act on each target. Either bound may also be an amount
             // the server works out when the spell resolves (`X`, `Count$...`): a bound it can't count is an
             // expression the audit names; anything else stays manual (targets:many).
-            if (!takesSeveralTargets(ability.api)) {
+            // PreventDamage takes several targets only when it divides its shield among them.
+            const bool dividedShield = ability.api == QLatin1String("PreventDamage") &&
+                                       ability.has(QStringLiteral("DividedAsYouChoose")) &&
+                                       ability.has(QStringLiteral("ValidTgts"));
+            if (!takesSeveralTargets(ability.api) && !dividedShield) {
                 reasons.append(QStringLiteral("targets:many"));
                 continue;
             }
