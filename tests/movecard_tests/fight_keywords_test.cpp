@@ -1,0 +1,378 @@
+/** @file fight_keywords_test.cpp
+ *  @brief Fight damage from a fighter with Lifelink, Deathtouch, Wither or Infect (printed or granted): life gain,
+ *         lethal marking and -1/-1 counters instead of damage, all taken back by one undo. Made-up cards.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"duel",
+     "Name:Test Duel\nManaCost:1 G\nTypes:Instant\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
+    {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
+    {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"blight", "Name:Test Blight\nManaCost:1 B\nTypes:Creature Horror\nPT:2/2\nK:Wither\n"},
+    {"phyrex", "Name:Test Phyrex\nManaCost:1 B\nTypes:Creature Horror\nPT:1/3\nK:Infect\n"},
+    {"banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Duel", "Test Bear", "Test Golem", "Test Leech", "Test Snake", "Test Blight",
+                             "Test Phyrex", "Test Banner"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class FightKeywordsTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getLifeTotal();
+    }
+
+    static int minusCounters(const Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("M1M1")));
+    }
+
+    static bool onTable(Server_Player *player, const Server_Card *card)
+    {
+        return zone(player, ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
+    }
+
+    /// Casts Test Duel (players[0]) at @p a and @p b and resolves it.
+    Response::ResponseCode duel(Server_Card *a, Server_Card *b, GameEventStorage &ges)
+    {
+        Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
+        EXPECT_EQ(arrow(players[0], spell, a), Response::RespOk);
+        EXPECT_EQ(arrow(players[0], spell, b), Response::RespOk);
+        return resolve(players[0], spell, ges);
+    }
+};
+
+TEST_F(FightKeywordsTest, PrintedLifelinkGainsTheDamageItDealsAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *leech = put(players[1], "Test Leech");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(duel(leech, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), before + 2); // the leech dealt 2
+    EXPECT_EQ(life(players[2]), before);
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_FALSE(onTable(players[1], leech)); // took 4
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(FightKeywordsTest, GrantedLifelinkGainsForTheFightersController)
+{
+    startGame();
+    put(players[1], "Test Banner");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(duel(golem, bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), before + 2);
+    EXPECT_EQ(golem->getDamage(), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(life(players[1]), before);
+}
+
+TEST_F(FightKeywordsTest, DeathtouchDamageIsLethalAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *snake = put(players[1], "Test Snake");
+    Server_Card *golem = put(players[2], "Test Golem");
+    GameEventStorage ges;
+    ASSERT_EQ(duel(snake, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(onTable(players[2], golem)); // 1 deathtouch damage to a 4/4
+    EXPECT_FALSE(onTable(players[1], snake));
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    // Both creatures come back, as with ordinary lethal fight damage (fight_test checks the same).
+    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(FightKeywordsTest, WitherPutsMinusCountersInsteadOfDamageAndUndoRemovesThem)
+{
+    startGame();
+    Server_Card *blight = put(players[1], "Test Blight");
+    Server_Card *golem = put(players[2], "Test Golem");
+    GameEventStorage ges;
+    ASSERT_EQ(duel(blight, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(minusCounters(golem), 2);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_FALSE(onTable(players[1], blight)); // the golem's 4 is ordinary damage
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(minusCounters(golem), 0);
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(FightKeywordsTest, InfectPutsMinusCountersOnTheOtherCreature)
+{
+    startGame();
+    Server_Card *phyrex = put(players[1], "Test Phyrex");
+    Server_Card *golem = put(players[2], "Test Golem");
+    GameEventStorage ges;
+    ASSERT_EQ(duel(golem, phyrex, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(minusCounters(golem), 1);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(minusCounters(phyrex), 0);
+    EXPECT_FALSE(onTable(players[1], phyrex)); // 4 damage to a 1/3
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(minusCounters(golem), 0);
+}
+
+TEST_F(FightKeywordsTest, LifelinkWithUnknownPowerStillRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *leech = put(players[1], "Test Leech");
+    Server_Card *golem = put(players[2], "Test Golem");
+    leech->setPT(QStringLiteral("*/*"));
+    const int before = life(players[1]);
+    GameEventStorage ges;
+    EXPECT_EQ(duel(leech, golem, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("power")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), before);
+    EXPECT_EQ(golem->getDamage(), 0);
+}
+
+} // namespace
