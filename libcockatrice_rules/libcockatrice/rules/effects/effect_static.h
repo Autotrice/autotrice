@@ -149,6 +149,9 @@ struct EffectStaticSpec
     /// `IsRemembered`. `TriggeredPlayer` instead remembers the triggering event's player, read as `ControlledBy
     /// Remembered` (@ref remembersPlayer). Empty when the link remembers nothing.
     QString rememberObjects;
+    /// `RememberObjects$ Valid <selector>`: the selector text; the effect remembers the battlefield permanents that
+    /// match it when it resolves. Empty for every other form.
+    QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
