@@ -508,6 +508,7 @@ set(MOVECARD_STANDARD_TESTS
   soulbond_banding_test
   special_cost_mana_test
   spell_cast_triggers_test
+  spellcast_orderduplicates_test
   spellcast_origins_test
   spree_modecost_test
   stack_convoke_grant_test
