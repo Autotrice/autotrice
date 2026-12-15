@@ -1,5 +1,5 @@
 /** @file changetext_test.cpp
- *  @brief ChangeText: swap a colour or basic land type word: ChangeText: swap a colour or basic land type word
+ *  @brief ChangeText: swap a colour or basic land type word.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -96,6 +97,9 @@ const char *kScripts[][2] = {
     {"hack", "Name:Test Hack\nManaCost:U\nTypes:Instant\nA:SP$ ChangeText | ValidTgts$ Card | "
              "TgtZone$ Stack,Battlefield | TgtPrompt$ Choose target spell or permanent | Duration$ Permanent | "
              "ChangeTypeWord$ ChooseBasicLandType ChooseBasicLandType\n"},
+    {"slime", "Name:Test Slime\nManaCost:U\nTypes:Instant\nA:SP$ ChangeText | ValidTgts$ Card | "
+              "TgtZone$ Stack,Battlefield | TgtPrompt$ Choose target spell or permanent | Duration$ Permanent | "
+              "ChangeTypeWord$ ChooseCreatureType ChooseCreatureType\n"},
 };
 
 std::string makeDeck()
@@ -105,6 +109,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Sleight", "main");
         deck.addCard("Test Hack", "main");
+        deck.addCard("Test Slime", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -355,6 +360,132 @@ TEST_F(ChangetextTest, AutomationOffChangesNothing)
     resolve(players[0], spell, ges);
     EXPECT_TRUE(bear->getAnnotation().isEmpty());
     EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0);
+}
+
+bool cancelPrompt(Server_Player *player, const GameEventStorage &ges, GameEventStorage &next)
+{
+    Command_PromptResponse response;
+    response.set_prompt_id(lastPrompt(ges).prompt().prompt_id());
+    response.set_cancel(true);
+    ResponseContainer rc(0);
+    return player->cmdPromptResponse(response, rc, next) == Response::RespOk;
+}
+
+TEST_F(ChangetextTest, NoTargetRefusesAndRecordsAGap)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0);
+    EXPECT_FALSE(game->gapRecorder().empty());
+}
+
+TEST_F(ChangetextTest, TargetLeftTheBattlefieldBeforeResolveChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    // The target leaves the battlefield before the spell resolves.
+    {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage moveGes;
+        players[1]->moveCard(moveGes, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
+                             0, 0);
+    }
+    bear->setAnnotation(QStringLiteral("keep"));
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0);
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("keep"));
+}
+
+TEST_F(ChangetextTest, UnsupportedFormReachingResolveIsRefusedAndRecorded)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Slime", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0) << "no word prompt for an unsupported form";
+    EXPECT_TRUE(bear->getAnnotation().isEmpty());
+    EXPECT_FALSE(game->gapRecorder().empty());
+}
+
+TEST_F(ChangetextTest, CancellingTheFirstPromptChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage cancelled;
+    EXPECT_TRUE(cancelPrompt(players[0], ges, cancelled));
+    EXPECT_EQ(lastPrompt(cancelled).prompt().options_size(), 0) << "no second prompt";
+    EXPECT_TRUE(bear->getAnnotation().isEmpty());
+}
+
+TEST_F(ChangetextTest, CancellingTheSecondPromptChangesNothing)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_TRUE(answer(players[0], ges, "black", second));
+    GameEventStorage cancelled;
+    EXPECT_TRUE(cancelPrompt(players[0], second, cancelled));
+    EXPECT_TRUE(bear->getAnnotation().isEmpty());
+}
+
+TEST_F(ChangetextTest, UndoIsRefusedAfterTheAnnotationWasEditedByHand)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_TRUE(answer(players[0], ges, "black", second));
+    GameEventStorage third;
+    ASSERT_TRUE(answer(players[0], second, "blue", third));
+    bear->setAnnotation(QStringLiteral("edited"));
+
+    GameEventStorage undone;
+    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("edited"));
+}
+
+TEST_F(ChangetextTest, UndoIsRefusedAfterTheCardLeftItsZone)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
+    ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_TRUE(answer(players[0], ges, "black", second));
+    GameEventStorage third;
+    ASSERT_TRUE(answer(players[0], second, "blue", third));
+
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(players[1]->moveCard(moveGes, zone(players[1], ZoneNames::TABLE), {&move},
+                                   zone(players[1], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage undone;
+    EXPECT_NE(undoResolve(players[0], undone), Response::RespOk);
 }
 
 } // namespace
