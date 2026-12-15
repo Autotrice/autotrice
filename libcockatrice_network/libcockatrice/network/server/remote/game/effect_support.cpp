@@ -2356,6 +2356,14 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
                          bool sourceAttacking,
                          int amount)
 {
+    Server_Game *game = victim ? victim->getGame() : nullptr;
+    if (!game && source && source->getZone() && source->getZone()->getPlayer()) {
+        game = source->getZone()->getPlayer()->getGame();
+    }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (game) {
+        evalScope.emplace(game, library);
+    }
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::DamageDone;
     event.eventAmount = amount;

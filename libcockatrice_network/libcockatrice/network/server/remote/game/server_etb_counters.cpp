@@ -86,22 +86,25 @@ void settleEarlierEntries(Server_Game *game,
                           GameEventStorage &ges)
 {
     const QList<QPointer<QObject>> entered = game->enteredCards();
-    QList<Server_Card *> cards;
-    QList<QPair<QPointer<Server_ArrowTarget>, int>> batch;
-    for (int i = settled; i < entered.size(); ++i) {
-        auto *card = qobject_cast<Server_Card *>(entered.at(i).data());
-        if (!card) {
-            continue;
-        }
-        const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
-        if (face && choosesAsItEnters(*face)) {
-            return;
-        }
-        cards.append(card);
-        batch.append({QPointer<Server_ArrowTarget>(card), card->getZoneChanges()});
-    }
     if (entered.size() <= settled) {
         return;
+    }
+    QList<Server_Card *> cards;
+    QList<QPair<QPointer<Server_ArrowTarget>, int>> batch;
+    {
+        serverrules::BoardEvalScope evalScope(game, library);
+        for (int i = settled; i < entered.size(); ++i) {
+            auto *card = qobject_cast<Server_Card *>(entered.at(i).data());
+            if (!card) {
+                continue;
+            }
+            const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+            if (face && choosesAsItEnters(*face)) {
+                return;
+            }
+            cards.append(card);
+            batch.append({QPointer<Server_ArrowTarget>(card), card->getZoneChanges()});
+        }
     }
     game->applyEnterReplacements(ges);
     for (Server_Card *card : cards) {
@@ -207,31 +210,16 @@ void applyEtbCounters(Server_Game *game,
         cmd.set_counter_value(card->getCounter(counterId) + amount);
         ResponseContainer rc(0);
         controller->cmdSetCardCounter(cmd, rc, ges);
+        serverrules::invalidateActiveEvalCache(game);
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as source.
-    std::optional<serverrules::BoardEvalScope> evalScope;
-    evalScope.emplace(game, library);
-    for (Server_Player *holderController : ctx.players) {
-        Server_CardZone *holderTable = holderController->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+    {
+        serverrules::BoardEvalScope evalScope(game, library);
+        auto checkHolder = [&](Server_Player *holderController, const Server_Card *holder) {
             if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
                 holder->getFaceDown()) {
-                continue;
-            }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
-            if (!printed) {
-                continue;
-            }
-            bool mayHaveEtbOther = false;
-            for (const QString &kw : printed->keywords) {
-                if (kw.trimmed().startsWith(QLatin1String("ETBReplacement"))) {
-                    mayHaveEtbOther = true;
-                    break;
-                }
-            }
-            if (!mayHaveEtbOther) {
-                continue;
+                return;
             }
             const rules::CardFace *holderFace = serverrules::faceOf(library, holder);
             for (const QString &keyword : holderFace ? holderFace->keywords : QStringList()) {
@@ -257,19 +245,53 @@ void applyEtbCounters(Server_Game *game,
                 cmd.set_counter_type(other.type.toStdString());
                 cmd.set_counter_value(card->getCounter(counterId) + amount);
                 ResponseContainer rc(0);
-                evalScope.reset();
                 controller->cmdSetCardCounter(cmd, rc, ges);
-                evalScope.emplace(game, library);
+                serverrules::invalidateActiveEvalCache(game);
+            }
+        };
+        if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+            serverrules::ensureStaticIndex(*cache);
+            if (!cache->etbOtherCounterCards.isEmpty()) {
+                // Copy before iterating: cmdSetCardCounter invalidates and clears the active cache.
+                const QList<serverrules::BoardEvalCache::StaticCardRef> etbHolders = cache->etbOtherCounterCards;
+                for (const serverrules::BoardEvalCache::StaticCardRef &ref : etbHolders) {
+                    checkHolder(ref.player, ref.card);
+                }
+            }
+        } else {
+            for (Server_Player *holderController : ctx.players) {
+                Server_CardZone *holderTable = holderController->getZones().value(ZoneNames::TABLE);
+                for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+                    if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
+                        holder->getFaceDown()) {
+                        continue;
+                    }
+                    const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+                    if (!printed) {
+                        continue;
+                    }
+                    bool mayHaveEtbOther = false;
+                    for (const QString &kw : printed->keywords) {
+                        if (kw.trimmed().startsWith(QLatin1String("ETBReplacement"))) {
+                            mayHaveEtbOther = true;
+                            break;
+                        }
+                    }
+                    if (!mayHaveEtbOther) {
+                        continue;
+                    }
+                    checkHolder(holderController, holder);
+                }
             }
         }
     }
-    evalScope.reset();
     // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any enters
     // trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
     if (!card->isPrepared() && hasPrepareSpell(&library, card)) {
         for (const QString &keyword : face.keywords) {
             if (rules::EtbPrepared::parse(keyword, face.svars).isValid()) {
                 card->setPrepared(true);
+                serverrules::invalidateActiveEvalCache(game);
                 break;
             }
         }

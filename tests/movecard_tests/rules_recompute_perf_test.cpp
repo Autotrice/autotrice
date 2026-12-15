@@ -9,6 +9,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
@@ -162,6 +163,16 @@ const char *kScripts[][2] = {
                        "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
                        "ReplacementResult$ Updated\n"
                        "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
+    {"test_etb_other_counter",
+     "Name:Test Etb Other Counter\nManaCost:2 G\nTypes:Enchantment\n"
+     "K:ETBReplacement:Other:AddP1:Mandatory:Battlefield:Creature.YouCtrl\n"
+     "SVar:AddP1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1 | ETB$ True\n"},
+    {"test_remove_flying", "Name:Test Remove Flying\nManaCost:1 G\nTypes:Enchantment\n"
+                           "S:Mode$ Continuous | Affected$ Creature | RemoveKeyword$ Flying\n"},
+    {"test_avernus_chain",
+     "Name:Test Avernus Chain\nManaCost:3 R\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenOwner$ Player | TokenAmount$ 10 | TokenScript$ w_1_1_test | SubAbility$ DBDmg\n"
+     "SVar:DBDmg:DB$ DealDamage | Defined$ Player | NumDmg$ 3\n"},
 };
 
 std::string makeDeck()
@@ -198,6 +209,9 @@ std::string makeDeck()
     }
     deck.addCard("Test Starfield", "main");
     deck.addCard("Test Shockland", "main");
+    deck.addCard("Test Etb Other Counter", "main");
+    deck.addCard("Test Remove Flying", "main");
+    deck.addCard("Test Avernus Chain", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -1116,6 +1130,121 @@ TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
     EXPECT_LT(tapManaMs, 500.0);
     EXPECT_LT(snapshotMs, 500.0);
     EXPECT_LT(nextTurnMs, 500.0);
+}
+
+TEST_F(RulesRecomputePerfTest, EtbCountersRemoveKeywordAndDamageParity)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+
+    // 1. Verify anyRemoveKeyword index fast-path vs present RemoveKeyword static parity.
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    ASSERT_NE(flyer, nullptr);
+    auto checkFlyerKw = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        std::optional<serverrules::BoardEvalScope> scope;
+        if (cacheEnabled) {
+            scope.emplace(game, server.library);
+        }
+        bool unknown = false;
+        QStringList kws = combatKeywordsOf(server.library, flyer, &unknown);
+        kws.sort();
+        return QPair<QStringList, bool>{kws, unknown};
+    };
+    const auto beforeCached = checkFlyerKw(true);
+    const auto beforeUncached = checkFlyerKw(false);
+    EXPECT_EQ(beforeCached, beforeUncached);
+    EXPECT_TRUE(beforeCached.first.contains(QStringLiteral("Flying")));
+
+    ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Remove Flying")), nullptr);
+    const auto afterCached = checkFlyerKw(true);
+    const auto afterUncached = checkFlyerKw(false);
+    EXPECT_EQ(afterCached, afterUncached);
+    EXPECT_FALSE(afterCached.first.contains(QStringLiteral("Flying")));
+
+    // 2. Verify etbOtherCounterCards index + nested BoardEvalScope invalidation parity on a multi-card ETB batch.
+    auto runEtbBatch = [&](bool cacheEnabled) -> QList<int> {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Etb Other Counter")), nullptr);
+        Server_Card *b1 = putQuiet(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+        Server_Card *b2 = putQuiet(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+        EXPECT_NE(b1, nullptr);
+        EXPECT_NE(b2, nullptr);
+
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::HAND);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(b1->getId());
+        mv->mutable_cards_to_move()->add_card()->set_card_id(b2->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::TABLE);
+        mv->set_x(-1);
+        mv->set_y(0);
+        EXPECT_EQ(send(players[0], cmd), Response::RespOk);
+
+        QList<int> counts;
+        for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == QLatin1String("Test Bear")) {
+                counts.append(c->getCounter(c->counterIdForType(QStringLiteral("+1/+1"))));
+            }
+        }
+        std::sort(counts.begin(), counts.end());
+        return counts;
+    };
+    const QList<int> etbCached = runEtbBatch(true);
+    const QList<int> etbUncached = runEtbBatch(false);
+    EXPECT_EQ(etbCached, (QList<int>{1, 1}));
+    EXPECT_EQ(etbCached, etbUncached);
+}
+
+TEST_F(RulesRecomputePerfTest, MultiPlayerTokenAndDamageLatency)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Devotion God")), nullptr);
+        ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Keyword Lord")), nullptr);
+    }
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+
+    Server_Card *chain = putQuiet(players[0], QStringLiteral("Test Avernus Chain"), ZoneNames::STACK);
+    ASSERT_NE(chain, nullptr);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(chain->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+
+    const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    std::cerr << "[PERF] MultiPlayerTokenAndDamageLatency (40 tokens + 4-player damage on ~130 perms): " << ms
+              << " ms\n";
+
+    for (int p = 0; p < 4; ++p) {
+        EXPECT_EQ(players[p]->getLifeTotal(), 37);
+        int tokens = 0;
+        for (const Server_Card *c : zone(players[p], ZoneNames::TABLE)->getCards()) {
+            if (c->getTokenScript() == QLatin1String("w_1_1_test")) {
+                ++tokens;
+            }
+        }
+        EXPECT_EQ(tokens, 10);
+    }
+    EXPECT_LT(ms, 500.0);
 }
 
 } // namespace

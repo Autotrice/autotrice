@@ -6521,6 +6521,24 @@ QString runResolveSegment(SegmentContext &seg,
     };
     int tokensNotedTo = stepsBefore;
     const auto noteCreatedTokens = [&]() {
+        bool hasTokens = false;
+        for (int i = tokensNotedTo; i < record.steps.size(); ++i) {
+            if (record.steps[i].kind == ResolveUndoStep::CreateTokens && !record.steps[i].createdTokenIds.isEmpty()) {
+                hasTokens = true;
+                break;
+            }
+        }
+        if (!hasTokens) {
+            tokensNotedTo = record.steps.size();
+            return;
+        }
+        QSet<const QObject *> alreadyEntered;
+        for (const QPointer<QObject> &ptr : game->enteredCards()) {
+            if (const QObject *obj = ptr.data()) {
+                alreadyEntered.insert(obj);
+            }
+        }
+        serverrules::BoardEvalScope evalScope(game, library);
         for (; tokensNotedTo < record.steps.size(); ++tokensNotedTo) {
             const ResolveUndoStep &created = record.steps[tokensNotedTo];
             if (created.kind != ResolveUndoStep::CreateTokens) {
@@ -6530,7 +6548,8 @@ QString runResolveSegment(SegmentContext &seg,
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (int tokenId : created.createdTokenIds) {
                 if (Server_Card *token = table ? table->getCard(tokenId) : nullptr) {
-                    if (!game->enteredCards().contains(token)) {
+                    if (!alreadyEntered.contains(token)) {
+                        alreadyEntered.insert(token);
                         game->noteEntered(token);
                     }
                 }

@@ -1298,6 +1298,7 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
     QStringList doors = card->getUnlockedDoors();
     doors.append(card->getActiveFace());
     card->setUnlockedDoors(doors);
+    serverrules::invalidateActiveEvalCache(this);
     noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 

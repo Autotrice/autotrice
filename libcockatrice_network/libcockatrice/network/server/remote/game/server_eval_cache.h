@@ -106,8 +106,10 @@ struct BoardEvalCache
     QList<StaticCardRef> typeGrantCards;
     QList<StaticCardRef> colorStaticCards;
     QList<StaticCardRef> cantTargetCards;
+    QList<StaticCardRef> etbOtherCounterCards;
     QList<OffBoardStaticRef> offBoardStaticCards;
     bool anyRemoveAllAbilities = false;
+    bool anyRemoveKeyword = false;
     bool anyStaticGrantor = false;
     bool anyColorEffectOrBuff = false;
     bool anyTriggerGrant = false;

@@ -912,9 +912,15 @@ void addCounterDelta(GameEventStorage &ges,
         if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta,
                                            &step)) {
             undoSteps->append(step);
+            if (controller->getGame()) {
+                serverrules::invalidateActiveEvalCache(controller->getGame());
+            }
         }
-    } else {
-        mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta);
+    } else if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
+                                              before + delta)) {
+        if (controller->getGame()) {
+            serverrules::invalidateActiveEvalCache(controller->getGame());
+        }
     }
 }
 
@@ -3139,9 +3145,11 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     if (plan.finalTapped) {
         if (!card->getTapped()) {
             enterTapped(controller, card, ges);
+            serverrules::invalidateActiveEvalCache(game);
         }
     } else if (!plan.manualTapped && card->getTapped()) {
         mutators::setCardTapped(controller, ges, card, false, false);
+        serverrules::invalidateActiveEvalCache(game);
     }
 
     // PW-LOYALTY: planeswalker starting loyalty adds onto any arrival/WithCounters loyalty (CR 614.5 usedLines).
@@ -3246,6 +3254,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     if (plan.doesntUntap && !card->getDoesntUntap()) {
         controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
                                       QStringLiteral("1"));
+        serverrules::invalidateActiveEvalCache(game);
     }
 }
 
@@ -3904,23 +3913,22 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                 ready.append(&item);
             }
         }
-    }
-
-    const bool promptsStayFresh = ready.isEmpty();
-    for (const PendingItem *item : toHold) {
-        game->getEnterPrompts().holdPlan(game, item->card, item->plan, item->prompt,
-                                         promptsStayFresh && item->prompt.has_value());
-    }
-
-    for (PendingItem *item : ready) {
-        const rules::CardFace *face = serverrules::printedFaceOf(*library, item->card);
-        if (!face) {
-            continue;
+        const bool promptsStayFresh = ready.isEmpty();
+        for (const PendingItem *item : toHold) {
+            game->getEnterPrompts().holdPlan(game, item->card, item->plan, item->prompt,
+                                             promptsStayFresh && item->prompt.has_value());
         }
-        applyNonInteractive(game, *library, item->controller, item->card, item->plan, enteringWith(game, item->card),
-                            ges);
-        if (!rules::checkSupport(*face).etbVetoed && !item->plan.manualFallback) {
-            item->card->setEtbReplacementApplied(true);
+
+        for (PendingItem *item : ready) {
+            const rules::CardFace *face = serverrules::printedFaceOf(*library, item->card);
+            if (!face) {
+                continue;
+            }
+            applyNonInteractive(game, *library, item->controller, item->card, item->plan,
+                                enteringWith(game, item->card), ges);
+            if (!rules::checkSupport(*face).etbVetoed && !item->plan.manualFallback) {
+                item->card->setEtbReplacementApplied(true);
+            }
         }
     }
 

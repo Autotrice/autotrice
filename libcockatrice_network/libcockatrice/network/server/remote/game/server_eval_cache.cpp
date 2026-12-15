@@ -113,6 +113,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
         if (effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             cache.anyRemoveAllAbilities = true;
         }
+        if (effect.ability.has(QStringLiteral("RemoveKeyword"))) {
+            cache.anyRemoveKeyword = true;
+        }
         if (effect.ability.has(QStringLiteral("AddTrigger"))) {
             cache.anyTriggerGrant = true;
         }
@@ -143,7 +146,16 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 continue;
             }
             const rules::CardFace *printed = printedFaceOf(*cache.library, card);
-            if (!printed || printed->statics.isEmpty()) {
+            if (!printed) {
+                continue;
+            }
+            for (const QString &kw : printed->keywords) {
+                if (kw.trimmed().startsWith(QLatin1String("ETBReplacement"))) {
+                    cache.etbOtherCounterCards.append({player, card, printed});
+                    break;
+                }
+            }
+            if (printed->statics.isEmpty()) {
                 continue;
             }
             const QList<rules::ScriptAbility> statics = liveStaticsOf(card, *printed);
@@ -155,6 +167,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
+                }
+                if (ability.has(QStringLiteral("RemoveKeyword"))) {
+                    cache.anyRemoveKeyword = true;
                 }
                 if (ability.api == QLatin1String("Continuous") &&
                     (ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
@@ -216,6 +231,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         }
                         if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                             cache.anyRemoveAllAbilities = true;
+                        }
+                        if (ability.has(QStringLiteral("RemoveKeyword"))) {
+                            cache.anyRemoveKeyword = true;
                         }
                         if (ability.has(QStringLiteral("AddStaticAbility")) &&
                             !ability.has(QStringLiteral("Station"))) {
