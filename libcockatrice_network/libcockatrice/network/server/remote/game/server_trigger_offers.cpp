@@ -989,6 +989,12 @@ void offerTriggers(Server_Game *game,
                     event.kind != rules::TriggerSpec::Event::CounterAdded) {
                     context.sourceKnown = event.sourceControllerId >= 0;
                     context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                    if (event.kind == rules::TriggerSpec::Event::BecomesTarget) {
+                        // ValidSource$ Spell: the stack object that targets is a spell, not an ability. isOfferedTrigger() is
+                        // true for trigger offers and activated-ability tokens alike.
+                        const auto *source = qobject_cast<const Server_Card *>(event.sourceCard.data());
+                        context.sourceIsSpell = source && !source->isOfferedTrigger();
+                    }
                 }
                 if (rule->subjectIsAttacker) {
                     const int watcherId = watcher.controller->getPlayerId();
