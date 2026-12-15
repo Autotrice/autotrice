@@ -463,7 +463,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("the controller of %1 has left the game; resolve it by hand").arg(nameOf(card));
         return Legality::Unknown;
     }
-    rules::CardFacts facts = factsOf(library, card, controller == caster, source && card == source);
+    const bool needKw = !spec.cards.keywordsRead().isEmpty();
+    rules::CardFacts facts = factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
     if (!onBattlefield) {
         facts.ownerKnown = true; // every non-battlefield zone (graveyard, exile, ...) belongs to its owner
         facts.youOwn = controller == caster;

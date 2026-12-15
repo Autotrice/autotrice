@@ -350,7 +350,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
         }
 
         for (const Server_Card *card : cards) {
-            const rules::CardFacts facts = serverrules::factsOf(library, card, true);
+            const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, nullptr, false);
 
             // Zero toughness, from the P/T the statics recompute (or a player) last set.
             if (!typesMutable && facts.types.contains(QStringLiteral("Creature"))) {
@@ -422,7 +422,23 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     if (!face) {
         return QStringLiteral("the server has no script for it");
     }
-    if (!face->copyFaceFrom.isEmpty() || !serverrules::faceFullyAutomated(*face)) {
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(library, card);
+    const auto faceKey = qMakePair(face, card->getEtbReplacementApplied());
+    QString cachedFaceReason;
+    bool haveCachedFaceReason = false;
+    if (cache) {
+        if (const auto it = cache->ptFaceUntrusted.constFind(faceKey); it != cache->ptFaceUntrusted.cend()) {
+            cachedFaceReason = *it;
+            haveCachedFaceReason = true;
+            if (cachedFaceReason == QLatin1String("__manual__")) {
+                return QStringLiteral("the server does not fully cover this card");
+            }
+        }
+    }
+    if (!haveCachedFaceReason && (!face->copyFaceFrom.isEmpty() || !serverrules::faceFullyAutomated(*face))) {
+        if (cache) {
+            cache->ptFaceUntrusted.insert(faceKey, QStringLiteral("__manual__"));
+        }
         return QStringLiteral("the server does not fully cover this card");
     }
     if (state.ptUncertain.contains(card)) {
@@ -433,6 +449,10 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     if (!rules::parsePT(face->pt, power, toughness) && !serverrules::basePtOf(library, card, power, toughness)) {
         return QStringLiteral("its printed power and toughness are not plain numbers");
     }
+    if (haveCachedFaceReason) {
+        return cachedFaceReason;
+    }
+    QString faceReason;
     // An enters-as-a-copy the server read and dealt with (applied, declined or nothing to copy) is modelled.
     const rules::EtbCopySpec etbCopy = rules::EtbCopySpec::parse(*face);
     const bool etbCopyDone = card->getEtbReplacementApplied() && etbCopy.isReadable();
@@ -448,26 +468,37 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
                     rules::EtbDevour::parse(keyword).isValid()) {
                     continue;
                 }
-                return QStringLiteral("it has an ability the server does not apply (%1)").arg(keyword.section(QLatin1Char(':'), 0, 0));
+                faceReason = QStringLiteral("it has an ability the server does not apply (%1)")
+                                 .arg(keyword.section(QLatin1Char(':'), 0, 0));
+                break;
             }
         }
-    }
-    bool suspicious = false;
-    for (auto it = face->svars.cbegin(); it != face->svars.cend(); ++it) {
-        if (etbCopyDone && it.key() == etbCopy.svar) {
-            continue;
-        }
-        suspicious = suspicious || mentionsUnmodelledPt(it.value());
-    }
-    for (const auto *list : {&face->abilities, &face->triggers, &face->statics, &face->replacements}) {
-        for (const rules::ScriptAbility &ability : *list) {
-            suspicious = suspicious || abilityMentionsUnmodelledPt(ability);
+        if (!faceReason.isEmpty()) {
+            break;
         }
     }
-    if (suspicious) {
-        return QStringLiteral("it can copy something or set power and toughness in a way the server does not apply");
+    if (faceReason.isEmpty()) {
+        bool suspicious = false;
+        for (auto it = face->svars.cbegin(); it != face->svars.cend(); ++it) {
+            if (etbCopyDone && it.key() == etbCopy.svar) {
+                continue;
+            }
+            suspicious = suspicious || mentionsUnmodelledPt(it.value());
+        }
+        for (const auto *list : {&face->abilities, &face->triggers, &face->statics, &face->replacements}) {
+            for (const rules::ScriptAbility &ability : *list) {
+                suspicious = suspicious || abilityMentionsUnmodelledPt(ability);
+            }
+        }
+        if (suspicious) {
+            faceReason =
+                QStringLiteral("it can copy something or set power and toughness in a way the server does not apply");
+        }
     }
-    return {};
+    if (cache) {
+        cache->ptFaceUntrusted.insert(faceKey, faceReason);
+    }
+    return faceReason;
 }
 
 /// A creature on a battlefield with marked damage, as the lethal-damage check reads it.
@@ -498,7 +529,8 @@ QList<DamagedCreature> damagedCreatures(Server_Game *game,
                 (card->getDamage() <= 0 && !includeUndamaged)) {
                 continue;
             }
-            if (!serverrules::factsOf(library, card, true).types.contains(QStringLiteral("Creature"))) {
+            if (!serverrules::factsOf(library, card, true, false, false, nullptr, false)
+                     .types.contains(QStringLiteral("Creature"))) {
                 continue;
             }
             int power = 0;
@@ -553,7 +585,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     SbaState &state = game->getSbaState();
     // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
+    const int fxBefore = game->getEffectStatics().size();
     exilelinks::returnOrphaned(game, ges);
+    if (game->getEffectStatics().size() != fxBefore) {
+        serverrules::invalidateActiveEvalCache(game);
+    }
 
     // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
     ResolveRecord record;
@@ -572,17 +608,17 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
     const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
+    if (cancelController >= 0) {
+        serverrules::invalidateActiveEvalCache(game);
+    }
     QList<SbaFinding> lastPassFindings;
     bool needFinalFindings = true;
-    std::optional<serverrules::BoardEvalScope> evalScope;
+    serverrules::BoardEvalScope evalScope(game, library);
     for (int pass = 0; pass < 8; ++pass) {
         QList<SbaFinding> passFindings;
         QList<QPair<Server_Player *, Server_Card *>> candidates;
         QMap<QString, int> toughnessOfCandidate;
         {
-            if (!evalScope) {
-                evalScope.emplace(game, library);
-            }
             passFindings = computeAdvisorySbas(game, library);
             lastPassFindings = passFindings;
             needFinalFindings = cancelController >= 0;
@@ -621,7 +657,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         bool zeroMoved = false;
         QList<creaturedamage::ZeroToughnessMove> zeroResults;
         if (!candidates.isEmpty()) {
-            evalScope.reset();
+            serverrules::invalidateActiveEvalCache(game);
             zeroResults = creaturedamage::moveZeroToughness(game, library, candidates, record, ges);
         }
         for (const creaturedamage::ZeroToughnessMove &result : zeroResults) {
@@ -641,9 +677,6 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         QList<QPair<Server_Player *, Server_Card *>> auras;
         QList<creaturedamage::Damaged> lethal;
         if (!afterUndo) {
-            if (!evalScope) {
-                evalScope.emplace(game, library);
-            }
             const QList<SbaFinding> &auraFindings =
                 zeroMoved ? (lastPassFindings = computeAdvisorySbas(game, library)) : passFindings;
             if (zeroMoved) {
@@ -680,7 +713,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
         if (!auras.isEmpty()) {
-            evalScope.reset();
+            serverrules::invalidateActiveEvalCache(game);
             for (const creaturedamage::ZeroToughnessMove &result :
                  creaturedamage::moveZeroToughness(game, library, auras, record, ges)) {
                 const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
@@ -694,7 +727,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
         if (!lethal.isEmpty()) {
-            evalScope.reset();
+            serverrules::invalidateActiveEvalCache(game);
             const QList<QPair<int, int>> died =
                 creaturedamage::applyLethal(game, library, lethal, record, ges, game->getActivePlayer());
             if (!died.isEmpty()) {
@@ -706,12 +739,12 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (!movedAny) {
             break;
         }
-        evalScope.reset();
+        serverrules::invalidateActiveEvalCache(game);
         needFinalFindings = true;
         game->recomputeStatics(ges);
     }
     if (!record.steps.isEmpty()) {
-        evalScope.reset();
+        serverrules::invalidateActiveEvalCache(game);
         record.casterPlayerId = !moved.isEmpty()        ? moved.first().controllerId
                                 : !movedAuras.isEmpty() ? movedAuras.first().controllerId
                                 : lethalController >= 0 ? lethalController
@@ -724,9 +757,6 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     // What the lethal-damage check will compare against next time: damage and toughness as they stand now.
     QList<SbaFinding> findings;
     {
-        if (!evalScope) {
-            evalScope.emplace(game, library);
-        }
         state.damageSeen.clear();
         for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
             state.damageSeen.insert(d.card, {d.damage, d.toughness});
@@ -734,7 +764,6 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         state.recordSeen = recordPrint(game);
         findings = needFinalFindings ? computeAdvisorySbas(game, library) : lastPassFindings;
     }
-    evalScope.reset();
     QList<PendingNotice> notices;
     for (const Moved &m : moved) {
         PendingNotice pending;

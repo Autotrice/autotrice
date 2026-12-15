@@ -8,6 +8,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QPair>
 #include <QStringList>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
@@ -43,6 +44,7 @@ struct BoardEvalCache
         bool hasTypeGrant = false;
         bool hasColorStatic = false;
         bool hasStaticGrantor = false;
+        bool hasCantTarget = false;
     };
 
     struct PermNameEntry
@@ -92,6 +94,7 @@ struct BoardEvalCache
     QList<StaticCardRef> cardsWithStatics;
     QList<StaticCardRef> typeGrantCards;
     QList<StaticCardRef> colorStaticCards;
+    QList<StaticCardRef> cantTargetCards;
     QList<OffBoardStaticRef> offBoardStaticCards;
     bool anyRemoveAllAbilities = false;
     bool anyStaticGrantor = false;
@@ -104,6 +107,8 @@ struct BoardEvalCache
     QHash<const Server_Card *, rules::CardFacts> baseFactsFullKw;
     QHash<const Server_Card *, rules::CardFacts> baseFactsPrintedKw;
     std::shared_ptr<const void> parsedRemovers;
+    std::shared_ptr<const void> parsedKeywordGrants;
+    QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
 
     bool globalNamesBuilt = false;
     rules::CardFacts::NameRef graveyardNames;

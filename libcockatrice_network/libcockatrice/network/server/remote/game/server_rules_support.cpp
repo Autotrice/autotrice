@@ -1208,7 +1208,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool sourceAttachedTo,
                             const Server_Card *source,
                             bool readHost,
-                            const bool *knownTypesMutable = nullptr)
+                            const bool *knownTypesMutable = nullptr,
+                            bool needKeywords = true)
 {
     rules::CardFacts facts;
     BoardEvalCache *noHostCache =
@@ -1223,10 +1224,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             return copy;
         }
     }
+    const bool usePrintedKw = !needKeywords || keywordWalkActive();
     BoardEvalCache *baseCache =
         (readHost && !grantingTypes && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap =
-        baseCache ? (keywordWalkActive() ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw) : nullptr;
+        baseCache ? (usePrintedKw ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw) : nullptr;
     bool baseHit = false;
     if (baseMap) {
         if (const auto it = baseMap->constFind(card); it != baseMap->cend()) {
@@ -1457,8 +1459,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
         // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
         if (const Server_CardZone *zone = card->getZone();
-            readHost && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() && !abilityLossWalkActive() &&
-            zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
+            readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() &&
+            !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
+            zone->getPlayer()->getGame()) {
             const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
                                          card->getSuspendCastBy() >= 0 || cardMayHaveCounterKeywords(card);
             if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
@@ -1805,9 +1808,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool youControl,
                          bool isSource,
                          bool sourceAttachedTo,
-                         const Server_Card *source)
+                         const Server_Card *source,
+                         bool needKeywords)
 {
-    return buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true);
+    return buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
 }
 
 namespace

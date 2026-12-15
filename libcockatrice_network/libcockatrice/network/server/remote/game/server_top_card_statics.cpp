@@ -69,37 +69,47 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
     QHash<int, Wanted> wanted; // by library owner
     if (active) {
         BoardEvalScope evalScope(game, *library);
-        for (Server_Player *controller : players) {
-            for (const Server_Card *host : permanentsOf(controller)) {
-                if (host->getFaceDown() || host->isOfferedTrigger()) {
+        auto scanHost = [&](Server_Player *controller, const Server_Card *host, const rules::CardFace *printed) {
+            if (!printed || printed->statics.isEmpty()) {
+                return;
+            }
+            const rules::CardFace *face = faceOf(*library, host);
+            if (!face) {
+                return;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                const rules::LookTopStatic spec = rules::LookTopStatic::parse(ability);
+                if (!spec.isSupported()) {
                     continue;
                 }
-                const rules::CardFace *printed = printedFaceOf(*library, host);
-                if (!printed || printed->statics.isEmpty()) {
-                    continue;
-                }
-                const rules::CardFace *face = faceOf(*library, host);
-                if (!face) {
-                    continue;
-                }
-                for (const rules::ScriptAbility &ability : face->statics) {
-                    const rules::LookTopStatic spec = rules::LookTopStatic::parse(ability);
-                    if (!spec.isSupported()) {
+                for (Server_Player *owner : players) {
+                    if (!spec.allLibraries && owner != controller) {
                         continue;
                     }
-                    for (Server_Player *owner : players) {
-                        if (!spec.allLibraries && owner != controller) {
-                            continue;
-                        }
-                        Wanted &w = wanted[owner->getPlayerId()];
-                        (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
+                    Wanted &w = wanted[owner->getPlayerId()];
+                    (spec.show == rules::LookTopStatic::Show::Reveal ? w.reveal : w.look) = true;
+                }
+            }
+        };
+        if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
+            ensureStaticIndex(*cache);
+            for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                scanHost(ref.player, ref.card, ref.printedFace);
+            }
+        } else {
+            for (Server_Player *controller : players) {
+                for (const Server_Card *host : permanentsOf(controller)) {
+                    if (host->getFaceDown() || host->isOfferedTrigger()) {
+                        continue;
                     }
+                    scanHost(controller, host, printedFaceOf(*library, host));
                 }
             }
         }
     }
 
     // Every player, conceded ones too, so a flag a static set is cleared once it stops applying.
+    bool anyTopCardChanged = false;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *owner = qobject_cast<Server_Player *>(each);
         if (!owner) {
@@ -118,6 +128,7 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
         if (!revealChanged && !lookChanged) {
             continue;
         }
+        anyTopCardChanged = true;
         Event_ChangeZoneProperties event;
         event.set_zone_name(deck->getName().toStdString());
         if (revealChanged) {
@@ -128,6 +139,9 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
         }
         ges.enqueueGameEvent(event, owner->getPlayerId());
         showTopCard(deck, owner->getPlayerId(), ges);
+    }
+    if (anyTopCardChanged) {
+        invalidateActiveEvalCache(game);
     }
 }
 
