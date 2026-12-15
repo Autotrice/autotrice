@@ -1,6 +1,6 @@
 /** @file replacement_discard_library_test.cpp
- *  @brief Optional Moved replacement: discarded card may go to the top of the library: Optional Moved replacement: discarded card may go to the top of the library
- *         Uses made-up scripts only.
+ *  @brief Optional Moved replacement: discarded card may go to the top of the library: Optional Moved replacement:
+ * discarded card may go to the top of the library Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,17 +18,17 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -95,18 +95,24 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\n"},
-    {"discarder", "Name:Test Discarder\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
-    {"leng", "Name:Test Leng\nManaCost:2\nTypes:Artifact\n"
-             "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.YouCtrl | Destination$ Graveyard | "
-             "Discard$ True | EffectOnly$ True | Optional$ True | ReplaceWith$ Top | Description$ top\n"
-             "SVar:Top:DB$ ChangeZone | Origin$ All | Destination$ Library | NoShuffle$ True | Defined$ ReplacedCard\n"},
+    {"discarder",
+     "Name:Test Discarder\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
+    {"leng",
+     "Name:Test Leng\nManaCost:2\nTypes:Artifact\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.YouCtrl | Destination$ Graveyard | "
+     "Discard$ True | EffectOnly$ True | Optional$ True | ReplaceWith$ Top | Description$ top\n"
+     "SVar:Top:DB$ ChangeZone | Origin$ All | Destination$ Library | NoShuffle$ True | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i % 4 == 0 ? "Test Bear" : i % 4 == 1 ? "Test Leng" : i % 4 == 2 ? "Test Discarder" : "Test Wrath", "main");
+        deck.addCard(i % 4 == 0   ? "Test Bear"
+                     : i % 4 == 1 ? "Test Leng"
+                     : i % 4 == 2 ? "Test Discarder"
+                                  : "Test Wrath",
+                     "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -265,7 +271,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 unsigned optionWith(const Event_PromptRequest &req, const char *part)
 {
     for (int i = 0; i < req.prompt().options_size(); ++i) {
-        if (QString::fromStdString(req.prompt().options(i).label()).contains(QLatin1String(part), Qt::CaseInsensitive)) {
+        if (QString::fromStdString(req.prompt().options(i).label())
+                .contains(QLatin1String(part), Qt::CaseInsensitive)) {
             return unsigned(i);
         }
     }
@@ -295,17 +302,17 @@ void emptyHand(Server_Player *player)
 
 /// Test Wrath alone in players[0]'s hand, Test Leng on the table of @p holder, and the discarder resolved. Returns
 /// the prompt the discard opened (empty when none).
-#define SET_UP_DISCARD(holder)                                                                                       \
-    startGame();                                                                                                     \
-    emptyHand(players[0]);                                                                                           \
-    put(players[0], "Test Wrath", ZoneNames::HAND);                                                                  \
-    put(holder, "Test Leng", ZoneNames::TABLE);                                                                      \
-    Server_Card *spell = put(players[0], "Test Discarder", ZoneNames::STACK);                                        \
-    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();                                     \
-    ASSERT_NE(spell, nullptr);                                                                                       \
-    ASSERT_NE(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), QStringLiteral("Test Wrath"));      \
-    GameEventStorage ges;                                                                                            \
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);                                                    \
+#define SET_UP_DISCARD(holder)                                                                                         \
+    startGame();                                                                                                       \
+    emptyHand(players[0]);                                                                                             \
+    put(players[0], "Test Wrath", ZoneNames::HAND);                                                                    \
+    put(holder, "Test Leng", ZoneNames::TABLE);                                                                        \
+    Server_Card *spell = put(players[0], "Test Discarder", ZoneNames::STACK);                                          \
+    const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();                                       \
+    ASSERT_NE(spell, nullptr);                                                                                         \
+    ASSERT_NE(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), QStringLiteral("Test Wrath"));         \
+    GameEventStorage ges;                                                                                              \
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);                                                      \
     const Event_PromptRequest req = requestOf(ges);
 
 TEST_F(ReplacementDiscardLibraryTest, OwnerPutsTheDiscardedCardOnTopOfTheLibrary)

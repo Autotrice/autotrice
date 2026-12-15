@@ -1521,8 +1521,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                          : each.zone == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile it")
                          : each.zone == QLatin1String(ZoneNames::GRAVE)
                              ? QStringLiteral("Put it into its owner's graveyard")
-                         : each.zone == QLatin1String(ZoneNames::HAND)
-                             ? QStringLiteral("Return it to its owner's hand")
+                         : each.zone == QLatin1String(ZoneNames::HAND) ? QStringLiteral("Return it to its owner's hand")
                          : each.libraryPosition < 0 ? QStringLiteral("Put it on the bottom of its owner's library")
                                                     : QStringLiteral("Put it on top of its owner's library");
         }

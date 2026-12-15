@@ -250,9 +250,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.present = true;
     out.newDestination = dest;
 
-    static const QSet<QString> lineKeys = {"Event",  "ValidCard",   "ValidLKI",         "Destination",
-                                           "Origin", "ReplaceWith", "ReplacementResult", "Discard", "EffectOnly",
-                                           "Optional"};
+    static const QSet<QString> lineKeys = {"Event",       "ValidCard",         "ValidLKI", "Destination", "Origin",
+                                           "ReplaceWith", "ReplacementResult", "Discard",  "EffectOnly",  "Optional"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
@@ -264,7 +263,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     if (r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
         out.reasons.append(QStringLiteral("param.ReplacementResult"));
     }
-    static const QSet<QString> bodyKeys = {"Defined", "Destination", "Origin", "Hidden", "LibraryPosition", "NoShuffle"};
+    static const QSet<QString> bodyKeys = {"Defined", "Destination",     "Origin",
+                                           "Hidden",  "LibraryPosition", "NoShuffle"};
     for (const auto &[key, value] : change.params) {
         if (!bodyKeys.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("body.") + key);
@@ -304,7 +304,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     } else if (change.has(QStringLiteral("LibraryPosition"))) {
         out.reasons.append(QStringLiteral("body.LibraryPosition"));
     }
-    if (out.optional != out.effectDiscardOnly || (out.optional && (dest != QLatin1String("Library") || out.libraryPosition != 0))) {
+    if (out.optional != out.effectDiscardOnly ||
+        (out.optional && (dest != QLatin1String("Library") || out.libraryPosition != 0))) {
         out.reasons.append(QStringLiteral("param.Optional")); // other optional lines: the player's choice is not asked
     }
 

@@ -79,8 +79,7 @@ TEST(ReplacementDiscardLibrarySpecTest, OptionalToAnotherZoneOrBottomStaysManual
                              "Defined$ ReplacedCard",
                              "DB$ ChangeZone | Origin$ All | Destination$ Library | NoShuffle$ False | "
                              "Defined$ ReplacedCard"}) {
-        EXPECT_EQ(parse(face(QString::fromLatin1(kLine), QString::fromLatin1(body))).kind,
-                  ReplacementSpec::Unsupported)
+        EXPECT_EQ(parse(face(QString::fromLatin1(kLine), QString::fromLatin1(body))).kind, ReplacementSpec::Unsupported)
             << body;
     }
 }

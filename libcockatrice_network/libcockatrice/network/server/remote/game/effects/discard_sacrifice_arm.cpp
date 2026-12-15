@@ -354,7 +354,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     }
                     // Stays manual: an earlier step changed the board, or a result puts the card back in the hand or
                     // somewhere in the library but the top (the discard would still count, which the undo can't take
-                    // back yet). DISCARD-LIBRARY: the top of the library, and the graveyard it is declined to, are fine.
+                    // back yet). DISCARD-LIBRARY: the top of the library, and the graveyard it is declined to, are
+                    // fine.
                     bool refuse = false;
                     for (const Step &earlier : steps) {
                         refuse = refuse || (earlier.kind != Step::Draw && earlier.kind != Step::Life &&
