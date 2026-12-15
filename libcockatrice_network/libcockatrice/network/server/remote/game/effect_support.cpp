@@ -328,6 +328,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() &&
+               ctx.sourcePermanent && ctx.sourcePermanent->getXPaid() >= 0) {
+        board.xPaid = ctx.sourcePermanent->getXPaid();
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown

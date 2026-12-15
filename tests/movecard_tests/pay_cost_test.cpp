@@ -711,6 +711,85 @@ TEST_F(PayCostTest, OnlyCardsOnTheSendersStackAndOnlyWithAutomation)
     EXPECT_EQ(pay(p, giant, ges).code, Response::RespNameNotFound);
 }
 
+TEST_F(PayCostTest, PreviewFromHandAndCommandAppliesModifiersAndTaxWithoutMutating)
+{
+    startGame(/*commander=*/true);
+    Server_Player *p = players[0];
+    put(p, "Test Reducer");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::HAND);
+    Server_Card *fireball = put(p, "Test Fireball", ZoneNames::HAND);
+    ASSERT_TRUE(charm && fireball);
+    setPool(p, "w", 1);
+    setPool(p, "r", 1);
+
+    // Non-preview from hand is refused.
+    {
+        Command_PayCost bad;
+        bad.set_card_id(charm->getId());
+        bad.set_zone(ZoneNames::HAND);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(p->cmdPayCost(bad, rc, ges), Response::RespInvalidCommand);
+    }
+
+    // Preview instant in hand sees Test Reducer ({1}{W} -> {W}) without moving or draining pool.
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(charm->getId());
+        cmd.set_zone(ZoneNames::HAND);
+        cmd.set_preview(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdPayCost(cmd, rc, ges), Response::RespOk);
+        auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        ASSERT_NE(re, nullptr);
+        EXPECT_FALSE(re->paid());
+        EXPECT_EQ(re->cost(), "W");
+        EXPECT_EQ(re->base_cost(), "1 W");
+        ASSERT_EQ(re->adjustments_size(), 1);
+        EXPECT_EQ(re->adjustments(0).card_name(), "Test Reducer");
+        EXPECT_EQ(pool(p, "w"), 1);
+        EXPECT_EQ(charm->getZone()->getName(), ZoneNames::HAND);
+        EXPECT_TRUE(ges.getGameEventList().isEmpty());
+    }
+
+    // Preview X spell in hand prices X cleanly without setting xPaid on the card.
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(fireball->getId());
+        cmd.set_zone(ZoneNames::HAND);
+        cmd.set_preview(true);
+        cmd.set_x(3);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdPayCost(cmd, rc, ges), Response::RespOk);
+        auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        ASSERT_NE(re, nullptr);
+        EXPECT_EQ(re->cost(), "3 R");
+        EXPECT_EQ(re->x_paid(), 3);
+        EXPECT_EQ(fireball->getXPaid(), -1);
+    }
+
+    // Preview commander in command zone reads existing commander tax counter.
+    Server_Card *leader = zone(p, ZoneNames::COMMAND)->getCards().first();
+    ASSERT_NE(leader, nullptr);
+    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::STACK, ZoneNames::COMMAND);
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(leader->getId());
+        cmd.set_zone(ZoneNames::COMMAND);
+        cmd.set_preview(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdPayCost(cmd, rc, ges), Response::RespOk);
+        auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        ASSERT_NE(re, nullptr);
+        EXPECT_EQ(re->commander_tax(), 2);
+        EXPECT_EQ(re->cost(), "1 W U 2");
+    }
+}
+
 TEST_F(PayCostTest, RefusedWithoutAutomation)
 {
     startGame(false, /*automate=*/false);

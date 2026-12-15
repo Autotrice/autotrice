@@ -93,12 +93,17 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"insight", "Name:Test Insight\nManaCost:X U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$xPaid\n"},
     {"well", "Name:Test Well\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ X | NumCards$ X\nSVar:X:Count$xPaid\n"},
+    {"hydra", "Name:Test Goldvein Hydra\nManaCost:X G\nTypes:Creature Hydra\nPT:0/0\nK:etbCounter:P1P1:X\nSVar:X:Count$xPaid\n"},
+    {"librarian", "Name:Test Wan Shi Tong\nManaCost:X U U\nTypes:Creature Bird Spirit\nPT:1/1\n"
+                  "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPut\n"
+                  "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                  "SVar:X:Count$xPaid\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Insight", "Test Well"}) {
+    for (const char *name : {"Test Insight", "Test Well", "Test Goldvein Hydra", "Test Wan Shi Tong"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -469,6 +474,50 @@ TEST_F(XPaidTest, TheXIsForgottenWhenTheCardLeavesTheStackAndBattlefield)
     EXPECT_EQ(spell->getXPaid(), 1) << "kept on the battlefield, for enters-the-battlefield effects";
     move(p, spell, ZoneNames::TABLE, ZoneNames::GRAVE);
     EXPECT_EQ(spell->getXPaid(), -1);
+}
+
+TEST_F(XPaidTest, CreatureEtbCounterAndSelfEtbTriggerReadPaidX)
+{
+    startGame();
+    Server_Player *p = players[0];
+
+    auto resolveViaCommand = [&](Server_Card *card) {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->processGameCommand(cmd, rc, ges), Response::RespOk);
+    };
+
+    Server_Card *hydra = put(p, "Test Goldvein Hydra", ZoneNames::STACK);
+    ASSERT_NE(hydra, nullptr);
+    setPool(p, "g", 4);
+    GameEventStorage gesHydra;
+    ASSERT_TRUE(pay(p, hydra, gesHydra, Pay{.x = 3}).response.paid());
+    resolveViaCommand(hydra);
+    EXPECT_EQ(hydra->getZone()->getName(), ZoneNames::TABLE);
+    EXPECT_EQ(hydra->getCounter(hydra->counterIdForType("P1P1")), 3);
+
+    Server_Card *bird = put(p, "Test Wan Shi Tong", ZoneNames::STACK);
+    ASSERT_NE(bird, nullptr);
+    setPool(p, "u", 2);
+    setPool(p, "g", 4);
+    GameEventStorage gesBird;
+    ASSERT_TRUE(pay(p, bird, gesBird, Pay{.x = 4}).response.paid());
+    resolveViaCommand(bird);
+    EXPECT_EQ(bird->getZone()->getName(), ZoneNames::TABLE);
+
+    Server_Card *triggerOffer = nullptr;
+    for (Server_Card *stackCard : zone(p, ZoneNames::STACK)->getCards()) {
+        if (stackCard->isOfferedTrigger() && stackCard->getOfferedTriggerSource() == bird) {
+            triggerOffer = stackCard;
+            break;
+        }
+    }
+    ASSERT_NE(triggerOffer, nullptr) << "ETB trigger offer created for Wan Shi Tong";
+    EXPECT_EQ(triggerOffer->getXPaid(), 4);
+    resolveViaCommand(triggerOffer);
+    EXPECT_EQ(bird->getCounter(bird->counterIdForType("P1P1")), 4);
 }
 
 } // namespace

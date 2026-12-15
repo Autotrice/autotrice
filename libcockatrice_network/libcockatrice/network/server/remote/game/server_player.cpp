@@ -2882,6 +2882,43 @@ void fillManaPool(ServerInfo_ManaPool *out, const rules::ManaPool &pool)
     out->set_g(pool.g);
     out->set_c(pool.c);
 }
+class ScopedPreviewCastInfo
+{
+public:
+    ScopedPreviewCastInfo(Server_Card *card,
+                          const QString &previewZone,
+                          int taxOwed,
+                          const QString &previewActiveFace)
+        : card(card), active(card && !previewZone.isEmpty()),
+          savedZone(card ? card->getCastFromZone() : QString()),
+          savedTax(card ? card->getCastTaxOwed() : 0),
+          savedFace(card ? card->getActiveFace() : QString())
+    {
+        if (!active) {
+            return;
+        }
+        card->setCastInfo(previewZone, taxOwed);
+        if (!previewActiveFace.isEmpty()) {
+            card->setActiveFace(previewActiveFace);
+        }
+    }
+
+    ~ScopedPreviewCastInfo()
+    {
+        if (!active) {
+            return;
+        }
+        card->setCastInfo(savedZone, savedTax);
+        card->setActiveFace(savedFace);
+    }
+
+private:
+    Server_Card *card;
+    bool active;
+    QString savedZone;
+    int savedTax;
+    QString savedFace;
+};
 } // namespace
 
 Response::ResponseCode
@@ -2896,11 +2933,35 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     if (conceded) {
         return Response::RespContextError;
     }
-    Server_CardZone *stack = zones.value(ZoneNames::STACK);
-    Server_Card *spell = stack ? stack->getCard(cmd.card_id()) : nullptr;
+    QString previewZone;
+    Server_Card *spell = nullptr;
+    if (cmd.has_zone() && !cmd.zone().empty()) {
+        const QString requestedZone = QString::fromStdString(cmd.zone());
+        if (requestedZone != QLatin1String(ZoneNames::STACK)) {
+            if (!cmd.preview()) {
+                return Response::RespInvalidCommand;
+            }
+            previewZone = requestedZone;
+            Server_CardZone *sourceZone = zones.value(previewZone);
+            spell = sourceZone ? sourceZone->getCard(cmd.card_id()) : nullptr;
+        }
+    }
+    if (previewZone.isEmpty()) {
+        Server_CardZone *stack = zones.value(ZoneNames::STACK);
+        spell = stack ? stack->getCard(cmd.card_id()) : nullptr;
+    }
     if (!spell) {
         return Response::RespNameNotFound;
     }
+    int previewTax = 0;
+    if (!previewZone.isEmpty() && game->getCommanderRules() && spell->isCommander() &&
+        previewZone == QLatin1String(ZoneNames::COMMAND)) {
+        if (const Server_Counter *tax = counters.value(getCommanderTaxCounterId(spell), nullptr)) {
+            previewTax = tax->getCount();
+        }
+    }
+    const QString previewActiveFace = cmd.has_active_face() ? QString::fromStdString(cmd.active_face()) : QString();
+    ScopedPreviewCastInfo previewScope(spell, previewZone, previewTax, previewActiveFace);
 
     CostPayRequest request;
     request.preview = cmd.preview();

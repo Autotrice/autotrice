@@ -129,6 +129,11 @@ const char *kScripts[][2] = {
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
     {"swat", "Name:Test Swat\nManaCost:1 R\nTypes:Instant\n"
              "A:SP$ ChangeTargets | TargetType$ Spell,Activated,Triggered | Optional$ True | ValidTgts$ Card,Emblem\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\n"
+               "A:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n"},
+    {"flametongue", "Name:Test Flametongue\nManaCost:3 R\nTypes:Creature Kavu\nPT:4/2\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDmg\n"
+                    "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"rebound", "Name:Test Rebound\nManaCost:U U\nTypes:Instant\n"
                 "A:SP$ ChangeTargets | TargetType$ Spell.numTargets EQ1 | TargetValidTargeting$ Player | ValidTgts$ Card | "
                 "TargetRestriction$ Player\n"},
@@ -138,7 +143,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Deflect", "Test Redirect", "Test Magnet", "Test Bear", "Test Rebound",
-                             "Test Pest", "Test Relic", "Test Swat"}) {
+                             "Test Pest", "Test Relic", "Test Swat", "Test Swat", "Test Pinger", "Test Flametongue"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -664,4 +669,96 @@ TEST_F(ChangeTargetsTest, ReboundLeavesASpellThatTargetsACreatureAlone)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
+}
+
+TEST_F(ChangeTargetsTest, SwatRedirectsActivatedAndTriggeredAbilitiesAndUndoRestores)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *pinger = place(players[0], "Test Pinger", ZoneNames::TABLE);
+    Server_Card *swat1 = place(players[0], "Test Swat", ZoneNames::HAND);
+    Server_Card *swat2 = place(players[0], "Test Swat", ZoneNames::HAND);
+    Server_Card *kavu = place(players[0], "Test Flametongue", ZoneNames::HAND);
+    ASSERT_TRUE(bear && pinger && swat1 && swat2 && kavu);
+
+    // 1. Activated ability on the stack: target player 1 -> retarget to bear -> undo restores player 1.
+    ASSERT_EQ(activateCmd(players[0], pinger), Response::RespOk);
+    Server_Card *abilityToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedAbility()) {
+            abilityToken = c;
+            break;
+        }
+    }
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(arrowTo(players[0], abilityToken, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {swat1}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], swat1, players[0], abilityToken), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], swat1), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    {
+        Command_PromptResponse yes;
+        yes.set_prompt_id(game->getPendingResolve()->promptId);
+        yes.add_option(0);
+        GameEventStorage step1;
+        ASSERT_EQ(players[0]->cmdPromptResponse(yes, rc, step1), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        int bearIndex = -1;
+        for (int i = 0; i < spec.options.size(); ++i) {
+            if (spec.options[i].cardId == bear->getId()) {
+                bearIndex = i;
+            }
+        }
+        ASSERT_GE(bearIndex, 0);
+        Command_PromptResponse pick;
+        pick.set_prompt_id(game->getPendingResolve()->promptId);
+        pick.add_option(unsigned(bearIndex));
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    }
+    ASSERT_EQ(arrowsFrom(players[0], abilityToken).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], abilityToken).first()->getTargetItem(), bear);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], abilityToken).first()->getTargetItem(), players[1]);
+
+    // 2. Triggered ability on the stack: target player 1 -> retarget to bear.
+    ASSERT_EQ(moveCmd(players[0], {kavu}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    Server_Card *triggerToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedTrigger() && !c->isOfferedAbility()) {
+            triggerToken = c;
+            break;
+        }
+    }
+    ASSERT_NE(triggerToken, nullptr);
+    ASSERT_EQ(arrowTo(players[0], triggerToken, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {swat2}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], swat2, players[0], triggerToken), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], swat2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    {
+        Command_PromptResponse yes;
+        yes.set_prompt_id(game->getPendingResolve()->promptId);
+        yes.add_option(0);
+        GameEventStorage step1;
+        ASSERT_EQ(players[0]->cmdPromptResponse(yes, rc, step1), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        int bearIndex = -1;
+        for (int i = 0; i < spec.options.size(); ++i) {
+            if (spec.options[i].cardId == bear->getId()) {
+                bearIndex = i;
+            }
+        }
+        ASSERT_GE(bearIndex, 0);
+        Command_PromptResponse pick;
+        pick.set_prompt_id(game->getPendingResolve()->promptId);
+        pick.add_option(unsigned(bearIndex));
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    }
+    ASSERT_EQ(arrowsFrom(players[0], triggerToken).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], triggerToken).first()->getTargetItem(), bear);
 }

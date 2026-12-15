@@ -53,4 +53,9 @@ message Command_PayCost {
     // The client can show Response_PayCost.restriction_refusals. Without it the server never refuses a chosen
     // payment for its restriction (it warns instead).
     optional bool understands_restriction_refusal = 11;
+    // PREVIEW-ZONE: when `preview` is true, price a card still in another zone of the sender (e.g. `hand`,
+    // `command`, `grave`, `rfg`) without moving it to the stack. Ignored unless `preview` is true.
+    optional string zone = 12;
+    // Active face name to price for split/adventure/MDFC cards during a `preview` from another zone.
+    optional string active_face = 13;
 }
