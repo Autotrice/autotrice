@@ -63,7 +63,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // `RNG_Abstract *rng` is defined by the linked server library; tests only assign it.
 
 namespace
