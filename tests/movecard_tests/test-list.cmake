@@ -275,6 +275,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_convert_validtgts_test
   mana_cost_loyalty_mill_test
   mana_riders_test
+  mana_targeted_opponent_test
   manifest_players_test
   mayplay_anyspend_test
   miracle_test
