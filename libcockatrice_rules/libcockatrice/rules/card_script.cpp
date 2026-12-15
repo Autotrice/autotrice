@@ -737,8 +737,8 @@ CardScript CardScript::parse(const QString &text)
             const QString timeText = rest.left(colon).trimmed();
             const int time = timeText.toInt(&isInt);
             const QString cost = rest.mid(colon + 1).trimmed();
-            // SUSPEND-X (CR 702.62a): `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid`: the player picks X when paying
-            // the cost and the card enters exile with that many time counters.
+            // SUSPEND-X (CR 702.62a): `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid`: the player picks X when
+            // paying the cost and the card enters exile with that many time counters.
             const bool xTime = timeText == QLatin1String("X") &&
                                cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
                                face.svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
