@@ -121,7 +121,9 @@ const char *kScripts[][2] = {
                 "A:AB$ Discard | Cost$ 1 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SorcerySpeed$ True\n"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
-             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"
+             // Losing abilities on top of the Blood Moon shape stays unsupported (#1193 made the plain pair supported).
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain | "
+             "RemoveLandTypes$ True\n"
              "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"},
     // Forge's own script text for the legendary creature of webatrice #120 (token script rg_a_heartwood below).
     {"elder", "Name:Test Elder\nManaCost:1 R G G\nTypes:Legendary Creature Elder Sphinx\nPT:5/4\nK:Flying\n"

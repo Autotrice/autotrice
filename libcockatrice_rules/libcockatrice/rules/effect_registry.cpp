@@ -224,11 +224,13 @@ EffectRegistry &EffectRegistry::instance()
 void EffectRegistry::add(const QString &api, EffectCheck check)
 {
     checks.insert(api, std::move(check));
+    generationCount.fetch_add(1, std::memory_order_release);
 }
 
 void EffectRegistry::remove(const QString &api)
 {
     checks.remove(api);
+    generationCount.fetch_add(1, std::memory_order_release);
 }
 
 const EffectCheck *EffectRegistry::find(const QString &api) const
