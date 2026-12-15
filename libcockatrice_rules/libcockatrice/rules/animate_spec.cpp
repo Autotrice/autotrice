@@ -29,14 +29,8 @@ bool isTrue(const QString &value)
 }
 
 /// A power or toughness: an integer, or the name of an SVar CountExpr can read.
-void parsePtSide(AnimateSpec &spec,
-                 const QString &key,
-                 const QString &raw,
-                 const QMap<QString, QString> &svars,
-                 bool &has,
-                 int &value,
-                 bool &isExpr,
-                 CountExpr &expr)
+void parsePtSide(AnimateSpec &spec, const QString &key, const QString &raw, const QMap<QString, QString> &svars,
+                 bool &has, int &value, bool &isExpr, CountExpr &expr)
 {
     const QString text = raw.trimmed();
     has = true;
@@ -64,7 +58,7 @@ void parsePtSide(AnimateSpec &spec,
 
 bool isCardTypeOrSupertype(const QString &name)
 {
-    static const QSet<QString> known = {"Artifact", "Creature", "Enchantment", "Land",    "Planeswalker",
+    static const QSet<QString> known = {"Artifact", "Creature", "Enchantment", "Land",   "Planeswalker",
                                         "Battle",   "Kindred",  "Instant",     "Sorcery", "Legendary",
                                         "Snow",     "Basic",    "World",       "Tribal"};
     return known.contains(name);
@@ -96,14 +90,8 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
     }
     struct DepthGuard
     {
-        DepthGuard()
-        {
-            ++depth;
-        }
-        ~DepthGuard()
-        {
-            --depth;
-        }
+        DepthGuard() { ++depth; }
+        ~DepthGuard() { --depth; }
     } guard;
     CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
     scratch.svars = svars;
@@ -135,10 +123,9 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         // the battlefield, ValidCard$ Card.Self) is judged after it left from the buff the game keeps for that command
         // (Server_Game::departedTriggerBuffs). Any other leaver form (others dying, batches, sacrifices) stays manual.
         if (rule && (rule->watchesLeavers || rule->subjectIsBatch)) {
-            const bool selfLeaver =
-                !rule->subjectIsBatch &&
-                (parsed.event == TriggerSpec::Event::Dies || parsed.event == TriggerSpec::Event::ZoneChanged) &&
-                trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+            const bool selfLeaver = !rule->subjectIsBatch && (parsed.event == TriggerSpec::Event::Dies ||
+                                                              parsed.event == TriggerSpec::Event::ZoneChanged) &&
+                                    trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
             if (!selfLeaver) {
                 refuse(spec, QStringLiteral("grants:Triggers.leaves"));
             }
@@ -191,8 +178,8 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         const ActivationRestriction ar = ActivationRestriction::parse(line);
-        if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) || ar.limit != 0 ||
-            !ar.reasons.isEmpty()) {
+        if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) ||
+            ar.limit != 0 || !ar.reasons.isEmpty()) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
@@ -214,14 +201,13 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
 
 QString subtypeOwner(const QString &subtype)
 {
-    static const QSet<QString> land = {"Plains", "Island", "Swamp",       "Mountain", "Forest", "Desert",
-                                       "Gate",   "Lair",   "Locus",       "Cave",     "Town",   "Sphere",
-                                       "Urza's", "Mine",   "Power-Plant", "Tower"};
-    static const QSet<QString> artifact = {"Equipment",   "Vehicle",    "Treasure",   "Clue",  "Food", "Fortification",
-                                           "Blood",       "Map",        "Powerstone", "Gold",  "Junk", "Incubator",
-                                           "Contraption", "Attraction", "Spacecraft", "Lander"};
-    static const QSet<QString> enchantment = {"Aura", "Saga", "Class",      "Curse", "Shrine",
-                                              "Room", "Case", "Background", "Role",  "Cartouche"};
+    static const QSet<QString> land = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Desert", "Gate", "Lair",
+                                       "Locus", "Cave", "Town", "Sphere", "Urza's", "Mine", "Power-Plant", "Tower"};
+    static const QSet<QString> artifact = {"Equipment", "Vehicle", "Treasure", "Clue", "Food", "Fortification", "Blood",
+                                           "Map", "Powerstone", "Gold", "Junk", "Incubator", "Contraption",
+                                           "Attraction", "Spacecraft", "Lander"};
+    static const QSet<QString> enchantment = {"Aura", "Saga", "Class", "Curse", "Shrine", "Room", "Case", "Background",
+                                              "Role", "Cartouche"};
     if (land.contains(subtype)) {
         return QStringLiteral("Land");
     }
@@ -279,10 +265,10 @@ void applyTypeChange(QStringList &types,
                 continue;
             }
             const QString owner = subtypeOwner(type);
-            const bool ok = owner == QLatin1String("Creature") ? kept.contains(QStringLiteral("Creature")) ||
-                                                                     kept.contains(QStringLiteral("Kindred")) ||
-                                                                     kept.contains(QStringLiteral("Tribal"))
-                                                               : kept.contains(owner);
+            const bool ok = owner == QLatin1String("Creature")
+                                ? kept.contains(QStringLiteral("Creature")) || kept.contains(QStringLiteral("Kindred")) ||
+                                      kept.contains(QStringLiteral("Tribal"))
+                                : kept.contains(owner);
             if (ok) {
                 sane.append(type);
             }
@@ -454,10 +440,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("RemoveKeywords")) {
             // PUMP-TAIL: only the keywords the server reads through its combat keyword list can be taken away.
             // Hexproof, Shroud and Indestructible are read through that list too (target legality, destroy).
-            static const QSet<QString> combatKeywords = {"Flying",        "Reach",    "Defender",  "First Strike",
-                                                         "Double Strike", "Trample",  "Shadow",    "Deathtouch",
-                                                         "Lifelink",      "Menace",   "Vigilance", "Haste",
-                                                         "Infect",        "Hexproof", "Shroud",    "Indestructible"};
+            static const QSet<QString> combatKeywords = {
+                "Flying",     "Reach",    "Defender", "First Strike", "Double Strike", "Trample", "Shadow",
+                "Deathtouch", "Lifelink", "Menace",   "Vigilance",    "Haste",         "Infect",
+                "Hexproof",   "Shroud",   "Indestructible"};
             for (const QString &raw : value.split(QLatin1Char('&'))) {
                 const QString name = raw.trimmed();
                 if (combatKeywords.contains(name)) {
