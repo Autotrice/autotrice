@@ -2,7 +2,9 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "begin_phase_skip.h"
 #include "branch_spec.h"
+#include "cant_regenerate.h"
 #include "choose_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
@@ -2046,6 +2048,13 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         statics::checkManaConvert(face, ability, reasons)) {
         return;
     }
+    if (ability.api == QLatin1String("CantRegenerate")) {
+        // Mode$ CantRegenerate: the server skips a regeneration shield on a permanent the static covers.
+        for (const QString &reason : CantRegenerateStatic::parse(ability).reasons) {
+            reasons.append(QStringLiteral("static:CantRegenerate:") + reason);
+        }
+        return;
+    }
     if (ability.api == QLatin1String("OptionalAttackCost")) {
         // OPT-ATTACK-COST: "you may exert CARDNAME as it attacks. When you do, <Trigger$ SVar>": the chain is judged
         // like a trigger's.
@@ -3071,6 +3080,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;
             prefixed(ClassSpec::problems(face));
+        } else if (entry.family == QLatin1String("Landwalk") || !landwalkSelectorText(line).isEmpty()) {
+            // LANDWALK-FORMS: `Landwalk:<ValidLand>` is judged against the defender's lands where blocks are declared
+            // (server_combat_restrictions.cpp); a selector the matcher can't read stays manual.
+            entry.recognised = true;
+            const QString selector = landwalkSelectorText(line);
+            if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
+            }
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
@@ -3222,7 +3239,8 @@ FaceSupport checkSupport(const CardFace &face)
     result.vetoedByStatic = !result.vetoReasons.isEmpty();
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.kind == ReplacementSpec::Unsupported) { // applied kinds: Server_Game::applyEnterReplacements
+        // applied kinds: Server_Game::applyEnterReplacements; BEGINPHASE-SKIP: Server_Game::takePhaseSkip
+        if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported) {
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
             result.abilitiesVetoed = true;
@@ -3346,7 +3364,7 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     }
     // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
     for (const ScriptAbility &r : face.replacements) {
-        if (ReplacementSpec::parse(face, r).isApplied()) {
+        if (ReplacementSpec::parse(face, r).isApplied() || BeginPhaseSkip::parse(r).supported) {
             return true;
         }
     }

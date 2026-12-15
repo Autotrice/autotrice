@@ -32,6 +32,7 @@ set(MOVECARD_STANDARD_TESTS
   api_small_3_test
   api_small_4_test
   ascend_blessing_test
+  assimilate_test
   at_random_owner_test
   at_random_test
   attach_defined_host_test
@@ -64,6 +65,7 @@ set(MOVECARD_STANDARD_TESTS
   cant_target_test
   cantbecast_forms_test
   cantplayland_test
+  cantregenerate_test
   card_effects_test
   card_eot_buffs_test
   card_trigger_amount_test
@@ -103,6 +105,7 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copypermanent_defined_test
+  count_laststate_fallback_test
   count_trigger_remembered_test
   cztfep_test
   damage_blocker_lki_test
@@ -120,6 +123,7 @@ set(MOVECARD_STANDARD_TESTS
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  equipforms_test
   etbcopy_addsvars_test
   etb_counter_forms_test
   evasion_block_test
@@ -279,6 +283,7 @@ set(MOVECARD_STANDARD_TESTS
   immediate_remember_test
   imprint_effect_test
   keyword_grants_rest_test
+  landwalkkw_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test
@@ -295,6 +300,7 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   movecounter_extra_test
   movecounter_targets_test
+  mrestrict_test
   multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
@@ -396,6 +402,7 @@ set(MOVECARD_STANDARD_TESTS
   pay_cost_test
   payment_undo_test
   peek_reveal_kinship_test
+  phasevalidplayer_test
   phasing_imprint_test
   player_leave_control_test
   prepared_cast_copy_test
@@ -463,6 +470,7 @@ set(MOVECARD_STANDARD_TESTS
   remembered_play_test
   remove_counter_remember_test
   remove_types_static_server_test
+  removekeyword_test
   repeat_choose_card_test
   repeat_each_player_counts_test
   repeat_each_test
@@ -470,6 +478,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_beginphase_test
   replacement_choice_test
   replacement_gate_retire_test
   replacement_order_test
@@ -528,6 +537,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_test
   suspend_removed_test
   suspend_x_test
+  swflash_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -596,6 +606,7 @@ set(MOVECARD_STANDARD_TESTS
   unless_pays_test
   unpreventable_effects_test
   unprompted_after_test
+  valid_attacking_you_server_test
   valid_chosen_card_server_test
   valid_samename_test
   valid_selector_player_emblem_server_test

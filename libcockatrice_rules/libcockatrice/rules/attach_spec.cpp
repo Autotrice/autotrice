@@ -47,12 +47,23 @@ bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
     out.cost = Cost::parse(out.costText);
     out.valid = f.value(2).trimmed();
     out.description = f.value(3).trimmed();
+    // `Equip:<cost>:Flavor <name>` (the equipment's named form) has no restriction field: that third field is flavour
+    // text, so it is neither a selector nor a description.
+    QStringList flavor;
+    if (out.valid.startsWith(QLatin1String("Flavor "))) {
+        flavor.append(out.valid);
+        out.valid.clear();
+        out.description.clear();
+    }
     if (!out.valid.isEmpty()) {
         out.selector = ValidSelector::parse(out.valid);
     }
     // `Equip:<cost>:<valid>:<desc>:<extras>[:reminder[:flavour]]`; extras is `Key$ Value | Key$ Value`.
     out.extras = f.value(4).trimmed();
     out.trailing = f.mid(qMin<qsizetype>(5, f.size()));
+    if (!flavor.isEmpty()) {
+        out.trailing = flavor + out.trailing;
+    }
     for (QString &t : out.trailing) {
         t = t.trimmed();
     }
@@ -123,7 +134,8 @@ bool AttachSpec::isStation(const QString &keyword)
 
 ScriptAbility AttachSpec::stationAsAbility()
 {
-    return ScriptAbility::parse(QStringLiteral("AB$ Station | Cost$ 0 | SorcerySpeed$ True | SpellDescription$ Station"));
+    return ScriptAbility::parse(
+        QStringLiteral("AB$ Station | Cost$ 0 | SorcerySpeed$ True | SpellDescription$ Station"));
 }
 
 ScriptAbility AttachSpec::crewAsAbility(int power, int activationLimit)
