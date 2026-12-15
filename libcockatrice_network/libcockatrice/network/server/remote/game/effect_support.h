@@ -264,11 +264,12 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
 /// F2-5: one result of a move that several replacement lines can change in different ways.
 struct MoveChoice
 {
-    const Server_Card *redirector = nullptr; ///< the permanent whose line gives this result (the card itself for madness)
-    QString zone;                            ///< the owner's zone (`ZoneNames`) the card goes to
-    int libraryPosition = 0;                 ///< for the library: 0 top, -1 bottom
-    bool madness = false;                    ///< exiled by madness: its owner may cast it for the madness cost
-    QString label;                           ///< what the player sees ("Exile it")
+    const Server_Card *redirector =
+        nullptr;             ///< the permanent whose line gives this result (the card itself for madness)
+    QString zone;            ///< the owner's zone (`ZoneNames`) the card goes to
+    int libraryPosition = 0; ///< for the library: 0 top, -1 bottom
+    bool madness = false;    ///< exiled by madness: its owner may cast it for the madness cost
+    QString label;           ///< what the player sees ("Exile it")
 };
 
 /// Why a card moves from a hand to the graveyard: `Discard$ True | EffectOnly$ True` lines (Library of Leng) apply to
@@ -482,6 +483,23 @@ QString uncheckedLabel(const QString &name);
 /// The prompt text addition saying how many listed cards weren't checked; names no card. Empty for 0.
 QString uncheckedNote(int unchecked);
 
+/// C1-4: one replacement line of one permanent, identified by its source card, that card's zoneChanges and the line's
+/// index in the face's replacements (CR 614.5: each gets one opportunity per event).
+struct ReplacementUse
+{
+    const Server_Card *source = nullptr;
+    int zoneChanges = 0;
+    int lineIndex = -1;
+    bool operator==(const ReplacementUse &o) const
+    {
+        return source == o.source && zoneChanges == o.zoneChanges && lineIndex == o.lineIndex;
+    }
+};
+inline size_t qHash(const ReplacementUse &u, size_t seed = 0) noexcept
+{
+    return qHashMulti(seed, quintptr(u.source), u.zoneChanges, u.lineIndex);
+}
+
 /// F2-8: extra context for planDrawReplacement when a draw runs after an in-flight hand/library change or from
 /// Cycling (CR 121.6, 614.11, 702.52).
 struct DrawCheckContext
@@ -491,12 +509,33 @@ struct DrawCheckContext
     int librarySizeDelta = 0;           ///< change to the drawer's library size already planned before this draw
     int drawnThisTurnDelta = 0;         ///< draws already planned for the drawer this turn before this draw
     bool assumeUnknownDrawStep = false; ///< true when earlier draws in the same resolve may have run in draw step
+    /// C1-4, CR 614.5: replacement lines already applied to this event. A body that itself draws passes the incoming
+    /// set plus the line it came from; a new draw instruction starts with an empty set.
+    QSet<ReplacementUse> usedReplacements;
+};
+
+/// C1-4: whether planDrawReplacement may turn a `ReplaceWith$ <DB$>` body line into an outcome. `Refuse` keeps every
+/// result what it was before bodies existed.
+enum class DrawBodies
+{
+    Refuse,
+    Allow
+};
+
+/// C1-4: one step of a draw that a body replaced: draw `draws` cards, or (body set) run that permanent's body once.
+struct DrawOutcome
+{
+    int draws = 0;                                 ///< draw this many, or
+    const Server_Card *body = nullptr;             ///< run this permanent's body once
+    const Server_Player *bodyController = nullptr; ///< "You" for that body
+    int lineIndex = -1;                            ///< index in the face's replacements
 };
 
 struct DrawReplacementPlan
 {
-    int draws = 0;                          ///< final number of cards to draw (0 if requested <= 0)
-    int loseLife = 0;                       ///< life lost from applied draw replacements (e.g. Blood Scrivener)
+    int draws = 0; ///< final number of cards to draw (0 if requested <= 0); with outcomes, the sum of their draws
+    QList<DrawOutcome> outcomes; ///< empty unless DrawBodies::Allow turned a body line into outcomes, in order
+    int loseLife = 0;            ///< life lost from applied draw replacements (e.g. Blood Scrivener)
     const Server_Card *refusedBy = nullptr; ///< non-null when a replacement or usable Dredge leaves the draw manual
     QString refusalReason;                  ///< human-readable refusal (uses only public info)
     QString gapApi;                         ///< `Draw`, `DrawCards`, `LoseLife`, or `Dredge` for gaplog::recordGap
@@ -510,7 +549,12 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                         const rules::CardScriptLibrary &library,
                                         const Server_Player *drawer,
                                         int count,
-                                        const DrawCheckContext &ctx = {});
+                                        const DrawCheckContext &ctx = {},
+                                        DrawBodies bodies = DrawBodies::Refuse);
+
+/// Tests only: treat any parsed `ReplaceWith$ <DB$>` body as supported, since the production allow-list is empty
+/// until an enabling slice adds APIs to it.
+void setDrawBodiesTrustedForTest(bool trusted);
 
 } // namespace effectsupport
 
