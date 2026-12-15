@@ -58,3 +58,19 @@ TEST(ChangezoneNoneNorevealSpecTest, HandPickWithUnlessCostIsSupported)
     EXPECT_FALSE(supported("ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | Hidden$ True | "
                            "UnlessCost$ Mystery<4>"));
 }
+
+TEST(ChangezoneNoneNorevealSpecTest, UntargetedExilePickNotAmongRememberedCardsIsSupported)
+{
+    EXPECT_TRUE(supported("ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Creature.YouOwn"));
+    EXPECT_TRUE(supported(
+        "ChangeZone | Origin$ Exile | Destination$ Battlefield | ChangeType$ Land | Hidden$ True | ChangeNum$ 1"));
+}
+
+TEST(ChangezoneNoneNorevealSpecTest, ExilePickOtherShapesStayManual)
+{
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Graveyard | ChangeType$ Creature"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Creature | Hidden$ False"));
+    EXPECT_FALSE(
+        supported("ChangeZone | ValidTgts$ Player | Origin$ Exile | Destination$ Hand | ChangeType$ Creature"));
+    EXPECT_FALSE(supported("ChangeZone | Origin$ Command | Destination$ Hand | ChangeType$ Card"));
+}
