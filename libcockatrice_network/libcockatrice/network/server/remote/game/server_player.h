@@ -68,6 +68,10 @@ private:
     QMap<QPair<int, QString>, int> detachedCommanderDamage;
     int poisonCounterId = -1;
     QStringList completedDungeons;
+    /// SPEED: the id of this player's "speed" counter (CR 702.179), -1 until speed first becomes 1; the counter is
+    /// the state, so clients, edits and undo see it. The turn number it last rose on caps it at once per turn.
+    int speedCounterId = -1;
+    int speedRaisedTurn = -1;
 
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
@@ -172,6 +176,18 @@ public:
         return completedDungeons;
     }
     void addCompletedDungeon(const QString &name);
+    /// SPEED: 0 (none) to 4; max speed is 4 (CR 702.179).
+    static constexpr int MAX_SPEED = 4;
+    int getSpeed() const;
+    bool hasMaxSpeed() const
+    {
+        return getSpeed() >= MAX_SPEED;
+    }
+    void setSpeed(int value, GameEventStorage &ges);
+    /// "Start your engines!" entering: a player with no speed gets speed 1.
+    void startYourEngines(GameEventStorage &ges);
+    /// A life loss for this player: notes the trigger event and raises the turn player's speed (once per turn).
+    void noteLifeLost(int amount, GameEventStorage &ges);
     void popCompletedDungeon(const QString &name);
     QString getPlayerName() const;
 
