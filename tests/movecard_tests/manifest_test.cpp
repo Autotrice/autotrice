@@ -40,6 +40,7 @@
 namespace
 {
 
+// The global `RNG_Abstract *rng = nullptr;` is defined by the shared test helpers.
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -358,7 +359,7 @@ TEST_F(ManifestTest, SupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Amount$ X")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")).isEmpty());

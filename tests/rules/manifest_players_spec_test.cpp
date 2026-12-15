@@ -1,0 +1,59 @@
+// Manifest for other players and RememberManifested: Manifest for other players and RememberManifested
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+bool supported(const char *ability, const char *extra = "")
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
+                         QString::fromLatin1(ability) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+} // namespace
+
+TEST(ManifestPlayersSpecTest, OpponentAndPlayerAreSupported)
+{
+    EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Opponent"));
+    EXPECT_TRUE(supported("Manifest | DefinedPlayer$ Player | Amount$ 2"));
+    EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Opponent"));
+    EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Player"));
+}
+
+TEST(ManifestPlayersSpecTest, OtherPlayerFormsStayManual)
+{
+    EXPECT_FALSE(supported("Manifest | DefinedPlayer$ ChosenPlayer"));
+    EXPECT_FALSE(supported("Manifest | DefinedPlayer$ TriggeredPlayer"));
+    EXPECT_FALSE(supported("Incubate | Amount$ 2 | DefinedPlayer$ Opponent"));
+}
+
+TEST(ManifestPlayersSpecTest, RememberManifestedFeedsALaterLink)
+{
+    EXPECT_TRUE(supported("Manifest | RememberManifested$ True | SubAbility$ DBPut",
+                          "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+    EXPECT_TRUE(supported("ManifestDread | DefinedPlayer$ Opponent | RememberManifested$ True | SubAbility$ DBPut",
+                          "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+}
+
+TEST(ManifestPlayersSpecTest, RememberedWithoutManifestProducerIsRefused)
+{
+    EXPECT_FALSE(supported("Manifest | SubAbility$ DBPut",
+                           "SVar:DBPut:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 1\n"));
+}
+
+TEST(ManifestPlayersSpecTest, IncubateCannotRememberManifested)
+{
+    EXPECT_FALSE(supported("Incubate | Amount$ 2 | RememberManifested$ True"));
+}
+
+TEST(ManifestPlayersSpecTest, StillManual)
+{
+    EXPECT_FALSE(supported("Manifest | Defined$ Remembered"));
+    EXPECT_FALSE(supported("Manifest | Choices$ Card.Creature"));
+}

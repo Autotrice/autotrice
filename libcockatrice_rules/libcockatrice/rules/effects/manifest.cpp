@@ -28,15 +28,21 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
 /// is manifested (`Defined$`, `Choices$`), remembering it (`RememberManifested$`) and repeats (`Times$`) stay manual.
 QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Amount", "DefinedPlayer"};
+    static const QSet<QString> allowed = {"Amount", "DefinedPlayer", "RememberManifested"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You) or the controller of an earlier link's single target
-    // (TargetedController; the chain check in script_support.cpp insists that target exists). Others stay manual.
+    // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, or the controller of an
+    // earlier link's single target (TargetedController; the chain check in script_support.cpp insists that target
+    // exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-        if (ability.api == QLatin1String("Incubate") || who != QLatin1String("You")) {
+        static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
+        if (ability.api == QLatin1String("Incubate") || !players.contains(who)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
+    }
+    // MANIFEST-REMEMBER: the manifested cards are remembered for later links (`Defined$ Remembered`). Incubate has none.
+    if (ability.has(QStringLiteral("RememberManifested")) && ability.api == QLatin1String("Incubate")) {
+        reasons.append(QStringLiteral("param:Incubate.RememberManifested"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
