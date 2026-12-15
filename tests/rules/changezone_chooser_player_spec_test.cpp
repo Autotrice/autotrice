@@ -37,6 +37,10 @@ TEST(ChangezoneChooserPlayerSpecTest, YouRestatesWhoPicksTheTargets)
 TEST(ChangezoneChooserPlayerSpecTest, OtherPlayersOnATargetedCardMoveStayManual)
 {
     EXPECT_TRUE(reasons(line("Chooser$ Opponent").toLatin1().constData()).contains(kChooser));
+    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | Chooser$ Opponent")
+                    .contains(kChooser));
+    EXPECT_TRUE(reasons("Origin$ Graveyard | Destination$ Hand | Defined$ Targeted | Chooser$ Opponent")
+                    .contains(kChooser));
     EXPECT_TRUE(reasons(line("Chooser$ Targeted").toLatin1().constData()).contains(kChooser));
     EXPECT_TRUE(reasons(line("DefinedPlayer$ Opponent").toLatin1().constData()).contains(kPlayer));
     EXPECT_TRUE(reasons(line("DefinedPlayer$ True").toLatin1().constData()).contains(kPlayer));

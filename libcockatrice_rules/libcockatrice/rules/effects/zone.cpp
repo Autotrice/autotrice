@@ -345,7 +345,11 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     // chooser
     // (`You` or an opponent, searching the named player's library) only moves cards into the owner's hand, graveyard or
     // exile; the server reads the same shapes in planSearchBy.
-    const bool opponent = chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent");
+    // A targeted card move (`ValidTgts$` naming cards) or a `Defined$` move has no pick for an opponent to make: manual.
+    const bool movesNamedCards = ability.has(QStringLiteral("Defined")) ||
+                                 (ability.has(QStringLiteral("ValidTgts")) && !targetsPlayersOnly(ability));
+    const bool opponent = (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) &&
+                          !movesNamedCards;
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     const bool otherSearch = (you || opponent) && !ability.has(QStringLiteral("Reorder")) &&
                              !ability.has(QStringLiteral("OriginAlternative")) &&
