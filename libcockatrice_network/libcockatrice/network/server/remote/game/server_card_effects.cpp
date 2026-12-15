@@ -655,9 +655,10 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
             reason = QStringLiteral("can't tell what kind of ability %1 is; resolve it by hand").arg(nameOf(card));
             return Legality::Unknown;
         }
-        if (!kinds || counterKindLegality(*kinds, activated ? rules::CounterKinds::Kind::Activated
-                                                            : rules::CounterKinds::Kind::Triggered,
-                                          controller == caster, nullptr) != Legality::Legal) {
+        if (!kinds ||
+            counterKindLegality(*kinds,
+                                activated ? rules::CounterKinds::Kind::Activated : rules::CounterKinds::Kind::Triggered,
+                                controller == caster, nullptr) != Legality::Legal) {
             reason = QStringLiteral("%1 is %2 ability, which this spell can't counter")
                          .arg(nameOf(card), activated ? QStringLiteral("an activated") : QStringLiteral("a triggered"));
             return Legality::Illegal;
@@ -5536,10 +5537,9 @@ QString runResolveSegment(SegmentContext &seg,
                 const rules::CounterKinds spellOnly = rules::CounterKinds::parse(QStringLiteral("Spell"));
                 QString why;
                 Server_Player *namedController = nullptr;
-                const Legality namedLegality =
-                    stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
-                                        QStringLiteral("Card"), named, card, namedController, why, std::nullopt,
-                                        &spellOnly);
+                const Legality namedLegality = stackTargetLegality(
+                    library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"), named,
+                    card, namedController, why, std::nullopt, &spellOnly);
                 if (namedLegality == Legality::Unknown) {
                     gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                       QStringLiteral("resolve"));
@@ -5558,8 +5558,8 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral("this spell targets a spell, not a player");
             }
             if (const effectsupport::EventGateResult gate =
-                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card,
-                                             {}, {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
+                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card, {},
+                                             {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
                 !gate.allowed()) {
                 return gate.reason;
             }
