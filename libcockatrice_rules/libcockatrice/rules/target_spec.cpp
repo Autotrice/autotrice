@@ -54,16 +54,48 @@ CounterKinds CounterKinds::parse(const QString &text)
 {
     CounterKinds kinds;
     for (const QString &raw : text.split(QLatin1Char(','))) {
-        const QString word = raw.trimmed();
+        const QStringList pieces = raw.trimmed().split(QLatin1Char('.'));
+        const QString word = pieces.first().trimmed();
+        Term term;
         if (word == QLatin1String("Spell")) {
-            kinds.spell = true;
+            term.kind = Kind::Spell;
         } else if (word == QLatin1String("Activated")) {
-            kinds.activated = true;
+            term.kind = Kind::Activated;
         } else if (word == QLatin1String("Triggered")) {
-            kinds.triggered = true;
+            term.kind = Kind::Triggered;
         } else {
-            kinds.unsupported.append(word);
+            kinds.unsupported.append(raw.trimmed());
+            continue;
         }
+        QStringList cardWords;
+        bool ok = true;
+        for (int i = 1; i < pieces.size(); ++i) {
+            const QString limit = pieces.at(i).trimmed();
+            if (limit == QLatin1String("YouCtrl")) {
+                ok = ok && term.ctrl == Ctrl::Any;
+                term.ctrl = Ctrl::You;
+            } else if (limit == QLatin1String("YouDontCtrl") || limit == QLatin1String("OppCtrl")) {
+                ok = ok && term.ctrl == Ctrl::Any;
+                term.ctrl = Ctrl::NotYou;
+            } else if (term.kind == Kind::Spell && !limit.isEmpty()) {
+                cardWords.append(limit);
+            } else {
+                ok = false;
+            }
+        }
+        if (!cardWords.isEmpty()) {
+            term.hasSelector = true;
+            term.selector = ValidSelector::parse(QStringLiteral("Card.") + cardWords.join(QLatin1Char('+')));
+            ok = ok && term.selector.isSupported();
+        }
+        if (!ok) {
+            kinds.unsupported.append(raw.trimmed());
+            continue;
+        }
+        kinds.spell = kinds.spell || term.kind == Kind::Spell;
+        kinds.activated = kinds.activated || term.kind == Kind::Activated;
+        kinds.triggered = kinds.triggered || term.kind == Kind::Triggered;
+        kinds.terms.append(term);
     }
     return kinds;
 }
