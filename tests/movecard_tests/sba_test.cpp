@@ -112,6 +112,8 @@ const char *kScripts[][2] = {
                "K:etbCounter:P1P1:1\n"},
     {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
     {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Riot\n"},
+    {"bestow", "Name:Test Bestow\nManaCost:1 W\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:3 W\n"
+               "K:Enchant:Creature\n"},
 };
 
 std::string makeDeck()
@@ -120,7 +122,7 @@ std::string makeDeck()
     for (const char *name : {"Test Bear", "Test Bear", "Test Legend", "Test Legend", "Test Legend",
                              "Test Other Legend", "Test Mirror", "Test Aura", "Test Aura", "Test Curse", "Test Star",
                              "Test Shifter", "Test Clone", "Test Walker", "Test Vanilla Zero", "Test Warden",
-                             "Test Warden"}) {
+                             "Test Warden", "Test Bestow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -470,6 +472,60 @@ TEST_F(SbaTest, UnattachedAuraUntilAttached)
     EXPECT_EQ(got[0].cardIds, (QList<int>{aura->getId()}));
     attach(players[0], aura, bear);
     EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+}
+
+/// DanFLewis/cockatrice-commander#1179: an Aura whose creature left the battlefield goes to its owner's graveyard
+/// (CR 704.5m), as one undo unit, with an SBA_UNATTACHED_AURA notice that says so.
+TEST_F(SbaTest, AuraWhoseCreatureLeftGoesToTheGraveyard)
+{
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    ASSERT_EQ(aura->getParentCard(), bear);
+    move(players[1], bear, ZoneNames::GRAVE); // the creature dies
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_name(), "Test Aura");
+    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("graveyard"));
+    ASSERT_TRUE(game->hasResolveHistory());
+    EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
+
+    // Undo brings the Aura back, unattached, and the server leaves it to the players this time.
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+}
+
+/// The Aura falls off when its creature dies to a state-based action too (zero toughness), in the same pass.
+TEST_F(SbaTest, AuraOnACreatureThatDiesToZeroToughnessFollowsIt)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+}
+
+/// An Aura a player put on the battlefield by hand and hasn't attached yet is only reported, and so is a card with
+/// bestow (a bestowed Aura stays as a creature), and an Aura re-attached after its host left stays attached.
+TEST_F(SbaTest, OnlyAnAuraThatFellOffIsMoved)
+{
+    put(players[0], "Test Aura"); // never attached
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    EXPECT_EQ(noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA).size(), 1);
+
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *bestow = put(players[0], "Test Bestow");
+    attach(players[0], bestow, bear);
+    move(players[1], bear, ZoneNames::GRAVE);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bestow"), 1);
 }
 
 TEST_F(SbaTest, CurseThatEnchantsAPlayerIsNotReported)
