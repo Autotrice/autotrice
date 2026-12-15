@@ -27,6 +27,16 @@ namespace rules
 namespace
 {
 
+/// ATTACH-UNTARGETED: `Object$` names untargeted cards (anything but the target forms).
+bool objectIsUntargeted(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("Object"))) {
+        return false;
+    }
+    const QString object = ability.param(QStringLiteral("Object")).trimmed();
+    return DefinedSpec::parse(object).kind != DefinedSpec::Targeted && object != QLatin1String("ThisTargetedCard");
+}
+
 /// ATTACH-NONSPELL: a `DB$ Attach` step. The host is the link's one target, or the card `Defined$` names (with a
 /// target, only `Defined$ Targeted`, the same card); `Object$` names what is attached and may be `Valid <selector>`.
 QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
@@ -102,7 +112,11 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("defined:Attach.with-ValidTgts"));
         }
     } else if (valid.isEmpty() && !choosing) {
-        reasons.append(QStringLiteral("targets:none"));
+        // ATTACH-UNTARGETED: with no host named, the step attaches `Object$` to the source permanent (Forge's default
+        // host). Only a named, untargeted object is read; a bare step or `Object$ Targeted` has nothing to attach.
+        if (!objectIsUntargeted(ability)) {
+            reasons.append(QStringLiteral("targets:none"));
+        }
     }
     if (targetIsObject && !ability.has(QStringLiteral("Defined")) && !choosing) {
         reasons.append(QStringLiteral("defined:Attach.with-ValidTgts")); // no host named
@@ -117,7 +131,11 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
 {
-    if (ability.kind == QLatin1String("DB") || ability.has(QStringLiteral("Choices"))) {
+    // ATTACH-UNTARGETED: an activated `AB$ Attach` with only `Defined$` (no ValidTgts) attaches the source to that
+    // card.
+    const bool untargetedAbility = ability.kind == QLatin1String("AB") && !ability.has(QStringLiteral("ValidTgts")) &&
+                                   ability.has(QStringLiteral("Defined"));
+    if (ability.kind == QLatin1String("DB") || ability.has(QStringLiteral("Choices")) || untargetedAbility) {
         return checkAttachStep(ability, playerChosen);
     }
     static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};
