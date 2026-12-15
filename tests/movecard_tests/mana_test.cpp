@@ -139,7 +139,9 @@ const char *kScripts[][2] = {
     {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
-             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"},
+             // Losing abilities on top of the Blood Moon shape stays unsupported (#1193 made the plain pair supported).
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain | "
+             "RemoveLandTypes$ True\n"},
     {"blood", "Name:Test Blood\nManaCost:2 R\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
     {"dune", "Name:Test Dune\nManaCost:2\nTypes:Enchantment Aura\n"

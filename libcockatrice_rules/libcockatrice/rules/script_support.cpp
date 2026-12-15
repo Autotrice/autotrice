@@ -3144,10 +3144,13 @@ struct CachedFaceSupport
     qsizetype staticsCount = 0;
     qsizetype replacementsCount = 0;
     bool prepareSpell = false;
+    /// EffectRegistry::generation() when the verdict was made: a check registered or removed since makes it stale.
+    quint64 registryGeneration = 0;
 
     [[nodiscard]] bool matches(const CardFace &face) const
     {
-        return abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
+        return registryGeneration == EffectRegistry::instance().generation() &&
+               abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
                staticsCount == face.statics.size() && replacementsCount == face.replacements.size() &&
                prepareSpell == face.prepareSpell && name == face.name && manaCost == face.manaCost &&
                types == face.types && pt == face.pt && colors == face.colors && copyFaceFrom == face.copyFaceFrom &&
@@ -3173,6 +3176,8 @@ FaceSupport checkSupport(const CardFace &face)
         }
     }
 
+    // Read before the checks run, so a registration made meanwhile leaves this verdict stale rather than current.
+    const quint64 registryGeneration = EffectRegistry::instance().generation();
     FaceSupport result;
 
     bool cdaPower = false;
@@ -3299,6 +3304,7 @@ FaceSupport checkSupport(const CardFace &face)
         face.statics.size(),
         face.replacements.size(),
         face.prepareSpell,
+        registryGeneration,
     });
     {
         QWriteLocker locker(&supportCacheLock());
