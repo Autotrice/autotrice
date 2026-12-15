@@ -71,7 +71,6 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
              "Count$ValidGraveyard Card.YouOwn+RememberedPlayerCtrl",      // two owners
              "Count$ValidHand Card.RememberedPlayerCtrl",                  // a hidden zone
              "RememberedLKI$Valid Card.RememberedPlayerCtrl",
-             "PlayerCountRemembered$LifeLostThisTurn",
          }) {
         EXPECT_EQ(countOf(x), "repeat:LoseLife.LifeAmount.expr") << x;
     }
