@@ -28,3 +28,4 @@ cockatrice_add_test(NAME expr_eval_test SOURCES expr_eval_test.cpp LIBS libcocka
 cockatrice_add_test(NAME registered_condition_svar_rules_test SOURCES registered_condition_svar_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_exceptions_rules_test SOURCES copy_exceptions_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME choosesource_prevention_spec_test SOURCES choosesource_prevention_spec_test.cpp LIBS libcockatrice_rules)
