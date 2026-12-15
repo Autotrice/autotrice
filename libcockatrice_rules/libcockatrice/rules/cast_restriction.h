@@ -82,6 +82,9 @@ struct CastRestrictionStatic
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
     bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast, CantBeActivated): the restriction holds only during combat
     bool sorcerySpeedOnly = false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
+    /// `ValidCard$ Card.!wasCastFromTheirHand` (CantBeCast): only a spell cast from somewhere other than the caster's
+    /// hand is refused.
+    bool notFromCasterHand = false;
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
     StaticCondition condition;
     QStringList reasons;

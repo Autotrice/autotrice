@@ -316,6 +316,7 @@ QString castRestriction(Server_Game *game,
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
         if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
+            (p.spec.notFromCasterHand && zoneWord(originZone) == QLatin1String("hand")) ||
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }

@@ -36,10 +36,13 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:Mana.PersistentMana"));
     }
     // W23-3 Mana.ValidTgts: "target player adds ...": the one target player gets the mana. Only a player target
-    // (no card terms), and not together with Defined$, which would name a second receiver.
+    // (no card terms). Defined$ may only be `You` beside it: the target then only feeds the amount
+    // (TargetedPlayer$CardsInHand) and the caster gets the mana; any other Defined$ names a second receiver.
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() || ability.has(QStringLiteral("Defined"))) {
+        if (spec.players == TargetSpec::None || !spec.cardTerms.isEmpty() ||
+            (ability.has(QStringLiteral("Defined")) &&
+             ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
             reasons.append(QStringLiteral("valid:Mana.%1").arg(ability.param(QStringLiteral("ValidTgts"))));
         }
         for (const char *key : {"TargetMin", "TargetMax"}) {

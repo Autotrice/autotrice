@@ -1,5 +1,5 @@
 /** @file phasing_imprint_test.cpp
- *  @brief Phasing: Imprinted cleanup when a card phases out: Phasing: Imprinted cleanup when a card phases out
+ *  @brief Phasing: Imprinted cleanup when a card phases out
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -88,7 +88,6 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
 };
 
 std::string makeDeck()
