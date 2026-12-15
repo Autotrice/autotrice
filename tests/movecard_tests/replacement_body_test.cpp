@@ -5,6 +5,7 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/effects/replacement_body.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -91,12 +92,28 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bodya", "Name:Test Body A\nManaCost:1 U\nTypes:Enchantment\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+              "SVar:Body:DB$ BodyProbe\n"},
+    {"bodyb", "Name:Test Body B\nManaCost:1 U\nTypes:Enchantment\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+              "SVar:Body:DB$ BodyProbe\n"},
+    {"emptybody", "Name:Test Empty Body\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
+                  "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Body\n"
+                  "SVar:Body:DB$ BodyProbe\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:4 U\nTypes:Enchantment\n"
+                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
+                "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 30; ++i) {
+    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -476,6 +493,203 @@ TEST_F(ReplacementBodyPlanTest, ABodyWithoutAChainIsRefused)
     spec.runChain.reset();
     QList<std::shared_ptr<PlannedEffect>> effects;
     EXPECT_NE(plan(effects), QString());
+}
+
+class DrawOutcomeTest : public ReplacementBodyTest
+{
+protected:
+    void SetUp() override
+    {
+        ReplacementBodyTest::SetUp();
+        startGame();
+        effectsupport::setDrawBodiesTrustedForTest(true);
+    }
+    void TearDown() override
+    {
+        effectsupport::setDrawBodiesTrustedForTest(false);
+        ReplacementBodyTest::TearDown();
+    }
+
+    effectsupport::DrawReplacementPlan
+    planDraw(int count, effectsupport::DrawBodies bodies, const effectsupport::DrawCheckContext &ctx = {})
+    {
+        return effectsupport::planDrawReplacement(game, server.library, players[0], count, ctx, bodies);
+    }
+
+    void leaveInLibrary(int left)
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->drawCards(ges, zone(players[0], ZoneNames::DECK)->getCards().size() - left),
+                  Response::RespOk);
+    }
+
+    static effectsupport::ReplacementUse useOf(const Server_Card *card)
+    {
+        return {card, card->getZoneChanges(), 0};
+    }
+};
+
+using effectsupport::DrawBodies;
+
+TEST_F(DrawOutcomeTest, RefuseKeepsTodaysResultForABodyLine)
+{
+    Server_Card *body = put(players[0], "Test Body A");
+    for (const auto &plan :
+         {planDraw(2, DrawBodies::Refuse), effectsupport::planDrawReplacement(game, server.library, players[0], 2)}) {
+        EXPECT_EQ(plan.refusedBy, body);
+        EXPECT_EQ(plan.draws, 0);
+        EXPECT_TRUE(plan.outcomes.isEmpty());
+        EXPECT_TRUE(plan.refusalReason.contains("draw by hand"));
+    }
+}
+
+TEST_F(DrawOutcomeTest, AllowStillRefusesWhileNoApiIsOnTheAllowList)
+{
+    effectsupport::setDrawBodiesTrustedForTest(false);
+    Server_Card *body = put(players[0], "Test Body A");
+    const auto plan = planDraw(1, DrawBodies::Allow);
+    EXPECT_EQ(plan.refusedBy, body);
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+}
+
+TEST_F(DrawOutcomeTest, EachDrawBecomesTheBody)
+{
+    Server_Card *body = put(players[0], "Test Body A");
+    const auto plan = planDraw(3, DrawBodies::Allow);
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 3);
+    for (const auto &outcome : plan.outcomes) {
+        EXPECT_EQ(outcome.body, body);
+        EXPECT_EQ(outcome.bodyController, players[0]);
+        EXPECT_EQ(outcome.draws, 0);
+        EXPECT_EQ(outcome.lineIndex, 0);
+    }
+}
+
+TEST_F(DrawOutcomeTest, ABodyBesideADrawAmountLineOrASecondBodyIsRefused)
+{
+    put(players[0], "Test Body A");
+    put(players[0], "Test Doubler");
+    auto plan = planDraw(1, DrawBodies::Allow);
+    EXPECT_NE(plan.refusedBy, nullptr);
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+}
+
+TEST_F(DrawOutcomeTest, TwoBodiesAreRefusedThenApplyOnceEach)
+{
+    Server_Card *a = put(players[0], "Test Body A");
+    Server_Card *b = put(players[0], "Test Body B");
+    auto plan = planDraw(1, DrawBodies::Allow);
+    EXPECT_NE(plan.refusedBy, nullptr); // the drawing player chooses the order
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+
+    // CR 614.5: once A has applied to the event, only B is left, and then neither.
+    effectsupport::DrawCheckContext ctx;
+    ctx.usedReplacements.insert(useOf(a));
+    plan = planDraw(1, DrawBodies::Allow, ctx);
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 1);
+    EXPECT_EQ(plan.outcomes.first().body, b);
+
+    ctx.usedReplacements.insert(useOf(b));
+    plan = planDraw(2, DrawBodies::Allow, ctx);
+    EXPECT_EQ(plan.refusedBy, nullptr);
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+    EXPECT_EQ(plan.draws, 2);
+}
+
+TEST_F(DrawOutcomeTest, ALineAlreadyUsedDoesNotApplyToItsOwnDraw)
+{
+    Server_Card *a = put(players[0], "Test Body A");
+    effectsupport::DrawCheckContext ctx;
+    ctx.usedReplacements.insert(useOf(a));
+    for (DrawBodies bodies : {DrawBodies::Refuse, DrawBodies::Allow}) {
+        const auto plan = planDraw(1, bodies, ctx);
+        EXPECT_EQ(plan.refusedBy, nullptr);
+        EXPECT_EQ(plan.draws, 1);
+        EXPECT_TRUE(plan.outcomes.isEmpty());
+    }
+    // A different line of the same card, or the same index after the card changed zones, is not covered.
+    effectsupport::DrawCheckContext other;
+    other.usedReplacements.insert({a, a->getZoneChanges(), 1});
+    other.usedReplacements.insert({a, a->getZoneChanges() + 1, 0});
+    EXPECT_EQ(planDraw(1, DrawBodies::Allow, other).outcomes.size(), 1);
+}
+
+TEST_F(DrawOutcomeTest, EmptyLibraryBodyRunsAfterTheLibraryIsDrawn)
+{
+    Server_Card *body = put(players[0], "Test Empty Body");
+    leaveInLibrary(2);
+    auto plan = planDraw(3, DrawBodies::Allow);
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 2);
+    EXPECT_EQ(plan.outcomes[0].draws, 2);
+    EXPECT_EQ(plan.outcomes[0].body, nullptr);
+    EXPECT_EQ(plan.outcomes[1].body, body);
+    EXPECT_EQ(plan.draws, 2);
+
+    // Refuse is today's result.
+    plan = planDraw(3, DrawBodies::Refuse);
+    EXPECT_EQ(plan.refusedBy, body);
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+
+    // The library is not exceeded: nothing is replaced.
+    plan = planDraw(2, DrawBodies::Allow);
+    EXPECT_EQ(plan.refusedBy, nullptr);
+    EXPECT_EQ(plan.draws, 2);
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+}
+
+TEST_F(DrawOutcomeTest, EmptyLibraryBodyWithAnEmptyLibraryHasNoDrawOutcome)
+{
+    Server_Card *body = put(players[0], "Test Empty Body");
+    leaveInLibrary(0);
+    const auto plan = planDraw(1, DrawBodies::Allow);
+    ASSERT_EQ(plan.outcomes.size(), 1);
+    EXPECT_EQ(plan.outcomes.first().body, body);
+    EXPECT_EQ(plan.draws, 0);
+}
+
+TEST_F(DrawOutcomeTest, EmptyLibraryBodyCountsDoubledDraws)
+{
+    Server_Card *body = put(players[0], "Test Empty Body");
+    put(players[0], "Test Doubler");
+    leaveInLibrary(3);
+    const auto plan = planDraw(2, DrawBodies::Allow); // 2 draws double to 4 against 3 cards
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 2);
+    EXPECT_EQ(plan.outcomes[0].draws, 3);
+    EXPECT_EQ(plan.outcomes[1].body, body);
+}
+
+// CR 614.5: a body that draws is planned again for its own draw with the lines already applied, so it cannot
+// trigger itself, and two such permanents each apply once and then stop.
+TEST_F(DrawOutcomeTest, ABodyThatDrawsDoesNotTriggerItself)
+{
+    Server_Card *a = put(players[0], "Test Body A");
+    Server_Card *b = put(players[0], "Test Body B");
+    effectsupport::DrawCheckContext ctx;
+    QList<const Server_Card *> applied;
+    for (int guard = 0; guard < 5; ++guard) {
+        const auto plan = planDraw(1, DrawBodies::Allow, ctx);
+        if (plan.outcomes.isEmpty()) {
+            break;
+        }
+        ASSERT_EQ(plan.outcomes.size(), 1);
+        applied.append(plan.outcomes.first().body);
+        ctx.usedReplacements.insert({plan.outcomes.first().body, plan.outcomes.first().body->getZoneChanges(),
+                                     plan.outcomes.first().lineIndex});
+    }
+    // With both on the board the first plan is a choice and refuses; once one is used the other runs once.
+    EXPECT_TRUE(applied.isEmpty());
+    ctx.usedReplacements.insert(useOf(a));
+    const auto last = planDraw(1, DrawBodies::Allow, ctx);
+    ASSERT_EQ(last.outcomes.size(), 1);
+    EXPECT_EQ(last.outcomes.first().body, b);
+    ctx.usedReplacements.insert(useOf(b));
+    const auto done = planDraw(1, DrawBodies::Allow, ctx);
+    EXPECT_TRUE(done.outcomes.isEmpty());
+    EXPECT_EQ(done.draws, 1);
 }
 
 } // namespace
