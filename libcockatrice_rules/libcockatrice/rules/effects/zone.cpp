@@ -603,24 +603,21 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
     return reasons;
 }
 
-/// ZONE-EXILE-PICK: the caster picks from their own exile, untargeted, among the cards this resolve remembered ("you
-/// may put a land card from among the exiled cards onto the battlefield": `Hidden$ True`, `ChangeType$
-/// Land.IsRemembered`). Only an all-`IsRemembered` type, to the hand or the battlefield; `ForgetChanged$ True` drops
-/// the picked cards from the remembered set. Another chooser and any other entering state stay manual.
-bool rememberedExilePick(const ScriptAbility &ability)
+/// ZONE-EXILE-PICK: the caster picks from their own exile, untargeted ("you may put a land card from among the exiled
+/// cards onto the battlefield", "return a creature card you own from exile to your hand"). B1: Forge reads a move with
+/// no `ValidTgts$` and no `Defined$` as a hidden pick even when `Hidden$` is left out, so only `Hidden$ False` (or a
+/// target or a Defined$ card) leaves this form. `ChangeType$` is required; it may or may not name the remembered cards.
+/// To the hand or the battlefield; `ForgetChanged$ True` drops the picked cards from the remembered set. Another
+/// chooser and any other entering state stay manual.
+bool exilePickForm(const ScriptAbility &ability)
 {
     if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
-        ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
-        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile")) {
         return false;
     }
-    const QStringList types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
+    const QString hidden = ability.param(QStringLiteral("Hidden")).trimmed();
     return !ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() &&
-           std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
-               return type.trimmed()
-                   .split(QRegularExpression(QStringLiteral("[.+]")))
-                   .contains(QLatin1String("IsRemembered"));
-           });
+           (hidden == QLatin1String("True") || !ability.has(QStringLiteral("Hidden")));
 }
 
 QStringList
@@ -1083,7 +1080,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
         return checkChangeZoneFromGraveyard(ability, playerChosen, svars);
     }
-    if (rememberedExilePick(ability)) {
+    if (exilePickForm(ability)) {
         return checkChangeZoneFromExilePick(ability, playerChosen, svars);
     }
     const QString zones = ability.param(QStringLiteral("Origin")).trimmed();
