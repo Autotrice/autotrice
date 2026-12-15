@@ -3085,8 +3085,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                        link, face, library, caster, players, chain, ask,
                        [&](const auto &b) { self(self, b, depth + 1); }, definedPlayers, halted, prompts.refusal)) {
         } else if (voteexpand::splice(
-                       link, face, caster, players, ask, [&](const auto &b) { self(self, b, depth + 1); }, halted,
-                       prompts.refusal)) {
+                       link, face, caster, players, definedPlayers, ask,
+                       [&](const auto &b) { self(self, b, depth + 1); }, halted, prompts.refusal)) {
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;

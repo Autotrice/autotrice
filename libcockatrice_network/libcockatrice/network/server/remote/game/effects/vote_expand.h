@@ -8,15 +8,20 @@
 // Choices$ order (Forge's VoteEffect). The votes are prompt answers, so planning again reads the same votes and nothing
 // is stored; undo reverts what the spliced chains did through their own steps. The rules side (which Vote links are
 // supported) is the Vote row of script_support.cpp.
+// Defined$ names who votes (Player: everyone; Opponent: the opponents; You). StoreVoteNum$ True: the branch spliced for
+// a Choices$ SVar reads that choice's vote count as `VoteNum`; the number is inlined into the link's amounts
+// (voteexpand::withVoteNum) so each branch keeps its own. The VoteTiedAbility$ branch has no count of its own.
 
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 
 #include <QList>
-#include <algorithm>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 
@@ -54,6 +59,23 @@ inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Serv
     return voters;
 }
 
+/// @p link with each amount that reads `VoteNum` (or `SVar$VoteNum/<math>`) turned into the inline number @p count.
+inline rules::ScriptAbility withVoteNum(rules::ScriptAbility link, int count)
+{
+    const QString name = QStringLiteral("VoteNum");
+    const QString number = QStringLiteral("Number$%1").arg(count);
+    for (auto &param : link.params) {
+        const QString value = param.second.trimmed();
+        if (value == name) {
+            param.second = number;
+        } else if (value.startsWith(QStringLiteral("SVar$") + name) &&
+                   (value.size() == 5 + name.size() || value.at(5 + name.size()) == QLatin1Char('/'))) {
+            param.second = number + value.mid(5 + name.size());
+        }
+    }
+    return link;
+}
+
 /// Expands @p link when it is a Vote: asks each vote through @p ask, then hands each SVar link the votes pick to
 /// @p splice. Returns false (doing nothing) for any other API. On an unreadable choice it sets @p halted and
 /// @p refusal; a missing answer stops through @p ask, as every other prompt of the resolve does.
@@ -62,6 +84,7 @@ bool splice(const rules::ScriptAbility &link,
             const rules::CardFace &face,
             Server_Player *caster,
             const QList<Server_Player *> &players,
+            const std::function<QList<Server_Player *>(const QString &)> &definedPlayers,
             Ask &&ask,
             Splice &&spliceLink,
             bool &halted,
@@ -85,9 +108,24 @@ bool splice(const rules::ScriptAbility &link,
         option.label = choice.param(QStringLiteral("SpellDescription"), key);
         options.append(option);
     }
+    QList<Server_Player *> voters = votersFrom(caster, players);
+    const QString who = link.param(QStringLiteral("Defined")).trimmed();
+    if (!who.isEmpty() && who != QLatin1String("Player")) {
+        const QList<Server_Player *> named = definedPlayers(who);
+        voters.erase(std::remove_if(voters.begin(), voters.end(), [&](Server_Player *p) { return !named.contains(p); }),
+                     voters.end());
+        if (voters.isEmpty()) {
+            halted = true;
+            refusal = QStringLiteral("nobody can vote here; resolve it by hand");
+            gaplog::recordGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api, refusal,
+                              QStringLiteral("resolve"));
+            return true;
+        }
+    }
+    const bool storeVotes = link.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
     QList<int> votes(options.size(), 0);
     QStringList cast; // "<player>: <choice>", in voting order, shown to the later voters (open voting)
-    for (Server_Player *voter : votersFrom(caster, players)) {
+    for (Server_Player *voter : voters) {
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = voter->getPlayerId();
@@ -122,7 +160,13 @@ bool splice(const rules::ScriptAbility &link,
         winners = QStringList{tied};
     }
     for (const QString &winner : winners) {
-        spliceLink(rules::ScriptAbility::parse(face.svars.value(winner)));
+        rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(winner));
+        for (int i = 0; storeVotes && i < options.size(); ++i) {
+            if (options.at(i).key == winner) {
+                branch = withVoteNum(branch, votes.at(i));
+            }
+        }
+        spliceLink(branch);
         if (halted) {
             return true;
         }
