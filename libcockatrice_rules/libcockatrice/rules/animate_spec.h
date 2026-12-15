@@ -40,10 +40,10 @@ struct AnimateSpec
 
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
-    bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    bool defineTargeted = false;   ///< `Defined$ Targeted`: the target chosen earlier in the chain
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     bool noteRemembered = false;   ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
-    TargetSpec targets;          ///< `ValidTgts$`
+    TargetSpec targets;            ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
 
@@ -55,6 +55,11 @@ struct AnimateSpec
     bool toughnessIsExpr = false;
     CountExpr powerExpr;
     CountExpr toughnessExpr;
+    /// D2: a `staticAbilities$` line's plain `AddPower$` / `AddToughness$` on the permanent itself (a layer 7c bonus
+    /// beside the set P/T). Needs both `Power$` and `Toughness$` to add to.
+    int addPower = 0;
+    int addToughness = 0;
+    bool addsPtStatic = false;
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
