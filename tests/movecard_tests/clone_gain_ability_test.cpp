@@ -1,0 +1,334 @@
+/** @file clone_gain_ability_test.cpp
+ *  @brief Clone GainThisAbility: Clone GainThisAbility
+ *         Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_rules_support.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"stage", "Name:Test Stage\nManaCost:\nTypes:Land\n"
+              "A:AB$ Clone | Cost$ 2 T | ValidTgts$ Land | GainThisAbility$ True\n"},
+    {"forest", "Name:Test Forest\nManaCost:\nTypes:Land Forest\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"plain", "Name:Test Plains\nManaCost:\nTypes:Land Plains\nA:AB$ Mana | Cost$ T | Produced$ W\n"},
+    {"sub", "Name:Test Sub\nManaCost:\nTypes:Land\n"
+            "A:AB$ Clone | Cost$ T | ValidTgts$ Land | SubAbility$ DBCopy\n"
+            "SVar:DBCopy:DB$ Clone | ValidTgts$ Land | GainThisAbility$ True\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Bear", "Test Stage", "Test Forest", "Test Plains", "Test Sub"}) {
+        for (int i = 0; i < 6; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class CloneGainAbilityTest : public ::testing::Test
+{
+public:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+};
+
+/// Plans @p line as the Clone ability of @p source targeting @p target.
+QString
+planClone(CloneGainAbilityTest &t, const QString &line, Server_Card *source, Server_Card *target, EffectPlan &plan)
+{
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    EXPECT_NE(handler, nullptr);
+    EffectPlanContext ctx;
+    ctx.game = t.game;
+    ctx.caster = t.players[0];
+    ctx.library = &t.server.library;
+    ctx.sourcePermanent = source;
+    ctx.players = {t.players[0], t.players[1], t.players[2]};
+    ctx.targeted = true;
+    ctx.targetCard = target;
+    ctx.targetZone = ZoneNames::TABLE;
+    ctx.targetController = qobject_cast<Server_Player *>(target->getZone()->getPlayer());
+    return handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
+}
+
+int abilityCount(CloneGainAbilityTest &t, const Server_Card *card, const char *api)
+{
+    int n = 0;
+    if (const rules::CardFace *face = serverrules::printedFaceOf(t.server.library, card)) {
+        for (const rules::ScriptAbility &a : face->abilities) {
+            n += a.api == QLatin1String(api) ? 1 : 0;
+        }
+    }
+    return n;
+}
+
+const QString kStageLine = QStringLiteral("AB$ Clone | Cost$ 2 T | ValidTgts$ Land | GainThisAbility$ True");
+
+TEST_F(CloneGainAbilityTest, TheCopyKeepsTheAbilityThatMadeItAndUndoGivesItBack)
+{
+    startGame();
+    Server_Card *stage = put(players[0], "Test Stage");
+    Server_Card *forest = put(players[1], "Test Forest");
+    ASSERT_NE(stage, nullptr);
+    ASSERT_NE(forest, nullptr);
+    EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
+
+    EffectPlan plan;
+    ASSERT_EQ(planClone(*this, kStageLine, stage, forest, plan).toStdString(), std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    ASSERT_EQ(steps.size(), 1);
+
+    EXPECT_EQ(stage->getCopyOf(), QString("Test Forest"));
+    EXPECT_EQ(stage->getCopyMods().grantedAbility, kStageLine);
+    EXPECT_FALSE(stage->getCopyMods().isEmpty());
+    // The Forest's mana ability and the ability that made the copy.
+    EXPECT_EQ(abilityCount(*this, stage, "Mana"), 1);
+    EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
+    EXPECT_TRUE(stage->getAnnotation().contains("has this ability"));
+    // The copied card itself is not touched.
+    EXPECT_EQ(abilityCount(*this, forest, "Clone"), 0);
+
+    // The copy can become a copy again, and still has the ability afterwards.
+    Server_Card *plains = put(players[2], "Test Plains");
+    EffectPlan second;
+    ASSERT_EQ(planClone(*this, kStageLine, stage, plains, second).toStdString(), std::string());
+    QList<ResolveUndoStep> steps2;
+    second.effects.first()->execute(ges, steps2);
+    EXPECT_EQ(stage->getCopyOf(), QString("Test Plains"));
+    EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
+
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    ASSERT_EQ(steps2.size(), 1);
+    EXPECT_TRUE(handler->checkUndo(game, steps2.first()).isEmpty());
+    handler->undo(game, steps2.first(), ges);
+    EXPECT_EQ(stage->getCopyOf(), QString("Test Forest"));
+    EXPECT_EQ(stage->getCopyMods().grantedAbility, kStageLine);
+
+    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(stage->getCopyOf().isEmpty());
+    EXPECT_TRUE(stage->getCopyMods().isEmpty());
+    EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
+    EXPECT_EQ(abilityCount(*this, stage, "Mana"), 0);
+}
+
+TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)
+{
+    startGame();
+    Server_Card *sub = put(players[0], "Test Sub");
+    Server_Card *forest = put(players[1], "Test Forest");
+    for (const char *line : {"DB$ Clone | ValidTgts$ Land | GainThisAbility$ True",
+                             "AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ True | Duration$ UntilEndOfTurn",
+                             "AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ False"}) {
+        EffectPlan plan;
+        EXPECT_FALSE(planClone(*this, QString::fromLatin1(line), sub, forest, plan).isEmpty()) << line;
+        EXPECT_TRUE(plan.effects.isEmpty()) << line;
+    }
+    // The sub-ability form: the card's own DBCopy link (DB$ Clone | GainThisAbility$ True) is refused.
+    const rules::CardFace *face = serverrules::printedFaceOf(server.library, sub);
+    ASSERT_NE(face, nullptr);
+    const QString dbLine = face->svars.value(QStringLiteral("DBCopy"));
+    ASSERT_FALSE(dbLine.isEmpty());
+    EffectPlan subPlan;
+    EXPECT_FALSE(planClone(*this, dbLine, sub, forest, subPlan).isEmpty());
+    EXPECT_TRUE(subPlan.effects.isEmpty());
+    EXPECT_TRUE(sub->getCopyOf().isEmpty());
+    EXPECT_TRUE(sub->getCopyMods().isEmpty());
+}
+
+} // namespace
