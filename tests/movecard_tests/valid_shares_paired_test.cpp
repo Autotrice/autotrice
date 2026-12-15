@@ -268,13 +268,40 @@ TEST_F(ValidSharesPairedTest, SharesCreatureTypeWithChosenCardAndImprinted)
     EXPECT_EQ(imprintedType.matches(serverrules::factsOf(lib, cub, true, false, false, source)), rules::Match::No);
 }
 
+TEST_F(ValidSharesPairedTest, SharesWithTargetedAndTriggeredCardReadTheScope)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *cub = put(players[0], "Test Cub");
+    Server_Card *wolf = put(players[0], "Test Wolf");
+    ASSERT_TRUE(bear && cub && wolf);
+    const rules::CardScriptLibrary &lib = server.library;
+    const rules::ValidSelector name = rules::ValidSelector::parse("Creature.sharesNameWith Targeted");
+    const rules::ValidSelector type = rules::ValidSelector::parse("Creature.sharesCreatureTypeWith TriggeredCard");
+    const rules::ValidSelector cardType = rules::ValidSelector::parse("Card.sharesCardTypeWith Targeted");
+    ASSERT_TRUE(name.isSupported());
+    ASSERT_TRUE(type.isSupported());
+    ASSERT_TRUE(cardType.isSupported());
+    // no scope: unknown, so the ability stays manual
+    EXPECT_EQ(name.matches(serverrules::factsOf(lib, bear, true)), rules::Match::Unknown);
+    EXPECT_EQ(type.matches(serverrules::factsOf(lib, bear, true)), rules::Match::Unknown);
+    {
+        serverrules::RefCardsScope scope(bear, true, cub, true);
+        EXPECT_EQ(name.matches(serverrules::factsOf(lib, bear, true)), rules::Match::Yes);
+        EXPECT_EQ(name.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::No);
+        EXPECT_EQ(type.matches(serverrules::factsOf(lib, bear, true)), rules::Match::Yes);
+        EXPECT_EQ(type.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::No);
+        EXPECT_EQ(cardType.matches(serverrules::factsOf(lib, wolf, true)), rules::Match::Yes);
+    }
+    EXPECT_EQ(name.matches(serverrules::factsOf(lib, bear, true)), rules::Match::Unknown);
+}
+
 TEST_F(ValidSharesPairedTest, PairedAndChosenModeStayRefused)
 {
     // No pair state or recorded mode choice exists on the server, so these stay manual.
     EXPECT_FALSE(rules::ValidSelector::parse("Creature.Paired").isSupported());
     EXPECT_FALSE(rules::ValidSelector::parse("Creature.PairedWith").isSupported());
     EXPECT_FALSE(rules::ValidSelector::parse("Card.ChosenMode").isSupported());
-    EXPECT_FALSE(rules::ValidSelector::parse("Creature.sharesNameWith Targeted").isSupported());
 }
 
 } // namespace

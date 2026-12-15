@@ -28,11 +28,36 @@ TEST(ValidSharesPairedSpecTest, ChosenCardAndImprintedRefsAreSupported)
 
 TEST(ValidSharesPairedSpecTest, UnreadableRefsStayRefused)
 {
-    EXPECT_FALSE(ValidSelector::parse("Creature.sharesNameWith Targeted").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.sharesNameWith TriggeredCard").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.Paired").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.PairedWith").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.ChosenMode").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.sharesNameWith Remembered").isSupported());
+}
+
+TEST(ValidSharesPairedSpecTest, TargetedAndTriggeredCardRefs)
+{
+    EXPECT_TRUE(ValidSelector::parse("Creature.sharesNameWith Targeted").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.doesNotShareNameWith TriggeredCard").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.sharesCardTypeWith Targeted").isSupported());
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Creature", "Bear"};
+    f.nameKnown = true;
+    f.name = "Twin";
+    const ValidSelector name = ValidSelector::parse("Creature.sharesNameWith Targeted");
+    EXPECT_EQ(name.matches(f), Match::Unknown);
+    f.targetedNames.known = true;
+    f.targetedNames.names = {"Twin"};
+    EXPECT_EQ(name.matches(f), Match::Yes);
+    f.targetedNames.names = {"Other"};
+    EXPECT_EQ(name.matches(f), Match::No);
+    const ValidSelector cardType = ValidSelector::parse("Card.sharesCardTypeWith TriggeredCard");
+    EXPECT_EQ(cardType.matches(f), Match::Unknown);
+    f.triggeredCardTypeRef.known = true;
+    f.triggeredCardTypeRef.types = {"Land"};
+    EXPECT_EQ(cardType.matches(f), Match::No);
+    f.triggeredCardTypeRef.types = {"Creature", "Wolf"};
+    EXPECT_EQ(cardType.matches(f), Match::Yes);
 }
 
 TEST(ValidSharesPairedSpecTest, MatchesChosenCardNames)
