@@ -258,6 +258,10 @@ public:
                                bool allowCombatRefs = false,
                                bool allowNamedVar = false);
 
+    /// Unsupported parts of @p text for a caller that evaluates xVar as an SVar of @p svars (X or any named SVar the
+    /// count parser reads). A stat test against an SVar that is missing or unreadable is reported as unsupported.
+    static QStringList unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars);
+
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.
     enum class PlayerWord

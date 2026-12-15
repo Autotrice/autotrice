@@ -26,8 +26,6 @@ QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMa
     if (defined != QLatin1String("You")) {
         reasons.append(QStringLiteral("seek:player"));
     }
-    const bool hasX = svars && svars->contains(QStringLiteral("X")) &&
-                      CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
     if (ability.has(QStringLiteral("Num"))) {
         const QString num = ability.param(QStringLiteral("Num")).trimmed();
         bool ok = false;
@@ -39,7 +37,7 @@ QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     }
     if (ability.has(QStringLiteral("Type"))) {
-        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("Type")), hasX).unsupported) {
+        for (const QString &part : ValidSelector::unsupportedWithSVars(ability.param(QStringLiteral("Type")), svars)) {
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
@@ -48,7 +46,7 @@ QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMa
             reasons.append(QStringLiteral("seek:types+type"));
         }
         for (const QString &part : seekTypesList(ability.param(QStringLiteral("Types")))) {
-            for (const QString &bad : ValidSelector::parse(part, hasX).unsupported) {
+            for (const QString &bad : ValidSelector::unsupportedWithSVars(part, svars)) {
                 reasons.append(QStringLiteral("valid:") + bad);
             }
         }
