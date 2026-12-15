@@ -1,7 +1,7 @@
 // Phases: the resolve side (PHASING). The support side is libcockatrice/rules/effects/phases.cpp.
 // The same family resolves `EndTurn` (CR 723): every other spell on the stack is exiled, then the turn ends at once
-// (Server_Game::endTurnToCleanup), skipping the end step. Abilities on the stack are not exiled yet: with one there,
-// the resolve is refused. A turn can't be taken back, so the resolve can't be undone.
+// (Server_Game::endTurnToCleanup), skipping the end step. Abilities on the stack (triggers and activated abilities) are
+// exiled too: they are tokens, so they just cease to exist. A turn can't be taken back, so the resolve can't be undone.
 // Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
 // attached to them phase out with them; they all phase in at their controller's next untap step
 // (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
@@ -76,8 +76,9 @@ public:
                 continue;
             }
             for (Server_Card *card : phasing::phaseOut(ges, each.card, direct)) {
-                const int ownerId = card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId()
-                                                                                     : each.controller->getPlayerId();
+                const int ownerId = card->getZone() && card->getZone()->getPlayer()
+                                        ? card->getZone()->getPlayer()->getPlayerId()
+                                        : each.controller->getPlayerId();
                 changedEntries.append(entry(card, ownerId));
                 if (card->getAttacking()) {
                     wasAttacking.append(QStringLiteral("%1:%2").arg(ownerId).arg(card->getId()));
@@ -145,21 +146,25 @@ private:
     QList<EffectTarget> returning; ///< these phase in
 };
 
-/// EndTurn: exile the spells on the stack (the resolving one stays, it is put away by the resolve), then end the turn.
+/// EndTurn: exile the spells and abilities on the stack (the resolving one stays, it is put away by the resolve), then
+/// end the turn.
 class EndTurnEffect : public PlannedEffect
 {
 public:
-    EndTurnEffect(Server_Game *_game, QList<Server_Card *> _spells) : game(_game), spells(std::move(_spells))
+    EndTurnEffect(Server_Game *_game, QList<Server_Card *> _items) : game(_game), items(std::move(_items))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        for (Server_Card *spell : spells) {
+        for (Server_Card *spell : items) {
             Server_CardZone *stack = spell->getZone();
             Server_Player *owner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
             Server_CardZone *exile = owner ? owner->getZones().value(ZoneNames::EXILE) : nullptr;
             if (exile) {
+                if (spell->isOfferedAbility()) {
+                    spell->setActivationCounted(false); // an exiled ability no longer counts for ActivationLimit$
+                }
                 effectsupport::moveCards(ges, owner, stack, {spell}, exile, 0);
             }
         }
@@ -174,7 +179,7 @@ public:
 
 private:
     Server_Game *game;
-    QList<Server_Card *> spells;
+    QList<Server_Card *> items;
 };
 
 QString planEndTurn(const EffectPlanContext &ctx, EffectPlan &out)
@@ -185,9 +190,6 @@ QString planEndTurn(const EffectPlanContext &ctx, EffectPlan &out)
         for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
             if (card == ctx.spell) {
                 continue;
-            }
-            if (card->isOfferedTrigger()) {
-                return QStringLiteral("an ability is on the stack; exile the stack and end the turn by hand");
             }
             spells.append(card);
         }

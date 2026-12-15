@@ -1,4 +1,4 @@
-// EndTurn: exile the stack and end the turn: EndTurn: exile the stack and end the turn
+// EndTurn: exile the stack and end the turn
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

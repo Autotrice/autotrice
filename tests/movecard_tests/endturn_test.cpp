@@ -1,5 +1,5 @@
 /** @file endturn_test.cpp
- *  @brief EndTurn: exile the stack and end the turn: EndTurn: exile the stack and end the turn
+ *  @brief EndTurn: exile the stack and end the turn
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -278,9 +279,28 @@ TEST_F(EndturnTest, EndStepTriggersFireWhenTheTurnIsPassedNormally)
     Server_Player *caster = players[before];
     put(caster, "Test Watcher");
     game->setActivePhase(9);
-    game->nextTurn();
+    game->passTurn();
     EXPECT_NE(game->getActivePlayer(), before);
     EXPECT_EQ(zone(caster, ZoneNames::STACK)->getCards().size(), 1); // the control: the trigger is offered
+}
+
+TEST_F(EndturnTest, AbilitiesOnTheStackAreExiledToo)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    Server_Player *watcherOwner = players[first];
+    put(watcherOwner, "Test Watcher");
+    game->setActivePhase(9);
+    game->passTurn(); // the end-step trigger is offered onto the stack
+    ASSERT_EQ(zone(watcherOwner, ZoneNames::STACK)->getCards().size(), 1);
+    ASSERT_TRUE(zone(watcherOwner, ZoneNames::STACK)->getCards().first()->isOfferedTrigger());
+    const int now = game->getActivePlayer();
+    Server_Player *caster = players[now];
+    game->setActivePhase(3);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(stackTotal(game), 0);
+    EXPECT_NE(game->getActivePlayer(), now);
 }
 
 TEST_F(EndturnTest, RestOfTheChainRunsBeforeTheTurnEnds)
@@ -319,7 +339,9 @@ TEST_F(EndturnTest, ExtraParameterStaysManual)
     game->setActivePhase(3);
     GameEventStorage ges;
     Server_Card *spell = put(caster, "Test End Bad", ZoneNames::STACK);
-    resolve(caster, spell, ges);
+    const int gapsBefore = game->gapRecorder().total();
+    EXPECT_EQ(resolve(caster, spell, ges), Response::RespContextError);
+    EXPECT_GT(game->gapRecorder().total(), gapsBefore); // the refusal is on record
     EXPECT_EQ(game->getActivePlayer(), before);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
