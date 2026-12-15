@@ -679,6 +679,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "TargetedPlayerCtrl",
+                                        "ControlledBy Targeted",
+                                        "ControlledBy TargetedPlayer",
                                         "hasABasicLandType",
                                         "Historic",
                                         "Outlaw",
@@ -832,7 +834,8 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("TargetedPlayerCtrl")) {
+        } else if (prop == QLatin1String("TargetedPlayerCtrl") || prop == QLatin1String("ControlledBy Targeted") ||
+                   prop == QLatin1String("ControlledBy TargetedPlayer")) {
             // Controlled by the player the effect targets; unanswerable when the effect has no player target.
             m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
