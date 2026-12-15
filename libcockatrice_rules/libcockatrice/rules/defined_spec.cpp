@@ -97,9 +97,10 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
     if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
-    // The blocker is read only by Destroy, Pump, PutCounter and Phases (the server's resolvers for those name it).
+    // The blocker is read only by Destroy, Pump, PutCounter, Phases and DealDamage (the server's resolvers for those
+    // name it).
     if (usesTriggeredBlocker() && api != QLatin1String("Destroy") && api != QLatin1String("Pump") &&
-        api != QLatin1String("PutCounter") && api != QLatin1String("Phases")) {
+        api != QLatin1String("PutCounter") && api != QLatin1String("Phases") && api != QLatin1String("DealDamage")) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};
     }
     // TriggeredSource is accepted only by script_support's scoped PutCounter branch, never here.

@@ -882,8 +882,9 @@ TEST_F(CombatDamageTest, UnsureAttackersRefuseTheWholeDeal)
     EXPECT_EQ(players[1]->getLifeTotal(), 31);
 }
 
-TEST_F(CombatDamageTest, ToxicAndDamageReplacersRefuseTheAutomaticDeal)
+TEST_F(CombatDamageTest, ToxicAddsPoisonToTheDamage)
 {
+    commanderRules = true; // the poison counter only exists in commander games
     startGame();
     Server_Card *toxic = put(players[0], "Test Toxic");
     attackAndAdvance({toxic});
@@ -891,11 +892,19 @@ TEST_F(CombatDamageTest, ToxicAndDamageReplacersRefuseTheAutomaticDeal)
     ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
     GameEventStorage ges;
     ResponseContainer rc(0);
-    EXPECT_EQ(dealRaw(players[0], ges, rc), Response::RespContextError);
+    EXPECT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
+    EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 1);
+}
 
-    put(players[2], "Test Prevention");
+TEST_F(CombatDamageTest, DamageReplacersRefuseTheAutomaticDeal)
+{
+    startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    (void)bear;
+    attackAndAdvance({bear});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    put(players[2], "Test Prevention");
     GameEventStorage g2;
     ResponseContainer rc2(0);
     ASSERT_EQ(dealRaw(players[0], g2, rc2, true), Response::RespOk);
