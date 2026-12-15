@@ -318,7 +318,8 @@ public:
             // `Event$ ProduceMana` line that could apply changes it, so nothing is added and the player does it.
             // A spell's own mana (Dark Ritual) is not made by a mana ability and is never held back.
             const QString replacer =
-                manareplace::producingReplacer(ctx.game, *ctx.library, ctx.sourcePermanent, ctx.caster, amount);
+                manareplace::producingReplacer(ctx.game, *ctx.library, ctx.sourcePermanent, ctx.caster,
+                                           deferredAmount ? std::nullopt : std::optional<int>(amount));
             if (!replacer.isEmpty()) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:mana"), ctx.sourcePermanent->getName(), {},
                                   QStringLiteral("Mana"), QStringLiteral("ProduceMana"), QStringLiteral("mana"));
