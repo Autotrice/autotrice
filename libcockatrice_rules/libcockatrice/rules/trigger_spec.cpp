@@ -275,6 +275,13 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         mode->parse(trigger, spec);
         parseZonesAndResolve(trigger, spec);
         parseGate(trigger, spec);
+        // `Static$ True` on any mode whose chain is checked: the trigger resolves without the stack. The server never
+        // offers it; checkTrigger lets only a Cleanup-only chain through and keeps the reason otherwise.
+        if (mode->checksChain && modeListsUnknown(spec, QStringLiteral("Static")) &&
+            trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
+            spec.staticCleanup = true;
+            removeUnsupported(spec, {QStringLiteral("Static")});
+        }
         // The server asks about the gate only when it is conditional; these two are judged there, beside it.
         if (!spec.selfZone.isEmpty() || spec.designation != DesignationCondition::None) {
             spec.gate.conditional = true;
