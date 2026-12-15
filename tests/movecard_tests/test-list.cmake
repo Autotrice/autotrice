@@ -514,6 +514,7 @@ set(MOVECARD_STANDARD_TESTS
   set_pt_test
   set_state_gate_test
   set_state_test
+  setlife_redistribute_test
   shockland_fetch_test
   sick_state_test
   skip_phase_test
