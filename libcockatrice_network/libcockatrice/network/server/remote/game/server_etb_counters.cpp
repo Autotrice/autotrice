@@ -5,6 +5,7 @@
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_prepared.h"
@@ -209,11 +210,27 @@ void applyEtbCounters(Server_Game *game,
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as source.
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, library);
     for (Server_Player *holderController : ctx.players) {
         Server_CardZone *holderTable = holderController->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
             if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
                 holder->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed) {
+                continue;
+            }
+            bool mayHaveEtbOther = false;
+            for (const QString &kw : printed->keywords) {
+                if (kw.trimmed().startsWith(QLatin1String("ETBReplacement"))) {
+                    mayHaveEtbOther = true;
+                    break;
+                }
+            }
+            if (!mayHaveEtbOther) {
                 continue;
             }
             const rules::CardFace *holderFace = serverrules::faceOf(library, holder);
@@ -240,10 +257,13 @@ void applyEtbCounters(Server_Game *game,
                 cmd.set_counter_type(other.type.toStdString());
                 cmd.set_counter_value(card->getCounter(counterId) + amount);
                 ResponseContainer rc(0);
+                evalScope.reset();
                 controller->cmdSetCardCounter(cmd, rc, ges);
+                evalScope.emplace(game, library);
             }
         }
     }
+    evalScope.reset();
     // PREPARED-2 (CR 614.12, 723.2): "enters prepared" is part of entering, so the designation is there before any enters
     // trigger is offered. A permanent without a prepare spell, or one that already has it, is left alone.
     if (!card->isPrepared() && hasPrepareSpell(&library, card)) {

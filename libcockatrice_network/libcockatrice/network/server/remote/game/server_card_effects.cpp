@@ -1426,9 +1426,12 @@ public:
         if (createdCards.isEmpty()) {
             return;
         }
-        for (Server_Card *token : createdCards) {
-            if (!game->enteredCards().contains(token)) {
-                game->noteEntered(token);
+        {
+            serverrules::BoardEvalScope evalScope(game, *library);
+            for (Server_Card *token : createdCards) {
+                if (!game->enteredCards().contains(token)) {
+                    game->noteEntered(token);
+                }
             }
         }
         while (plans.size() < createdCards.size() && !plans.isEmpty()) {
