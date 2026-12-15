@@ -133,7 +133,8 @@ TEST(ControlSpecGain, UnsupportedValuesGetReasons)
     const ControlSpec both = ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Defined$ Self"));
     EXPECT_TRUE(both.reasons.contains("shape:targetAndDefined"));
     const ControlSpec none = ability(QStringLiteral("DB$ GainControl | NewController$ You"));
-    EXPECT_TRUE(none.reasons.contains("shape:noSubject"));
+    EXPECT_TRUE(none.isSupported());
+    EXPECT_EQ(none.defined, "Self");
 }
 
 TEST(ControlSpecExchange, TwoTargets)

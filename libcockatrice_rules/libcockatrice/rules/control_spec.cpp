@@ -197,7 +197,8 @@ ControlSpec parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec
     } else if (!s.validTgts.isEmpty() && !s.defined.isEmpty()) {
         addReason(s, QStringLiteral("shape:targetAndDefined"));
     } else if (s.validTgts.isEmpty() && s.defined.isEmpty()) {
-        addReason(s, QStringLiteral("shape:noSubject"));
+        // A1: with neither ValidTgts$ nor Defined$, Forge acts on the effect's own permanent (Defined$ Self).
+        s.defined = QStringLiteral("Self");
     }
     if (s.validTgts.isEmpty() && (s.targetMin >= 0 || s.targetMax >= 0)) {
         addReason(s, QStringLiteral("shape:targetCountWithoutTarget"));

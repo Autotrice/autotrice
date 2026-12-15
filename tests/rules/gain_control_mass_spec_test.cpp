@@ -56,6 +56,6 @@ TEST(GainControlMass, OtherShapesStayManual)
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.madeUpTest").isEmpty());
     // Keywords only apply until end of turn, so an indefinite take with AddKWs is refused.
     EXPECT_TRUE(control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
-    // No subject at all is still refused.
-    EXPECT_TRUE(control("SP$ GainControl | NewController$ You").reasons.contains("shape:noSubject"));
+    // No subject at all reads Defined$ Self (A1), so it is not a mass take.
+    EXPECT_EQ(control("SP$ GainControl | NewController$ You").defined, "Self");
 }
