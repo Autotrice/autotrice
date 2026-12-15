@@ -16,18 +16,18 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <gtest/gtest.h>
 #include <QCoreApplication>
+#include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -222,8 +222,8 @@ protected:
         return player->getCounters().last();
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -263,8 +263,6 @@ protected:
     }
 };
 
-
-
 TEST_F(LifeEndTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -278,7 +276,8 @@ TEST_F(LifeEndTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Poison | Defined$ You")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Poison | Defined$ You | Num$ Z")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ LosesGame | Bogus$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetLife | PlayerChoices$ Player | ChoiceAmount$ Any")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ SetLife | PlayerChoices$ Player | ChoiceAmount$ Any")).isEmpty());
     for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison"}) {
         EXPECT_NE(EffectHandlerRegistry::instance().find(QString::fromLatin1(api)), nullptr) << api;
     }
@@ -301,9 +300,9 @@ TEST_F(LifeEndTest, LosesGameOffersConcedeAndDecliningChangesNothing)
     bool noticed = false;
     for (const auto *item : done.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
-        noticed = noticed || (event.HasExtension(Event_GameLogNotice::ext) &&
-                              event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
-                                  Event_GameLogNotice::GAME_END_EFFECT);
+        noticed = noticed ||
+                  (event.HasExtension(Event_GameLogNotice::ext) &&
+                   event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::GAME_END_EFFECT);
     }
     EXPECT_TRUE(noticed);
 }
@@ -346,15 +345,18 @@ TEST_F(LifeEndTest, WinsGameOffersOpponentsAConcede)
     EXPECT_TRUE(game->getGameStarted());
 }
 
-// The concede question is planned before the draw runs, so when the draw empties the library the win step is reported
-// for the players to do by hand (CARD_PARTIALLY_RESOLVED) instead of ending the game on its own.
-TEST_F(LifeEndTest, GatedWinAfterDrawingTheWholeLibraryIsLeftForThePlayers)
+// C1-5: the resolve pauses before the gated win, reads the gate after the draw, and only then asks the concede
+// question.
+TEST_F(LifeEndTest, GatedWinAfterDrawingTheWholeLibraryOffersTheConcede)
 {
     startGame();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test UltAll", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
-    EXPECT_FALSE(requestOf(ges).has_prompt());
+    // The pause is not a question: the concede question for the other players is what waits on the game.
+    const PendingResolve *first = game->getPendingResolve();
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->responderId, players[1]->getPlayerId());
     bool partial = false;
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
@@ -362,10 +364,24 @@ TEST_F(LifeEndTest, GatedWinAfterDrawingTheWholeLibraryIsLeftForThePlayers)
                               event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
                                   Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
     }
-    EXPECT_TRUE(partial);
+    EXPECT_FALSE(partial);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[1], first->promptId, {1}, second), Response::RespOk); // B keeps playing
+    const PendingResolve *next = game->getPendingResolve();
+    ASSERT_NE(next, nullptr);
+    EXPECT_EQ(next->responderId, players[2]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[2], next->promptId, {1}, done), Response::RespOk); // C keeps playing
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     for (auto *p : players) {
         EXPECT_FALSE(p->getConceded());
     }
+    EXPECT_TRUE(game->getGameStarted());
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
+    const int handAfter = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_GT(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
+    EXPECT_LT(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handAfter);
 }
 
 TEST_F(LifeEndTest, GatedWinWithACardLeftInTheLibraryDoesNothing)
@@ -375,6 +391,7 @@ TEST_F(LifeEndTest, GatedWinWithACardLeftInTheLibraryDoesNothing)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test UltLeave", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 1);
     EXPECT_FALSE(requestOf(ges).has_prompt());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 TEST_F(LifeEndTest, SetLifeChangesTheTotalAndUndoes)
