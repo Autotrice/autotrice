@@ -2,6 +2,7 @@
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "begin_phase_skip.h"
 #include "branch_spec.h"
 #include "choose_spec.h"
 #include "class_spec.h"
@@ -3222,7 +3223,8 @@ FaceSupport checkSupport(const CardFace &face)
     result.vetoedByStatic = !result.vetoReasons.isEmpty();
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.kind == ReplacementSpec::Unsupported) { // applied kinds: Server_Game::applyEnterReplacements
+        // applied kinds: Server_Game::applyEnterReplacements; BEGINPHASE-SKIP: Server_Game::takePhaseSkip
+        if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported) {
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
             result.abilitiesVetoed = true;
@@ -3346,7 +3348,7 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     }
     // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
     for (const ScriptAbility &r : face.replacements) {
-        if (ReplacementSpec::parse(face, r).isApplied()) {
+        if (ReplacementSpec::parse(face, r).isApplied() || BeginPhaseSkip::parse(r).supported) {
             return true;
         }
     }
