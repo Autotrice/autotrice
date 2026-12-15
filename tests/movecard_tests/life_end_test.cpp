@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // This test is built into a grouped binary; its `RNG_Abstract *rng = nullptr;` lives in card_effects_test.cpp.
 namespace
 {
@@ -95,14 +94,12 @@ const char *kScripts[][2] = {
     {"setlife", "Name:Test SetLife\nManaCost:2 U\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 7\n"},
     {"poison", "Name:Test Poison\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 3\n"},
     // C1-5: "draw cards, then if your library has no cards in it, you win" (the gate is read after the draw).
-    {"ultall",
-     "Name:Test UltAll\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
-     "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
-     "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn\n"},
-    {"ultleave",
-     "Name:Test UltLeave\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
-     "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
-     "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn/Minus.1\n"},
+    {"ultall", "Name:Test UltAll\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
+               "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn\n"},
+    {"ultleave", "Name:Test UltLeave\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
+                 "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
+                 "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn/Minus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
