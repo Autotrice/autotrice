@@ -90,10 +90,12 @@ public:
                         bool _shuffle = true,
                         int _libraryX = 0,
                         bool _announceEmpty = true,
-                        QStringList _alsoFrom = {})
+                        QStringList _alsoFrom = {},
+                        QHash<int, QString> _manualTableReasons = {})
         : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
           tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
-          libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom))
+          libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom)),
+          manualTableReasons(std::move(_manualTableReasons))
     {
     }
 
@@ -146,6 +148,11 @@ public:
                 const Server_Card *entered = to->getCard(cardId);
                 if (tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(player, ges, cardId, true, false);
+                }
+                if (entered) {
+                    if (const QString reason = manualTableReasons.value(cardId); !reason.isEmpty()) {
+                        effecthandlers::emitManualEnterNotice(ges, player->getPlayerId(), entered, reason);
+                    }
                 }
             }
         }
@@ -202,6 +209,7 @@ private:
     int libraryX;
     bool announceEmpty;
     QStringList alsoFrom; ///< ORIGIN-ALT: zones searched besides the library
+    QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -482,6 +490,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
     }
     QList<int> chosenIds;
+    QHash<int, QString> manualTableReasons;
     for (Server_Card *chosen : chosenCards) {
         // Each card put on top covers the one before it, so the first of the order moves last.
         if (spec.reorder && mode == SearchMode::Position && spec.libraryPosition == 0) {
@@ -499,8 +508,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, chosen); !reason.isEmpty()) {
-                return QStringLiteral(
-                    "the chosen card can't be put onto the battlefield by the server; search by hand");
+                manualTableReasons.insert(chosen->getId(), reason);
             }
         }
     }
@@ -539,7 +547,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
-        spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom));
+        spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons)));
     return {};
 }
 
@@ -595,6 +603,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                                                                       : QString(ZoneNames::HAND);
     QList<int> ids;
     QList<Server_Card *> moving;
+    QHash<int, QString> manualTableReasons;
     for (Server_Card *card : ctx.remembered->cards) {
         // A library is addressed by position, so the card is found by its id (Server_CardZone::getCard takes an index
         // here). Card ids are only unique per player, so the card found there must also be this very card.
@@ -609,8 +618,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
-                return QStringLiteral(
-                    "the chosen card can't be put onto the battlefield by the server; move it by hand");
+                manualTableReasons.insert(card->getId(), reason);
             }
         }
         ids.append(card->getId());
@@ -646,7 +654,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     if (!ids.isEmpty()) {
         out.effects.append(std::make_shared<LibrarySearchEffect>(
             ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered->revealed, nameOf(ctx.spell),
-            SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false));
+            SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false, QStringList{},
+            std::move(manualTableReasons)));
     }
     return {};
 }

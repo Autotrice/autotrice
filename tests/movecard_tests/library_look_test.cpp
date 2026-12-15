@@ -124,6 +124,7 @@ const char *kScripts[][2] = {
                     "DigNum$ 3 | ChangeNum$ 1 | Choser$ Targeted | DestinationZone$ Hand | "
                     "DestinationZone2$ Graveyard | NoReveal$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"},
 };
 
 std::string makeDeck()
@@ -138,6 +139,7 @@ std::string makeDeck()
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Walker", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -812,4 +814,50 @@ TEST_F(LibraryLookTest, SurveilWithAComputedAmountOfZeroDoesNothing)
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, DigToBattlefieldManualCardStillEntersAndEmitsPartialNotice)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Field");
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    int walkerIdx = -1;
+    int walkerId = -1;
+    for (int i = 0; i < deck->getCards().size(); ++i) {
+        if (deck->getCards()[i]->getName() == QStringLiteral("Test Walker")) {
+            walkerIdx = i;
+            walkerId = deck->getCards()[i]->getId();
+            break;
+        }
+    }
+    ASSERT_GE(walkerIdx, 0);
+    {
+        CardToMove toHand;
+        toHand.set_card_id(walkerIdx);
+        GameEventStorage tmp;
+        ASSERT_EQ(players[0]->moveCard(tmp, deck, {&toHand}, hand, 0, 0), Response::RespOk);
+        CardToMove toTop;
+        toTop.set_card_id(walkerId);
+        GameEventStorage tmp2;
+        ASSERT_EQ(players[0]->moveCard(tmp2, hand, {&toTop}, deck, 0, 0), Response::RespOk);
+    }
+    ASSERT_EQ(deck->getCards().first()->getName(), QStringLiteral("Test Walker"));
+    const int topId = deck->getCards().first()->getId();
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().options_size(), 3);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::TABLE)->getCard(topId), nullptr);
+    const QList<Event_GameLogNotice> notices = noticesOf(done, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_FALSE(notices.isEmpty());
+    EXPECT_EQ(QString::fromStdString(notices.last().card_name()), QStringLiteral("Test Walker"));
+    EXPECT_TRUE(QString::fromStdString(notices.last().reason()).contains(QStringLiteral("resolve its entry by hand")))
+        << notices.last().reason();
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 }
