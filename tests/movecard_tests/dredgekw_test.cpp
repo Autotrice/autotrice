@@ -1,6 +1,6 @@
 /** @file dredgekw_test.cpp
- *  @brief Dredge keyword: Dredge keyword
- *         Uses made-up scripts only.
+ *  @brief A usable Dredge card in the graveyard keeps a draw spell manual (nothing is milled or
+ *         returned); without one the draw is automated and undoable. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -247,13 +247,17 @@ TEST_F(DredgekwTest, NoDredgeDrawsNormallyAndUndoes)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
 }
 
-TEST_F(DredgekwTest, AutomationOffNeverRefuses)
+TEST_F(DredgekwTest, AutomationOffDrawsNothing)
 {
     startGame(false, false);
     put(players[0], "Test Dredger", ZoneNames::GRAVE);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int deck = zone(players[0], ZoneNames::DECK)->getCards().size();
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk); // manual: resolve command declined, nothing automated
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk); // manual: nothing automated
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deck);
 }
 
 } // namespace
