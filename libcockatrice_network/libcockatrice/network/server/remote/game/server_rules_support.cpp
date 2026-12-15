@@ -2017,6 +2017,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
+        board.yourSpeed = controller->getSpeed();
     }
     for (const Server_Player *player : players) {
         if (player->getConceded()) {

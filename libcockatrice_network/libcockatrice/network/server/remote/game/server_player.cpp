@@ -166,6 +166,9 @@ void Server_Player::setupZones()
     addCounter(new Server_Counter(7, "storm", makeColor(255, 150, 30), 20, 0));
     poisonCounterId = -1;
     completedDungeons.clear();
+    speedCounterId = -1;
+    speedRaisedTurn = -1;
+    speedRaisedTo = 0;
     if (game->getCommanderRules()) {
         poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
     }
@@ -636,7 +639,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
         const int oldLife = life->getCount();
         setCounterValue(life, oldLife - (newValue - oldValue), ges);
         if (life->getCount() < oldLife) {
-            game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, oldLife - life->getCount());
+            noteLifeLost(oldLife - life->getCount(), ges);
         }
         checkLossThresholds(LIFE_COUNTER_ID, oldLife, life->getCount(), ges);
     }
@@ -1466,8 +1469,7 @@ Server_Player::cmdIncCounter(const Command_IncCounter &cmd, ResponseContainer & 
             game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId,
                                   c->getCount() - oldValue); // one gain, however large
         } else if (c->getCount() < oldValue) {
-            game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId,
-                                  oldValue - c->getCount()); // one loss, however large
+            noteLifeLost(oldValue - c->getCount(), ges); // one loss, however large
         }
     }
     if (didChange) {
@@ -1530,8 +1532,7 @@ Server_Player::cmdSetCounter(const Command_SetCounter &cmd, ResponseContainer & 
             game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, playerId,
                                   c->getCount() - oldValue); // one gain, however large
         } else if (c->getCount() < oldValue) {
-            game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId,
-                                  oldValue - c->getCount()); // one loss, however large
+            noteLifeLost(oldValue - c->getCount(), ges); // one loss, however large
         }
     }
     if (didChange) {
@@ -1576,6 +1577,9 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     if (poisonCounterId == counterId) {
         poisonCounterId = -1;
     completedDungeons.clear();
+    }
+    if (speedCounterId == counterId) {
+        speedCounterId = -1;
     }
 
     Event_DelCounter event;
@@ -1677,6 +1681,55 @@ void Server_Player::forgetDrawnCard(int cardId)
     lastDrawList.removeAll(cardId);
 }
 
+int Server_Player::getSpeed() const
+{
+    const Server_Counter *c = counters.value(speedCounterId, nullptr);
+    return c ? qBound(0, c->getCount(), MAX_SPEED) : 0;
+}
+
+void Server_Player::setSpeed(int value, GameEventStorage &ges)
+{
+    value = qBound(0, value, MAX_SPEED);
+    Server_Counter *c = counters.value(speedCounterId, nullptr);
+    if (!c) {
+        if (value == 0) {
+            return;
+        }
+        c = createCounter(QStringLiteral("speed"), makeColor(255, 120, 60), 0, &ges);
+        speedCounterId = c->getId();
+    }
+    if (c->getCount() != value) {
+        setCounterValue(c, value, ges);
+    }
+}
+
+void Server_Player::startYourEngines(GameEventStorage &ges)
+{
+    if (game->getAutomateCardEffects() && getSpeed() == 0) {
+        setSpeed(1, ges);
+    }
+}
+
+void Server_Player::noteLifeLost(int amount, GameEventStorage &ges)
+{
+    game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, amount);
+    // CR 702.179: speed increases once on each of its owner's turns when an opponent loses life.
+    if (amount <= 0 || !game->getAutomateCardEffects()) {
+        return;
+    }
+    auto *turnPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer(), nullptr));
+    if (!turnPlayer || turnPlayer == this || turnPlayer->getConceded() ||
+        (turnPlayer->speedRaisedTurn == game->getTurnNumber() && turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
+        return;
+    }
+    const int speed = turnPlayer->getSpeed();
+    if (speed >= 1 && speed < MAX_SPEED) {
+        turnPlayer->speedRaisedTurn = game->getTurnNumber();
+        turnPlayer->speedRaisedTo = speed + 1;
+        turnPlayer->setSpeed(speed + 1, ges);
+    }
+}
+
 int Server_Player::getLifeTotal() const
 {
     for (const Server_Counter *c : counters) {
@@ -1696,7 +1749,7 @@ void Server_Player::changeLife(int delta, GameEventStorage &ges)
         const int oldValue = c->getCount();
         if (c->incrementCount(delta)) {
             if (c->getCount() < oldValue) {
-                game->notePlayerEvent(rules::TriggerSpec::Event::LifeLost, playerId, oldValue - c->getCount());
+                noteLifeLost(oldValue - c->getCount(), ges);
             } else {
                 game->noteLifeGained(playerId, c->getCount() - oldValue); // history only: no gain trigger is offered from here
             }
