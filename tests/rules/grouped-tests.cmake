@@ -134,6 +134,7 @@ set(RULES_GROUPED_TESTS
     blight_check_test
     zone_all_single_origin_test
     count_player_stats_test
+    speed_condition_test
     repeat_each_card_amount_test
     repeat_each_player_counts_parse_test
     repeat_each_history_amount_test

@@ -50,6 +50,7 @@ struct CountExpr::Node
         SourcePower,
         SourceToughness,
         YourLife,
+        YourSpeed,
         StartingLife,
         XPaid,
         ChosenNumber,
@@ -1374,6 +1375,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::YourLife:
             value = board.yourLife;
             break;
+        case Node::YourSpeed:
+            value = board.yourSpeed;
+            break;
         case Node::StartingLife:
             value = board.startingLife;
             break;
@@ -2564,6 +2568,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourLifeTotal") && arg.isEmpty()) {
         node->kind = Node::YourLife;
+        return node;
+    }
+    if (keyword == QLatin1String("YourSpeed") && arg.isEmpty()) { // SPEED: 0 when the player has none
+        node->kind = Node::YourSpeed;
         return node;
     }
     if (keyword == QLatin1String("YourStartingLife") && arg.isEmpty()) {
