@@ -282,8 +282,20 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     auto *re = new Response_CardSupport;
+    // cockatrice-commander#1199: a token on the table made from a script is described by that script, not its name.
+    std::shared_ptr<const rules::CardScript> tokenScript;
+    if (cmd.has_card_id() && library) {
+        if (const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this)) {
+            Server_CardZone *table = asker->getZones().value(ZoneNames::TABLE, nullptr);
+            const Server_Card *card = table ? table->getCard(static_cast<int>(cmd.card_id())) : nullptr;
+            if (card && !card->getFaceDown() && !card->getTokenScript().isEmpty() &&
+                card->getName() == QString::fromStdString(cmd.card_name())) {
+                tokenScript = library->findToken(card->getTokenScript());
+            }
+        }
+    }
     const bool known = serverrules::describeCardSupport(library, QString::fromStdString(cmd.card_name()),
-                                                        QString::fromStdString(cmd.face_name()), *re);
+                                                        QString::fromStdString(cmd.face_name()), *re, tokenScript);
     if (!known) {
         delete re;
         return Response::RespNameNotFound;
