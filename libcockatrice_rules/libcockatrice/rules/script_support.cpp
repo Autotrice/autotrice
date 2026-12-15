@@ -1027,7 +1027,8 @@ void checkParams(const ScriptAbility &ability,
             const bool cardForm = defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
                                   defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
                                   (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
-                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker);
+                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                                  (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
             if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {

@@ -92,6 +92,7 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copypermanent_defined_test
+  damage_blocker_lki_test
   dice_coins_upkeep_test
   dice_modifiers_test
   dig_attacking_test
