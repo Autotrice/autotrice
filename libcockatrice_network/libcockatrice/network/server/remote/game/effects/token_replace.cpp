@@ -356,7 +356,16 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         total += n;
     }
     if (total > MAX_TOKENS_PER_RESOLVE) {
-        return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
+        if (total < MAX_TOKEN_COUNT) {
+            return QStringLiteral(
+                       "this action would create %1 tokens, which exceeds the %2-token cap and must be resolved "
+                       "manually")
+                .arg(total)
+                .arg(MAX_TOKENS_PER_RESOLVE);
+        }
+        return QStringLiteral(
+                   "this action would create more than %1 tokens, which exceeds the %1-token cap and must be resolved "
+                   "manually")
             .arg(MAX_TOKENS_PER_RESOLVE);
     }
     QList<QPair<QString, int>> tokens;
