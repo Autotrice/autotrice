@@ -32,7 +32,7 @@ TEST(CopyExceptionsSpecTest, ExceptionsOnTargetedPermanentCopy)
         supported("CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | NumCopies$ 2 | AddKeywords$ Haste"));
 }
 
-TEST(CopyExceptionsSpecTest, OrthionAndVenserShapes)
+TEST(CopyExceptionsSpecTest, MultipleCopyExceptionsShapes)
 {
     EXPECT_TRUE(
         supported("CopyPermanent | ValidTgts$ Creature.Other+YouCtrl | PumpKeywords$ Haste | AtEOT$ Sacrifice | "
@@ -61,7 +61,7 @@ TEST(CopyExceptionsSpecTest, PopulateWithExceptionsStaysManual)
 
 TEST(CopyExceptionsSpecTest, RememberedTokensReadByLaterLinkStaysManual)
 {
-    // Jaxis, the Troublemaker shape: the later Animate link names the tokens, which do not exist while planned.
+    // Later Animate link names the tokens via Remembered, which do not exist while planned.
     const QStringList r =
         reasons("CopyPermanent | ValidTgts$ Creature.Other+YouCtrl | PumpKeywords$ Haste | "
                 "AtEOT$ Sacrifice | RememberTokens$ True | SubAbility$ DBAnimate",
