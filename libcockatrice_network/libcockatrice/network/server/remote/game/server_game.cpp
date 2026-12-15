@@ -130,12 +130,12 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
-#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
@@ -3253,11 +3253,9 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
 {
     const auto refuse = [&](const Server_Card *holder) {
         if (!gaplog::QuietProbe::active()) {
-            gaplog::recordGap(game, QStringLiteral("refused:replacement"), holder->getName(), {},
-                              QStringLiteral("BeginPhase"),
-                              QStringLiteral("%1 changes how this happens; resolve it by hand")
-                                  .arg(holder->getName()),
-                              site);
+            gaplog::recordGap(
+                game, QStringLiteral("refused:replacement"), holder->getName(), {}, QStringLiteral("BeginPhase"),
+                QStringLiteral("%1 changes how this happens; resolve it by hand").arg(holder->getName()), site);
         }
         return false;
     };
@@ -4143,7 +4141,8 @@ void Server_Game::turnOverPhaseSkips()
 
 namespace
 {
-/// BEGINPHASE-SKIP: whether a permanent the active player controls skips @p phase of their turn (rules::BeginPhaseSkip).
+/// BEGINPHASE-SKIP: whether a permanent the active player controls skips @p phase of their turn
+/// (rules::BeginPhaseSkip).
 bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
 {
     const auto *player = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
