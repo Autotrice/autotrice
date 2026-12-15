@@ -1,4 +1,4 @@
-// SetState Mode$ TurnFaceUp (Yarus): SetState Mode$ TurnFaceUp (Yarus)
+// SetState Mode$ TurnFaceUp (face-down trigger effect)
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -22,7 +22,7 @@ TEST(TurnFaceUpEffectSpecTest, TurnFaceUpFormsAreSupported)
 {
     EXPECT_TRUE(supported("SetState | ValidTgts$ Creature | Mode$ TurnFaceUp"));
     EXPECT_TRUE(supported("SetState | Defined$ Self | Mode$ TurnFaceUp"));
-    // A sub-ability link (Yarus's DBTurnFaceUp): Remembered and Targeted are read by the shared resolver.
+    // A sub-ability link (DBTurnFaceUp): Remembered and Targeted are read by the shared resolver.
     for (const char *line : {"DB$ SetState | Defined$ Remembered | Mode$ TurnFaceUp",
                              "DB$ SetState | Defined$ Targeted | Mode$ TurnFaceUp"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line))), QStringList{}) << line;

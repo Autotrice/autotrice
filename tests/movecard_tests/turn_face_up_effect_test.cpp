@@ -1,5 +1,5 @@
 /** @file turn_face_up_effect_test.cpp
- *  @brief SetState Mode$ TurnFaceUp (Yarus): SetState Mode$ TurnFaceUp (Yarus)
+ *  @brief SetState Mode$ TurnFaceUp (face-down trigger effect)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
