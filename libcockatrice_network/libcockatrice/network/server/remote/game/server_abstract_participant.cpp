@@ -21,6 +21,8 @@
 #include "server_top_card_statics.h"
 #include "serverinfo_user_container.h"
 
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QMutexLocker>
 #include <QString>
 #include <libcockatrice/protocol/get_pb_extension.h>
@@ -731,6 +733,24 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
            type == GameCommand::CREATE_TOKEN;
 }
 
+bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type)
+{
+    return type == GameCommand::QUERY_CARD_SUPPORT || type == GameCommand::QUERY_VALID_TARGETS ||
+           type == GameCommand::SET_PHASE_STOPS || type == GameCommand::SET_PLAYMAT ||
+           type == GameCommand::SET_FREEFORM_BATTLEFIELD || type == GameCommand::SET_SIDEBOARD_PLAN ||
+           type == GameCommand::SET_SIDEBOARD_LOCK || type == GameCommand::SET_CARD_PRINTING;
+}
+
+qint64 slowCommandThresholdMs()
+{
+    static const qint64 threshold = []() -> qint64 {
+        bool ok = false;
+        const qint64 val = qEnvironmentVariableIntValue("SERVATRICE_SLOW_CMD_MS", &ok);
+        return ok && val >= 0 ? val : 50;
+    }();
+    return threshold;
+}
+
 /// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) that @p command plays
 /// from @p playerId's own stack onto a battlefield, or -1. An ability is never a permanent: a client that plays one
 /// like a spell (e.g. one that takes the source's name for a permanent card) means "resolve it".
@@ -766,6 +786,20 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME) {
         return dispatchGameCommand(command, rc, ges);
     }
+    QElapsedTimer totalTimer;
+    totalTimer.start();
+    if (isReadOnlyOrUiPrefCommand(type)) {
+        const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+        const double totalMs = static_cast<double>(totalTimer.nsecsElapsed()) / 1e6;
+        if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
+            qWarning().nospace() << "[perf] slow game command game=" << game->getGameId()
+                                 << " player=" << playerId << " cmd=" << static_cast<int>(type)
+                                 << " readOnly=1 totalMs=" << QString::number(totalMs, 'f', 2);
+        }
+        return response;
+    }
+    QElapsedTimer stageTimer;
+    stageTimer.start();
     Server_Game *const g = game;
     g->clearTriggerEvents(); // only events of this command may be offered triggers
     g->markCommandStart();
@@ -777,6 +811,8 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
+    const qint64 dispatchNs = stageTimer.nsecsElapsed();
+    stageTimer.restart();
     resolvepause::closeIfGameEnded(g, ges); // F1-6: the last opponent conceded
     if (response == Response::RespOk && type == GameCommand::MOVE_CARD) {
         serverrules::finishManualPlay(g, getPlayerId(), playCheck, ges); // lands played, before triggers clear the entered list
@@ -834,13 +870,24 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
         addOffersToLastMana(sagaOffers);
     }
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
+    const qint64 triggersNs = stageTimer.nsecsElapsed();
+    stageTimer.restart();
     g->recomputeStatics(ges);
+    const qint64 recomputeNs = stageTimer.nsecsElapsed();
+    stageTimer.restart();
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
+    const qint64 topCardNs = stageTimer.nsecsElapsed();
+    stageTimer.restart();
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, type == GameCommand::UNDO_RESOLVE);
     }
+    const qint64 sbaNs = stageTimer.nsecsElapsed();
+    stageTimer.restart();
     serverrules::flushPlayState(g, ges);
+    const qint64 playStateNs = stageTimer.nsecsElapsed();
+    stageTimer.restart();
     g->flushRulesState(ges);
+    const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
         const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
@@ -860,6 +907,37 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
             const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;
             active->pendingDrawHopEpoch = (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }
+    }
+    const qint64 totalNs = totalTimer.nsecsElapsed();
+    const double totalMs = static_cast<double>(totalNs) / 1e6;
+    if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
+        int permCount = 0;
+        int gyCount = 0;
+        int exileCount = 0;
+        for (const Server_AbstractPlayer *pl : g->getPlayers()) {
+            if (!pl || pl->getConceded()) {
+                continue;
+            }
+            if (const auto *z = pl->getZones().value(ZoneNames::TABLE, nullptr)) {
+                permCount += static_cast<int>(z->getCards().size());
+            }
+            if (const auto *z = pl->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                gyCount += static_cast<int>(z->getCards().size());
+            }
+            if (const auto *z = pl->getZones().value(ZoneNames::EXILE, nullptr)) {
+                exileCount += static_cast<int>(z->getCards().size());
+            }
+        }
+        qWarning().nospace() << "[perf] slow game command game=" << g->getGameId() << " player=" << playerId
+                             << " cmd=" << static_cast<int>(type) << " totalMs=" << QString::number(totalMs, 'f', 2)
+                             << " dispatchMs=" << QString::number(static_cast<double>(dispatchNs) / 1e6, 'f', 2)
+                             << " triggersMs=" << QString::number(static_cast<double>(triggersNs) / 1e6, 'f', 2)
+                             << " recomputeMs=" << QString::number(static_cast<double>(recomputeNs) / 1e6, 'f', 2)
+                             << " topCardMs=" << QString::number(static_cast<double>(topCardNs) / 1e6, 'f', 2)
+                             << " sbaMs=" << QString::number(static_cast<double>(sbaNs) / 1e6, 'f', 2)
+                             << " playStateMs=" << QString::number(static_cast<double>(playStateNs) / 1e6, 'f', 2)
+                             << " flushMs=" << QString::number(static_cast<double>(flushNs) / 1e6, 'f', 2)
+                             << " permanents=" << permCount << " grave=" << gyCount << " exile=" << exileCount;
     }
     return response;
 }

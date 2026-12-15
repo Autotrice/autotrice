@@ -6,6 +6,7 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -306,6 +307,9 @@ void offerTriggers(Server_Game *game,
         }
         return int((seat - active + seats.size()) % seats.size());
     };
+
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, *library);
 
     QHash<QString, Prepared> prepared;
     auto prepare = [&](const QString &name, const QString &activeFace) -> const Prepared & {
@@ -1426,6 +1430,7 @@ void offerTriggers(Server_Game *game,
         }
     }
     // Every offer, enters triggers included, goes through this APNAP ordering and the flood caps below. Intended.
+    evalScope.reset();
     std::stable_sort(candidates.begin(), candidates.end(),
                      [](const Candidate &a, const Candidate &b) { return a.rank < b.rank; });
 

@@ -24,6 +24,7 @@
 #include "server_effect_statics.h"
 #include "server_enter_event.h"
 #include "server_etb_counters.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -7406,6 +7407,7 @@ static bool targetedLink(const rules::CardFace &face,
 
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
 {
+    serverrules::BoardEvalScope evalScope(game, library);
     auto refuse = [&out](Response_ValidTargets::Status status, const QString &reason) {
         out.set_status(status);
         out.set_reason(reason.toStdString());

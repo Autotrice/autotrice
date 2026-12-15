@@ -25,6 +25,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_enter_copy.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_move_card_struct.h"
@@ -1979,7 +1980,10 @@ Response::ResponseCode Server_Player::cmdQueryValidTargets(const Command_QueryVa
     }
 
     auto *re = new Response_ValidTargets;
-    CardEffectResolver(game, this, *library).validTargets(card, *re);
+    {
+        serverrules::BoardEvalScope evalScope(game, *library);
+        CardEffectResolver(game, this, *library).validTargets(card, *re);
+    }
     rc.setResponseExtension(re);
     return Response::RespOk;
 }

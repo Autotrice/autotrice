@@ -20,9 +20,10 @@ namespace rules
 {
 
 struct ParsedSpecs;
+struct CachedFaceSupport;
 
-/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h). Copying a face does not copy it, so
-/// a copy that is then edited cannot serve stale specs.
+/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h) and checkSupport() verdict. Copying a
+/// face does not copy them, so a copy that is then edited cannot serve stale specs or support verdicts.
 struct SpecCache
 {
     SpecCache() = default;
@@ -32,9 +33,11 @@ struct SpecCache
     SpecCache &operator=(const SpecCache &) noexcept
     {
         parsed.reset();
+        support.reset();
         return *this;
     }
     std::shared_ptr<const ParsedSpecs> parsed;
+    std::shared_ptr<const CachedFaceSupport> support;
 };
 
 /// One `Key$ Value | Key$ Value` line, kept in source order.

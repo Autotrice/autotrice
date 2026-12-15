@@ -40,8 +40,11 @@
 #include "valid_selector.h"
 
 #include <QHash>
+#include <QReadLocker>
+#include <QReadWriteLock>
 #include <QRegularExpression>
 #include <QSet>
+#include <QWriteLocker>
 
 namespace rules
 {
@@ -3080,8 +3083,52 @@ static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
     return safeApis.contains(ability.api);
 }
 
+struct CachedFaceSupport
+{
+    FaceSupport result;
+    QString name;
+    QString manaCost;
+    QString types;
+    QString pt;
+    QString colors;
+    QString copyFaceFrom;
+    QStringList keywords;
+    QMap<QString, QString> svars;
+    QStringList unknownKeys;
+    qsizetype abilitiesCount = 0;
+    qsizetype triggersCount = 0;
+    qsizetype staticsCount = 0;
+    qsizetype replacementsCount = 0;
+    bool prepareSpell = false;
+
+    [[nodiscard]] bool matches(const CardFace &face) const
+    {
+        return abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
+               staticsCount == face.statics.size() && replacementsCount == face.replacements.size() &&
+               prepareSpell == face.prepareSpell && name == face.name && manaCost == face.manaCost &&
+               types == face.types && pt == face.pt && colors == face.colors && copyFaceFrom == face.copyFaceFrom &&
+               keywords == face.keywords && unknownKeys == face.unknownKeys && svars == face.svars;
+    }
+};
+
+namespace
+{
+QReadWriteLock &supportCacheLock()
+{
+    static QReadWriteLock lock;
+    return lock;
+}
+} // namespace
+
 FaceSupport checkSupport(const CardFace &face)
 {
+    {
+        QReadLocker locker(&supportCacheLock());
+        if (const auto &cached = face.specCache.support; cached && cached->matches(face)) {
+            return cached->result;
+        }
+    }
+
     FaceSupport result;
 
     bool cdaPower = false;
@@ -3192,6 +3239,27 @@ FaceSupport checkSupport(const CardFace &face)
         result.abilities.append(entry);
     }
     checkKeywords(face, result.keywordLines);
+    auto cached = std::make_shared<CachedFaceSupport>(CachedFaceSupport{
+        result,
+        face.name,
+        face.manaCost,
+        face.types,
+        face.pt,
+        face.colors,
+        face.copyFaceFrom,
+        face.keywords,
+        face.svars,
+        face.unknownKeys,
+        face.abilities.size(),
+        face.triggers.size(),
+        face.statics.size(),
+        face.replacements.size(),
+        face.prepareSpell,
+    });
+    {
+        QWriteLocker locker(&supportCacheLock());
+        face.specCache.support = std::move(cached);
+    }
     return result;
 }
 

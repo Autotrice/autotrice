@@ -1,0 +1,180 @@
+#include "server_eval_cache.h"
+
+#include "server_card.h"
+#include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_game.h"
+#include "server_granted_abilities.h"
+#include "server_player.h"
+
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/lose_abilities.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace serverrules
+{
+
+namespace
+{
+thread_local BoardEvalCache *t_evalCache = nullptr;
+} // namespace
+
+BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    if (!game) {
+        return;
+    }
+    if (t_evalCache && t_evalCache->game == game && t_evalCache->library == &library) {
+        return; // nested read-only scope reuses the active outer cache
+    }
+    storage.emplace();
+    storage->game = game;
+    storage->library = &library;
+    prev = t_evalCache;
+    t_evalCache = &(*storage);
+}
+
+BoardEvalScope::~BoardEvalScope()
+{
+    if (storage) {
+        t_evalCache = prev;
+    }
+}
+
+BoardEvalCache *activeEvalCache(Server_Game *game)
+{
+    if (t_evalCache && t_evalCache->game == game) {
+        return t_evalCache;
+    }
+    return nullptr;
+}
+
+BoardEvalCache *activeEvalCache(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    if (t_evalCache && t_evalCache->game == game && t_evalCache->library == &library) {
+        return t_evalCache;
+    }
+    return nullptr;
+}
+
+BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!t_evalCache || t_evalCache->library != &library || !card) {
+        return nullptr;
+    }
+    const Server_CardZone *zone = card->getZone();
+    Server_AbstractPlayer *player = zone ? zone->getPlayer() : nullptr;
+    Server_Game *game = player ? player->getGame() : nullptr;
+    return game == t_evalCache->game ? t_evalCache : nullptr;
+}
+
+void invalidateActiveEvalCache(Server_Game *game)
+{
+    if (t_evalCache && t_evalCache->game == game) {
+        const rules::CardScriptLibrary *lib = t_evalCache->library;
+        *t_evalCache = BoardEvalCache{};
+        t_evalCache->game = game;
+        t_evalCache->library = lib;
+    }
+}
+
+void ensureStaticIndex(BoardEvalCache &cache)
+{
+    if (cache.staticIndexBuilt) {
+        return;
+    }
+    cache.staticIndexBuilt = true;
+
+    const QList<Server_Player *> players = livePlayers(cache.game);
+    const QList<EffectStaticSource> effects = effectStaticSources(cache.game, *cache.library);
+    for (const EffectStaticSource &effect : effects) {
+        if (effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
+            cache.anyRemoveAllAbilities = true;
+        }
+        if (effect.ability.api == QLatin1String("Continuous") &&
+            (effect.ability.has(QStringLiteral("SetColor")) || effect.ability.has(QStringLiteral("AddColor")))) {
+            cache.anyColorEffectOrBuff = true;
+        }
+    }
+    for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
+        if (buff.changesColors) {
+            cache.anyColorEffectOrBuff = true;
+            break;
+        }
+    }
+
+    for (Server_Player *player : players) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            if (card->getFaceDown() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+            if (!printed || printed->statics.isEmpty()) {
+                continue;
+            }
+            const QList<rules::ScriptAbility> statics = liveStaticsOf(card, *printed);
+            if (statics.isEmpty()) {
+                continue;
+            }
+            BoardEvalCache::StaticCardRef ref{player, card, printed};
+            for (const rules::ScriptAbility &ability : statics) {
+                if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                    ref.hasRemoveAllAbilities = true;
+                    cache.anyRemoveAllAbilities = true;
+                }
+                if (ability.api == QLatin1String("Continuous") &&
+                    (ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
+                    ref.hasTypeGrant = true;
+                }
+                if (ability.api == QLatin1String("Continuous") &&
+                    (ability.has(QStringLiteral("SetColor")) || ability.has(QStringLiteral("AddColor")))) {
+                    ref.hasColorStatic = true;
+                }
+                if (ability.has(QStringLiteral("AddStaticAbility")) && !ability.has(QStringLiteral("Station"))) {
+                    ref.hasStaticGrantor = true;
+                    cache.anyStaticGrantor = true;
+                }
+            }
+            cache.cardsWithStatics.append(ref);
+            if (ref.hasTypeGrant) {
+                cache.typeGrantCards.append(ref);
+            }
+            if (ref.hasColorStatic) {
+                cache.colorStaticCards.append(ref);
+            }
+        }
+    }
+
+    const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
+                                                         {ZoneNames::EXILE, QStringLiteral("Exile")}};
+    for (Server_Player *player : players) {
+        for (const auto &[zoneName, zoneWord] : offBoard) {
+            const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
+            if (!zone) {
+                continue;
+            }
+            for (const Server_Card *card : zone->getCards()) {
+                if (card->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+                if (!printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &ability : printed->statics) {
+                    if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                        cache.offBoardStaticCards.append({player, card, printed, zoneWord});
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+} // namespace serverrules

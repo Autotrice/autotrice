@@ -1,0 +1,137 @@
+#ifndef SERVER_EVAL_CACHE_H
+#define SERVER_EVAL_CACHE_H
+
+#include "server_effect_statics.h"
+#include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
+#include "server_rules_support.h"
+
+#include <QHash>
+#include <QList>
+#include <QStringList>
+#include <libcockatrice/rules/valid_selector.h>
+#include <memory>
+#include <optional>
+
+class Server_Card;
+class Server_Game;
+class Server_Player;
+
+namespace rules
+{
+class CardScriptLibrary;
+struct CardFace;
+} // namespace rules
+
+namespace serverrules
+{
+
+/**
+ * Per-thread, strictly read-only evaluation cache valid only inside a BoardEvalScope.
+ * Never spans mutations (Layer 2 moves, attribute writes, SBA moves, or trigger offer creation).
+ * Callers with re-entrancy guards (abilityLossWalkActive, keywordWalkActive, isGrantingTypes)
+ * MUST check those guards before reading or writing per-card results.
+ */
+struct BoardEvalCache
+{
+    struct StaticCardRef
+    {
+        Server_Player *player = nullptr;
+        const Server_Card *card = nullptr;
+        const rules::CardFace *printedFace = nullptr;
+        bool hasRemoveAllAbilities = false;
+        bool hasTypeGrant = false;
+        bool hasColorStatic = false;
+        bool hasStaticGrantor = false;
+    };
+
+    struct PermNameEntry
+    {
+        const Server_Card *card = nullptr;
+        bool known = true;
+        QStringList names;
+    };
+
+    struct PlayerNameCache
+    {
+        bool built = false;
+        rules::CardFacts::NameRef yourGraveyardNames;
+        rules::CardFacts::NameRef roomYouCtrlNames;
+        QStringList allBattlefieldNames;
+        QHash<QString, int> nameCounts;
+        int unknownNameCards = 0;
+        QHash<const Server_Card *, PermNameEntry> byCard;
+    };
+
+    struct OffBoardStaticRef
+    {
+        Server_Player *player = nullptr;
+        const Server_Card *card = nullptr;
+        const rules::CardFace *printedFace = nullptr;
+        QString zoneWord;
+    };
+
+    struct CachedCombatKeywords
+    {
+        QStringList keywords;
+        bool unknown = false;
+    };
+
+    Server_Game *game = nullptr;
+    const rules::CardScriptLibrary *library = nullptr;
+
+    std::optional<QList<Server_Player *>> players;
+    QHash<const Server_Card *, const rules::CardFace *> printedFaces;
+    QHash<const Server_Card *, FaceChoice> defaultFaceChoices;
+    std::optional<QList<EffectStaticSource>> effectStatics;
+    std::optional<bool> typesMutable;
+    std::optional<bool> hasKeywordLine;
+    std::optional<bool> hasKeywordGrant;
+
+    bool staticIndexBuilt = false;
+    QList<StaticCardRef> cardsWithStatics;
+    QList<StaticCardRef> typeGrantCards;
+    QList<StaticCardRef> colorStaticCards;
+    QList<OffBoardStaticRef> offBoardStaticCards;
+    bool anyRemoveAllAbilities = false;
+    bool anyStaticGrantor = false;
+    bool anyColorEffectOrBuff = false;
+
+    QHash<const Server_Card *, AbilityLoss> abilityLosses;
+    QHash<const Server_Card *, GrantedKeywords> grantedKeywords;
+    QHash<const Server_Card *, CachedCombatKeywords> combatKeywords;
+    QHash<const Server_Card *, rules::CardFacts> sourceFactsNoHost;
+    QHash<const Server_Card *, rules::CardFacts> baseFactsFullKw;
+    QHash<const Server_Card *, rules::CardFacts> baseFactsPrintedKw;
+    std::shared_ptr<const void> parsedRemovers;
+
+    bool globalNamesBuilt = false;
+    rules::CardFacts::NameRef graveyardNames;
+    rules::CardFacts::NameRef battlefieldNames;
+    rules::CardFacts::NameRef nonTokenNames;
+    QHash<const Server_Player *, PlayerNameCache> playerNames;
+};
+
+class BoardEvalScope
+{
+public:
+    BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library);
+    ~BoardEvalScope();
+
+    BoardEvalScope(const BoardEvalScope &) = delete;
+    BoardEvalScope &operator=(const BoardEvalScope &) = delete;
+
+private:
+    std::optional<BoardEvalCache> storage;
+    BoardEvalCache *prev = nullptr;
+};
+
+BoardEvalCache *activeEvalCache(Server_Game *game);
+BoardEvalCache *activeEvalCache(Server_Game *game, const rules::CardScriptLibrary &library);
+BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const Server_Card *card);
+void ensureStaticIndex(BoardEvalCache &cache);
+void invalidateActiveEvalCache(Server_Game *game);
+
+} // namespace serverrules
+
+#endif

@@ -441,6 +441,7 @@ set(MOVECARD_STANDARD_TESTS
   reverse_card_move_test
   ring_tempts_test
   rules_integration_test
+  rules_recompute_perf_test
   s4_3_enter_plan_test
   sac_discard_mode_test
   sacrificed_link_gate_test

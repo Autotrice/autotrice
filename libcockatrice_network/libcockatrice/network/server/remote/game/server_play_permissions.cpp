@@ -6,6 +6,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_player.h"
@@ -191,6 +192,10 @@ void addStaticPermissions(Server_Game *game,
         }
         for (const Server_Card *source : hosts) {
             if (source->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = printedFaceOf(library, source);
+            if (!printed || printed->statics.isEmpty()) {
                 continue;
             }
             const rules::CardFace *face = faceOf(library, source);
@@ -786,6 +791,7 @@ void flushPlayState(Server_Game *game, GameEventStorage &ges)
         state.set_max_land_plays(1);
         return QByteArray::fromStdString(state.SerializeAsString());
     }();
+    BoardEvalScope evalScope(game, *library);
     for (Server_Player *player : livePlayers(game)) {
         const ServerInfo_PlayState state = stateOf(game, *library, player->getPlayerId());
         const QByteArray bytes = QByteArray::fromStdString(state.SerializeAsString());
