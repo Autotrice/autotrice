@@ -54,7 +54,7 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
          ReplacementSpec::CounterEvent, "replacement:Counter", true},
         {"Event$ LoseMana | ValidPlayer$ You | ReplaceWith$ ConvertMana | ActiveZones$ Battlefield",
          ReplacementSpec::LoseManaEvent, "replacement:LoseMana.ConvertMana", false},
-        {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True",
+        {"Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True",
          ReplacementSpec::BeginPhaseEvent, "replacement:BeginPhase", false},
         {"Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True", ReplacementSpec::BeginTurnEvent,
          "replacement:BeginTurn", false},

@@ -34,10 +34,10 @@ TEST(TokenAmountExprSpecTest, CountXPaid)
     EXPECT_TRUE(supported("Token | TokenAmount$ X | TokenScript$ w_1_1_soldier", "SVar:X:Count$xPaid"));
 }
 
-TEST(TokenAmountExprSpecTest, AttackingYouShapeStaysManual)
+TEST(TokenAmountExprSpecTest, AttackingYouShapeIsSupported)
 {
-    EXPECT_FALSE(supported("Token | TokenAmount$ X | TokenScript$ g_1_2_spider_reach | TokenOwner$ You",
-                           "SVar:X:Count$Valid Creature.attackingYou"));
+    EXPECT_TRUE(supported("Token | TokenAmount$ X | TokenScript$ g_1_2_spider_reach | TokenOwner$ You",
+                          "SVar:X:Count$Valid Creature.attackingYou"));
 }
 
 TEST(TokenAmountExprSpecTest, CrewSizeStaysManual)

@@ -465,7 +465,7 @@ TEST_F(Staples1Test, SupportCheck)
                                                     "Destination$ Exile | ChangeType$ Card | IsCurse$ True"),
                                false),
               QStringList{});
-    // A battlefield origin is automated now; card targets and optional targets stay manual.
+    // Battlefield origins and optional player targets are automated now; exile origins and card targets stay manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZoneAll | ValidTgts$ Player | Origin$ Battlefield | "
                                                     "Destination$ Hand | ChangeType$ Creature"),
                                false),
@@ -478,10 +478,10 @@ TEST_F(Staples1Test, SupportCheck)
                                                       "Destination$ Exile | ChangeType$ Card"),
                                  false)
                     .contains("targets:ChangeZoneAll"));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZoneAll | ValidTgts$ Player | TargetMin$ 0 | "
-                                                      "Origin$ Graveyard | Destination$ Exile | ChangeType$ Card"),
-                                 false)
-                    .contains("targets:ChangeZoneAll"));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZoneAll | ValidTgts$ Player | TargetMin$ 0 | "
+                                                    "Origin$ Graveyard | Destination$ Exile | ChangeType$ Card"),
+                               false),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
                                                     "ChangeType$ Land.hasABasicLandType"),
                                false),

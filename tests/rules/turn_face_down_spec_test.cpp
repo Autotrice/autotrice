@@ -21,6 +21,7 @@ TEST(TurnFaceDownSpec, TheSourceOrATargetIsSupported)
     EXPECT_EQ(check("AB$ SetState | Cost$ 3 | Defined$ Self | Mode$ TurnFaceDown"), QStringList{});
     EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature.withMorph,Creature.withMegamorph | Mode$ TurnFaceDown"),
               QStringList{});
+    EXPECT_EQ(check("SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp"), QStringList{});
 }
 
 TEST(TurnFaceDownSpec, OtherFormsStayManual)
@@ -32,7 +33,7 @@ TEST(TurnFaceDownSpec, OtherFormsStayManual)
     EXPECT_TRUE(check("DB$ SetState | Defined$ Enchanted | Mode$ TurnFaceDown").contains("defined:Enchanted"));
     EXPECT_FALSE(
         check("DB$ SetState | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 3 | Mode$ TurnFaceDown").isEmpty());
-    EXPECT_TRUE(check("SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp").contains("mode:TurnFaceUp"));
+    EXPECT_TRUE(check("SP$ SetState | ValidTgts$ Creature | Mode$ Unspecialize").contains("mode:Unspecialize"));
 }
 
 // The real scripts, when FORGE_CARDSFOLDER is set.
