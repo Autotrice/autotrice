@@ -1,6 +1,6 @@
 /** @file valid_player_you_test.cpp
- *  @brief E1: valid:Player, valid:You and the other ControlledBy forms: E1: valid:Player, valid:You and the other
- * ControlledBy forms Uses made-up scripts only.
+ *  @brief E1: valid:You player-keyword statics (valid:Player and the other ControlledBy forms are in the PR's Next
+ * section). Uses made-up scripts only.
  *  @ingroup Tests
  */
 

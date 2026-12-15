@@ -42,7 +42,7 @@ TEST(ValidPlayerYouSpecTest, PlayerKeywordStaticDoesNotVetoItsCardsAbility)
     const FaceSupport s = supportOf("S:Mode$ Continuous | Affected$ You | AddKeyword$ Hexproof | Description$ x\n"
                                     "A:AB$ Draw | Cost$ T | NumCards$ 1");
     EXPECT_FALSE(s.abilitiesVetoed);
-    ASSERT_EQ(s.abilities.size(), 1);
+    ASSERT_EQ(s.abilities.size(), 1u);
     EXPECT_TRUE(s.abilities[0].supported);
 }
 
@@ -63,16 +63,24 @@ TEST(ValidPlayerYouSpecTest, StaticsThatAreNotPurelyAPlayerKeywordStayManual)
                      .isEmpty());
 }
 
-TEST(ValidPlayerYouSpecTest, ControlledByAndPlayerTargetFormsStayRefused)
+TEST(ValidPlayerYouSpecTest, ControlledByFormsNotInThisSliceStayRefused)
 {
     // Not read yet: the server has no fact for them, so the parser must keep refusing rather than answering Unknown.
     for (const char *form : {"ControlledBy TargetedController", "ControlledBy ChosenPlayer",
                              "ControlledBy ParentTarget", "ControlledBy Spawner>TriggeredTarget"}) {
         const FaceSupport s = supportOf((std::string("A:SP$ Destroy | ValidTgts$ Creature.") + form).c_str());
-        ASSERT_EQ(s.abilities.size(), 1) << form;
+        ASSERT_EQ(s.abilities.size(), 1u) << form;
         EXPECT_FALSE(s.abilities[0].supported) << form;
     }
     const FaceSupport pump = supportOf("A:SP$ Pump | ValidTgts$ Player | KW$ Hexproof");
-    ASSERT_EQ(pump.abilities.size(), 1);
+    ASSERT_EQ(pump.abilities.size(), 1u);
     EXPECT_FALSE(pump.abilities[0].supported);
+}
+
+TEST(ValidPlayerYouSpecTest, ValidTgtsPlayerOnDamageGoesThroughPlayerSpec)
+{
+    // valid:Player already routes through PlayerSpec for a player-targeting API: checked, not changed here.
+    const FaceSupport s = supportOf("A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1");
+    ASSERT_EQ(s.abilities.size(), 1u);
+    EXPECT_FALSE(s.abilities[0].reasons.contains(QStringLiteral("valid:Player")));
 }
