@@ -140,7 +140,8 @@ const char *kScripts[][2] = {
     {"ahead", "Name:Test Ahead\nManaCost:W\nTypes:Enchantment Saga\nK:Read ahead\nK:Chapter:2:DBOne,DBTwo\n"
               "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\nSVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
     {"leaf", "Name:Test Leaf\nManaCost:1\nTypes:Artifact\n"},
-    // F3-4: clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads it.
+    // F3-4: clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads
+    // it.
     {"archive", "Name:Test Archive\nManaCost:1\nTypes:Artifact\n"
                 "A:AB$ Token | Cost$ 0 | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
                 "SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBPick\n"
@@ -152,9 +153,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
-                             "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald", "Test Raise",
-                             "Test Chronicle", "Test Saga", "Test Ahead"}) {
+    for (const char *name : {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln",
+                             "Test Witness", "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald",
+                             "Test Raise", "Test Chronicle", "Test Saga", "Test Ahead"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
