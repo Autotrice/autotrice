@@ -173,7 +173,6 @@ public:
         if (!attack) {
             return {}; // not attacking: nothing to reselect
         }
-        const bool opponentsOnly = link.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True");
         QList<DefenderRef> candidates;
         for (Server_Player *player : ctx.players) {
             if (!player || player == controller) {
@@ -183,7 +182,7 @@ public:
             if (!(attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
                 candidates.append(whole);
             }
-            Server_CardZone *table = opponentsOnly ? nullptr : player->getZones().value(ZoneNames::TABLE);
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             if (!table) {
                 continue;
             }

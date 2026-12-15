@@ -1,4 +1,4 @@
-// ChangeCombatants: change what an attacker attacks: ChangeCombatants: change what an attacker attacks
+// ChangeCombatants: change what an attacker attacks
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

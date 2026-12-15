@@ -1,5 +1,5 @@
 /** @file changecombatants_test.cpp
- *  @brief ChangeCombatants: change what an attacker attacks: ChangeCombatants: change what an attacker attacks
+ *  @brief ChangeCombatants: change what an attacker attacks
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -351,6 +351,48 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, -1);
 }
 
+TEST_F(ChangecombatantsTest, OpponentsOnlyStillOffersAnOpponentsPlaneswalker)
+{
+    startGame();
+    game->setActivePhase(5);
+    Server_Card *elf = put(players[0], "Test Reselector");
+    Server_Card *walker = put(players[2], "Test Walker");
+    ASSERT_TRUE(elf && walker);
+    elf->setPT("2/2");
+    Command_DeclareAttacker declare;
+    declare.set_card_id(elf->getId());
+    declare.set_defender_player_id(1);
+    declare.set_defender_card_id(-1);
+    ResponseContainer rc(0);
+    GameEventStorage declared;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, declared), Response::RespOk);
+
+    Command_ActivateAbility activate;
+    activate.set_card_id(elf->getId());
+    activate.set_ability_index(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
+    Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], ability, asked), Response::RespOk);
+    const Event_PromptRequest prompt = lastPrompt(asked);
+    ASSERT_EQ(prompt.prompt().options_size(), 2) << "player 2 and their planeswalker";
+    int walkerIndex = -1;
+    for (int i = 0; i < prompt.prompt().options_size(); ++i) {
+        if (prompt.prompt().options(i).card_id() == walker->getId()) {
+            walkerIndex = i;
+        }
+    }
+    ASSERT_GE(walkerIndex, 0);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(prompt.prompt().prompt_id());
+    answer.add_option(walkerIndex);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getCombat().getAttacks().first().defenderPlayerId, 2);
+    EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, walker->getId());
+}
+
 TEST_F(ChangecombatantsTest, NotAttackingChangesNothing)
 {
     startGame();
@@ -364,7 +406,7 @@ TEST_F(ChangecombatantsTest, NotAttackingChangesNothing)
     ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
     Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
     GameEventStorage ges;
-    resolve(players[0], ability, ges);
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk);
     EXPECT_TRUE(game->getCombat().getAttacks().isEmpty());
 }
 
