@@ -1,4 +1,5 @@
-// Phases: the support side (PHASING), and EndTurn (exile the stack, end the turn). The resolve side is game/effects/phases_handler.cpp in the network library.
+// Phases: the support side (PHASING), and EndTurn (exile the stack, end the turn). The resolve side is
+// game/effects/phases_handler.cpp in the network library.
 //
 // Supported: phasing out the targets (ValidTgts$, one or several), a Defined$ subject (Self, Targeted, Enchanted,
 // Equipped, Valid <selector>...), the creatures of the target player (`ValidTgts$ Player` with `AllValid$

@@ -819,7 +819,8 @@ public:
     bool passTurn();
     void nextTurn();
     /// EndTurn (CR 723): ends the turn at once and goes to the cleanup step, so neither the end step's triggers nor
-    /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as nextTurn().
+    /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as
+    /// nextTurn().
     void endTurnToCleanup();
     /// Uses up one skipped turn of @p playerId; true when there was one (the turn is not taken).
     bool takeSkippedTurn(int playerId);
