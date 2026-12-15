@@ -445,6 +445,7 @@ set(MOVECARD_STANDARD_TESTS
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test
+  reveal_hand_params_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
