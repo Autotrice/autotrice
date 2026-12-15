@@ -263,9 +263,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool otherChooser = chooser && chooser != searcher;
     // Another chooser: the owner's hand, graveyard, exile or library top/bottom. The battlefield (who controls the
     // card, ETB for the owner) and other origin zones stay manual; so does a library move that isn't a position.
-    if (otherChooser && (spec.destination == Zone::Battlefield || !spec.originAlternatives.isEmpty() ||
-                         (spec.destination == Zone::Library && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
-                         (spec.reorder && spec.destination != Zone::Library))) {
+    if (otherChooser &&
+        ((spec.destination == Zone::Battlefield && (spec.gainControl || link.has(QStringLiteral("GainControl")))) ||
+         !spec.originAlternatives.isEmpty() ||
+         (spec.destination == Zone::Library && (!spec.hasLibraryPosition || spec.rememberChanged)) ||
+         (spec.reorder && spec.destination != Zone::Library))) {
         return manual;
     }
     // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them,
