@@ -95,7 +95,8 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
     }
     if (r.api == QLatin1String("Counter")) {
         static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer"};
-        if (onlyKeys(r, keys) && r.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
+        if (onlyKeys(r, keys) && r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            r.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
             r.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen")) {
             return ReplacementSpec::SelfCantBeCountered;
         }

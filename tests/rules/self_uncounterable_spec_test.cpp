@@ -34,6 +34,8 @@ TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsStayUnsupported)
 {
     for (const char *line : {"Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen | CheckSVar$ "
                              "X | SVarCompare$ GE5",
+                             "Event$ Counter | ValidSA$ Spell | Layer$ CantHappen",
+                             "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Spell | Layer$ CantHappen",
                              "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield",
                              "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
         CardFace face;
