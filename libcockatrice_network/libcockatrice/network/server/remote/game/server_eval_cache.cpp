@@ -22,7 +22,11 @@ thread_local std::optional<bool> t_evalCacheOverride;
 
 bool defaultEvalCacheEnabled()
 {
-    static const bool enabled = qEnvironmentVariableIntValue("SERVATRICE_DISABLE_EVAL_CACHE") == 0;
+    static const bool enabled = []() {
+        const QString raw = qEnvironmentVariable("SERVATRICE_DISABLE_EVAL_CACHE").trimmed().toLower();
+        return raw.isEmpty() || raw == QLatin1String("0") || raw == QLatin1String("false") ||
+               raw == QLatin1String("no") || raw == QLatin1String("off");
+    }();
     return enabled;
 }
 } // namespace
@@ -201,10 +205,26 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (!printed || printed->statics.isEmpty()) {
                     continue;
                 }
+                bool added = false;
                 for (const rules::ScriptAbility &ability : printed->statics) {
                     if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
-                        cache.offBoardStaticCards.append({player, card, printed, zoneWord});
-                        break;
+                        if (!added) {
+                            cache.offBoardStaticCards.append({player, card, printed, zoneWord});
+                            added = true;
+                        }
+                        if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                            cache.anyRemoveAllAbilities = true;
+                        }
+                        if (ability.has(QStringLiteral("AddStaticAbility")) &&
+                            !ability.has(QStringLiteral("Station"))) {
+                            cache.anyStaticGrantor = true;
+                        }
+                        if (ability.has(QStringLiteral("AddTrigger"))) {
+                            cache.anyTriggerGrant = true;
+                        }
+                        if (ability.has(QStringLiteral("GainsAbilitiesOf"))) {
+                            cache.anyGainedAbilities = true;
+                        }
                     }
                 }
             }

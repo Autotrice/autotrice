@@ -2905,6 +2905,7 @@ public:
         if (!previewActiveFace.isEmpty()) {
             card->setActiveFace(previewActiveFace);
         }
+        invalidate();
     }
 
     ~ScopedPreviewCastInfo()
@@ -2914,9 +2915,18 @@ public:
         }
         card->setCastInfo(savedZone, savedTax);
         card->setActiveFace(savedFace);
+        invalidate();
     }
 
 private:
+    void invalidate() const
+    {
+        if (const Server_CardZone *zone = card ? card->getZone() : nullptr) {
+            if (Server_AbstractPlayer *owner = zone->getPlayer()) {
+                serverrules::invalidateActiveEvalCache(owner->getGame());
+            }
+        }
+    }
     Server_Card *card;
     bool active;
     QString savedZone;

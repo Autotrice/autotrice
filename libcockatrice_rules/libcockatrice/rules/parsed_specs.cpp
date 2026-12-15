@@ -1,26 +1,40 @@
 #include "parsed_specs.h"
 
-#include <QMutex>
-#include <QMutexLocker>
+#include <QReadLocker>
+#include <QReadWriteLock>
+#include <QWriteLocker>
+#include <functional>
 
 namespace rules
 {
 
 namespace
 {
-QMutex &cacheMutex()
+QReadWriteLock &cacheLock()
 {
-    static QMutex mutex;
-    return mutex;
+    static QReadWriteLock lock;
+    return lock;
+}
+
+bool specsMatchFace(const std::shared_ptr<const ParsedSpecs> &slot, const CardFace &face)
+{
+    return slot && slot->triggers.size() == face.triggers.size() &&
+           slot->replacements.size() == face.replacements.size() && slot->typeGrants.size() == face.statics.size();
 }
 
 /// Index of @p line within @p list when it is one of its elements (same address), else -1.
 int indexIn(const QList<ScriptAbility> &list, const ScriptAbility &line)
 {
-    if (list.isEmpty() || &line < list.constData() || &line >= list.constData() + list.size()) {
+    if (list.isEmpty()) {
         return -1;
     }
-    return int(&line - list.constData());
+    const ScriptAbility *base = list.constData();
+    const ScriptAbility *ptr = &line;
+    const std::less<const ScriptAbility *> less;
+    if (less(ptr, base) || !less(ptr, base + list.size())) {
+        return -1;
+    }
+    return int(ptr - base);
 }
 
 /// Index of @p line within @p list by pointer identity first, then by exact value match (handles copies made by
@@ -38,14 +52,18 @@ int indexInOrEqual(const QList<ScriptAbility> &list, const ScriptAbility &line)
     }
     return -1;
 }
-} // namespace
 
-const ParsedSpecs &parsedSpecs(const CardFace &face)
+std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
 {
-    QMutexLocker locker(&cacheMutex());
+    {
+        QReadLocker locker(&cacheLock());
+        if (specsMatchFace(face.specCache.parsed, face)) {
+            return face.specCache.parsed;
+        }
+    }
+    QWriteLocker locker(&cacheLock());
     std::shared_ptr<const ParsedSpecs> &slot = face.specCache.parsed;
-    if (!slot || slot->triggers.size() != face.triggers.size() ||
-        slot->replacements.size() != face.replacements.size() || slot->typeGrants.size() != face.statics.size()) {
+    if (!specsMatchFace(slot, face)) {
         auto fresh = std::make_shared<ParsedSpecs>();
         fresh->triggers.reserve(face.triggers.size());
         for (const ScriptAbility &t : face.triggers) {
@@ -64,47 +82,62 @@ const ParsedSpecs &parsedSpecs(const CardFace &face)
             fresh->keywordGrantsBattlefield.reserve(staticCount);
             fresh->loseAbilities.reserve(staticCount);
             for (const ScriptAbility &s : face.statics) {
-                fresh->typeGrants.append(TypeGrant::parse(s, face.svars));
-                fresh->ptStatics.append(PtStatic::parse(s, face.svars));
-                fresh->colorStatics.append(ColorStatic::parse(s, face.svars));
-                fresh->keywordGrantsPlain.append(KeywordGrant::parse(s, face.svars, false));
-                fresh->keywordGrantsBattlefield.append(KeywordGrant::parse(s, face.svars, true));
-                fresh->loseAbilities.append(LoseAbilitiesStatic::parse(s, face.svars));
+                if (s.kind == QLatin1String("Mode") && s.api == QLatin1String("Continuous")) {
+                    fresh->typeGrants.append(TypeGrant::parse(s, face.svars));
+                    fresh->ptStatics.append(PtStatic::parse(s, face.svars));
+                    fresh->colorStatics.append(ColorStatic::parse(s, face.svars));
+                    fresh->keywordGrantsPlain.append(KeywordGrant::parse(s, face.svars, false));
+                    fresh->keywordGrantsBattlefield.append(KeywordGrant::parse(s, face.svars, true));
+                    fresh->loseAbilities.append(LoseAbilitiesStatic::parse(s, face.svars));
+                } else {
+                    fresh->typeGrants.append(TypeGrant{});
+                    fresh->ptStatics.append(PtStatic{});
+                    fresh->colorStatics.append(ColorStatic{});
+                    fresh->keywordGrantsPlain.append(KeywordGrant{});
+                    fresh->keywordGrantsBattlefield.append(KeywordGrant{});
+                    fresh->loseAbilities.append(LoseAbilitiesStatic{});
+                }
             }
         }
-        slot = fresh;
+        slot = std::move(fresh);
     }
-    return *slot;
+    return slot;
+}
+} // namespace
+
+const ParsedSpecs &parsedSpecs(const CardFace &face)
+{
+    return *parsedSpecsPtr(face);
 }
 
 TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexIn(face.triggers, line);
-    return index >= 0 ? parsedSpecs(face).triggers.at(index) : TriggerSpec::parse(line);
+    return index >= 0 ? parsedSpecsPtr(face)->triggers.at(index) : TriggerSpec::parse(line);
 }
 
 ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexIn(face.replacements, line);
-    return index >= 0 ? parsedSpecs(face).replacements.at(index) : ReplacementSpec::parse(face, line);
+    return index >= 0 ? parsedSpecsPtr(face)->replacements.at(index) : ReplacementSpec::parse(face, line);
 }
 
 TypeGrant cachedTypeGrant(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecs(face).typeGrants.at(index) : TypeGrant::parse(line, face.svars);
+    return index >= 0 ? parsedSpecsPtr(face)->typeGrants.at(index) : TypeGrant::parse(line, face.svars);
 }
 
 PtStatic cachedPtStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecs(face).ptStatics.at(index) : PtStatic::parse(line, face.svars);
+    return index >= 0 ? parsedSpecsPtr(face)->ptStatics.at(index) : PtStatic::parse(line, face.svars);
 }
 
 ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecs(face).colorStatics.at(index) : ColorStatic::parse(line, face.svars);
+    return index >= 0 ? parsedSpecsPtr(face)->colorStatics.at(index) : ColorStatic::parse(line, face.svars);
 }
 
 KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic)
@@ -113,14 +146,14 @@ KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line,
     if (index < 0) {
         return KeywordGrant::parse(line, face.svars, battlefieldStatic);
     }
-    const ParsedSpecs &specs = parsedSpecs(face);
-    return battlefieldStatic ? specs.keywordGrantsBattlefield.at(index) : specs.keywordGrantsPlain.at(index);
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return battlefieldStatic ? specs->keywordGrantsBattlefield.at(index) : specs->keywordGrantsPlain.at(index);
 }
 
 LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
-    return index >= 0 ? parsedSpecs(face).loseAbilities.at(index) : LoseAbilitiesStatic::parse(line, face.svars);
+    return index >= 0 ? parsedSpecsPtr(face)->loseAbilities.at(index) : LoseAbilitiesStatic::parse(line, face.svars);
 }
 
 } // namespace rules
