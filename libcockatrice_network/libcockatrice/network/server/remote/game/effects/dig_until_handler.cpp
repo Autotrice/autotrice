@@ -175,10 +175,11 @@ public:
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
             notice.set_card_id(-1);
-            notice.set_reason(
-                QStringLiteral("the reveal was skipped because the top of %1's library changed; do it by hand")
-                    .arg(player->getPlayerName())
-                    .toStdString());
+            // clang-format off
+            notice.set_reason(QStringLiteral("the reveal was skipped because the top of %1's library changed; do it by hand")
+                                  .arg(player->getPlayerName())
+                                  .toStdString());
+            // clang-format on
             ges.enqueueGameEvent(notice, caster->getPlayerId());
             return;
         }
