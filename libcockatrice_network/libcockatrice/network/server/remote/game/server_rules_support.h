@@ -120,7 +120,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool youControl,
                          bool isSource = false,
                          bool sourceAttachedTo = false,
-                         const Server_Card *source = nullptr);
+                         const Server_Card *source = nullptr,
+                         bool needKeywords = true);
 
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card

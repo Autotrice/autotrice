@@ -2183,6 +2183,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     }
     followBuffTargets(rules->eotBuffs);
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
+    const int eotBefore1 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
         if (rules->eotBuffs[i].targetCardId == EndOfTurnBuff::kOffBattlefield) {
             if (!rules->eotBuffs[i].duration.card) {
@@ -2199,6 +2200,9 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
             rules->eotBuffs.removeAt(i);
         }
     }
+    if (rules->eotBuffs.size() != eotBefore1) {
+        serverrules::invalidateActiveEvalCache(this);
+    }
     // Layer 2 (control) runs BEFORE EndOfTurnBuff whileSource checks, EffectStatic pruning, Ascend, Layer 6/7 P/T,
     // and Haste so YouCtrl/OpponentCtrl queries see updated controllers in the same recompute pass.
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
@@ -2207,12 +2211,20 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         evaluateLayer2(ges);
     }
     // PUMP-DURATIONS: buffs that last only while their source stays (tapped, under the same controller).
+    const int eotBefore2 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
         if (rules->eotBuffs[i].duration.tiedToSource() && !buffSourceHolds(rules->eotBuffs[i])) {
             rules->eotBuffs.removeAt(i);
         }
     }
+    if (rules->eotBuffs.size() != eotBefore2) {
+        serverrules::invalidateActiveEvalCache(this);
+    }
+    const int fxBefore = rules->effectStatics.size();
     pruneEffectStatics();
+    if (rules->effectStatics.size() != fxBefore) {
+        serverrules::invalidateActiveEvalCache(this);
+    }
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         serverrules::BoardEvalScope evalScope(this, *library);
         serverrules::checkPermanentAscend(this, *library, ges);
@@ -2411,8 +2423,11 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
         ::offerTriggers(this, {event}, ges, &created);
     }
     // Offers the last resolve brought about are withdrawn with it if it is undone.
-    if (!created.isEmpty() && rules->resolvesRecorded > rules->stateTriggerResolvesSeen) {
-        addOffersToLastResolve(created);
+    if (!created.isEmpty()) {
+        serverrules::invalidateActiveEvalCache(this);
+        if (rules->resolvesRecorded > rules->stateTriggerResolvesSeen) {
+            addOffersToLastResolve(created);
+        }
     }
     rules->stateTriggerResolvesSeen = rules->resolvesRecorded;
 }

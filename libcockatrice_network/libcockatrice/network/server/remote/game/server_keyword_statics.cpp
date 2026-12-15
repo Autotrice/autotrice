@@ -22,12 +22,36 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 #include <optional>
 
 namespace
 {
 /// Marker keyword (never matches a real one) saying a lose-all-abilities static may have removed a protection.
 constexpr const char *kProtectionMayBeLostKeyword = "Protection:LoseAllAbilitiesMarker";
+
+struct CachedKeywordGrantEntry
+{
+    const Server_Player *player = nullptr;
+    const Server_Card *source = nullptr;
+    const rules::CardFace *face = nullptr;
+    rules::ScriptAbility ability;
+    int effectIndex = -1;
+    bool uncertain = false;
+    quint64 timestamp = 0;
+    rules::KeywordGrant grant;
+    QStringList selectorReads;
+    QStringList gateReads;
+    bool reader = false;
+};
+
+struct CachedKeywordGrants
+{
+    QList<serverrules::EffectStaticSource> effectSources;
+    QList<CachedKeywordGrantEntry> entries;
+    QStringList allNamed;
+    bool anyReader = false;
+};
 
 /// CR 122.1b: a keyword counter on a permanent gives it that keyword.
 void addCounterKeywords(const Server_Card *card, QStringList &keywords)
@@ -446,6 +470,79 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!anyKeywordLine(game, library)) {
         return storeAndReturn(std::move(result)); // nothing on the board can grant a keyword: skip the walk
     }
+    const Server_CardZone *cardZone = card->getZone();
+    const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
+    std::shared_ptr<const CachedKeywordGrants> cachedGrants;
+    if (cache && onTable) {
+        serverrules::ensureStaticIndex(*cache);
+        if (!cache->anyStaticGrantor) {
+            cachedGrants = std::static_pointer_cast<const CachedKeywordGrants>(cache->parsedKeywordGrants);
+            if (!cachedGrants) {
+                auto built = std::make_shared<CachedKeywordGrants>();
+                auto addEntry = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
+                                    const rules::ScriptAbility &ability, int effectIdx, bool uncertain,
+                                    quint64 timestamp) {
+                    if (!ability.has(QStringLiteral("AddKeyword"))) {
+                        return;
+                    }
+                    rules::KeywordGrant grant = rules::cachedKeywordGrant(*face, ability, effectIdx < 0);
+                    if (!grant.present) {
+                        return;
+                    }
+                    CachedKeywordGrantEntry entry;
+                    entry.player = player;
+                    entry.source = source;
+                    entry.face = face;
+                    entry.ability = ability;
+                    entry.effectIndex = effectIdx;
+                    entry.uncertain = uncertain;
+                    entry.timestamp = timestamp;
+                    if (grant.supported()) {
+                        entry.selectorReads = grant.affected.keywordsRead();
+                        entry.gateReads = gateKeywordsRead(grant.condition);
+                        entry.reader = !entry.selectorReads.isEmpty() || !entry.gateReads.isEmpty();
+                        built->allNamed.append(grant.keywords);
+                        built->anyReader = built->anyReader || entry.reader;
+                    }
+                    entry.grant = std::move(grant);
+                    built->entries.append(std::move(entry));
+                };
+                for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                    const AbilityLoss srcLoss = abilityLossOf(game, library, ref.card);
+                    const rules::CardFace *face = srcLoss.kind == AbilityLossKind::Lost
+                                                      ? serverrules::faceOf(library, ref.card)
+                                                      : ref.printedFace;
+                    if (!face) {
+                        continue;
+                    }
+                    const bool lossUncertain = srcLoss.kind == AbilityLossKind::Unknown;
+                    for (const rules::ScriptAbility &ability : liveStaticsOf(ref.card, *face)) {
+                        if (rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                            addEntry(ref.player, ref.card, face, ability, -1, lossUncertain, ref.card->getTimestamp());
+                        }
+                    }
+                }
+                for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+                    for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
+                        if (ability.has(QStringLiteral("EffectZone")) &&
+                            rules::effectZoneNames(ability, ref.zoneWord)) {
+                            addEntry(ref.player, ref.card, ref.printedFace, ability, -1, false, 0);
+                        }
+                    }
+                }
+                built->effectSources = serverrules::effectStaticSources(game, library);
+                for (int ei = 0; ei < built->effectSources.size(); ++ei) {
+                    const serverrules::EffectStaticSource &effect = built->effectSources[ei];
+                    addEntry(effect.controller, effect.card, effect.face, effect.ability, ei, false, effect.timestamp);
+                }
+                cache->parsedKeywordGrants = built;
+                cachedGrants = built;
+            }
+            if (cachedGrants->entries.isEmpty()) {
+                return storeAndReturn(std::move(result));
+            }
+        }
+    }
     const KeywordWalkGuard guard; // factsOf answers printed keywords until we leave
     ContinuousWalk walk(game, library, card);
     // KEYWORD-FACTS: a grant whose selector or gate reads a keyword waits for the second pass (see below).
@@ -470,14 +567,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
         return out;
     };
-    const auto visitGrant = [&](const ContinuousStatic &line, bool secondPass) {
-        if (!line.ability->has(QStringLiteral("AddKeyword"))) {
-            return;
-        }
-        const rules::KeywordGrant grant = rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
-        if (!grant.present) {
-            return;
-        }
+    const auto visitParsed = [&](const ContinuousStatic &line, const rules::KeywordGrant &grant,
+                                 const QStringList &selectorReads, const QStringList &gateReads, bool reader,
+                                 bool secondPass, bool precollected) {
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp);
         if (!grant.supported()) {
             result.unknown = true;
@@ -492,13 +584,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
             return;
         }
-        const QStringList selectorReads = grant.affected.keywordsRead();
-        const QStringList gateReads = gateKeywordsRead(grant.condition);
-        const bool reader = !selectorReads.isEmpty() || !gateReads.isEmpty();
         if (!secondPass) {
-            named.append(grant.keywords);
-            if (reader) {
-                sawReader = true;
+            if (!precollected) {
+                named.append(grant.keywords);
+                if (reader) {
+                    sawReader = true;
+                    return;
+                }
+            } else if (reader) {
                 return;
             }
         } else if (!reader) {
@@ -586,10 +679,48 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
         }
     };
-    walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, false); });
-    pass1Unknown = result.unknown; // the second pass's keyword list may be missing a grant
+    const auto visitGrant = [&](const ContinuousStatic &line, bool secondPass) {
+        if (!line.ability->has(QStringLiteral("AddKeyword"))) {
+            return;
+        }
+        const rules::KeywordGrant grant = rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
+        if (!grant.present) {
+            return;
+        }
+        const QStringList selectorReads = grant.supported() ? grant.affected.keywordsRead() : QStringList();
+        const QStringList gateReads = grant.supported() ? gateKeywordsRead(grant.condition) : QStringList();
+        const bool reader = !selectorReads.isEmpty() || !gateReads.isEmpty();
+        visitParsed(line, grant, selectorReads, gateReads, reader, secondPass, false);
+    };
+    if (cachedGrants) {
+        named = cachedGrants->allNamed;
+        sawReader = cachedGrants->anyReader;
+        auto runCached = [&](bool secondPass) {
+            for (const CachedKeywordGrantEntry &entry : cachedGrants->entries) {
+                const ContinuousStatic line{
+                    entry.player,
+                    entry.source,
+                    entry.face,
+                    &entry.ability,
+                    entry.effectIndex >= 0 ? &cachedGrants->effectSources[entry.effectIndex] : nullptr,
+                    entry.uncertain,
+                    entry.timestamp};
+                visitParsed(line, entry.grant, entry.selectorReads, entry.gateReads, entry.reader, secondPass, true);
+            }
+        };
+        runCached(false);
+        pass1Unknown = result.unknown;
+        if (sawReader) {
+            runCached(true);
+        }
+    } else {
+        walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, false); });
+        pass1Unknown = result.unknown; // the second pass's keyword list may be missing a grant
+        if (sawReader) {
+            walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, true); });
+        }
+    }
     if (sawReader) {
-        walk.forEach([&](const ContinuousStatic &line) { visitGrant(line, true); });
         // A second-pass grant that gives a keyword another one reads: the order would matter, so the answer is
         // unknown rather than a guess.
         bool orderedProtection = false;

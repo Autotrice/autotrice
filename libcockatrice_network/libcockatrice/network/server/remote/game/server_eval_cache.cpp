@@ -162,6 +162,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                     ref.hasStaticGrantor = true;
                     cache.anyStaticGrantor = true;
                 }
+                if (ability.api == QLatin1String("CantTarget")) {
+                    ref.hasCantTarget = true;
+                }
                 if (ability.has(QStringLiteral("AddTrigger"))) {
                     cache.anyTriggerGrant = true;
                 }
@@ -175,6 +178,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
             }
             if (ref.hasColorStatic) {
                 cache.colorStaticCards.append(ref);
+            }
+            if (ref.hasCantTarget) {
+                cache.cantTargetCards.append(ref);
             }
         }
     }

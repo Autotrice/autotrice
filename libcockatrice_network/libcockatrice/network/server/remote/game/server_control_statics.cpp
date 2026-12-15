@@ -24,56 +24,74 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
     constexpr int kMaxLayer2Iterations = 16;
     for (int iteration = 0; iteration < kMaxLayer2Iterations; ++iteration) {
         QList<ControlEffect> activeAuras;
+        bool stamped = false;
         {
             serverrules::BoardEvalScope evalScope(game, library);
-            for (Server_Player *player : serverrules::livePlayers(game)) {
-                for (Server_Card *source : serverrules::permanentsOf(player)) {
-                    const rules::CardFace *face =
-                        source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
-                    if (!face) {
+            auto visitCard = [&](Server_Player *player, Server_Card *source, const rules::CardFace *face) {
+                for (const rules::ScriptAbility &line : face->statics) {
+                    if (!line.has(QStringLiteral("GainControl"))) {
                         continue;
                     }
-                    for (const rules::ScriptAbility &line : face->statics) {
-                        const rules::ControlSpec spec = rules::ControlSpec::parse(line);
-                        if (!rules::controlStaticRuns(spec)) {
+                    const rules::ControlSpec spec = rules::ControlSpec::parse(line);
+                    if (!rules::controlStaticRuns(spec)) {
+                        continue;
+                    }
+                    Server_Card *target = source->getParentCard();
+                    if (!target || !serverrules::exists(target) || target->getFaceDown() || !target->getZone() ||
+                        target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
+                        continue;
+                    }
+                    if (!spec.affected.isEmpty()) {
+                        const bool mine = target->getZone()->getPlayer() == player;
+                        if (!spec.affectedSelector.isSupported() ||
+                            spec.affectedSelector.matches(serverrules::factsOf(library, target, mine, false, true,
+                                                                               source)) != rules::Match::Yes) {
                             continue;
                         }
-                        Server_Card *target = source->getParentCard();
-                        if (!target || !serverrules::exists(target) || target->getFaceDown() || !target->getZone() ||
-                            target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
-                            continue;
+                    }
+                    quint64 timestamp = source->getTimestamp();
+                    if (timestamp == 0) {
+                        timestamp = game->nextTimestamp();
+                        source->setTimestamp(timestamp);
+                        stamped = true;
+                    }
+                    ControlEffect aura;
+                    aura.subject = target;
+                    aura.subjectZoneChanges = target->getZoneChanges();
+                    aura.timestamp = timestamp;
+                    aura.controllerId = player->getPlayerId();
+                    aura.kind = ControlEffect::Kind::StaticAura;
+                    aura.duration = serverrules::Duration::permanent();
+                    aura.staticSourceKey = reinterpret_cast<quintptr>(source);
+                    aura.staticSourceZc = source->getZoneChanges();
+                    activeAuras.append(aura);
+                }
+            };
+            if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+                serverrules::ensureStaticIndex(*cache);
+                for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                    visitCard(ref.player, const_cast<Server_Card *>(ref.card), ref.printedFace);
+                }
+            } else {
+                for (Server_Player *player : serverrules::livePlayers(game)) {
+                    for (Server_Card *source : serverrules::permanentsOf(player)) {
+                        const rules::CardFace *face =
+                            source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
+                        if (face) {
+                            visitCard(player, source, face);
                         }
-                        if (!spec.affected.isEmpty()) {
-                            const bool mine = target->getZone()->getPlayer() == player;
-                            if (!spec.affectedSelector.isSupported() ||
-                                spec.affectedSelector.matches(serverrules::factsOf(library, target, mine, false, true,
-                                                                                   source)) != rules::Match::Yes) {
-                                continue;
-                            }
-                        }
-                        quint64 timestamp = source->getTimestamp();
-                        if (timestamp == 0) {
-                            timestamp = game->nextTimestamp();
-                            source->setTimestamp(timestamp);
-                        }
-                        ControlEffect aura;
-                        aura.subject = target;
-                        aura.subjectZoneChanges = target->getZoneChanges();
-                        aura.timestamp = timestamp;
-                        aura.controllerId = player->getPlayerId();
-                        aura.kind = ControlEffect::Kind::StaticAura;
-                        aura.duration = serverrules::Duration::permanent();
-                        aura.staticSourceKey = reinterpret_cast<quintptr>(source);
-                        aura.staticSourceZc = source->getZoneChanges();
-                        activeAuras.append(aura);
                     }
                 }
             }
+        }
+        if (stamped) {
+            serverrules::invalidateActiveEvalCache(game);
         }
 
         game->syncStaticControlEffects(activeAuras);
         if (!game->evaluateLayer2(ges)) {
             break;
         }
+        serverrules::invalidateActiveEvalCache(game);
     }
 }

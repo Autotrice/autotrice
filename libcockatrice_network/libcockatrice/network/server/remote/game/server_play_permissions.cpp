@@ -529,29 +529,48 @@ int maxLandPlays(Server_Game *game, int playerId)
         return 1;
     }
     int extra = 0;
-    for (Server_Player *controller : livePlayers(game)) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
+    auto checkCard = [&](bool isController, const Server_Card *card) -> bool {
+        const rules::CardFace *face = faceOf(*library, card);
+        if (!face) {
+            return false;
         }
-        const bool isController = controller->getPlayerId() == playerId;
-        for (const Server_Card *card : table->getCards()) {
-            if (card->getFaceDown() || card->isOfferedTrigger()) {
+        for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
+            const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
+            if (!spec.isSupported() || !spec.affects(isController)) {
                 continue;
             }
-            const rules::CardFace *face = faceOf(*library, card);
-            if (!face) {
+            if (spec.unlimited) {
+                return true;
+            }
+            extra += spec.extra;
+        }
+        return false;
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            if (checkCard(ref.player->getPlayerId() == playerId, ref.card)) {
+                return kUnlimitedLandPlays;
+            }
+        }
+    } else {
+        for (Server_Player *controller : livePlayers(game)) {
+            const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
-                const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
-                if (!spec.isSupported() || !spec.affects(isController)) {
+            const bool isController = controller->getPlayerId() == playerId;
+            for (const Server_Card *card : table->getCards()) {
+                if (card->getFaceDown() || card->isOfferedTrigger()) {
                     continue;
                 }
-                if (spec.unlimited) {
+                const rules::CardFace *printed = printedFaceOf(*library, card);
+                if (!printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                if (checkCard(isController, card)) {
                     return kUnlimitedLandPlays;
                 }
-                extra += spec.extra;
             }
         }
     }

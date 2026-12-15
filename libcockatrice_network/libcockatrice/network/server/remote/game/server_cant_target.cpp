@@ -4,6 +4,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -65,42 +66,55 @@ QString firstRefusal(Server_Game *game,
     const bool isAbility = targeting->isOfferedTrigger();
     const bool isActivated = targeting->isOfferedAbility();
     const QList<Server_Player *> players = livePlayers(game);
-    for (Server_Player *controller : players) {
-        for (const Server_Card *card : permanentsOf(controller)) {
-            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
-            if (!face) {
+    auto visitCard = [&](Server_Player *controller, const Server_Card *card, const rules::CardFace *face) -> bool {
+        for (const rules::ScriptAbility &line : face->statics) {
+            const rules::CantTargetStatic spec = rules::CantTargetStatic::parse(line);
+            if (!spec.isSupported()) {
                 continue;
             }
-            for (const rules::ScriptAbility &line : face->statics) {
-                const rules::CantTargetStatic spec = rules::CantTargetStatic::parse(line);
-                if (!spec.isSupported()) {
+            if (isAbility ? (isActivated ? !spec.activated : !spec.triggered) : !spec.spell) {
+                continue;
+            }
+            const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
+            if (!spec.activatorMatches(casterControls)) {
+                continue;
+            }
+            if (spec.hasSource) {
+                const rules::CardFacts facts = factsOf(library, source, casterControls, source == card, false, card);
+                if (spec.source.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                if (isAbility ? (isActivated ? !spec.activated : !spec.triggered) : !spec.spell) {
+            }
+            const Provider provider{controller, card, face, spec};
+            if (!test(provider)) {
+                continue;
+            }
+            if (spec.condition.conditional) {
+                rules::BoardView board = buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
+                board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+                if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                     continue;
                 }
-                const bool casterControls = caster->getPlayerId() == controller->getPlayerId();
-                if (!spec.activatorMatches(casterControls)) {
-                    continue;
+            }
+            return true;
+        }
+        return false;
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cantTargetCards) {
+            const rules::CardFace *face = faceOf(library, ref.card);
+            if (face && visitCard(ref.player, ref.card, face)) {
+                return ref.card->getName();
+            }
+        }
+    } else {
+        for (Server_Player *controller : players) {
+            for (const Server_Card *card : permanentsOf(controller)) {
+                const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+                if (face && visitCard(controller, card, face)) {
+                    return card->getName();
                 }
-                if (spec.hasSource) {
-                    const rules::CardFacts facts = factsOf(library, source, casterControls, source == card, false, card);
-                    if (spec.source.matches(facts) != rules::Match::Yes) {
-                        continue;
-                    }
-                }
-                const Provider provider{controller, card, face, spec};
-                if (!test(provider)) {
-                    continue;
-                }
-                if (spec.condition.conditional) {
-                    rules::BoardView board = buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
-                    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-                    if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
-                        continue;
-                    }
-                }
-                return card->getName();
             }
         }
     }
@@ -154,15 +168,30 @@ QString playerKeywordRefusal(Server_Game *game,
         }
         return true;
     };
-    for (Server_Player *controller : players) {
-        for (const Server_Card *card : permanentsOf(controller)) {
-            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            const rules::CardFace *face = faceOf(library, ref.card);
             if (!face) {
                 continue;
             }
             for (const rules::ScriptAbility &line : face->statics) {
-                if (stops(line, card, face, controller)) {
-                    return QStringLiteral("%1 gives that player protection").arg(card->getName());
+                if (stops(line, ref.card, face, ref.player)) {
+                    return QStringLiteral("%1 gives that player protection").arg(ref.card->getName());
+                }
+            }
+        }
+    } else {
+        for (Server_Player *controller : players) {
+            for (const Server_Card *card : permanentsOf(controller)) {
+                const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &line : face->statics) {
+                    if (stops(line, card, face, controller)) {
+                        return QStringLiteral("%1 gives that player protection").arg(card->getName());
+                    }
                 }
             }
         }

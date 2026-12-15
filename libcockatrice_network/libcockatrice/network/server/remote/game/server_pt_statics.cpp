@@ -48,6 +48,7 @@ struct Source
     quint64 timestamp = 0;
     bool hasSet = false;
     bool hasNonSet = false;
+    bool readsKeywords = false;
 };
 
 struct Update
@@ -325,6 +326,8 @@ void recomputePtStatics(Server_Game *game,
                 }
                 source.hasSet = source.hasSet || (resolved.ptStatic.kind == rules::PtStatic::Set);
                 source.hasNonSet = source.hasNonSet || (resolved.ptStatic.kind != rules::PtStatic::Set);
+                source.readsKeywords =
+                    source.readsKeywords || !resolved.ptStatic.affected.keywordsRead().isEmpty();
                 source.statics.append(resolved);
             }
             if (!source.statics.isEmpty()) {
@@ -452,7 +455,7 @@ void recomputePtStatics(Server_Game *game,
             const auto factsFor = [&](const Source &source) {
                 rules::CardFacts facts =
                     serverrules::factsOf(library, card, source.controller == player, source.card == card,
-                                         source.card->getParentCard() == card, source.card);
+                                         source.card->getParentCard() == card, source.card, source.readsKeywords);
                 if (source.effect) {
                     serverrules::markRemembered(facts, *source.effect, card);
                 }

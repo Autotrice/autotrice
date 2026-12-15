@@ -13,6 +13,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_enter_copy.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_response_containers.h"
@@ -25,6 +26,7 @@
 #include <QElapsedTimer>
 #include <QMutexLocker>
 #include <QString>
+#include <optional>
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
@@ -876,6 +878,12 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     // Leaving removes this participant and may close the game; removeParticipant recomputes and flushes for itself.
     const qint64 triggersNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
+    const rules::CardScriptLibrary *perfLib =
+        g->getRoom() ? g->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    std::optional<serverrules::BoardEvalScope> postCmdScope;
+    if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
+        postCmdScope.emplace(g, *perfLib);
+    }
     g->recomputeStatics(ges);
     const qint64 recomputeNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
@@ -888,6 +896,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::flushPlayState(g, ges);
+    postCmdScope.reset();
     const qint64 playStateNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     g->flushRulesState(ges);
