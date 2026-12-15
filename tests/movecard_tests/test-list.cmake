@@ -129,6 +129,7 @@ set(MOVECARD_STANDARD_TESTS
   evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
+  fabricate_test
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test

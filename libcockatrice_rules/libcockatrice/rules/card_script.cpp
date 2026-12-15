@@ -589,6 +589,45 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("ExploitSac"),
                           QStringLiteral("DB$ Sacrifice | SacValid$ Creature | Optional$ True | Exploit$ True"));
     }
+    // KW-FABRICATE (CR 702.123): `K:Fabricate:<N>` (integer N >= 1) is "when this permanent enters, put N +1/+1
+    // counters on it or create N 1/1 colorless Servo artifact creature tokens", a choice made by its controller.
+    // Written as the enters trigger and the GenericChoice it stands for; anything else is left for checkKeywords.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Fabricate:");
+            if (!keyword.startsWith(prefix)) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = keyword.mid(prefix.size()).trimmed().toInt(&isInt);
+            if (!isInt || amount < 1) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString trig = QStringLiteral("FabricateTrig") + suffix;
+            const QString counters = QStringLiteral("FabricateCounters") + suffix;
+            const QString servos = QStringLiteral("FabricateServos") + suffix;
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ %1 | TriggerDescription$ Fabricate %2 (When this permanent enters, put %2 "
+                               "+1/+1 counter(s) on it or create %2 1/1 colorless Servo artifact creature "
+                               "token(s).)")
+                    .arg(trig)
+                    .arg(amount)));
+            face.svars.insert(
+                trig, QStringLiteral("DB$ GenericChoice | Choices$ %1,%2 | Defined$ You").arg(counters, servos));
+            face.svars.insert(counters, QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
+                                                       "CounterNum$ %1 | SpellDescription$ Put %1 +1/+1 counter(s) "
+                                                       "on this permanent.")
+                                            .arg(amount));
+            face.svars.insert(servos, QStringLiteral("DB$ Token | TokenScript$ c_1_1_a_servo | TokenAmount$ %1 | "
+                                                     "SpellDescription$ Create %1 1/1 Servo artifact creature "
+                                                     "token(s).")
+                                          .arg(amount));
+            ++instance;
+        }
+    }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked
