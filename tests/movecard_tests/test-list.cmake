@@ -444,6 +444,7 @@ set(MOVECARD_STANDARD_TESTS
   recruit_test
   reducecost_amount_test
   reducecost_relative_test
+  regenerate_remember_test
   regenerate_test
   registered_condition_svar_test
   remember_discard_draw_test
