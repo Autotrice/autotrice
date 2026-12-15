@@ -743,8 +743,7 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
             // A negated test (`!cmcLEX`) reads the same SVar as the plain form, so it binds X the same way.
             const QString numProp = (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) ? prop.mid(1) : prop;
             QString var;
-            const bool numeric =
-                parseNumeric(numProp, stat, numOp, number, isX, allowX, allowY, allowNamedVar, &var);
+            const bool numeric = parseNumeric(numProp, stat, numOp, number, isX, allowX, allowY, allowNamedVar, &var);
             if (numeric && isX) {
                 selector.hasX = true;
                 if (selector.xVar.isEmpty()) {
@@ -774,8 +773,9 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                 return props.contains(p) || stateProps.contains(p) || !attachedToWord(p).isEmpty() || negType ||
                        isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
                        parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
-                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
-                       parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
+                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) ||
+                       parseKeywordProp(p, k, f) || parseEnteredProp(p, ef, f) || parseNamedProp(p, named) ||
+                       parseSharesProp(p, sk, sref);
             };
             // The generic `!` prefix negates any such property (an Unknown stays Unknown), `X` tests included (bound
             // above); combat references are not negated, as their bookkeeping is read from the plain form.
