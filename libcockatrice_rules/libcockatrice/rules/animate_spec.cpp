@@ -29,8 +29,14 @@ bool isTrue(const QString &value)
 }
 
 /// A power or toughness: an integer, or the name of an SVar CountExpr can read.
-void parsePtSide(AnimateSpec &spec, const QString &key, const QString &raw, const QMap<QString, QString> &svars,
-                 bool &has, int &value, bool &isExpr, CountExpr &expr)
+void parsePtSide(AnimateSpec &spec,
+                 const QString &key,
+                 const QString &raw,
+                 const QMap<QString, QString> &svars,
+                 bool &has,
+                 int &value,
+                 bool &isExpr,
+                 CountExpr &expr)
 {
     const QString text = raw.trimmed();
     has = true;
@@ -58,7 +64,7 @@ void parsePtSide(AnimateSpec &spec, const QString &key, const QString &raw, cons
 
 bool isCardTypeOrSupertype(const QString &name)
 {
-    static const QSet<QString> known = {"Artifact", "Creature", "Enchantment", "Land",   "Planeswalker",
+    static const QSet<QString> known = {"Artifact", "Creature", "Enchantment", "Land",    "Planeswalker",
                                         "Battle",   "Kindred",  "Instant",     "Sorcery", "Legendary",
                                         "Snow",     "Basic",    "World",       "Tribal"};
     return known.contains(name);
@@ -90,8 +96,14 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
     }
     struct DepthGuard
     {
-        DepthGuard() { ++depth; }
-        ~DepthGuard() { --depth; }
+        DepthGuard()
+        {
+            ++depth;
+        }
+        ~DepthGuard()
+        {
+            --depth;
+        }
     } guard;
     CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
     scratch.svars = svars;
@@ -123,9 +135,10 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         // the battlefield, ValidCard$ Card.Self) is judged after it left from the buff the game keeps for that command
         // (Server_Game::departedTriggerBuffs). Any other leaver form (others dying, batches, sacrifices) stays manual.
         if (rule && (rule->watchesLeavers || rule->subjectIsBatch)) {
-            const bool selfLeaver = !rule->subjectIsBatch && (parsed.event == TriggerSpec::Event::Dies ||
-                                                              parsed.event == TriggerSpec::Event::ZoneChanged) &&
-                                    trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+            const bool selfLeaver =
+                !rule->subjectIsBatch &&
+                (parsed.event == TriggerSpec::Event::Dies || parsed.event == TriggerSpec::Event::ZoneChanged) &&
+                trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
             if (!selfLeaver) {
                 refuse(spec, QStringLiteral("grants:Triggers.leaves"));
             }
@@ -178,8 +191,8 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         const ActivationRestriction ar = ActivationRestriction::parse(line);
-        if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) ||
-            ar.limit != 0 || !ar.reasons.isEmpty()) {
+        if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) || ar.limit != 0 ||
+            !ar.reasons.isEmpty()) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
@@ -197,17 +210,74 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
     }
 }
 
+/// `staticAbilities$ A, B`: each name is an SVar holding a `Mode$ Continuous` static that only gives the animated
+/// permanent itself keywords (`Affected$ Card.Self | AddKeyword$ ...`). For the animation's duration that is what
+/// `Keywords$` does, so the keywords join spec.keywords and the buff the server already applies. Any other static
+/// (P/T, types, other affected permanents, conditions) stays manual as `grants:staticAbilities`.
+void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
+{
+    const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.isEmpty() || names.size() > 8) {
+        refuse(spec, QStringLiteral("grants:staticAbilities"));
+        return;
+    }
+    QStringList seen;
+    for (const QString &raw : names) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty() || name.contains(QLatin1Char(' ')) || seen.contains(name)) {
+            refuse(spec, QStringLiteral("grants:staticAbilities"));
+            continue;
+        }
+        seen.append(name);
+        if (!svars.contains(name)) {
+            refuse(spec, QStringLiteral("svar-missing:") + name);
+            continue;
+        }
+        const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+        bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
+                                line.api == QLatin1String("Continuous") && line.has(QStringLiteral("AddKeyword"));
+        bool namesSelf = false;
+        for (const auto &param : line.params) {
+            const QString &key = param.first;
+            const QString val = param.second.trimmed();
+            if (isIgnoredParam(key) || key == QLatin1String("AddKeyword")) {
+                continue;
+            }
+            const bool self = (key == QLatin1String("Affected") && val == QLatin1String("Card.Self")) ||
+                              (key == QLatin1String("AffectedDefined") && val == QLatin1String("Self"));
+            if (!self) {
+                selfKeywordsOnly = false;
+            }
+            namesSelf = namesSelf || self;
+        }
+        if (!selfKeywordsOnly || !namesSelf) {
+            refuse(spec, QStringLiteral("grants:staticAbilities"));
+            continue;
+        }
+        const KeywordGrant parsed = KeywordGrant::parse(line);
+        for (const QString &reason : parsed.unsupported) {
+            refuse(spec, reason);
+        }
+        for (const QString &keyword : parsed.keywords) {
+            if (!spec.keywords.contains(keyword)) {
+                spec.keywords.append(keyword);
+            }
+        }
+    }
+}
+
 } // namespace
 
 QString subtypeOwner(const QString &subtype)
 {
-    static const QSet<QString> land = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Desert", "Gate", "Lair",
-                                       "Locus", "Cave", "Town", "Sphere", "Urza's", "Mine", "Power-Plant", "Tower"};
-    static const QSet<QString> artifact = {"Equipment", "Vehicle", "Treasure", "Clue", "Food", "Fortification", "Blood",
-                                           "Map", "Powerstone", "Gold", "Junk", "Incubator", "Contraption",
-                                           "Attraction", "Spacecraft", "Lander"};
-    static const QSet<QString> enchantment = {"Aura", "Saga", "Class", "Curse", "Shrine", "Room", "Case", "Background",
-                                              "Role", "Cartouche"};
+    static const QSet<QString> land = {"Plains", "Island", "Swamp",       "Mountain", "Forest", "Desert",
+                                       "Gate",   "Lair",   "Locus",       "Cave",     "Town",   "Sphere",
+                                       "Urza's", "Mine",   "Power-Plant", "Tower"};
+    static const QSet<QString> artifact = {"Equipment",   "Vehicle",    "Treasure",   "Clue",  "Food", "Fortification",
+                                           "Blood",       "Map",        "Powerstone", "Gold",  "Junk", "Incubator",
+                                           "Contraption", "Attraction", "Spacecraft", "Lander"};
+    static const QSet<QString> enchantment = {"Aura", "Saga", "Class",      "Curse", "Shrine",
+                                              "Room", "Case", "Background", "Role",  "Cartouche"};
     if (land.contains(subtype)) {
         return QStringLiteral("Land");
     }
@@ -265,10 +335,10 @@ void applyTypeChange(QStringList &types,
                 continue;
             }
             const QString owner = subtypeOwner(type);
-            const bool ok = owner == QLatin1String("Creature")
-                                ? kept.contains(QStringLiteral("Creature")) || kept.contains(QStringLiteral("Kindred")) ||
-                                      kept.contains(QStringLiteral("Tribal"))
-                                : kept.contains(owner);
+            const bool ok = owner == QLatin1String("Creature") ? kept.contains(QStringLiteral("Creature")) ||
+                                                                     kept.contains(QStringLiteral("Kindred")) ||
+                                                                     kept.contains(QStringLiteral("Tribal"))
+                                                               : kept.contains(owner);
             if (ok) {
                 sane.append(type);
             }
@@ -295,7 +365,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     static const QSet<QString> colorNames = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
     // Parsed by other code (the cost and the chain), or only for the AI and the text.
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
-    static const QSet<QString> grants = {"staticAbilities", "Replacements", "sVars"};
+    static const QSet<QString> grants = {"Replacements", "sVars"};
 
     bool hasDefined = false;
     bool hasValidTgts = false;
@@ -318,6 +388,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseTriggers(spec, value, svars);
         } else if (key == QLatin1String("Abilities")) {
             parseAbilities(spec, value, svars);
+        } else if (key == QLatin1String("staticAbilities")) {
+            parseStaticAbilities(spec, value, svars);
         } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
             spec.noteRemembered = true;
         } else if (grants.contains(key)) {
@@ -417,7 +489,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
                             {QStringLiteral("AddKeyword"), value}};
             const KeywordGrant parsed = KeywordGrant::parse(grant);
-            spec.keywords = parsed.keywords;
+            for (const QString &keyword : parsed.keywords) {
+                if (!spec.keywords.contains(keyword)) {
+                    spec.keywords.append(keyword);
+                }
+            }
             for (const QString &reason : parsed.unsupported) {
                 refuse(spec, reason);
             }
@@ -446,10 +522,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("RemoveKeywords")) {
             // PUMP-TAIL: only the keywords the server reads through its combat keyword list can be taken away.
             // Hexproof, Shroud and Indestructible are read through that list too (target legality, destroy).
-            static const QSet<QString> combatKeywords = {
-                "Flying",     "Reach",    "Defender", "First Strike", "Double Strike", "Trample", "Shadow",
-                "Deathtouch", "Lifelink", "Menace",   "Vigilance",    "Haste",         "Infect",
-                "Hexproof",   "Shroud",   "Indestructible"};
+            static const QSet<QString> combatKeywords = {"Flying",        "Reach",    "Defender",  "First Strike",
+                                                         "Double Strike", "Trample",  "Shadow",    "Deathtouch",
+                                                         "Lifelink",      "Menace",   "Vigilance", "Haste",
+                                                         "Infect",        "Hexproof", "Shroud",    "Indestructible"};
             for (const QString &raw : value.split(QLatin1Char('&'))) {
                 const QString name = raw.trimmed();
                 if (combatKeywords.contains(name)) {
