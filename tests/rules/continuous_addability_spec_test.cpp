@@ -107,11 +107,21 @@ TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithATurnGateRuns)
     }
 }
 
-TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithALimitOrAnUnreadGateStaysManual)
+TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithAPerTurnLimitRuns)
 {
     for (const char *line : {"AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | ActivationLimit$ 1",
                              "AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | PlayerTurn$ True | "
-                             "ActivationLimit$ 1",
+                             "ActivationLimit$ 2"}) {
+        const AbilityGrant g = grantOf(line);
+        EXPECT_TRUE(g.runs) << line;
+        EXPECT_TRUE(g.activatedOnly) << line;
+    }
+}
+
+TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithABadLimitOrAnUnreadGateStaysManual)
+{
+    for (const char *line : {"AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | ActivationLimit$ X",
+                             "AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | ActivationLimit$ 0",
                              "AB$ Draw | Cost$ T | NumCards$ 1 | Boast$ True | PlayerTurn$ True",
                              "AB$ Draw | Cost$ T | NumCards$ 1 | ActivationZone$ Graveyard | PlayerTurn$ True"}) {
         EXPECT_FALSE(grantOf(line).runs) << line;

@@ -109,13 +109,15 @@ const char *kScripts3[][2] = {
                 "AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 1 | PlayerTurn$ True\n"},
     {"foeturn", "Name:Test FoeTurn\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
                 "AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 1 | OpponentTurn$ True\n"},
+    {"limited", "Name:Test Limited\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+                "AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 1 | ActivationLimit$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift", "Test OwnTurn", "Test FoeTurn"}) {
+         {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift", "Test OwnTurn", "Test FoeTurn", "Test Limited"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -345,6 +347,31 @@ TEST_F(ContinuousAddabilityTest, GrantedAbilityBehindAnOpponentTurnGateIsNotOffe
     ResponseContainer rc(0);
     GameEventStorage ges;
     EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+}
+
+TEST_F(ContinuousAddabilityTest, GrantedAbilityWithAPerTurnLimitRunsOnceAndDecliningGivesTheUseBack)
+{
+    startGame();
+    Server_Card *grantor = put(players[0], "Test Limited");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(bear->getId());
+    cmd.set_ability_key(keyOf(grantor));
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    GameEventStorage ges2;
+    EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges2), Response::RespOk) << "a second use in the same turn";
+    // Taking the token back off the stack gives the use back.
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    Server_Card *token = stack->getCards().first();
+    CardToMove move;
+    move.set_card_id(token->getId());
+    GameEventStorage ges3;
+    ASSERT_EQ(players[0]->moveCard(ges3, stack, {&move}, zone(players[0], ZoneNames::HAND), 0, 0), Response::RespOk);
+    GameEventStorage ges4;
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges4), Response::RespOk);
 }
 
 TEST_F(ContinuousAddabilityTest, AutomationOffChangesNothing)

@@ -923,7 +923,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (card->isActivationCounted() && !card->isResolving() && card->isOfferedAbility() &&
             startzone->getName() == ZoneNames::STACK && targetzone->getName() != ZoneNames::STACK) {
             Server_Card *source = card->getOfferedTriggerSource();
-            const int key = card->getOfferedAbility();
+            const int key = card->getOfferedAbility() == rules::kGrantedAbilityOffer
+                                ? grantedAbilityLimitKey(card->getOfferedTriggerSvar())
+                                : card->getOfferedAbility();
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
             }
