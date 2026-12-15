@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
 
@@ -63,17 +64,51 @@ TEST(ValidPlayerYouSpecTest, StaticsThatAreNotPurelyAPlayerKeywordStayManual)
                      .isEmpty());
 }
 
-TEST(ValidPlayerYouSpecTest, ControlledByFormsNotInThisSliceStayRefused)
+namespace
 {
-    // Deferred, not forgotten: TargetedController / ChosenPlayer / ParentTarget need the server to fill new CardFacts
-    // fields in effect_support.cpp boardFor (next to controlledByTarget), which another in-flight slice owns; adding
-    // them to the parser alone would answer Unknown at resolve time. Spawner>... needs the spawning trigger's event
-    // stored on the delayed trigger/effect it creates, which nothing does yet. Until then the parser keeps refusing.
-    for (const char *form : {"ControlledBy TargetedController", "ControlledBy ChosenPlayer",
-                             "ControlledBy ParentTarget", "ControlledBy Spawner>TriggeredTarget"}) {
-        const FaceSupport s = supportOf((std::string("A:SP$ Destroy | ValidTgts$ Creature.") + form).c_str());
-        ASSERT_EQ(s.abilities.size(), 1u) << form;
-        EXPECT_FALSE(s.abilities[0].supported) << form;
+CardFacts creature()
+{
+    CardFacts f;
+    f.typesKnown = true;
+    f.types = {"Creature"};
+    return f;
+}
+} // namespace
+
+TEST(ValidPlayerYouSpecTest, ControlledByTargetedControllerChosenPlayerParentTarget)
+{
+    struct Form
+    {
+        const char *text;
+        bool CardFacts::*known;
+        bool CardFacts::*controls;
+    };
+    const Form forms[] = {
+        {"Creature.ControlledBy TargetedController", &CardFacts::targetedControllerKnown,
+         &CardFacts::controlledByTargetedController},
+        {"Creature.ControlledBy ChosenPlayer", &CardFacts::chosenPlayerKnown, &CardFacts::controlledByChosenPlayer},
+        {"Creature.ControlledBy ParentTarget", &CardFacts::parentTargetKnown, &CardFacts::controlledByParentTarget}};
+    for (const Form &form : forms) {
+        const ValidSelector s = ValidSelector::parse(QString::fromLatin1(form.text));
+        ASSERT_TRUE(s.isSupported()) << form.text;
+        CardFacts yes = creature();
+        yes.*form.known = true;
+        yes.*form.controls = true;
+        CardFacts no = creature();
+        no.*form.known = true;
+        EXPECT_EQ(s.matches(yes), Match::Yes) << form.text;
+        EXPECT_EQ(s.matches(no), Match::No) << form.text;
+        EXPECT_EQ(s.matches(creature()), Match::Unknown) << form.text; // nothing for the server to fill
+    }
+}
+
+TEST(ValidPlayerYouSpecTest, SpawnerAndPlayerTargetHandlersStayRefused)
+{
+    // Spawner>... needs the spawning trigger's event stored on the delayed trigger/effect it creates; nothing does.
+    {
+        const FaceSupport s = supportOf("A:SP$ Destroy | ValidTgts$ Creature.ControlledBy Spawner>TriggeredTarget");
+        ASSERT_EQ(s.abilities.size(), 1u);
+        EXPECT_FALSE(s.abilities[0].supported);
     }
     const FaceSupport pump = supportOf("A:SP$ Pump | ValidTgts$ Player | KW$ Hexproof");
     ASSERT_EQ(pump.abilities.size(), 1u);
