@@ -30,3 +30,24 @@ Format with `./format.sh` on touched files only.
   webatrice slice. Branch names are the slice tag (e.g. `mana-sub`), PR titles `TAG: summary`.
 - Rules are generic: never branch on a card name. Unsupported → stay manual with a coverage reason.
 - Every automated action undoable as one unit; refusals change nothing.
+
+## Performance & caching (large Commander boards)
+Commander games routinely reach 150–800+ permanents/tokens with layered statics; unscoped scans go O(N^3)–O(N^4).
+- **Scope every multi-permanent read path** with `serverrules::BoardEvalScope` (prompts, snapshots, turn/phase/untap
+  hooks, ETB/token batches, replacement/restriction scans, mana/target queries) before calling `faceOf`, `factsOf`,
+  `typeGrantsOf`, `grantedKeywordsOf`, `combatKeywordsOf`, `abilityLossOf`, `buildBoardShared`, or `getInfo`.
+- **Pre-filter cheaply before evaluating**: check `printedFaceOf()` (`statics.isEmpty()`, `replacements.isEmpty()`,
+  `AffectedDefined$ Self|Enchanted|Equipped`) or iterate `BoardEvalCache` indexes (`cardsWithStatics`,
+  `typeGrantCards`, `offBoardStaticCards`) before calling `faceOf()`/`factsOf()`/`existingCardLoss()`. Use
+  `rules::cached*` parsers and zero-copy `serverrules::buildBoardShared()` (passing `source = nullptr` /
+  `includeKeywords = false` via `conditionNeedsSource()` / `conditionReadsKeywords()` when safe).
+- **Avoid caching bugs**:
+  - `BoardEvalScope` is read-only/single-command only — never hold it across board mutations (zone moves, counters,
+    attrs, EOT buffs, effect statics, copy/chosen state, life/control) without calling
+    `serverrules::invalidateActiveEvalCache(game)` or resetting the scope first.
+  - Never share cache entries across incompatible walk states (`abilityLossWalkActive()`, `keywordWalkActive()`,
+    `isGrantingTypes()`).
+  - Register any new static/replacement/off-board category in `ensureStaticIndex()`; keep short-circuits
+    `Unknown`- and timestamp-preserving (Principle 4).
+  - Add a cached vs. uncached parity test (`serverrules::setEvalCacheEnabledForTest(true/false)`) in
+    `tests/movecard_tests/rules_recompute_perf_test.cpp` whenever adding cache fields, indexes, or short-circuits.
