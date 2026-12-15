@@ -134,6 +134,8 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:2 U B\nTypes:Legendary Planeswalker Kaito\nLoyalty:4\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Ninja | "
                "RemoveCardTypes$ True | SetPower$ 3 | SetToughness$ 4 | AddKeyword$ Hexproof\n"},
+    // SetName$ is not read by any layer, so the line stays manual and the refusal test below sees no type change.
+    // (Without it the line is automated now that RemoveAllAbilities$ shares a line with a type removal.)
     {"merchant", "Name:Test Merchant\nManaCost:U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | RemoveAllAbilities$ True | "
                  "AddType$ Citizen | RemoveCreatureTypes$ True | SetName$ Humble Merchant\n"},

@@ -54,3 +54,47 @@ TEST(RemoveCreatureTypesLayers, WhatStaysManual)
                           "RemoveCreatureTypes$ True | SetName$ Merchant")
                     .vetoed);
 }
+
+TEST(RemoveCreatureTypesLayers, SecondaryAloneStaysManual)
+{
+    // PtStatic accepts Secondary$ only so a line that also loses abilities can be read; checkStatic's dispatcher
+    // still refuses it on a line no other reader claims, so a P/T line with Secondary$ stays manual as before.
+    for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1",
+                             "Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddType$ Newt"}) {
+        EXPECT_FALSE(supportOf("S:" + QString(line)).vetoed) << line;
+        EXPECT_TRUE(supportOf("S:" + QString(line) + " | Secondary$ True").vetoed) << line;
+    }
+    // Beside RemoveAllAbilities$ the LoseAbilities reader claims it.
+    EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
+                           "RemoveAllAbilities$ True | Secondary$ True")
+                     .vetoed);
+}
+
+TEST(RemoveCreatureTypesLayers, OtherRemoveKeysOnALosesAbilitiesLineStayJudgedByTypeGrant)
+{
+    // The Remove keys on a RemoveAllAbilities$ line are read by TypeGrant, which vetoes what it can't apply.
+    EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | RemoveAllAbilities$ True | "
+                          "RemoveArtifactTypes$ Maybe")
+                    .vetoed);
+    EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | RemoveAllAbilities$ True | "
+                          "RemoveType$ Goblin | AddType$ Creature & Newt")
+                    .vetoed);
+    EXPECT_TRUE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | RemoveAllAbilities$ True | "
+                          "RemoveCardTypes$ Maybe")
+                    .vetoed);
+    // Without any Remove key the same line is unchanged.
+    EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | RemoveAllAbilities$ True").vetoed);
+}
+
+TEST(RemoveCreatureTypesLayers, SubtypeSelectorStillVetoesWhenCreatureIsKept)
+{
+    const QString tail = " | AddPower$ -4 | AddType$ Salamander | RemoveCreatureTypes$ True";
+    EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature" + tail).vetoed);
+    for (const char *sel : {"Creature.Human", "Creature.Human+YouCtrl", "Creature.YouCtrl+Human", "Creature.nonHuman",
+                            "Creature.Other+Human,Card.Self"}) {
+        EXPECT_TRUE(
+            supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ " + QString(sel) + tail).vetoed)
+            << sel;
+    }
+}
