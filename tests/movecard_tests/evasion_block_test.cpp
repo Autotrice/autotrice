@@ -1,15 +1,15 @@
 /** @file illegal_blocks_test.cpp
  *  @brief Tests for ILLEGAL-BLOCKS: declareBlocker refuses a block the server is certain is illegal (static can't
- *         block / can't be blocked by, shadow, landwalk); force still declares it and it is listed; uncertain cases only
- *         advise. Scripts are made-up cards in Forge syntax.
+ *         block / can't be blocked by, shadow, landwalk); force still declares it and it is listed; uncertain cases
+ * only advise. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
-#include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -23,23 +23,23 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -114,15 +114,16 @@ const char *kScripts[][2] = {
     {"bigguy", "Name:Test Bigguy\nManaCost:4 G\nTypes:Creature Giant\nPT:3/3\n"},
     {"rider", "Name:Test Rider\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Horsemanship\n"},
     {"mount", "Name:Test Mount\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Horsemanship\n"},
-    {"lurebear", "Name:Test Lure Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nS:Mode$ MustBlock | ValidCreature$ Card.Self | Description$ CARDNAME blocks each combat if able.\n"},
+    {"lurebear", "Name:Test Lure Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nS:Mode$ MustBlock | ValidCreature$ "
+                 "Card.Self | Description$ CARDNAME blocks each combat if able.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Fearful", "Test Blackguard", "Test Golem", "Test Intimid",
-                             "Test Redguard", "Test Skulker", "Test Bigguy", "Test Rider", "Test Mount",
-                             "Test Lure Bear"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Fearful", "Test Blackguard", "Test Golem", "Test Intimid", "Test Redguard",
+          "Test Skulker", "Test Bigguy", "Test Rider", "Test Mount", "Test Lure Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 18; ++i) {
@@ -289,9 +290,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());
