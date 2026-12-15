@@ -46,9 +46,10 @@ struct KeywordGrant
 
 /**
  * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` line grants to
- * the cards in a player's hand. Only plain `Cycling:<cost>` is read: the server asks for it when the card is cycled
- * (granted keywords of the card in that zone, computed on every call, never stored). Every other keyword (TypeCycling,
- * Flashback, Unearth, Miracle, ...), other zone, gate, or extra parameter leaves the line unsupported with a
+ * the cards in a player's hand. Only plain `Cycling:<cost>` and `Miracle:<cost>` are read: the server asks for them
+ * when the card is cycled, or drawn as the first card of the turn (granted keywords of the card in that zone, computed
+ * on every call, never stored). Every other keyword (TypeCycling, Flashback, Unearth, Foretell, ...), other zone,
+ * gate, or extra parameter leaves the line unsupported with a
  * `zone-keyword:<keyword>` or `param:<key>` reason. `EffectZone$` may only be Battlefield (the default).
  */
 struct ZoneKeywordGrant

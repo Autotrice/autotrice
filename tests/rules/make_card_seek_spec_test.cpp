@@ -41,10 +41,10 @@ TEST(MakeCardSeekSpecTest, SeekNumFromACountSVar)
 
 TEST(MakeCardSeekSpecTest, MakeCardIntoTheLibrary)
 {
-    EXPECT_TRUE(supported("MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Library | Amount$ 4"));
-    EXPECT_TRUE(supported("MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Library | LibraryPosition$ 0"));
-    EXPECT_FALSE(supported("MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Library | LibraryPosition$ -1"));
-    EXPECT_FALSE(supported("MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Hand | LibraryPosition$ 0"));
+    EXPECT_TRUE(supported("MakeCard | Conjure$ True | Name$ Test Flyer | Zone$ Library | Amount$ 4"));
+    EXPECT_TRUE(supported("MakeCard | Conjure$ True | Name$ Test Flyer | Zone$ Library | LibraryPosition$ 0"));
+    EXPECT_FALSE(supported("MakeCard | Conjure$ True | Name$ Test Flyer | Zone$ Library | LibraryPosition$ -1"));
+    EXPECT_FALSE(supported("MakeCard | Conjure$ True | Name$ Test Flyer | Zone$ Hand | LibraryPosition$ 0"));
 }
 
 TEST(MakeCardSeekSpecTest, ChosenNameAndSpellbookStayManual)

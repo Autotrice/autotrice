@@ -20,6 +20,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_chosen_color_test
   animate_half_pt_test
   animate_remembered_test
+  animate_remove_keywords_test
   animate_test
   animate_parent_target_test
   animate_triggers_test
@@ -82,6 +83,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   choices_namecard_test
+  connive_n_test
   clone_gain_ability_test
   control_change_preserve_test
   control_layer2_timestamp_test
@@ -261,6 +263,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_cost_loyalty_mill_test
   mana_riders_test
   mayplay_anyspend_test
+  miracle_test
   movecounter_extra_test
   multiply_counter_group_test
   noted_play_test
@@ -443,6 +446,7 @@ set(MOVECARD_STANDARD_TESTS
   restricted_mana_ledger_test
   restricted_mana_refusal_test
   restricted_source_test
+  reveal_hand_params_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
@@ -542,6 +546,7 @@ set(MOVECARD_STANDARD_TESTS
   turn_history_test
   descend_spent_gate_resolve_test
   turn_hooks_test
+  two_piles_zones_test
   undo_fidelity_test
   unearth_timing_test
   unless_nonmana_test
@@ -552,6 +557,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_selector_player_emblem_server_test
   valid_selector_shares_server_test
   venture_test
+  vote_counts_test
   vote_test
   w23_8_storesvar_test
   wheels_test

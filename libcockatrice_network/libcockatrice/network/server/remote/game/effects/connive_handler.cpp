@@ -57,14 +57,16 @@ public:
     ConniveEffect(const rules::CardScriptLibrary *_library,
                   Server_Player *_controller,
                   Server_Card *_subject,
-                  int _discardId,
+                  QList<int> _discardIds,
+                  int _drawnDiscards,
                   int _counters,
                   int _drawCount,
                   int _loseLife,
                   int _tokens = 0,
                   rules::TokenAppearance _look = rules::TokenAppearance())
-        : library(_library), controller(_controller), subject(_subject), discardId(_discardId), counters(_counters),
-          drawCount(_drawCount), loseLife(_loseLife), tokens(_tokens), look(std::move(_look))
+        : library(_library), controller(_controller), subject(_subject), discardIds(std::move(_discardIds)),
+          drawnDiscards(_drawnDiscards), counters(_counters), drawCount(_drawCount), loseLife(_loseLife),
+          tokens(_tokens), look(std::move(_look))
     {
     }
 
@@ -101,17 +103,37 @@ public:
                 undoSteps.append(lifeStep);
             }
         }
-        const int pickedId = discardId == kDrawnCard ? drawn.drawnCardIds.value(0, -1) : discardId;
-        Server_Card *picked = pickedId >= 0 ? hand->getCard(pickedId) : nullptr;
-        if (!picked) {
-            return; // nothing left to discard (an empty library and hand), or the card left the hand
+        // The chosen hand cards, then the first drawnDiscards cards this connive drew (they are interchangeable).
+        QList<Server_Card *> pickedCards;
+        for (const int id : discardIds) {
+            if (Server_Card *c = hand->getCard(id)) {
+                pickedCards.append(c);
+            }
         }
-        const rules::CardFacts facts = serverrules::factsOf(*library, picked, true, false);
-        const bool nonland = facts.typesKnown && !facts.types.contains(QStringLiteral("Land"));
+        for (int i = 0; i < drawnDiscards && i < drawn.drawnCardIds.size(); ++i) {
+            if (Server_Card *c = hand->getCard(drawn.drawnCardIds.at(i))) {
+                pickedCards.append(c);
+            }
+        }
+        if (pickedCards.isEmpty()) {
+            return; // nothing left to discard (an empty library and hand), or the cards left the hand
+        }
+        int nonlandCount = 0;
+        const Server_Card *unknownCard = nullptr;
+        for (const Server_Card *c : pickedCards) {
+            const rules::CardFacts f = serverrules::factsOf(*library, c, true, false);
+            if (!f.typesKnown) {
+                unknownCard = unknownCard ? unknownCard : c;
+            } else if (!f.types.contains(QStringLiteral("Land"))) {
+                ++nonlandCount;
+            }
+        }
+        const bool nonland = nonlandCount > 0;
         resolvearms::Step discarding{resolvearms::Step::Discard, {controller}, 0};
-        discarding.discarded = {picked};
+        discarding.discarded = pickedCards;
         resolvearms::executeDiscardStep(controller->getGame(), discarding, ges, undoSteps);
-        if (!facts.typesKnown) {
+        if (unknownCard) {
+            const Server_Card *picked = unknownCard;
             rules::reportGap(QStringLiteral("manual:connive-types"), picked->getName());
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
@@ -149,13 +171,14 @@ public:
         if (!nonland || counters <= 0 || !onTable) {
             return;
         }
+        const int total = counters * nonlandCount; // one counter per nonland card discarded
         const int counterId = subject->counterIdForType(kPlusCounter);
         const int before = subject->getCounter(counterId);
         Command_SetCardCounter cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(subject->getId());
         cmd.set_counter_type(kPlusCounter.toStdString());
-        cmd.set_counter_value(before + counters);
+        cmd.set_counter_value(before + total);
         ResponseContainer rc(0);
         controller->cmdSetCardCounter(cmd, rc, ges);
         const int delta = subject->getCounter(counterId) - before;
@@ -171,13 +194,12 @@ public:
         }
     }
 
-    static constexpr int kDrawnCard = -2; ///< discardId: the card this connive draws
-
 private:
     const rules::CardScriptLibrary *library;
     Server_Player *controller;
     Server_Card *subject;
-    int discardId;
+    QList<int> discardIds; ///< hand cards the player chose to discard
+    int drawnDiscards;     ///< how many of the cards this connive draws are discarded as well
     int counters;
     int drawCount;
     int loseLife;
@@ -250,8 +272,18 @@ public:
                 return gate.reason;
             }
         }
+        // ConniveNum$ (Connive N): draw N, discard N. Recruit and a plain connive are N = 1.
+        int num = 1;
+        if (!recruit && link.has(QStringLiteral("ConniveNum")) &&
+            (!effectsupport::amountOf(link, QStringLiteral("ConniveNum"), ctx, &num) || num < 1)) {
+            const QString reason =
+                QStringLiteral("Connive N has an amount the server can't work out; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
         const effectsupport::DrawReplacementPlan drawPlan =
-            effectsupport::planDrawReplacement(ctx.game, *ctx.library, controller, 1);
+            effectsupport::planDrawReplacement(ctx.game, *ctx.library, controller, num);
         if (drawPlan.refusedBy) {
             gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
                               drawPlan.refusalReason, QStringLiteral("resolve"));
@@ -265,7 +297,16 @@ public:
         if (!hand || !deck) {
             return QStringLiteral("%1's hand or library is unavailable").arg(controller->getPlayerName());
         }
-        if (drawPlan.draws > 1 && deck->getCards().size() > 1) {
+        if (num > 1 && (drawPlan.draws != num || deck->getCards().size() < num || counters > 1)) {
+            const QString reason =
+                QStringLiteral(
+                    "connive %1 needs %1 cards to draw and no draw or counter replacement; resolve it by hand")
+                    .arg(num);
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        }
+        if (num == 1 && drawPlan.draws > 1 && deck->getCards().size() > 1) {
             const QString reason =
                 QStringLiteral("a draw replacement makes %1 draw %2 cards before discarding; resolve it by hand")
                     .arg(controller->getPlayerName())
@@ -307,19 +348,22 @@ public:
             }
         }
         const bool canDraw = drawPlan.draws > 0 && !deck->getCards().isEmpty();
-        int discardId = -1;
+        QList<int> discardIds;
+        int drawnDiscards = 0;
         if (hand->getCards().isEmpty() && !canDraw) {
-            discardId = -1; // nothing to draw or discard
+            // nothing to draw or discard
         } else if (hand->getCards().isEmpty()) {
-            discardId = ConniveEffect::kDrawnCard;
+            drawnDiscards = num; // every drawn card goes
         } else {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = controller->getPlayerId();
-            prompt.min = 1;
-            prompt.max = 1;
-            prompt.text = recruit ? QStringLiteral("Recruit: choose a card to discard")
-                                  : QStringLiteral("%1 connives: choose a card to discard").arg(nameOf(subject));
+            prompt.min = num;
+            prompt.max = num;
+            prompt.text =
+                recruit   ? QStringLiteral("Recruit: choose a card to discard")
+                : num > 1 ? QStringLiteral("%1 connives %2: choose %2 cards to discard").arg(nameOf(subject)).arg(num)
+                          : QStringLiteral("%1 connives: choose a card to discard").arg(nameOf(subject));
             for (Server_Card *card : hand->getCards()) {
                 PromptOption o;
                 o.key = QStringLiteral("c%1").arg(card->getId());
@@ -330,26 +374,33 @@ public:
                 prompt.options.append(o);
             }
             if (canDraw) {
-                PromptOption o;
-                o.key = kDrawKey;
-                o.label = QStringLiteral("The card you draw");
-                prompt.options.append(o);
+                // The drawn cards are unseen and interchangeable, so each is one option the player may pick.
+                for (int i = 0; i < qMin(num, drawPlan.draws); ++i) {
+                    PromptOption o;
+                    o.key = kDrawKey + QString::number(i);
+                    o.label =
+                        num > 1 ? QStringLiteral("Drawn card %1").arg(i + 1) : QStringLiteral("The card you draw");
+                    prompt.options.append(o);
+                }
             }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the resolver reports the question
             }
-            if (keys.value(0) == kDrawKey) {
-                discardId = ConniveEffect::kDrawnCard;
-            } else {
-                discardId = keys.value(0).mid(1).toInt();
-                if (!hand->getCard(discardId)) {
-                    return QStringLiteral("the card chosen to discard is no longer in the hand");
+            for (const QString &key : keys) {
+                if (key.startsWith(kDrawKey)) {
+                    ++drawnDiscards;
+                } else {
+                    const int id = key.mid(1).toInt();
+                    if (!hand->getCard(id)) {
+                        return QStringLiteral("the card chosen to discard is no longer in the hand");
+                    }
+                    discardIds.append(id);
                 }
             }
         }
-        out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardId, counters,
-                                                           drawPlan.draws, drawPlan.loseLife, tokens, look));
+        out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, drawnDiscards,
+                                                           counters, drawPlan.draws, drawPlan.loseLife, tokens, look));
         return {};
     }
 

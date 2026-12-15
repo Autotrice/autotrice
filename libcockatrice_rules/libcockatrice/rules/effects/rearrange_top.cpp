@@ -5,7 +5,9 @@
 // player do the rearranging (`RearrangePlayer$`) stays manual and reports
 // `param:RearrangeTopOfLibrary.RearrangePlayer`. RevealHand: the named players show their whole hand to everyone, or
 // (`Look$ True`) only to the caster, and the cards can be remembered for the links after it. Imprinting, remembering
-// the players, an optional reveal and the unless payment stay manual and report `param:RevealHand.<key>`.
+// or the targeted players (`RememberRevealedPlayer$`, `RememberTargets$`) for `Defined$ Remembered`, and `Optional$ True`
+// lets the caster decline (the resolver's confirm). Imprinting and the unless payment stay manual and report
+// `param:RevealHand.<key>`.
 // Reveal: the named player (default the controller) picks cards from their hand that match `RevealValid$` (any card
 // without it) and shows them to everyone: `NumCards$` of them (default 1), `AnyNumber$ True` (none up to all),
 // `Optional$ True` (none or the number) or `RevealAll$ True` (every match, nobody chooses). `Random$ True` has the
@@ -55,19 +57,21 @@ QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, cons
 
 QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Defined", "ValidTgts", "Look", "RememberRevealed", "IsCurse"};
+    static const QSet<QString> allowed = {"Defined",        "ValidTgts",      "Look",
+                                          "RememberRevealed", "IsCurse",       "Optional",
+                                          "RememberTargets", "RememberRevealedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined"))) {
         reasons.append(QStringLiteral("targets:none"));
     }
-    for (const char *key : {"Look", "RememberRevealed", "IsCurse"}) {
+    for (const char *key : {"Look", "RememberRevealed", "IsCurse", "Optional", "RememberTargets", "RememberRevealedPlayer"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
         if (ability.has(QLatin1String(key)) && v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:RevealHand.%1").arg(QLatin1String(key)));
         }
     }
-    // The common parameters the server would otherwise skip over: the reveal can't be declined or filtered by hand.
-    for (const char *key : {"Optional", "RevealType", "PlayerTurn", "RememberTargets", "RememberRevealedPlayer"}) {
+    // The common parameters the server would otherwise skip over: the reveal can't be filtered by hand.
+    for (const char *key : {"RevealType", "PlayerTurn"}) {
         if (ability.has(QLatin1String(key))) {
             reasons.append(QStringLiteral("param:RevealHand.%1").arg(QLatin1String(key)));
         }

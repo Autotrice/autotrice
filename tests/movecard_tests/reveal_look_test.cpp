@@ -327,7 +327,7 @@ TEST_F(RevealLookTest, SupportCheck)
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | ImprintRevealed$ True"))
                      .isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ RevealHand | ValidTgts$ Opponent | Optional$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RearrangeTopOfLibrary")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RevealHand")), nullptr);
