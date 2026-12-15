@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -117,7 +118,7 @@ struct ReplacementSpec
     };
 
     Kind kind = Unsupported;
-    QString event; ///< Event$ value, or `?` when the line did not parse.
+    QString event;  ///< Event$ value, or `?` when the line did not parse.
     int events = 0; ///< EventKind bits the line reacts to; 0 for events the server never causes.
     /// The line only concerns the card carrying it (`ValidCard$ Card.Self`, `ValidTarget$ Card.Self`).
     bool selfOnly = false;
@@ -131,7 +132,8 @@ struct ReplacementSpec
      * - `Unconditional`: always enters tapped (`DB$ Tap | Defined$ Self | ETB$ True`).
      * - `ConditionPresent`: enters tapped when pre-ETB permanents matching `selector` satisfy `compare`
      *   (checklands, fastlands, slowlands, Mystic Sanctuary, etc.).
-     * - `ConditionOpponents`: enters tapped when live opponent count satisfies `compare` (`PlayerCountOpponents$Amount`).
+     * - `ConditionOpponents`: enters tapped when live opponent count satisfies `compare`
+     * (`PlayerCountOpponents$Amount`).
      * - `ConditionLowestLife`: enters tapped when the lowest live player life total satisfies `compare`
      *   (`PlayerCountPlayers$LowestLifeTotal`).
      * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
@@ -166,18 +168,18 @@ struct ReplacementSpec
      */
     struct Redirect
     {
-        bool present = false;            ///< the line has the redirect shape (reasons may still rule it out)
-        bool selfOnly = false;           ///< `ValidCard$ Card.Self`
-        QString newDestination;          ///< `Exile`, `Hand` or `Library` (Forge names)
-        int libraryPosition = 0;         ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
-        ValidSelector validCard;         ///< which cards, when not selfOnly
+        bool present = false;             ///< the line has the redirect shape (reasons may still rule it out)
+        bool selfOnly = false;            ///< `ValidCard$ Card.Self`
+        QString newDestination;           ///< `Exile`, `Hand` or `Library` (Forge names)
+        int libraryPosition = 0;          ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
+        ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
-        bool excludeHolder = false;      ///< `Other` property: every match except the permanent holding the line
+        bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
         /// `Discard$ True | EffectOnly$ True`: only a card discarded by an effect (not a cost, not a state move)
         bool effectDiscardOnly = false;
         /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
         bool optional = false;
-        QStringList reasons;             ///< why the server could not apply it; empty when supported
+        QStringList reasons; ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
             return present && reasons.isEmpty();
@@ -200,15 +202,17 @@ struct ReplacementSpec
             MinusOne,
         };
         Mode mode = PlusOne;
-        ValidSelector validCard;  ///< ValidCard$ with `inZoneBattlefield` dropped (the server only asks about permanents)
-        bool cards = true;        ///< the line applies to permanents (false for a `ValidPlayer$`-only line)
+        ValidSelector
+            validCard;     ///< ValidCard$ with `inZoneBattlefield` dropped (the server only asks about permanents)
+        bool cards = true; ///< the line applies to permanents (false for a `ValidPlayer$`-only line)
         bool playerYou =
             false; ///< the line applies to its controller as a player (`ValidPlayer$ You`, `ValidObject$ ...,You`)
-        bool sourceYou = false;   ///< `ValidSource$ You`: only counters the line's controller puts
-        QString counterType;      ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
-        bool effectOnly = false;  ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
+        bool sourceYou = false;  ///< `ValidSource$ You`: only counters the line's controller puts
+        QString counterType;     ///< ValidCounterType$ verbatim (`P1P1`), empty = every kind
+        bool effectOnly = false; ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
 
-        /// The new count for @p count counters. PlusOne adds one, Twice doubles, MinusOne takes one away (never below 0).
+        /// The new count for @p count counters. PlusOne adds one, Twice doubles, MinusOne takes one away (never below
+        /// 0).
         [[nodiscard]] int apply(int count) const
         {
             switch (mode) {
@@ -230,10 +234,11 @@ struct ReplacementSpec
      */
     struct TokenAmount
     {
-        int factor = 2;          ///< 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
+        int factor = 2;           ///< 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
         ValidSelector validToken; ///< ValidToken$
-        bool effectOnly = false;  ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
-        bool playerYou = false;   ///< `ValidPlayer$ You`: only tokens created under the holder's controller's control
+        bool effectOnly =
+            false; ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
+        bool playerYou = false; ///< `ValidPlayer$ You`: only tokens created under the holder's controller's control
         /// `Type$ AddToken` (Chatterfang, Peregrin Took, Xorn): the creation also makes @c addAmount tokens of this
         /// script and the count does not change (factor 1). Empty for a multiplying line.
         QString addScript;
@@ -246,7 +251,7 @@ struct ReplacementSpec
      */
     struct Prevention
     {
-        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith, or the token form
+        bool present = false; ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith, or the token form
         /// PREVENT-TOKEN: `PreventionEffect$ True | ReplaceWith$ <DB$ Token>` whose amount is the damage: the combat
         /// damage is prevented and that many tokens of this script are made. Empty for a plain prevention.
         QString tokenScript;
@@ -255,25 +260,26 @@ struct ReplacementSpec
         bool chosenSource = false;
         /// `PreventionEffect$ True | ReplaceWith$ <exile the Effect>`: prevents one damage event, then the Effect ends.
         bool nextOnly = false;
-        bool combatOnly = false;   ///< `IsCombat$ True`
-        bool nonCombatOnly = false; ///< `IsCombat$ False`
-        bool anySource = true;     ///< no ValidSource$
-        ValidSelector source;      ///< ValidSource$ (a card)
+        bool combatOnly = false;      ///< `IsCombat$ True`
+        bool nonCombatOnly = false;   ///< `IsCombat$ False`
+        bool anySource = true;        ///< no ValidSource$
+        ValidSelector source;         ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
-        bool hellbent = false;     ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
-    bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
-        QString amountOp;          ///< `DamageAmount$ LE3`: LE, LT, GE, GT or EQ; empty when the amount is not read
-        int amountN = 0;           ///< the number of `DamageAmount$`
-        bool anyTarget = true;     ///< no ValidTarget$
-        bool targetYou = false;    ///< `You`: the effect's controller
-        bool targetPlayer = false; ///< `Player`: any player
+        bool hellbent = false;        ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
+        bool playerTurn = false;     ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
+        QString amountOp;            ///< `DamageAmount$ LE3`: LE, LT, GE, GT or EQ; empty when the amount is not read
+        int amountN = 0;             ///< the number of `DamageAmount$`
+        bool anyTarget = true;       ///< no ValidTarget$
+        bool targetYou = false;      ///< `You`: the effect's controller
+        bool targetPlayer = false;   ///< `Player`: any player
         bool targetOpponent = false; ///< `Opponent`
         bool hasTargetCard = false;
-        ValidSelector targetCard;  ///< the card alternatives of ValidTarget$
-        QStringList reasons;       ///< why the server can't apply it as an Effect's line; empty when supported
-        /// A permanent's own line (`ActiveZones$ Battlefield` or none): `Self`, `EnchantedBy` and `YouCtrl` read against
-        /// the permanent carrying it. Conditional lines (PlayerTurn$, IsPresent$, CheckSVar$, ValidCause$) are not.
+        ValidSelector targetCard; ///< the card alternatives of ValidTarget$
+        QStringList reasons;      ///< why the server can't apply it as an Effect's line; empty when supported
+        /// A permanent's own line (`ActiveZones$ Battlefield` or none): `Self`, `EnchantedBy` and `YouCtrl` read
+        /// against the permanent carrying it. Conditional lines (PlayerTurn$, IsPresent$, CheckSVar$, ValidCause$) are
+        /// not.
         QStringList permanentReasons;
         [[nodiscard]] bool supported() const
         {
@@ -296,16 +302,17 @@ struct ReplacementSpec
             Double,
             PreventN,
             Plus,
-            RaiseToPower, ///< less than the holder's power (`DamageAmount$ LTX`) becomes that power
-            ToCounters,   ///< `ValidTarget$ Card.Self`: the holder takes no damage, it gets that many `counterType` counters
-            Triple,       ///< `ReplaceCount$DamageAmount/Thrice`
-            Minus,        ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
-            HalfUp,       ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
+            RaiseToPower,   ///< less than the holder's power (`DamageAmount$ LTX`) becomes that power
+            ToCounters,     ///< `ValidTarget$ Card.Self`: the holder takes no damage, it gets that many `counterType`
+                            ///< counters
+            Triple,         ///< `ReplaceCount$DamageAmount/Thrice`
+            Minus,          ///< `ReplaceCount$DamageAmount/Minus.N` as a new amount (not prevention); never below 0
+            HalfUp,         ///< `ReplaceDamage` prevention of half, rounded up (the damage left is rounded down)
             PreventAllButN, ///< `ReplaceDamage` prevention of `Minus.N` of it: all but `amount` is prevented
         };
         Mode mode = Double;
-        int amount = 0; ///< PreventN: how much of the damage is prevented; Plus: how much is added;
-                        ///< Minus: how much is taken off; PreventAllButN: how much still gets through
+        int amount = 0;      ///< PreventN: how much of the damage is prevented; Plus: how much is added;
+                             ///< Minus: how much is taken off; PreventAllButN: how much still gets through
         QString counterType; ///< ToCounters: `+1/+1` or `-1/-1`
         Prevention filter;
     } damageAmount;
@@ -340,6 +347,17 @@ struct ReplacementSpec
         bool hellbent = false;           ///< `Hellbent$ True`
     } drawAmount;
 
+    /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
+    /// `Unsupported` (everything that blocks on it keeps blocking); the planner reads this side field. Filled only when
+    /// every parameter on the line is one the draw gate reads.
+    struct RunChain
+    {
+        QString svar;          ///< the `ReplaceWith$` name
+        ScriptAbility body;    ///< first link; `SubAbility$` is followed by the planner
+        bool optional = false; ///< `Optional$ True`
+    };
+    std::optional<RunChain> runChain;
+
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
 
@@ -373,10 +391,10 @@ struct ReplacementSpec
         ValidSelector validCard; ///< ValidCard$: the permanent producing the mana
         Activator activator = AnyActivator;
         bool hasAmount = false;
-        ConditionCompare amount;        ///< ManaAmount$ (GE2): how much mana the ability makes
-        bool spellOnly = false;         ///< ValidSA$ names only spells: mana abilities are not meant
-        bool unreadable = false;        ///< a parameter or value the server does not read
-        QStringList activeZones;        ///< ActiveZones$; empty = the line works where its card is on the battlefield
+        ConditionCompare amount; ///< ManaAmount$ (GE2): how much mana the ability makes
+        bool spellOnly = false;  ///< ValidSA$ names only spells: mana abilities are not meant
+        bool unreadable = false; ///< a parameter or value the server does not read
+        QStringList activeZones; ///< ActiveZones$; empty = the line works where its card is on the battlefield
     } manaProduce;
 
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
@@ -431,6 +449,10 @@ struct ReplacementSpec
     /// counterspells, mana pool emptying, and phase/turn transitions; adding automation for GameLoss or
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
+
+    /// C1-2: true only if `runChain` is set and every link of its body (followed through `SubAbility$`) has an API on
+    /// the allow-list. The list starts empty; each enabling slice adds to it.
+    [[nodiscard]] bool bodySupported(const CardFace &face) const;
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
     /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
