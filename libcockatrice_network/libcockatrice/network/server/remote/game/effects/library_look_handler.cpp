@@ -198,6 +198,7 @@ struct LookResult
     bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
     QString withCountersType;   ///< normalized counter type (e.g. "P1P1") for Dig | DestinationZone$ Battlefield
     int withCountersAmount = 0;
+    QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -290,6 +291,14 @@ public:
             for (int id : movedTable) {
                 if (Server_Card *entered = tableZone->getCard(id)) {
                     combat::enterAttacking(game, ges, player, entered, result.defenderPlayerId, -1);
+                }
+            }
+        }
+        if (tableZone && !result.manualTableReasons.isEmpty()) {
+            const int noticePlayerId = caster ? caster->getPlayerId() : player->getPlayerId();
+            for (int id : movedTable) {
+                if (const QString reason = result.manualTableReasons.value(id); !reason.isEmpty()) {
+                    effecthandlers::emitManualEnterNotice(ges, noticePlayerId, tableZone->getCard(id), reason);
                 }
             }
         }
@@ -758,13 +767,6 @@ public:
                                 .arg(nameOf(replacer));
                         }
                     }
-                    if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
-                        const QString why = effecthandlers::entersBattlefieldReason(ctx, c);
-                        if (!why.isEmpty()) {
-                            return QStringLiteral(
-                                "a card can't be put onto the battlefield by the server; resolve it by hand");
-                        }
-                    }
                 }
                 int take = qMin(change, int(eligible.size()));
                 int sureCount = int(eligible.size() - unchecked.size());
@@ -925,11 +927,21 @@ public:
                     result.grave.append(c->getId());
                 } else {
                     place(c->getId(), pickedZone, pickedPos);
+                    if (pickedZone == QLatin1String(ZoneNames::TABLE)) {
+                        if (const QString why = effecthandlers::entersBattlefieldReason(ctx, c); !why.isEmpty()) {
+                            result.manualTableReasons.insert(c->getId(), why);
+                        }
+                    }
                 }
             }
             for (const Server_Card *c : ordered) {
                 if (isDig) {
                     place(c->getId(), restZone, restPos);
+                    if (restZone == QLatin1String(ZoneNames::TABLE)) {
+                        if (const QString why = effecthandlers::entersBattlefieldReason(ctx, c); !why.isEmpty()) {
+                            result.manualTableReasons.insert(c->getId(), why);
+                        }
+                    }
                 } else {
                     result.top.append(c->getId());
                 }
