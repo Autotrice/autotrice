@@ -1719,8 +1719,7 @@ void Server_Player::noteLifeLost(int amount, GameEventStorage &ges)
     }
     auto *turnPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer(), nullptr));
     if (!turnPlayer || turnPlayer == this || turnPlayer->getConceded() ||
-        (turnPlayer->speedRaisedTurn == game->getTurnNumber() &&
-         turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
+        (turnPlayer->speedRaisedTurn == game->getTurnNumber() && turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
         return;
     }
     const int speed = turnPlayer->getSpeed();
