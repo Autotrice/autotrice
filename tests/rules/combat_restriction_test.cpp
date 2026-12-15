@@ -335,8 +335,13 @@ TEST(CombatRestriction, HiddenKeywordOtherStaticsStayNone)
 {
     EXPECT_EQ(parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't be blocked.").kind,
               CombatRestriction::None);
-    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddHiddenKeyword$ CARDNAME can't block.").kind,
-              CombatRestriction::None);
+    // Additive P/T beside the hidden keyword is read by PtStatic; a base-P/T set is not.
+    EXPECT_EQ(
+        parse("Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddHiddenKeyword$ CARDNAME can't block.").kind,
+        CombatRestriction::CantBlock);
+    EXPECT_EQ(
+        parse("Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddHiddenKeyword$ CARDNAME can't block.").kind,
+        CombatRestriction::None);
     EXPECT_FALSE(
         parse("Mode$ Continuous | Affected$ Creature | AddHiddenKeyword$ CARDNAME can't block. | IsPresent3$ Gate")
             .isSupported());

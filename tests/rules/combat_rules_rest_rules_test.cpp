@@ -45,9 +45,9 @@ TEST(CombatRulesRest, HiddenMustBeBlockedTexts)
 
 TEST(CombatRulesRest, HiddenTextsThatStayRefused)
 {
-    // Another effect on the same line belongs to the Continuous readers, which don't read the hidden text.
-    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | AddHiddenKeyword$ CARDNAME must be blocked "
-                    "if able.")
+    // Another effect on the same line (here a base-P/T set) belongs to the Continuous readers.
+    EXPECT_EQ(parse("Mode$ Continuous | Affected$ Card.Self | SetPower$ 1 | AddHiddenKeyword$ CARDNAME must be "
+                    "blocked if able.")
                   .kind,
               R::None);
     EXPECT_FALSE(parse("Mode$ Continuous | AffectedDefined$ Remembered | AddHiddenKeyword$ CARDNAME can't block.")

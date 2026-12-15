@@ -3,7 +3,8 @@
 //
 // All four act on players: `Defined$` (You when absent) or a player `ValidTgts$`. LosesGame and WinsGame never end the
 // game themselves; the handler only posts a notice and offers a concede. SetLife needs `LifeAmount$` and Poison `Num$`,
-// each an integer or an amount the server works out when the effect resolves.
+// each an integer or an amount the server works out when the effect resolves. SetLife with `Redistribute$ True` has no
+// amount: the caster picks the players and how their totals are dealt back among them.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -15,8 +16,37 @@ namespace rules
 namespace
 {
 
+/// SetLife with `Redistribute$ True`: the caster picks any number of players and their life totals are dealt back among
+/// them. Only the one written form is read: no `Defined$`, targets or `LifeAmount$`.
+bool isRedistribute(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("SetLife") && ability.has(QStringLiteral("Redistribute"));
+}
+
+QStringList checkRedistribute(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    const QSet<QString> allowed = {"Redistribute", "PlayerChoices", "ChoiceAmount", "ChoicePrompt"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    auto is = [&](const char *key, const char *value) {
+        return ability.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    if (!is("Redistribute", "True")) {
+        reasons.append(QStringLiteral("param:SetLife.Redistribute"));
+    }
+    if (!is("PlayerChoices", "Player")) {
+        reasons.append(QStringLiteral("param:SetLife.PlayerChoices"));
+    }
+    if (!is("ChoiceAmount", "Any")) {
+        reasons.append(QStringLiteral("param:SetLife.ChoiceAmount"));
+    }
+    return reasons;
+}
+
 QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    if (isRedistribute(ability)) {
+        return checkRedistribute(ability, playerChosen, svars);
+    }
     QSet<QString> allowed = {"Defined", "ValidTgts", "TargetMin", "TargetMax"};
     if (ability.api == QLatin1String("ExchangeLife")) {
         allowed.remove(QStringLiteral("Defined"));
@@ -54,7 +84,7 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
         // LifeAmount$ is judged by checkLinkParams; Num$ is not a built-in amount key, so it is judged here.
         if (amountKey == QLatin1String("Num")) {
             if (text.isEmpty() || (!integer && !(svars && CountExpr::parseAmount(text, *svars).isSupported() &&
-                                                !CountExpr::parseAmount(text, *svars).usesTarget()))) {
+                                                 !CountExpr::parseAmount(text, *svars).usesTarget()))) {
                 reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, amountKey));
             }
         } else if (text.isEmpty()) {
