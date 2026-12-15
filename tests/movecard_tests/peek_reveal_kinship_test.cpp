@@ -1,6 +1,6 @@
 /** @file peek_reveal_kinship_test.cpp
- *  @brief PeekAndReveal RevealValid sharing a creature type, and ImprintRevealed: PeekAndReveal RevealValid sharing a creature type, and ImprintRevealed
- *         Uses made-up scripts only.
+ *  @brief PeekAndReveal RevealValid sharing a creature type, and ImprintRevealed: PeekAndReveal RevealValid sharing a
+ * creature type, and ImprintRevealed Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -19,10 +19,10 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -89,10 +89,9 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n"},
-    {"kin",
-     "Name:Test Kin\nManaCost:2\nTypes:Creature Elf Warrior\nPT:2/2\n"
-     "A:AB$ PeekAndReveal | Cost$ T | PeekAmount$ 1 | NoPeek$ True | RevealValid$ Card.sharesCreatureTypeWith | "
-     "ImprintRevealed$ True\n"},
+    {"kin", "Name:Test Kin\nManaCost:2\nTypes:Creature Elf Warrior\nPT:2/2\n"
+            "A:AB$ PeekAndReveal | Cost$ T | PeekAmount$ 1 | NoPeek$ True | RevealValid$ Card.sharesCreatureTypeWith | "
+            "ImprintRevealed$ True\n"},
 };
 
 std::string makeDeck()
@@ -258,7 +257,7 @@ static void toTop(Server_Player *player, const QString &name)
     Server_Card *kinVar = put(players[0], "Test Kin");                                                                 \
     ASSERT_NE(kinVar, nullptr);                                                                                        \
     toTop(players[0], topName);                                                                                        \
-    ASSERT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), topName);                             \
+    ASSERT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), topName);                              \
     Command_ActivateAbility activate;                                                                                  \
     activate.set_card_id(kinVar->getId());                                                                             \
     activate.set_ability_index(0);                                                                                     \
