@@ -59,6 +59,7 @@ set(MOVECARD_STANDARD_TESTS
   cant_change_life_test
   cant_prevent_damage_test
   cant_target_test
+  cantplayland_test
   card_effects_test
   card_eot_buffs_test
   card_trigger_amount_test
