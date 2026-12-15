@@ -441,6 +441,38 @@ private:
     rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
 };
 
+/// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick)
+/// and `ParentTarget` (the earlier link's targets become copies of this link's target). Keep in step with
+/// copy_permanent.cpp's checkCopy.
+bool cloneTargetIsSupported(const rules::CopySpec &spec)
+{
+    if (spec.cloneTarget.isEmpty()) {
+        return true;
+    }
+    if (spec.api != rules::CopySpec::Api::Clone || spec.validTgts.isEmpty() || !spec.defined.isEmpty()) {
+        return false;
+    }
+    if (spec.cloneTarget == QLatin1String("Targeted")) {
+        return !spec.choices.isEmpty();
+    }
+    return spec.cloneTarget == QLatin1String("ParentTarget") && spec.choices.isEmpty();
+}
+
+/// Why @p card can't become a copy by the server, empty when it can.
+QString becomeCopyBlock(const Server_Card *card)
+{
+    if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE || !card->getZone()->getPlayer() ||
+        !qobject_cast<Server_Player *>(card->getZone()->getPlayer())) {
+        return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
+    }
+    // A copy that kept the ability that made it (GainThisAbility$) may become a copy again.
+    if (card->getFaceDown() || (!card->getCopyOf().isEmpty() && card->getCopyMods().grantedAbility.isEmpty()) ||
+        !card->getTokenScript().isEmpty()) {
+        return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(card));
+    }
+    return {};
+}
+
 } // namespace
 
 QString effecthandlers::copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -769,6 +801,93 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     return {};
 }
 
+/// `CloneTarget$ Targeted` / `ParentTarget` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
+/// CloneEffect already applies. Every permanent is checked before any changes, so a refusal changes nothing.
+QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+        return QStringLiteral("this effect needs a permanent as its target");
+    }
+    QList<Server_Card *> becomers; // the permanents that become the copy
+    Server_Card *copied = nullptr;
+    if (spec.cloneTarget == QLatin1String("ParentTarget")) {
+        if (ctx.parentTargets.isEmpty()) {
+            return QStringLiteral("this effect needs a permanent from an earlier step; copy by hand");
+        }
+        for (const EffectTarget &parent : ctx.parentTargets) {
+            becomers.append(parent.card);
+        }
+        copied = ctx.targetCard;
+    } else {
+        becomers.append(ctx.targetCard);
+    }
+    for (const Server_Card *becomer : becomers) {
+        if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    if (!copied) {
+        // Targeted: the copied permanent is picked from `Choices$` (never the permanent that becomes the copy).
+        QList<Server_Card *> candidates;
+        for (Server_Player *player : ctx.players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == ctx.sourcePermanent);
+                if (card != becomers.first() && spec.choicesSelector.matches(facts) == rules::Match::Yes &&
+                    copyBlock(*ctx.library, card).isEmpty()) {
+                    candidates.append(card);
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            return QStringLiteral("there is nothing the server can copy for %1; copy by hand")
+                .arg(nameOf(becomers.first()));
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.min = spec.optional ? 0 : 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(becomers.first()));
+        for (const Server_Card *card : candidates) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.label = card->getName();
+            o.playerId = card->getZone()->getPlayer()->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = card->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        if (keys.isEmpty()) {
+            return {}; // "you may": declined
+        }
+        for (Server_Card *card : candidates) {
+            if (keys.first() == QStringLiteral("c%1").arg(card->getId())) {
+                copied = card;
+            }
+        }
+        if (!copied) {
+            return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
+        }
+    } else if (becomers.contains(copied)) {
+        return QStringLiteral("%1 can't become a copy of itself; copy by hand").arg(nameOf(copied));
+    } else if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+        return reason;
+    }
+    if (ctx.isLeaving && ctx.isLeaving(copied)) {
+        return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
+    }
+    for (Server_Card *becomer : becomers) {
+        out.effects.append(std::make_shared<CloneEffect>(
+            becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    }
+    return {};
+}
+
 /// `DefinedName$ <card name>`: tokens that are copies of the named card (CR 111.2), from its own script. Nothing is
 /// copied from a permanent, so no copy exceptions and no attacking tokens; the card must be in the script library.
 QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -885,7 +1004,7 @@ public:
             (spec.duration != rules::CopySpec::Duration::Permanent &&
              !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn) &&
              !(spec.api == rules::CopySpec::Api::Clone && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
-            (spec.numCopiesIsExpr && !countIsComputable(spec)) || !spec.cloneTarget.isEmpty() ||
+            (spec.numCopiesIsExpr && !countIsComputable(spec)) || !cloneTargetIsSupported(spec) ||
             (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (!spec.definedName.isEmpty() &&
@@ -968,6 +1087,9 @@ public:
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
             return planRememberedCopy(spec, ctx, out);
+        }
+        if (!spec.cloneTarget.isEmpty()) {
+            return planCloneTarget(spec, ctx, out);
         }
         // a targeted permanent (this link's own, or the one an earlier link chose)
         const bool targeted = (!spec.validTgts.isEmpty() && !spec.targetsController()) || inheritsTarget(spec);

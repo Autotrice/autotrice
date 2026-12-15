@@ -20,8 +20,10 @@
 // Clone `Duration$` other than `UntilEndOfTurn` stay manual (an end-of-turn Clone reverts at cleanup). `RememberTokens$
 // True` is read only when no later link of the chain names the remembered tokens (they do not exist while the chain is
 // planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without
-// it, other durations), `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve, sources
-// that are face down, tokens, copies or not on the battlefield.
+// it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own target becomes a
+// copy of a `Choices$` pick) and `CloneTarget$ ParentTarget` (the earlier link's targets become copies of its target)
+// are read; other `CloneTarget$` values stay manual. The handler also refuses, per resolve, sources that are face down,
+// tokens, copies or not on the battlefield.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"
@@ -115,7 +117,14 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             reasons.append(QStringLiteral("copy:exceptions"));
         }
     } else {
-        if (!spec.cloneTarget.isEmpty()) {
+        // `CloneTarget$ Targeted`: the link's own target becomes a copy of a permanent picked from `Choices$`.
+        // `CloneTarget$ ParentTarget`: the earlier link's targets become copies of this link's target.
+        // Every other value (Self, ReplacedCard, Valid ...) stays manual.
+        const bool targetsCopier = spec.cloneTarget == QLatin1String("Targeted") && targeted &&
+                                   !spec.choices.isEmpty() && spec.defined.isEmpty();
+        const bool targetsCopied = spec.cloneTarget == QLatin1String("ParentTarget") && targeted &&
+                                   spec.choices.isEmpty() && spec.defined.isEmpty();
+        if (!spec.cloneTarget.isEmpty() && !targetsCopier && !targetsCopied) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
         }
         if (spec.intoPlayTapped) {

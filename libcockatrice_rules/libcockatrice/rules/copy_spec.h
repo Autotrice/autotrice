@@ -104,7 +104,9 @@ struct CopySpec
     // Clone.
     QString choices; ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
     ValidSelector choicesSelector;
-    QString cloneTarget;   ///< `CloneTarget$`: which card becomes the copy; empty = the source card
+    /// `CloneTarget$`: which card becomes the copy; empty = the source card. `Targeted`: this link's own target becomes
+    /// a copy of what `Choices$` picks. `ParentTarget`: the earlier link's targets become copies of this link's target.
+    QString cloneTarget;
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty = battlefield)
     QString choiceZone;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
