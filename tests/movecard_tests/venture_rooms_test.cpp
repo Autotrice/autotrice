@@ -1,5 +1,5 @@
 /** @file venture_rooms_test.cpp
- *  @brief Dungeon rooms that need targets: Dungeon rooms that need targets
+ *  @brief Dungeon rooms that need targets, and venturing for a player other than the caster
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -21,9 +22,11 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -90,6 +93,11 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"venture",
      "Name:Test Venture\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Venture | SpellDescription$ Venture into the dungeon.\n"},
+    {"chosen_venture", "Name:Test Chosen Venture\nManaCost:1 W\nTypes:Sorcery\n"
+                       "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ DBV\n"
+                       "SVar:DBV:DB$ Venture | Defined$ ChosenPlayer\n"},
+    {"bad_venture", "Name:Test Bad Venture\nManaCost:1 W\nTypes:Sorcery\n"
+                    "A:SP$ Venture | Defined$ ChosenPlayer\n"},
 };
 
 // A one-room dungeon whose room ability needs a target.
@@ -107,6 +115,8 @@ std::string makeDeck()
     }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Venture", "main");
+        deck.addCard("Test Chosen Venture", "main");
+        deck.addCard("Test Bad Venture", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -279,6 +289,82 @@ TEST_F(VentureRoomsTest, TargetedRoomWithoutATargetChangesNothing)
     GameEventStorage resolved;
     resolve(players[0], trigger, resolved);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(VentureRoomsTest, DefinedChosenPlayerVenturesForThatPlayerAndUndoRestoresIt)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Chosen Venture", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Event_PromptRequest request;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
+            request = item->getGameEvent().GetExtension(Event_PromptRequest::ext);
+            break;
+        }
+    }
+    ASSERT_EQ(request.prompt().options_size(), 2);
+    const int chosenId = request.prompt().options(1).player_id();
+    Server_Player *chosen = nullptr;
+    for (Server_Player *p : players) {
+        if (p->getPlayerId() == chosenId) {
+            chosen = p;
+        }
+    }
+    ASSERT_NE(chosen, nullptr);
+    ASSERT_NE(chosen, players[0]);
+
+    Command_PromptResponse answer;
+    answer.set_prompt_id(request.prompt().prompt_id());
+    answer.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage answered;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, answered), Response::RespOk);
+
+    // The chosen player ventured, not the caster.
+    EXPECT_EQ(zone(chosen, ZoneNames::COMMAND)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::COMMAND)->getCards().isEmpty());
+    ASSERT_FALSE(zone(chosen, ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_TRUE(zone(chosen, ZoneNames::STACK)->getCards().last()->isOfferedTrigger());
+
+    // One undo by the caster reverses the whole venture on the chosen player.
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(zone(chosen, ZoneNames::COMMAND)->getCards().isEmpty());
+    for (Server_Card *c : zone(chosen, ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(c->isOfferedTrigger());
+    }
+}
+
+TEST_F(VentureRoomsTest, DefinedChosenPlayerWithNobodyChosenRefusesAndRecordsAGap)
+{
+    startGame(true);
+    Server_Card *spell = put(players[0], "Test Bad Venture", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    QString reason;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+            const auto &n = item->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+            if (n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                reason = QString::fromStdString(n.reason());
+            }
+        }
+    }
+    EXPECT_TRUE(reason.contains("ChosenPlayer")) << reason.toStdString();
+    int gaps = 0;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.card == QStringLiteral("Test Bad Venture")) {
+            gaps += gap.count;
+        }
+    }
+    EXPECT_GE(gaps, 1);
+    for (Server_Player *p : players) {
+        EXPECT_TRUE(zone(p, ZoneNames::COMMAND)->getCards().isEmpty());
+    }
 }
 
 TEST_F(VentureRoomsTest, AutomationOffLeavesTheDungeonAlone)

@@ -1,4 +1,4 @@
-// Dungeon rooms that need targets: Dungeon rooms that need targets
+// Dungeon rooms that need targets, and Venture for a named player
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
