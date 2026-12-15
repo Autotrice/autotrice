@@ -360,9 +360,12 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
                             !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Tapped"));
     const bool otherSearch =
         (you || opponent) && !ability.has(QStringLiteral("OriginAlternative")) &&
-        (toPosition || (!ability.has(QStringLiteral("Reorder")) &&
-                        (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
-                         destination == QLatin1String("Exile"))));
+        (toPosition ||
+         (!ability.has(QStringLiteral("Reorder")) &&
+          (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
+           destination == QLatin1String("Exile") ||
+           // B2: onto the battlefield under the owner's control (no GainControl$ read here)
+           (destination == QLatin1String("Battlefield") && !ability.has(QStringLiteral("GainControl"))))));
     if (ownOnly ? !(same || otherSearch) : !(same || you || targeted || named || opponent)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }

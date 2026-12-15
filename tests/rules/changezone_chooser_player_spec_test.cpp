@@ -82,11 +82,20 @@ TEST(ChangezoneChooserPlayerSpecTest, ChooserSearchesAnotherPlayersLibrary)
     }
 }
 
+TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchPutsThePickOntoTheOwnersBattlefield)
+{
+    for (const char *who : {"DefinedPlayer$ Opponent | Chooser$ You", "DefinedPlayer$ You | Chooser$ Opponent"}) {
+        EXPECT_TRUE(reasons(search("Battlefield", who).toLatin1().constData()).isEmpty()) << who;
+    }
+}
+
 TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchShapesStayManual)
 {
-    // The card would enter under the chooser's control or go to a position: not read.
-    EXPECT_TRUE(reasons(search("Battlefield", "DefinedPlayer$ Opponent | Chooser$ You").toLatin1().constData())
-                    .contains(kChooser));
+    // The card would enter under the chooser's control: not read.
+    EXPECT_TRUE(
+        reasons(
+            search("Battlefield", "DefinedPlayer$ Opponent | Chooser$ You | GainControl$ True").toLatin1().constData())
+            .contains(kChooser));
     // A chooser the server can't name stays manual.
     EXPECT_TRUE(reasons(search("Exile", "DefinedPlayer$ Opponent | Chooser$ Targeted").toLatin1().constData())
                     .contains(kChooser));
