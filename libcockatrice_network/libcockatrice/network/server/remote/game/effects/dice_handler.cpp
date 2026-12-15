@@ -96,7 +96,16 @@ public:
                 each.append(part.toInt());
             }
         }
-        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, std::max(0, value),
+        // The roll announces the dice as rolled: Modifier$ only shifts the total that picks the branch (and can take
+        // it below zero, which an unsigned die value can't carry).
+        int announced = value;
+        if (!each.isEmpty()) {
+            announced = 0;
+            for (const int one : std::as_const(each)) {
+                announced += one;
+            }
+        }
+        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, announced,
                                                         link.api == QLatin1String("RollDice"), each));
         return {};
     }

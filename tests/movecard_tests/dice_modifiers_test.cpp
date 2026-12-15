@@ -1,6 +1,6 @@
 /** @file dice_modifiers_test.cpp
- *  @brief FlipCoin Amount/FlipUntilYouLose and RollDice Amount shapes: FlipCoin Amount/FlipUntilYouLose and RollDice
- * Amount shapes Uses made-up scripts only.
+ *  @brief FlipCoin Amount$ / FlipUntilYouLose$ and RollDice Modifier$: resolve, announce and undo. Uses made-up
+ *  scripts only.
  *  @ingroup Tests
  */
 
@@ -101,6 +101,10 @@ const char *kScripts[][2] = {
             "A:SP$ RollDice | Sides$ 6 | Modifier$ 3 | ResultSubAbilities$ 1-6:DBLose,7-9:DBGain\n"
             "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
             "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
+    {"negmod", "Name:Test Neg Mod\nManaCost:1 R\nTypes:Sorcery\n"
+               "A:SP$ RollDice | Sides$ 6 | Modifier$ -2 | ResultSubAbilities$ 1-4:DBGain,Else:DBLose\n"
+               "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 4\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ 7\n"},
 };
 
 std::string makeDeck()
@@ -109,6 +113,7 @@ std::string makeDeck()
     deck.addCard("Test Flips", "main");
     deck.addCard("Test Until", "main");
     deck.addCard("Test Mod", "main");
+    deck.addCard("Test Neg Mod", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -292,6 +297,19 @@ TEST_F(DiceModifiersTest, RollModifierShiftsTheBranch)
     EXPECT_EQ(players[1]->getLifeTotal(), 47);
     ASSERT_EQ(undoResolve(players[1], high), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+/// A total pushed below zero by Modifier$ still picks its branch (Else), and the announced roll is the die as rolled.
+TEST_F(DiceModifiersTest, NegativeTotalAnnouncesTheNaturalDie)
+{
+    startGame();
+    testRng.queue = {1}; // 1 - 2 = -1: no range holds it, so Else runs
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Neg Mod", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), QStringList{"6:1"});
+    EXPECT_EQ(players[0]->getLifeTotal(), 36);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
 } // namespace

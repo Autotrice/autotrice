@@ -14,6 +14,7 @@ namespace rules
 /// default) whose result picks a sub-ability by `ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name`; a coin flip picks
 /// `WinSubAbility$` / `LoseSubAbility$` (the caster calls it, which makes no difference to a fair coin) or, with
 /// `NoCall$ True`, `HeadsSubAbility$` / `TailsSubAbility$`. Either may also have a plain `SubAbility$` that follows.
+/// Only the sum of a multi-die roll selects a branch; a per-die branch ("each result") is not modelled.
 struct DiceSpec
 {
     struct Range

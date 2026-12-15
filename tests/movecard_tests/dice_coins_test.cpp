@@ -31,7 +31,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The grouped build defines `RNG_Abstract *rng` for this file.
+// The global `RNG_Abstract *rng` this file assigns below is defined by the grouped movecard test build.
+
 namespace
 {
 

@@ -26,22 +26,20 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
     auto veto = [&](const QString &key) { spec.reasons.append(QStringLiteral("param:%1.%2").arg(api, key)); };
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
-        static const QSet<QString> shared = {"SubAbility",   "Cost",        "SpellDescription", "StackDescription",
-                                             "AILogic",      "PrecostDesc", "Planeswalker",     "Ultimate",
-                                             "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {"Sides",       "ResultSubAbilities", "Defined",    "Amount",
-                                           rolledParam(), rolledDiceParam(),    "ResultSVar", "Modifier"};
+        static const QSet<QString> shared = {"SubAbility", "Cost", "SpellDescription", "StackDescription", "AILogic",
+                                             "PrecostDesc", "Planeswalker", "Ultimate", "InstantSpeed", "LockInText"};
+        static const QSet<QString> dice = {"Sides",  "ResultSubAbilities", "Defined",         "Amount",
+                                           "Modifier", rolledParam(),        rolledDiceParam(), "ResultSVar"};
         static const QSet<QString> coin = {"WinSubAbility", "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall",        "Defined",        "Amount",          "FlipUntilYouLose",
                                            rolledParam(),   rolledDiceParam()};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
-        // Everything else (Modifier, Flipper, FlipUntilYouLose, ValidTgts, Remember*, ...) is manual.
+        // Everything else (Flipper, ValidTgts, Remember*, ...) is manual.
         veto(key);
     }
-    if (ability.has(QStringLiteral("Defined")) &&
-        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         veto(QStringLiteral("Defined"));
     }
     if (ability.has(QStringLiteral("Amount"))) {
@@ -64,10 +62,8 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
             }
         }
         const bool noCall = ability.param(QStringLiteral("NoCall")).trimmed() == QLatin1String("True");
-        const bool hasWinLose =
-            ability.has(QStringLiteral("WinSubAbility")) || ability.has(QStringLiteral("LoseSubAbility"));
-        const bool hasHeadsTails =
-            ability.has(QStringLiteral("HeadsSubAbility")) || ability.has(QStringLiteral("TailsSubAbility"));
+        const bool hasWinLose = ability.has(QStringLiteral("WinSubAbility")) || ability.has(QStringLiteral("LoseSubAbility"));
+        const bool hasHeadsTails = ability.has(QStringLiteral("HeadsSubAbility")) || ability.has(QStringLiteral("TailsSubAbility"));
         if (ability.has(QStringLiteral("NoCall")) && !noCall) {
             veto(QStringLiteral("NoCall"));
         }
