@@ -3040,45 +3040,67 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // mode). The result is kept on the spell, so planning again after a prompt answer reads the same roll
             // instead of rolling anew.
             const rules::DiceSpec dice = rules::DiceSpec::parse(link);
-            int result = 0;
-            QStringList diceValues;
-            for (int die = 0; die < dice.amount; ++die) {
-                const int rollNumber = rollsPlanned++;
-                int one = 0;
-                if (const std::optional<int> kept = card->getRolledResult(rollNumber)) {
-                    one = *kept;
-                } else {
-                    one = static_cast<int>(rng->rand(1, dice.sides));
-                    card->setRolledResult(rollNumber, one);
+            // A coin flipped Amount$ times (or until a loss) announces and runs the branch of each flip; dice roll
+            // together, add Modifier$ and run the branch of the total.
+            const int rounds = dice.isCoin ? dice.amount : 1;
+            // FlipUntilYouLose$ is capped so a bad RNG can't loop forever; running out of flips is recorded as a gap.
+            const int maxFlips = dice.untilLose ? 100 : rounds;
+            for (int flip = 0; flip < maxFlips; ++flip) {
+                int result = 0;
+                QStringList diceValues;
+                const int count = dice.isCoin ? 1 : dice.amount;
+                for (int die = 0; die < count; ++die) {
+                    const int rollNumber = rollsPlanned++;
+                    int one = 0;
+                    if (const std::optional<int> kept = card->getRolledResult(rollNumber)) {
+                        one = *kept;
+                    } else {
+                        one = static_cast<int>(rng->rand(1, dice.sides));
+                        card->setRolledResult(rollNumber, one);
+                    }
+                    result += one;
+                    diceValues.append(QString::number(one));
                 }
-                result += one;
-                diceValues.append(QString::number(one));
-            }
-            rules::ScriptAbility rolled = link;
-            rolled.params.append({rules::rolledParam(), QString::number(result)});
-            if (dice.amount > 1) {
-                rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
-            }
-            if (!dice.resultSVar.isEmpty()) {
-                expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
-            }
-            chain.append(rolled);
-            const QString branch = dice.branchFor(result);
-            if (!branch.isEmpty()) {
-                const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
-                if (!branchLink.isValid()) {
-                    halted = true;
-                    const QString reason =
-                        QStringLiteral("this roll's result effect (%1) can't be read; resolve it by hand").arg(branch);
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
-                                      QStringLiteral("resolve"));
-                    prompts.refusal = reason;
-                    return;
+                result += dice.modifier;
+                rules::ScriptAbility rolled = link;
+                rolled.params.append({rules::rolledParam(), QString::number(result)});
+                if (!dice.isCoin && (dice.amount > 1 || dice.modifier != 0)) {
+                    rolled.params.append({rules::rolledDiceParam(), diceValues.join(',')});
                 }
-                if (branchLink.has(QStringLiteral("ValidTgts"))) {
-                    expandedHasTarget = true;
+                if (!dice.resultSVar.isEmpty()) {
+                    expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
                 }
-                self(self, branchLink, depth + 1);
+                chain.append(rolled);
+                const QString branch = dice.branchFor(result);
+                if (!branch.isEmpty()) {
+                    const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
+                    if (!branchLink.isValid()) {
+                        halted = true;
+                        const QString reason =
+                            QStringLiteral("this roll's result effect (%1) can't be read; resolve it by hand")
+                                .arg(branch);
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        prompts.refusal = reason;
+                        return;
+                    }
+                    if (branchLink.has(QStringLiteral("ValidTgts"))) {
+                        expandedHasTarget = true;
+                    }
+                    self(self, branchLink, depth + 1);
+                    if (halted) {
+                        return;
+                    }
+                }
+                if (dice.untilLose && result == 2) {
+                    break; // tails is the loss that ends the flipping
+                }
+                if (dice.untilLose && flip + 1 == maxFlips) {
+                    gaplog::recordGap(
+                        game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                        QStringLiteral("flipped %1 times without a loss; the flipping stopped there").arg(maxFlips),
+                        QStringLiteral("resolve"));
+                }
             }
         } else if (linkCheck.isEmpty() &&
                    minigames::expand(

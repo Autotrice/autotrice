@@ -91,13 +91,22 @@ public:
             ctx.rolledSvars = svars;
         }
         QList<int> each;
-        if (dice.amount > 1) {
+        if (!dice.isCoin && (dice.amount > 1 || dice.modifier != 0)) {
             for (const QString &part : link.param(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
                 each.append(part.toInt());
             }
         }
-        out.effects.append(
-            std::make_shared<RollEffect>(ctx.caster, dice.sides, value, link.api == QLatin1String("RollDice"), each));
+        // The roll announces the dice as rolled: Modifier$ only shifts the total that picks the branch (and can take
+        // it below zero, which an unsigned die value can't carry).
+        int announced = value;
+        if (!each.isEmpty()) {
+            announced = 0;
+            for (const int one : std::as_const(each)) {
+                announced += one;
+            }
+        }
+        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, announced,
+                                                        link.api == QLatin1String("RollDice"), each));
         return {};
     }
 

@@ -24,10 +24,11 @@ TEST(DiceAmount, VariableOrHugeCountIsManual)
     EXPECT_FALSE(DiceSpec::parse(ScriptAbility::parse("DB$ RollDice | Amount$ 99")).reasons.isEmpty());
 }
 
-TEST(DiceAmount, CoinFlipCountStaysManual)
+TEST(DiceAmount, CoinFlipCountParses)
 {
-    EXPECT_FALSE(DiceSpec::parse(ScriptAbility::parse("DB$ FlipCoin | Amount$ 2")).reasons.isEmpty());
-
+    const DiceSpec spec = DiceSpec::parse(ScriptAbility::parse("DB$ FlipCoin | Amount$ 2"));
+    EXPECT_TRUE(spec.reasons.isEmpty());
+    EXPECT_EQ(spec.amount, 2);
 }
 
 TEST(DiceAmount, SumPicksBranch)

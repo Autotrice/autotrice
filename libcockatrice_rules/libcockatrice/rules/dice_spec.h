@@ -14,6 +14,7 @@ namespace rules
 /// default) whose result picks a sub-ability by `ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name`; a coin flip picks
 /// `WinSubAbility$` / `LoseSubAbility$` (the caster calls it, which makes no difference to a fair coin) or, with
 /// `NoCall$ True`, `HeadsSubAbility$` / `TailsSubAbility$`. Either may also have a plain `SubAbility$` that follows.
+/// Only the sum of a multi-die roll selects a branch; a per-die branch ("each result") is not modelled.
 struct DiceSpec
 {
     struct Range
@@ -25,8 +26,11 @@ struct DiceSpec
 
     bool isCoin = false;
     QString resultSVar; ///< `ResultSVar$`: the name later links of the same resolve read the roll by
-    int amount = 1; ///< `Amount$ N` on a RollDice: N dice roll together and the sum picks the branch
-    int sides = 6; ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
+    int amount =
+        1; ///< `Amount$ N`: N dice roll together and the sum picks the branch; on a FlipCoin, N flips each run a branch
+    int modifier = 0;       ///< `Modifier$ N` on a RollDice: a literal added to the sum before the branch is picked
+    bool untilLose = false; ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
+    int sides = 6;          ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
