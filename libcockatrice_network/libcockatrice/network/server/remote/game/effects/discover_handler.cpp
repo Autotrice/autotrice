@@ -291,6 +291,13 @@ public:
             result.revealed.append(card->getId());
             result.revealedNames.append(card->getName());
         }
+        if (ctx.remembered && link.param(QStringLiteral("RememberDiscovered")).trimmed() == QLatin1String("True")) {
+            // The found card keeps its object across the move, so the later links read it wherever it ends up.
+            ctx.remembered->produced = true;
+            if (found) {
+                ctx.remembered->cards.append(found);
+            }
+        }
         out.effects.append(std::make_shared<DiscoverEffect>(ctx.caster, result, nameOf(ctx.spell)));
         return {};
     }
