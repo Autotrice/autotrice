@@ -43,9 +43,46 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/block_count_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+/// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
+/// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
+/// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
+QStringList
+removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card, bool &unknown)
+{
+    QStringList removed;
+    // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
+    static thread_local bool walking = false;
+    if (walking || keywordWalkActive()) {
+        return removed;
+    }
+    walking = true;
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
+            return;
+        }
+        const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
+        if (!removal.supported()) {
+            return; // a line the server can't read is manual: coverage names it
+        }
+        const rules::Match match = walk.affects(line, removal.affected);
+        if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
+            unknown = true;
+        } else if (match == rules::Match::Yes) {
+            removed.append(removal.keywords);
+        }
+    });
+    walking = false;
+    return removed;
+}
+} // namespace
 
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown)
 {
@@ -140,6 +177,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             }
             if (granted.unknown) {
                 isUnknown = true;
+            }
+            for (const QString &lost : removedKeywordsOf(game, library, card, isUnknown)) {
+                keywords.removeAll(lost);
             }
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
