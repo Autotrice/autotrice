@@ -89,6 +89,7 @@ set(MOVECARD_STANDARD_TESTS
   dice_coins_upkeep_test
   dig_attacking_test
   dig_optional_dest_test
+  dig_until_params_test
   doubled_triggers_mutate_test
   draw_replace_test
   enter_premove_resolve_test
