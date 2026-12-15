@@ -74,6 +74,7 @@ set(MOVECARD_STANDARD_TESTS
   change_targets_test
   change_zone_forget_targets_test
   change_zone_forget_test
+  changecombatants_test
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
@@ -102,6 +103,7 @@ set(MOVECARD_STANDARD_TESTS
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  etb_counter_forms_test
   evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
@@ -403,6 +405,7 @@ set(MOVECARD_STANDARD_TESTS
   player_protection_test
   populate_test
   power_up_test
+  pump_zone_test
   put_counter_remember_test
   prevent_damage_amount_test
   prevent_damage_test
@@ -517,6 +520,7 @@ set(MOVECARD_STANDARD_TESTS
   tgtzone_stack_test
   this_turn_entered_test
   timestamp_test
+  timetravel_test
   token_ateot_test
   token_attached_test
   token_attacking_test
