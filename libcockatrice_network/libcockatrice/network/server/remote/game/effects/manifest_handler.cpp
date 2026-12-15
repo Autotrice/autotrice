@@ -233,7 +233,7 @@ public:
         } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player") ||
                    who == QLatin1String("Player.Opponent")) {
             if (!ctx.definedPlayers) {
-                return QStringLiteral("%1 can't name its players here; manifest by hand").arg(link.api);
+                return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }
             manifesters = ctx.definedPlayers(who);
         } else if (!who.isEmpty() && who != QLatin1String("You")) {
@@ -241,7 +241,7 @@ public:
         }
         const bool remember = link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
-            return QStringLiteral("%1 can't remember its cards here; manifest by hand").arg(link.api);
+            return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
         int amount = 1;
