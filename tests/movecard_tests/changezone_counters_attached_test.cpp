@@ -117,6 +117,12 @@ const char *kHandler = "Name:Test Handler\nManaCost:G\nTypes:Creature Elf\nPT:1/
                        "TriggerZones$ Battlefield | Execute$ TrigPut\n"
                        "SVar:TrigPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
                        "ChangeType$ Aura | ChangeNum$ 1 | AttachedTo$ Self | Hidden$ True\n";
+// B3: the same hand pick, but the Aura enters tapped.
+const char *kTapHandler = "Name:Test Tap Handler\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                          "TriggerZones$ Battlefield | Execute$ TrigPut\n"
+                          "SVar:TrigPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
+                          "ChangeType$ Aura | ChangeNum$ 1 | AttachedTo$ Self | Hidden$ True | Tapped$ True\n";
 const char *kPlainAura = "Name:Test Plain Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n";
 const char *kPlainLandAura = "Name:Test Plain Land Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n";
 
@@ -124,7 +130,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Ghoul", "Test Seeker", "Test Handler",
-                             "Test Plain Aura", "Test Plain Land Aura"}) {
+                             "Test Tap Handler", "Test Plain Aura", "Test Plain Land Aura"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -152,6 +158,7 @@ protected:
         server.library.addScript("ghoul", kCounterSelf);
         server.library.addScript("seeker", kSeeker);
         server.library.addScript("handler", kHandler);
+        server.library.addScript("taphandler", kTapHandler);
         server.library.addScript("plainaura", kPlainAura);
         server.library.addScript("plainlandaura", kPlainLandAura);
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
@@ -519,4 +526,37 @@ TEST_F(ChangezoneCountersAttachedTest, HandPickThatCouldTakeAnAuraThatCannotAtta
     players[0]->cmdResolveCard(resolveCmd, rc, ges);
     EXPECT_EQ(landAura->getZone()->getName(), QString(ZoneNames::HAND));
     EXPECT_TRUE(handler->getAttachedCards().isEmpty());
+}
+
+TEST_F(ChangezoneCountersAttachedTest, HandPickAttachedEntersTapped)
+{
+    startGame();
+    Server_Card *handler = put(players[0], QStringLiteral("Test Tap Handler"), ZoneNames::TABLE);
+    ASSERT_NE(handler, nullptr);
+    Server_Card *handAura = put(players[0], QStringLiteral("Test Plain Aura"), ZoneNames::HAND);
+    ASSERT_NE(handAura, nullptr);
+    clearOtherAurasFromHand(players[0], handAura);
+    Server_Card *bear = nullptr;
+    Server_Card *offer = enterBear(QString(), bear);
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const auto code = players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    ASSERT_EQ(code, Response::RespOk);
+    const Event_PromptRequest prompt = promptOf(ges);
+    if (prompt.prompt().options_size() > 0) {
+        Command_PromptResponse answerCmd;
+        answerCmd.set_prompt_id(prompt.prompt().prompt_id());
+        answerCmd.add_option(0);
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(answerCmd, rc, done), Response::RespOk);
+    }
+    EXPECT_EQ(handAura->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(handAura->getParentCard(), handler);
+    EXPECT_TRUE(handAura->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handAura->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_FALSE(handAura->getTapped());
 }

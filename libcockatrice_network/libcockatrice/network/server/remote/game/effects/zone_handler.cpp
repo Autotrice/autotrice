@@ -1358,7 +1358,7 @@ public:
         // with no other entering state but counters (put on as it enters); any other shape stays manual rather than
         // entering unattached.
         // B3: or for a search of the caster's own library onto the battlefield (planLibrarySearch finds the host).
-        // B3: or for the caster's own pick from their hand (planChosen finds the host).
+        // B3: or for the caster's own pick from their hand (planChosen finds the host; it also enters tapped).
         const bool attachedSearch =
             !ctx.targeted && spec.defined.isEmpty() &&
             (origin == QLatin1String(ZoneNames::DECK) || origin == QLatin1String(ZoneNames::HAND)) &&
@@ -1367,7 +1367,8 @@ public:
             (ctx.targeted || (!attachedSearch && spec.defined != QLatin1String("Self")) ||
              (!attachedSearch && origin != QLatin1String(ZoneNames::GRAVE)) ||
              destination != QLatin1String(ZoneNames::TABLE) || spec.transformed || spec.faceDown || spec.attacking ||
-             spec.tapped || spec.gainControl || spec.imprint || spec.shuffle || !spec.staticEffect.isEmpty())) {
+             (spec.tapped && origin != QLatin1String(ZoneNames::HAND)) || spec.gainControl || spec.imprint ||
+             spec.shuffle || !spec.staticEffect.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // `AtRandom$ True` is read only by the untargeted hand or graveyard pick (planChosen).

@@ -217,7 +217,8 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
 
 /// B3: `AttachedTo$ Self | ParentTarget` on the caster's own pick from their hand onto the battlefield: the one card
 /// picked enters attached to the source or to the parent link's target. The server checks each card the pick may take
-/// can be attached to that host. Another host, several cards, another chooser or any other entering state stays manual.
+/// can be attached to that host. `Tapped$ True` rides along (it enters tapped). Another host, several cards, another
+/// chooser or any other entering state stays manual.
 QStringList handPickAttachedToReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("AttachedTo"))) {
@@ -228,8 +229,8 @@ QStringList handPickAttachedToReasons(const ScriptAbility &ability)
               ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
               ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
-    for (const char *key : {"DefinedPlayer", "Chooser", "Reorder", "Tapped", "Attacking", "Imprint", "Shuffle",
-                            "AtRandom", "RememberChanged", "ForgetOtherRemembered"}) {
+    for (const char *key : {"DefinedPlayer", "Chooser", "Reorder", "Attacking", "Imprint", "Shuffle", "AtRandom",
+                            "RememberChanged", "ForgetOtherRemembered"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
