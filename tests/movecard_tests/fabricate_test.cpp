@@ -1,5 +1,5 @@
 /** @file fabricate_test.cpp
- *  @brief Fabricate keyword: Fabricate keyword
+ *  @brief Fabricate:N expands to an enters trigger: controller chooses N +1/+1 counters or N Servo tokens.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
