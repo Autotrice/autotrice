@@ -11,6 +11,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -19,7 +20,9 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -32,6 +35,7 @@ struct Hit
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int damage = 0;
+    Server_Player *player = nullptr; ///< a player recipient (card and controller are null)
 };
 
 class EachDamageEffect : public PlannedEffect
@@ -44,6 +48,19 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Hit &hit : hits) {
+            if (hit.player) {
+                const int lifeBefore = hit.player->getLifeTotal();
+                mutators::changeLife(hit.player, ges, -hit.damage);
+                const int lifeDelta = hit.player->getLifeTotal() - lifeBefore;
+                if (lifeDelta != 0) {
+                    ResolveUndoStep undoStep;
+                    undoStep.kind = ResolveUndoStep::Life;
+                    undoStep.playerId = hit.player->getPlayerId();
+                    undoStep.lifeDelta = lifeDelta;
+                    undoSteps.append(undoStep);
+                }
+                continue;
+            }
             const int before = hit.card->getDamage();
             mutators::setCardDamage(hit.controller, ges, hit.card->getId(), before + hit.damage);
             const int delta = hit.card->getDamage() - before;
@@ -88,13 +105,38 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const bool toItself = link.has(QStringLiteral("EachToItself"));
+        const bool toEachOther = link.has(QStringLiteral("ToEachOther"));
+        const auto refuse = [&](const QString &reason) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        };
 
         // The damagers.
         QList<EffectTarget> damagers;
         const QString damagerSpec = link.has(QStringLiteral("DefinedDamagers"))
                                         ? link.param(QStringLiteral("DefinedDamagers")).trimmed()
                                         : QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCards")).trimmed();
-        if (damagerSpec == QLatin1String("ParentTarget")) {
+        if (toEachOther) {
+            // Two targeted creatures (an earlier link's target and this link's, or both of this link's) each damage
+            // the other.
+            for (const EffectTarget &each : ctx.parentTargets) {
+                if (each.card) {
+                    damagers.append(each);
+                }
+            }
+            if (ctx.targeted) {
+                for (const EffectTarget &each : ctx.targets) {
+                    if (each.card) {
+                        damagers.append(each);
+                    }
+                }
+            }
+            if (damagers.size() != 2 || damagers.at(0).card == damagers.at(1).card) {
+                return refuse(QStringLiteral("this effect needs exactly two different targeted creatures; do it by "
+                                             "hand"));
+            }
+        } else if (damagerSpec == QLatin1String("ParentTarget")) {
             for (const EffectTarget &each : ctx.parentTargets) {
                 if (each.card) {
                     damagers.append(each);
@@ -112,7 +154,41 @@ public:
 
         // The recipients.
         QList<EffectTarget> recipients;
-        if (!toItself) {
+        QList<Server_Player *> playerRecipients;
+        const bool playerTargets =
+            !toItself && !toEachOther && link.has(QStringLiteral("ValidTgts")) &&
+            rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
+        const rules::PlayerSpec definedPlayer = (!toItself && !toEachOther && link.has(QStringLiteral("Defined")))
+                                                    ? rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")))
+                                                    : rules::PlayerSpec();
+        const bool definedPlayers = definedPlayer.kind == rules::PlayerSpec::Kind::You ||
+                                    definedPlayer.kind == rules::PlayerSpec::Kind::Opponents ||
+                                    definedPlayer.kind == rules::PlayerSpec::Kind::TargetedPlayer;
+        if (playerTargets) {
+            if (!ctx.targeted) {
+                if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    return {};
+                }
+                return refuse(QStringLiteral("this effect needs a player as its target"));
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.player || each.card) {
+                    return refuse(QStringLiteral("this effect needs a player as its target; do it by hand"));
+                }
+                playerRecipients.append(each.player);
+            }
+            if (playerRecipients.isEmpty()) {
+                return refuse(QStringLiteral("this effect needs a player as its target; do it by hand"));
+            }
+        } else if (definedPlayers) {
+            if (const QString reason = definedresolver::resolvePlayers(definedPlayer, ctx, playerRecipients);
+                !reason.isEmpty()) {
+                return refuse(reason);
+            }
+            if (playerRecipients.isEmpty()) {
+                return {};
+            }
+        } else if (!toItself && !toEachOther) {
             if (link.has(QStringLiteral("ValidTgts"))) {
                 if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                     if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
@@ -134,7 +210,8 @@ public:
 
         const QString amountText = link.param(QStringLiteral("NumDmg")).trimmed();
         QList<Hit> hits;
-        for (const EffectTarget &damager : damagers) {
+        for (qsizetype damagerIndex = 0; damagerIndex < damagers.size(); ++damagerIndex) {
+            const EffectTarget &damager = damagers.at(damagerIndex);
             if (!onBattlefield(damager.card) || !damager.controller || ctx.isLeaving(damager.card)) {
                 return QStringLiteral("a damaging creature is not on the battlefield; do it by hand");
             }
@@ -179,6 +256,8 @@ public:
             QList<EffectTarget> toHit = recipients;
             if (toItself) {
                 toHit = {damager};
+            } else if (toEachOther) {
+                toHit = {damagers.at(1 - damagerIndex)};
             }
             for (const EffectTarget &recipient : toHit) {
                 if (!onBattlefield(recipient.card) || !recipient.controller || ctx.isLeaving(recipient.card)) {
@@ -205,6 +284,26 @@ public:
                 }
                 hits.append({recipient.card, recipient.controller, amount});
             }
+            for (Server_Player *victim : playerRecipients) {
+                if (!victim->hasLifeCounter()) {
+                    return refuse(QStringLiteral("%1 has no life counter; do it by hand")
+                                      .arg(QString::fromStdString(victim->getUserInfo()->name())));
+                }
+                if (ctx.game->preventShieldOf(victim->getPlayerId(), -1) > 0) {
+                    return refuse(QStringLiteral("%1 has a damage prevention shield; do it by hand")
+                                      .arg(QString::fromStdString(victim->getUserInfo()->name())));
+                }
+                QString byEffect;
+                if (effectsupport::effectPreventsDamage(ctx.game, *ctx.library, damager.card,
+                                                        damager.controller->getPlayerId(), victim, nullptr, amount,
+                                                        false, &byEffect)) {
+                    return refuse(QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(byEffect));
+                }
+                Hit hit;
+                hit.damage = amount;
+                hit.player = victim;
+                hits.append(hit);
+            }
         }
         if (hits.isEmpty()) {
             return {};
@@ -214,6 +313,9 @@ public:
             return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(nameOf(replacer));
         }
         for (const Hit &hit : hits) {
+            if (!hit.card) {
+                continue;
+            }
             ctx.markDamaged(hit.card, hit.damage);
         }
         out.effects.append(std::make_shared<EachDamageEffect>(hits));
