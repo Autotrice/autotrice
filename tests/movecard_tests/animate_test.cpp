@@ -41,6 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// (grouped suite: its RNG_Abstract *rng comes from the shared test main)
 
 namespace
 {
@@ -353,7 +354,8 @@ TEST_F(AnimateTest, SupportCheck)
     EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
-    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | RemoveAllAbilities$ True").isEmpty());
+    EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | RemoveAllAbilities$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | RemoveAllAbilities$ False").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Types$ Artifact | RemoveCardTypes$ True").isEmpty());

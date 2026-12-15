@@ -37,7 +37,9 @@ TEST(EtbCounterFormsSpecTest, ReminderTextOnlyFourthPartIsUnconditional)
 TEST(EtbCounterFormsSpecTest, ExistingNoConditionFormsStillWork)
 {
     EXPECT_TRUE(parse("etbCounter:OIL:3:no Condition:It enters with oil.").isValid());
-    EXPECT_TRUE(parse("etbCounter:P1P1:Y:no condition:text").unsupported.size() == 1); // Y has no SVar here
+    const EtbCounter noSvar = parse("etbCounter:P1P1:Y:no condition:text"); // Y has no SVar here
+    ASSERT_EQ(noSvar.unsupported.size(), 1);
+    EXPECT_EQ(noSvar.unsupported[0], QStringLiteral("keyword:etbCounter.count"));
     EXPECT_TRUE(parse("etbCounter:P1P1:X::Rapid Regeneration").isValid());
 }
 
@@ -66,4 +68,32 @@ TEST(EtbCounterFormsSpecTest, FaceSupportAcceptsReminderTextLine)
     const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
     ASSERT_EQ(s.keywordLines.size(), 1);
     EXPECT_TRUE(s.keywordLines[0].parsed);
+}
+
+TEST(EtbCounterFormsSpecTest, BareUnknownConditionTokenIsRefused)
+{
+    const EtbCounter bare = parse("etbCounter:P1P1:2:Kicked");
+    EXPECT_FALSE(bare.isValid());
+    EXPECT_EQ(bare.unsupported, QStringList{QStringLiteral("keyword:etbCounter.condition")});
+}
+
+TEST(EtbCounterFormsSpecTest, DollarInReminderTextFailsClosed)
+{
+    // A `$` makes the part a condition candidate; "Elite" is no known key, so it is refused, not made unconditional.
+    const EtbCounter c = parse("etbCounter:P1P1:2:Costs $ 2 more to cast.");
+    EXPECT_FALSE(c.isValid());
+    EXPECT_EQ(c.unsupported, QStringList{QStringLiteral("keyword:etbCounter.condition")});
+}
+
+TEST(EtbCounterFormsSpecTest, CountFormsPinned)
+{
+    // Pins: SVar/X count and a chosen/revealed value read through CheckSVar already parse.
+    const EtbCounter x = parse("etbCounter:P1P1:X:no Condition:text");
+    EXPECT_TRUE(x.isValid());
+    EXPECT_EQ(x.countExpr, QStringLiteral("X"));
+    const EtbCounter chosen = parse("etbCounter:P1P1:2:CheckSVar$ X:If a number was chosen.");
+    EXPECT_TRUE(chosen.isValid());
+    EXPECT_EQ(chosen.checkSvar, QStringLiteral("X"));
+    // A counter-type given as a selector alias is not a plain type word and stays refused.
+    EXPECT_FALSE(parse("etbCounter:EACH Creature.Other:1:no Condition:t").isValid());
 }

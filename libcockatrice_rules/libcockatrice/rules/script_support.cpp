@@ -170,7 +170,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("PutCounter") || api == QLatin1String("MultiplyCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
-           api == QLatin1String("Goad") || api == QLatin1String("Protection");
+           api == QLatin1String("Goad") || api == QLatin1String("Protection") || api == QLatin1String("ChangeZoneAll");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -756,6 +756,14 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
         }
+        if (key == QLatin1String("Activator") && ability.api == QLatin1String("Pump") &&
+            ability.kind == QLatin1String("AB") &&
+            value.trimmed() == QLatin1String("Player")) {
+            // PUMP-ACTIVATOR: "any player may activate this ability". Command_ActivateAbility.player_id names the
+            // controller, and activateAbility lets another player run only a Pump that says `Activator$ Player`; the
+            // pump lands on the source as usual. Other Activator$ values stay manual.
+            continue;
+        }
         if (isIgnoredParam(key)) {
             continue;
         }
@@ -1024,10 +1032,12 @@ void checkParams(const ScriptAbility &ability,
             // card-valued Defined$ subject (deal_damage_arm.cpp / definedresolver::resolveCards); ValidTgts is
             // the targeted path instead, so the two never combine.
             const DefinedSpec defined = DefinedSpec::parse(value.trimmed());
-            const bool cardForm = defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
-                                  defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
-                                  (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
-                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker);
+            const bool cardForm =
+                defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
+                defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
+                (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
             if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
@@ -2708,7 +2718,8 @@ QString hiddenPumpKeyword(const QString &keyword)
 
 /// PUMP-COMBAT-KW: Infect and Wither, `Landwalk:<basic type>` and `Toxic:N`. Combat reads a granted keyword like a
 /// printed one (combatKeywordsOf): Infect/Wither damage to creatures is refused for the players, Infect poisons a
-/// player, Toxic is sent by hand, and a landwalk is an advisory issue; the parameter stays in the string.
+/// player, Toxic:N adds N poison counters when the creature's combat damage to a player is dealt, and a landwalk is an
+/// advisory issue; the parameter stays in the string.
 static bool combatParamKeyword(const QString &keyword)
 {
     if (keyword == QLatin1String("Infect") || keyword == QLatin1String("Wither")) {
@@ -2984,14 +2995,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Suspend")) {
             // KW-SUSPEND: CardScript::parse expands `Suspend:<N>:<cost>` (integer N >= 1, plain cost) into a hand
-            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` and odd
-            // costs stay manual.
+            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` needs
+            // `SVar:X:Count$xPaid` and an X in the cost; odd costs stay manual.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool isInt = false;
             const int time = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
             const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
-            if (!isInt || time < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+            // SUSPEND-X: `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid` is expanded like the integer form.
+            const bool xTime = parts.size() == 3 && parts[1].trimmed() == QLatin1String("X") &&
+                               cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
+                               face.svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+            if (((!isInt || time < 1) && !xTime) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
                 cost.contains(QLatin1Char('$'))) {
                 entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
             }

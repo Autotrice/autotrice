@@ -47,6 +47,14 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
                                         const Server_Card *card);
 
 /**
+ * STACK-CONVOKE: the keywords (`Convoke`) the battlefield's `AffectedZone$ Stack` statics give @p card while it is a
+ * spell on the stack (empty for a card anywhere else or face down). Computed from the live board on every call and
+ * never stored. A grant or selector the server can't decide sets `unknown`.
+ */
+GrantedKeywords
+grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
  * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
  * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
  * clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and going, Pump grants
