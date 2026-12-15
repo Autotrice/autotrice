@@ -230,7 +230,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 // LOSE-ABILITIES: a supported RemoveAllAbilities$ True static is handled per-permanent in
                 // manaAbilitiesOf, so it does not blanket-veto all lands.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        serverrules::typeGrantOf(s, face->svars).supported() &&
+                                        serverrules::typeGrantOf(*face, s).supported() &&
                                         !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
                 const bool plainLoss =
