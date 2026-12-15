@@ -17,6 +17,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -601,6 +602,64 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
     return reasons;
 }
 
+/// ZONE-EXILE-PICK: the caster picks from their own exile, untargeted, among the cards this resolve remembered ("you
+/// may put a land card from among the exiled cards onto the battlefield": `Hidden$ True`, `ChangeType$
+/// Land.IsRemembered`). Only an all-`IsRemembered` type, to the hand or the battlefield; `ForgetChanged$ True` drops
+/// the picked cards from the remembered set. Another chooser and any other entering state stay manual.
+bool rememberedExilePick(const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        return false;
+    }
+    const QStringList types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
+    return !ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() &&
+           std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
+               return type.trimmed()
+                   .split(QRegularExpression(QStringLiteral("[.+]")))
+                   .contains(QLatin1String("IsRemembered"));
+           });
+}
+
+QStringList
+checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "Origin",
+                                          "Destination",
+                                          "ChangeNum",
+                                          "ChangeType",
+                                          "Mandatory",
+                                          "Tapped",
+                                          "Hidden",
+                                          "RememberChanged",
+                                          "ForgetChanged",
+                                          "SelectPrompt",
+                                          "ChangeTypeDesc"};
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    if (ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("DefinedPlayer"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Chooser")); // the server reads only the caster's own pick
+    }
+    reasons.append(checkChangeNum(ability, svars));
+    reasons.append(checkChangeType(ability, svars));
+    if (ability.has(QStringLiteral("ForgetChanged")) &&
+        ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
+    }
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    if (destination != QLatin1String("Hand") && destination != QLatin1String("Battlefield")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
+    if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
+        (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
+    }
+    reasons.append(forgetOtherReasons(ability));
+    return reasons;
+}
+
 /// CZ-TYPE: the caster picks permanents off the battlefield, untargeted (`Hidden$ True`, `ChangeType$`, `ChangeNum$`):
 /// "return a creature you control to its owner's hand". The candidates are every permanent matching `ChangeType$`
 /// (`YouCtrl` and the like narrow it), picked by the caster, then moved like a targeted battlefield move. Destinations:
@@ -1020,6 +1079,9 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     if (picks && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
         return checkChangeZoneFromGraveyard(ability, playerChosen, svars);
+    }
+    if (rememberedExilePick(ability)) {
+        return checkChangeZoneFromExilePick(ability, playerChosen, svars);
     }
     const QString zones = ability.param(QStringLiteral("Origin")).trimmed();
     if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&

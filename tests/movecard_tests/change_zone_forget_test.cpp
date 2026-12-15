@@ -36,6 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -122,6 +123,15 @@ const char *kScripts[][2] = {
               "SVar:DBNext:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | "
               "RememberChanged$ True | ForgetOtherRemembered$ True | SubAbility$ DBGain\n"
               "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"exilepick", "Name:Test Exilepick\nManaCost:U\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Golem | ChangeNum$ 5 | "
+                  "Mandatory$ True | RememberChanged$ True | SubAbility$ DBPick\n"
+                  "SVar:DBPick:DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | "
+                  "ChangeType$ Golem.IsRemembered | ForgetChanged$ True | SubAbility$ DBGain\n"
+                  "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"exileany", "Name:Test Exileany\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Exile | Destination$ Hand | Hidden$ True | ChangeType$ Bear.YouOwn | "
+                 "ChangeNum$ 1 | Mandatory$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
@@ -129,7 +139,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pick", "Test Back", "Test Search", "Test Mill", "Test Again"}) {
+    for (const char *name :
+         {"Test Pick", "Test Back", "Test Search", "Test Mill", "Test Again", "Test Exilepick", "Test Exileany"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -423,7 +434,8 @@ TEST_F(ChangeZoneForgetTest, AMilledCardCanBePickedAndUndone)
     startGame();
     put(players[0], "Test Bear", ZoneNames::GRAVE); // not milled by this spell: not offered
     Server_Card *spell = put(players[0], "Test Mill", ZoneNames::STACK);
-    for (const char *name : {"Test Pick", "Test Back", "Test Search", "Test Again"}) {
+    for (const char *name :
+         {"Test Pick", "Test Back", "Test Search", "Test Again", "Test Exilepick", "Test Exileany"}) {
         put(players[0], name, ZoneNames::EXILE); // so the top three cards are bears
     }
     const int life = players[0]->getLifeTotal();
@@ -453,6 +465,48 @@ TEST_F(ChangeZoneForgetTest, MovedRememberedCardsStayRememberedWithRememberChang
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), life + 2);
+}
+
+TEST_F(ChangeZoneForgetTest, ExilePickMovesARememberedCardAndForgetsIt)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Exilepick", ZoneNames::STACK);
+    const int life = players[0]->getLifeTotal();
+    const int golems = count(players[0], ZoneNames::HAND, "Test Golem");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().options_size(), 5);
+    GameEventStorage found;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0, 1, 2, 3, 4}, found), Response::RespOk);
+    const Event_PromptRequest second = requestOf(found);
+    ASSERT_EQ(second.prompt().options_size(), 5);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], second.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Golem"), golems + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Golem"), 4);
+    // ForgetChanged$ dropped the picked card: the four others are still remembered.
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 4);
+}
+
+TEST_F(ChangeZoneForgetTest, ExilePickOutsideTheRememberedCardsIsRefused)
+{
+    const char *base = "DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | ChangeType$ ";
+    EXPECT_EQ(reasonsFor((std::string(base) + "Bear.IsRemembered | ForgetChanged$ True").c_str()), QStringList{});
+    EXPECT_FALSE(reasonsFor((std::string(base) + "Bear.YouOwn").c_str()).isEmpty());
+    EXPECT_FALSE(reasonsFor((std::string(base) + "Bear.IsRemembered,Land.YouOwn").c_str()).isEmpty());
+    EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Library | "
+                            "ChangeType$ Bear.IsRemembered")
+                     .isEmpty());
+    // The server refuses an unremembered exile pick too: the spell resolves nothing.
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *spell = put(players[0], "Test Exileany", ZoneNames::STACK);
+    const int inHand = count(players[0], ZoneNames::HAND, "Test Bear");
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Bear"), 1);
 }
 
 } // namespace
