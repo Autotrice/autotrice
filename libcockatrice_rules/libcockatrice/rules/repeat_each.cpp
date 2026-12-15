@@ -135,12 +135,22 @@ bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbil
     return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
-linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount)
+linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount, bool earlierLinks = false)
 {
     linkfacts::Reads reads;
     reads.facts = linkfacts::selectorFacts(countedSelector(amount));
     reads.facts.bits |=
         amount.stat.startsWith(QLatin1String("Count$")) ? linkfacts::Members | linkfacts::Control : linkfacts::Other;
+    // The turn history changes with life and draws: an earlier LoseLife or Draw disturbs these counts. (The
+    // iteration's own links don't: each iteration changes only its own player's history, read before it ran.)
+    if (!earlierLinks) {
+        return reads;
+    }
+    if (amount.stat.startsWith(QLatin1String("TargetedPlayer$LifeLostThisTurn"))) {
+        reads.facts.bits |= linkfacts::Life;
+    } else if (amount.stat.startsWith(QLatin1String("TargetedPlayer$CardsDrawn"))) {
+        reads.facts.bits |= linkfacts::Hand | linkfacts::Library;
+    }
     return reads;
 }
 
@@ -489,7 +499,7 @@ bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) cons
                 mine.add(link);
             }
         }
-        if (amount.count && linkfacts::conflicts(countReads(amount), mine)) {
+        if (amount.count && linkfacts::conflicts(countReads(amount, true), mine)) {
             return true;
         }
     }

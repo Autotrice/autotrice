@@ -47,3 +47,73 @@ TEST(RepeatEachHistoryAmount, OtherPlayerCountsStayManual)
     EXPECT_FALSE(
         planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$Bogus").isSupported());
 }
+
+TEST(RepeatEachHistoryAmount, CardsDrawnBecomesTheTargetedPlayersHistory)
+{
+    const auto plan = planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$CardsDrawn");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    ASSERT_EQ(plan.amounts.size(), 1);
+    EXPECT_EQ(plan.amounts.first().stat, "TargetedPlayer$CardsDrawn");
+    EXPECT_TRUE(plan.amounts.first().count);
+}
+
+TEST(RepeatEachHistoryAmount, HistoryModifiersCarryOver)
+{
+    auto plan =
+        planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$LifeLostThisTurn/Twice");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_EQ(plan.amounts.first().stat, "TargetedPlayer$LifeLostThisTurn/Twice");
+    plan = planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$CardsDrawn/HalfUp");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    EXPECT_EQ(plan.amounts.first().stat, "TargetedPlayer$CardsDrawn/HalfUp");
+    EXPECT_FALSE(
+        planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$LifeLostThisTurn/Bogus")
+            .isSupported());
+}
+
+TEST(RepeatEachHistoryAmount, ATokenSubLeavesAGraveyardCountAlone)
+{
+    const QString graveyard = "Count$ValidGraveyard Creature.RememberedPlayerCtrl";
+    const QString token = "DB$ Token | TokenAmount$ X | TokenScript$ tombspawn | TokenOwner$ Player.IsRemembered";
+    const auto plan = planFor(token, graveyard, "Player");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    ASSERT_TRUE(plan.amounts.first().stat.startsWith("TargetedPlayer$ValidGraveyard "));
+    const rules::ScriptAbility tokenLink = rules::ScriptAbility::parse("DB$ Token | TokenScript$ tombspawn");
+    const rules::ScriptAbility other = rules::ScriptAbility::parse("DB$ Destroy | ValidTgts$ Creature");
+    EXPECT_FALSE(plan.countsDisturbedBy({tokenLink})) << "a token enters the battlefield, not a graveyard";
+    EXPECT_TRUE(plan.countsDisturbedBy({other})) << "any other earlier link still counts as a write";
+    EXPECT_TRUE(plan.countsDisturbedBy({tokenLink, other}));
+}
+
+TEST(RepeatEachHistoryAmount, ATokenSubStillWritesTheBattlefieldCount)
+{
+    const auto plan = planFor("DB$ Token | TokenAmount$ X | TokenScript$ tombspawn | TokenOwner$ Player.IsRemembered",
+                              "Count$Valid Creature.RememberedPlayerCtrl", "Player");
+    EXPECT_FALSE(plan.isSupported()) << "the tokens would change the battlefield count";
+    ASSERT_TRUE(plan.reasons.join(",").contains("after-iteration")) << plan.reasons.join(",").toStdString();
+}
+
+TEST(RepeatEachHistoryAmount, ANonTokenSubWritesTheGraveyardCount)
+{
+    const auto plan = planFor("DB$ Destroy | Defined$ Remembered | Amount$ X",
+                              "Count$ValidGraveyard Creature.RememberedPlayerCtrl", "Player");
+    EXPECT_FALSE(plan.isSupported());
+}
+
+TEST(RepeatEachHistoryAmount, AnEarlierLoseLifeDisturbsTheLifeLostCount)
+{
+    const auto plan =
+        planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$LifeLostThisTurn");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    const rules::ScriptAbility lose = rules::ScriptAbility::parse("DB$ LoseLife | Defined$ Player | LifeAmount$ 2");
+    EXPECT_TRUE(plan.countsDisturbedBy({lose}));
+    EXPECT_FALSE(plan.countsDisturbedBy({}));
+}
+
+TEST(RepeatEachHistoryAmount, AnEarlierDrawDisturbsTheCardsDrawnCount)
+{
+    const auto plan = planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$CardsDrawn");
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    const rules::ScriptAbility draw = rules::ScriptAbility::parse("DB$ Draw | Defined$ Player | NumCards$ 1");
+    EXPECT_TRUE(plan.countsDisturbedBy({draw}));
+}
