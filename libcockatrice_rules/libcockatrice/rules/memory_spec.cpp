@@ -1,0 +1,194 @@
+#include "memory_spec.h"
+
+#include "script_support.h"
+
+#include <QHash>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QSet>
+
+namespace rules
+{
+
+namespace
+{
+
+/// The links of one ability in source order: @p ability, then every SVar of @p face its parameters name that is itself
+/// an ability, depth first.
+void walk(const CardFace &face, const ScriptAbility &ability, QSet<QString> &seen, QList<ScriptAbility> &links)
+{
+    links.append(ability);
+    for (const auto &param : ability.params) {
+        for (const QString &part : param.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            if (seen.contains(name) || !face.svars.contains(name)) {
+                continue;
+            }
+            seen.insert(name);
+            const ScriptAbility next = ScriptAbility::parse(face.svars.value(name));
+            if (next.isValid()) {
+                walk(face, next, seen, links);
+            }
+        }
+    }
+}
+
+bool linkRemembers(const ScriptAbility &link)
+{
+    for (const auto &param : link.params) {
+        if (param.first.startsWith(QLatin1String("Remember")) && param.second.trimmed() != QLatin1String("False")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool textReads(const QStringList &values)
+{
+    for (const QString &value : values) {
+        if (value.contains(QLatin1String("Remembered"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct Root
+{
+    QString source; ///< `A:0`, `T:1`, or empty for statics, replacements and chapters.
+    bool remembers = false;
+    bool readsFirst = false; ///< reads Remembered before any link of its chain remembers.
+};
+
+Root classify(const CardFace &face, const ScriptAbility &line, const QString &source)
+{
+    Root root;
+    root.source = source;
+    QSet<QString> seen;
+    QList<ScriptAbility> links;
+    walk(face, line, seen, links);
+    bool rememberedSoFar = false;
+    for (const ScriptAbility &link : links) {
+        // The link's values, and the text of the plain SVars (a count, an amount) they name.
+        QStringList own;
+        for (const auto &param : link.params) {
+            own.append(param.second);
+            for (const QString &part : param.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString name = part.trimmed();
+                if (face.svars.contains(name) && !ScriptAbility::parse(face.svars.value(name)).isValid()) {
+                    own.append(face.svars.value(name));
+                }
+            }
+        }
+        if (!rememberedSoFar && textReads(own)) {
+            root.readsFirst = true;
+        }
+        if (linkRemembers(link)) {
+            rememberedSoFar = true;
+            root.remembers = true;
+        }
+    }
+    return root;
+}
+
+MemoryUse compute(const CardFace &face)
+{
+    QList<Root> roots;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        roots.append(classify(face, face.abilities[i], QStringLiteral("A:%1").arg(i)));
+    }
+    for (int i = 0; i < face.triggers.size(); ++i) {
+        roots.append(classify(face, face.triggers[i], QStringLiteral("T:%1").arg(i)));
+    }
+    for (const ScriptAbility &line : face.statics) {
+        roots.append(classify(face, line, {}));
+    }
+    for (const ScriptAbility &line : face.replacements) {
+        roots.append(classify(face, line, {}));
+    }
+    for (const QString &keyword : face.keywords) {
+        // `K:Chapter:3:DBOne,DBTwo,DBThree`: each SVar is the first link of one chapter.
+        const QStringList parts = keyword.split(QLatin1Char(':'));
+        if (parts.size() < 3 || parts[0] != QLatin1String("Chapter")) {
+            continue;
+        }
+        for (const QString &name : parts[2].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const ScriptAbility chapter = ScriptAbility::parse(face.svars.value(name.trimmed()));
+            if (chapter.isValid()) {
+                roots.append(classify(face, chapter, {}));
+            }
+        }
+    }
+
+    MemoryUse use;
+    for (int writer = 0; writer < roots.size(); ++writer) {
+        if (!roots[writer].remembers) {
+            continue;
+        }
+        for (int reader = 0; reader < roots.size(); ++reader) {
+            if (reader != writer && roots[reader].readsFirst) {
+                use.persistsRemembered = true;
+            }
+        }
+    }
+    if (use.persistsRemembered) {
+        const FaceSupport support = checkSupport(face);
+        for (const Root &root : roots) {
+            if (!root.remembers || root.source.isEmpty()) {
+                continue;
+            }
+            for (const AbilitySupport &ability : support.abilities) {
+                if (ability.source == root.source && !ability.supported) {
+                    use.writerUnsupported = true;
+                }
+            }
+        }
+    }
+    return use;
+}
+
+/// Everything about the face that decides the answer, so equal faces share one entry.
+QString keyOf(const CardFace &face)
+{
+    QStringList parts{face.name, face.keywords.join(QLatin1Char('\n'))};
+    for (const QList<ScriptAbility> *lines : {&face.abilities, &face.triggers, &face.statics, &face.replacements}) {
+        for (const ScriptAbility &line : *lines) {
+            parts.append(line.kind + QLatin1Char('$') + line.api);
+            for (const auto &param : line.params) {
+                parts.append(param.first + QLatin1Char('$') + param.second);
+            }
+            parts.append(QStringLiteral("|"));
+        }
+        parts.append(QStringLiteral("||"));
+    }
+    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+        parts.append(it.key() + QLatin1Char(':') + it.value());
+    }
+    return parts.join(QLatin1Char('\x1f'));
+}
+
+} // namespace
+
+MemoryUse memoryUseOf(const CardFace &face)
+{
+    static QMutex mutex;
+    static QHash<QString, MemoryUse> cache;
+    const QString key = keyOf(face);
+    {
+        QMutexLocker lock(&mutex);
+        if (const auto it = cache.constFind(key); it != cache.constEnd()) {
+            return *it;
+        }
+    }
+    const MemoryUse use = compute(face);
+    QMutexLocker lock(&mutex);
+    cache.insert(key, use);
+    return use;
+}
+
+bool chainRemembers(const CardFace &face, const ScriptAbility &root)
+{
+    return classify(face, root, {}).remembers;
+}
+
+} // namespace rules
