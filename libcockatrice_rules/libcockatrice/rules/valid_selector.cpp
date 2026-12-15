@@ -730,7 +730,9 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
             bool isX = false;
             int number = 0;
             QString numOp;
-            const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX, allowY);
+            // A negated test (`!cmcLEX`) reads the same SVar as the plain form, so it binds X the same way.
+            const QString numProp = (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) ? prop.mid(1) : prop;
+            const bool numeric = parseNumeric(numProp, stat, numOp, number, isX, allowX, allowY);
             if (numeric && isX) {
                 selector.hasX = true;
                 if (selector.xVar.isEmpty()) {
@@ -763,9 +765,9 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                        parseNumeric(p, s, o, n, ix, xOk && allowX, allowY) || parseKeywordProp(p, k, f) ||
                        parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
             };
-            // The generic `!` prefix negates any such property (an Unknown stays Unknown); `X` tests and combat
-            // references are not negated, as their bookkeeping (X binding, combat refs) is read from the plain form.
-            const bool negatedKnown = prop.size() > 1 && prop.startsWith(QLatin1Char('!')) && known(prop.mid(1), false);
+            // The generic `!` prefix negates any such property (an Unknown stays Unknown), `X` tests included (bound
+            // above); combat references are not negated, as their bookkeeping is read from the plain form.
+            const bool negatedKnown = prop.size() > 1 && prop.startsWith(QLatin1Char('!')) && known(prop.mid(1), true);
             if (!known(prop, true) && !negatedKnown) {
                 selector.unsupported.append(prop);
             }
