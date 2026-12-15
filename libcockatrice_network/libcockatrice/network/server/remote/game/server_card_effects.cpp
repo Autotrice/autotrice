@@ -4929,6 +4929,11 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
+            if (api == QLatin1String("WinsGame") && hasGate) {
+                // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
+                // earlier steps ran, so the concede question is only planned (and asked) when the game really ends.
+                shouldPause = true;
+            }
             if (shouldPause) {
                 pausedAtLink = linkIndex;
                 pauseApiName = api;
