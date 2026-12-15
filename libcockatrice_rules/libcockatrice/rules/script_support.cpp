@@ -91,7 +91,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter",
          {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
-          "RememberCounteredCMC"}},
+          "RememberCounteredCMC", "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
@@ -930,6 +930,14 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("Defined") && ability.api == QLatin1String("Counter")) {
+            // A2: `Defined$ TriggeredSpellAbility` counters the spell a SpellCast trigger is about; the trigger must
+            // supply it. Any other subject (a remembered or chosen spell, ValidStack, ...) stays manual.
+            if (value.trimmed() != QLatin1String("TriggeredSpellAbility") || !triggerScope.hasTriggeredSpell) {
+                reasons.append(QStringLiteral("defined:Counter.") + value.trimmed());
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
             !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
@@ -1368,7 +1376,17 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             ability.param(QStringLiteral("RememberCounteredCMC")).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Counter.RememberCounteredCMC"));
         }
-        if (!ability.has(QStringLiteral("ValidTgts"))) {
+        const bool definedSpell = ability.has(QStringLiteral("Defined"));
+        if (definedSpell) {
+            // A2: the subject is named, not targeted. Targeting words stay manual (an UnlessCost$ is judged apart:
+            // its default payer, the target's controller, needs a ValidTgts$, so only an explicit payer reads).
+            if (ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("defined:Counter.with-ValidTgts"));
+            }
+            if (ability.has(QStringLiteral("TargetType")) || ability.has(QStringLiteral("TargetValidTargeting"))) {
+                reasons.append(QStringLiteral("targets:Counter.Defined.TargetType"));
+            }
+        } else if (!ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("targets:none"));
         } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
@@ -1393,7 +1411,7 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         }
         // Spells and (an ability token on the stack) activated or triggered abilities; the dotted forms stay manual.
         const QString targetType = ability.param(QStringLiteral("TargetType")).trimmed();
-        if (!CounterKinds::parse(targetType).isSupported()) {
+        if (!definedSpell && !CounterKinds::parse(targetType).isSupported()) {
             reasons.append(QStringLiteral("targets:Counter.TargetType.") + targetType);
         }
         static const QSet<QString> counterDestinations = {"Graveyard", "Exile", "Hand", "Library"};
