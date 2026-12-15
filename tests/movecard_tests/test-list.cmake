@@ -389,6 +389,7 @@ set(MOVECARD_STANDARD_TESTS
   one_of_branches_resolve_test
   opp_non_triggered_resolver_test
   optional_attack_cost_test
+  panharmonicon_forms_test
   pay_cost_test
   payment_undo_test
   peek_reveal_kinship_test
