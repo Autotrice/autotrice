@@ -99,6 +99,7 @@ set(MOVECARD_STANDARD_TESTS
   f1_7_pause_multi_test
   dig_defined_player_test
   facedown_selector_test
+  fight_keywords_test
   gain_control_newcontroller_test
   host_identity_test
   changezone_facedown_test

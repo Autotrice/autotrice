@@ -21,6 +21,7 @@ cockatrice_add_test(NAME changezone_checksvar_spec_test SOURCES changezone_check
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME changezone_diff_cmc_spec_test SOURCES changezone_diff_cmc_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME choices_namecard_spec_test SOURCES choices_namecard_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME fight_keywords_spec_test SOURCES fight_keywords_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME clone_gain_ability_spec_test SOURCES clone_gain_ability_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME evasion_block_spec_test SOURCES evasion_block_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME peek_reveal_kinship_spec_test SOURCES peek_reveal_kinship_spec_test.cpp LIBS libcockatrice_rules)
