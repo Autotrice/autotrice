@@ -2773,6 +2773,26 @@ CostChanges costChanges(Server_Game *game,
         }
     }
     for (const QString &keyword : keywords) {
+        // KW-UNDAUNTED (CR 702.125): the bare keyword makes the spell cost {1} less for each opponent.
+        if (keyword.trimmed() == QLatin1String("Undaunted")) {
+            int opponents = 0;
+            for (const Server_Player *other : serverrules::livePlayers(game)) {
+                if (other != caster) {
+                    ++opponents;
+                }
+            }
+            if (opponents > 0) {
+                rules::CostModifier undaunted;
+                undaunted.kind = rules::CostModifier::Kind::Reduce;
+                undaunted.applies = rules::CostModifier::Applies::Spell;
+                undaunted.validCardText = QStringLiteral("Card.Self");
+                undaunted.validCard = rules::ValidSelector::parse(undaunted.validCardText);
+                undaunted.amount = opponents;
+                out.modifiers.append(undaunted);
+                out.adjustments.append({spell->getId(), spell->getName(), false});
+            }
+            continue;
+        }
         // KW-AFFINITY: `Affinity:<Valid>` is a counted generic reduction of the spell's own cost, from the caster's
         // side.
         bool isAffinity = false;
@@ -3495,7 +3515,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue;
             }
             rules::Match holds = rules::Match::Yes;
-            if (alt.condition.conditional) {
+            if (alt.prowl) {
+                // KW-PROWL (CR 702.76): needs a player dealt combat damage this turn by a creature sharing a type.
+                holds = rules::prowlHolds(*game->getTurnHistory(), serverrules::factsOf(*library, spell, true));
+            } else if (alt.condition.conditional) {
                 const QList<Server_Player *> players = serverrules::livePlayers(game);
                 const rules::BoardView board = serverrules::buildBoard(
                     players, *library, player, spell, serverrules::anyTypeChangingStatic(players, *library));
@@ -3506,7 +3529,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 break;
             }
             unavailable << (holds == rules::Match::No
-                                ? QStringLiteral("alt-cost: its condition isn't met")
+                                ? (alt.prowl ? QStringLiteral("prowl: no creature sharing a type dealt combat damage "
+                                                              "to a player this turn")
+                                             : QStringLiteral("alt-cost: its condition isn't met"))
                                 : QStringLiteral("alt-cost: its condition can't be checked; pay by hand"));
         }
         if (!chosen) {

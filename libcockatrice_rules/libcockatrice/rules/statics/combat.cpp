@@ -2,6 +2,7 @@
 #include "../block_restrict.h"
 #include "../cast_restriction.h"
 #include "../combat_restriction.h"
+#include "../pt_static.h"
 #include "static_checks.h"
 
 namespace rules
@@ -118,6 +119,16 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
         // CAST-RESTRICT: a CantBeActivated part the server enforces is no longer manual.
         const bool activationRead = CastRestrictionStatic::parse(ability).isSupported();
+        // HIDDEN-KW-PT: `AddPower$` / `AddToughness$` beside a hidden keyword is read by PtStatic; the line stands
+        // only when that reader takes it as additive P/T.
+        if (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness"))) {
+            const PtStatic pt = PtStatic::parse(ability, face.svars);
+            if (pt.kind != PtStatic::Additive || pt.defining || !pt.reasons.isEmpty()) {
+                reasons.append(pt.reasons);
+                reasons.append(QStringLiteral("static-param:Continuous.AddPower"));
+                return true;
+            }
+        }
         for (const QString &mode : combat.manualModes) {
             if (activationRead && mode == QLatin1String("CantBeActivated")) {
                 continue;

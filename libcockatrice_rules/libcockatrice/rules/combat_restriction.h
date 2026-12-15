@@ -40,6 +40,7 @@ struct CombatRestriction
         BlockCost,       ///< CantBlockUnless: `blocker` can't block `attacker` unless `cost` is paid
         MustBeBlocked,   ///< hidden keyword: `attacker` must be blocked if able
         AllMustBlock,    ///< hidden keyword: every creature able to block `attacker` does so
+        OnlyAttackAlone, ///< hidden keyword: `attacker` can attack only when no other creature attacks
     };
 
     enum DefenderBit
@@ -174,8 +175,8 @@ struct CombatRestriction
     /// HIDDEN-KW: the restriction a hidden keyword text implies for the cards @p affected selects: `CARDNAME can't
     /// block.` is CantBlock, `CARDNAME can't attack.` CantAttack, `CARDNAME can't attack or block.` CantAttack with
     /// alsoCantBlock, `CARDNAME must be blocked if able.` MustBeBlocked and `All creatures able to block
-    /// CARDNAME do so.` AllMustBlock. None for any other text (several keywords, `can't be blocked`, ...). Reusable by
-    /// the Pump path (`KW.HIDDEN CARDNAME can't block.`).
+    /// CARDNAME do so.` AllMustBlock and `CARDNAME can only attack alone.` OnlyAttackAlone. None for any other text
+    /// (several keywords, `can't be blocked`, ...). Reusable by the Pump path (`KW.HIDDEN CARDNAME can't block.`).
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 
