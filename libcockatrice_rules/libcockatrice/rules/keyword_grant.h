@@ -75,6 +75,10 @@ struct KeywordRemoval
  * STACK-CONVOKE: `AffectedZone$ Stack | AddKeyword$ Convoke` gives the keyword to the spells it names while they are
  * on the stack, so the cast payment can tap creatures (`stack` is true; read by CostPayer). Improvise and every other
  * keyword stay unsupported with a `zone-keyword:<keyword>` reason (the server pays no Improvise).
+ *
+ * STACK-AFFINITY: `AffectedZone$ Stack | AddKeyword$ Affinity:<Valid>` gives the spell the keyword, which the server
+ * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Cascade, Replicate and Lifelink
+ * on the stack have no reader and stay refused.
  */
 struct ZoneKeywordGrant
 {

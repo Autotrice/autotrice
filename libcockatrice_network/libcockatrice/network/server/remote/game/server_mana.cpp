@@ -2786,6 +2786,19 @@ CostChanges costChanges(Server_Game *game,
             }
         }
     }
+    // STACK-AFFINITY: plus the Affinity a battlefield static gives this spell while it is on the stack. Affinity from
+    // two grantors adds up (CR 702.41b) but the granted list names each keyword once, so a repeat is left to the payer.
+    if (!forAbility && !spell->getFaceDown()) {
+        const GrantedKeywords granted = grantedStackKeywordsOf(game, library, spell);
+        if (granted.unknown || granted.repeated) {
+            out.vetoer = spell->getName();
+        }
+        for (const QString &keyword : granted.keywords) {
+            if (keyword.startsWith(QLatin1String("Affinity"))) {
+                keywords.append(keyword);
+            }
+        }
+    }
     for (const QString &keyword : keywords) {
         // KW-UNDAUNTED (CR 702.125): the bare keyword makes the spell cost {1} less for each opponent.
         if (keyword.trimmed() == QLatin1String("Undaunted")) {

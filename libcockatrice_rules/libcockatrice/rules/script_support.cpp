@@ -208,6 +208,9 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         return true; // RepeatEachPlayer: the player a RepeatEach iteration is on (repeat_each.h)
     }
     // PLAYER-SUBJECTS S2: each Triggered* form is available only where the trigger mode fills its own record field.
+    if (who == QLatin1String("ReplacedPlayer")) {
+        return scope.replacementBody; // C1-5: only inside a replacement body
+    }
     switch (PlayerSpec::parse(who).kind) {
         case PlayerSpec::Kind::Promised:
             return scope.hasGift;
@@ -2371,6 +2374,18 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
+    // C1-5: inside a replacement body the replaced player is a player the planner names; judge the line as if it said
+    // You.
+    if (triggerScope.replacementBody &&
+        withUnless.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ReplacedPlayer")) {
+        ScriptAbility asYou = withUnless;
+        for (auto &param : asYou.params) {
+            if (param.first == QLatin1String("Defined")) {
+                param.second = QStringLiteral("You");
+            }
+        }
+        return checkAbilityLink(asYou, playerChosen, faceSvars, triggerScope, hasTarget);
+    }
     if (withUnless.kind == QLatin1String("AB") && withUnless.has(QStringLiteral("ReduceCost"))) {
         // REDUCE-COST: the cost is priced where the ability is paid (checkSupport judges the count); not an effect
         // param.
@@ -3347,7 +3362,9 @@ FaceSupport checkSupport(const CardFace &face)
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
         // applied kinds: Server_Game::applyEnterReplacements; BEGINPHASE-SKIP: Server_Game::takePhaseSkip
-        if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported) {
+        // C1-5: a `ReplaceWith$ <DB$>` body whose every link is supported is applied by the draw gate, not vetoed.
+        if (spec.kind == ReplacementSpec::Unsupported && !BeginPhaseSkip::parse(r).supported &&
+            !spec.bodySupported(face)) {
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
             result.abilitiesVetoed = true;
@@ -3471,7 +3488,8 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     }
     // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
     for (const ScriptAbility &r : face.replacements) {
-        if (ReplacementSpec::parse(face, r).isApplied() || BeginPhaseSkip::parse(r).supported) {
+        const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+        if (spec.isApplied() || spec.bodySupported(face) || BeginPhaseSkip::parse(r).supported) {
             return true;
         }
     }

@@ -110,6 +110,7 @@ set(MOVECARD_STANDARD_TESTS
   continuous_addability_test
   continuous_addtrigger_condition_test
   continuous_checksvar_test
+  continuous_keyword_zones_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
@@ -583,6 +584,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_none_flashback_test
   targets_none_gain_control_test
   targets_none_rearrange_test
+  targets_none_target_only_test
   targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test
@@ -641,6 +643,7 @@ set(MOVECARD_STANDARD_TESTS
   valid_samename_test
   valid_selector_player_emblem_server_test
   valid_selector_shares_server_test
+  valid_shares_paired_test
   venture_rooms_test
   venture_test
   vote_counts_test

@@ -332,10 +332,10 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
 {
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",        "Enchanted",   "Equipped", "YourGraveyard",
-                                           "Graveyard",   "Battlefield", "NonToken", "OtherYourBattlefield",
-                                           "Room.YouCtrl"};
-    static const QSet<QString> typeRefs = {"Self", "Enchanted", "Equipped"};
+    static const QSet<QString> nameRefs = {"Self",         "Enchanted",   "Equipped", "YourGraveyard",
+                                           "Graveyard",    "Battlefield", "NonToken", "OtherYourBattlefield",
+                                           "Room.YouCtrl", "ChosenCard",  "Imprinted"};
+    static const QSet<QString> typeRefs = {"Self", "Enchanted", "Equipped", "ChosenCard", "Imprinted"};
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -422,6 +422,12 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
     }
     if (ref == QLatin1String("Room.YouCtrl")) {
         return &card.roomYouCtrlNames;
+    }
+    if (ref == QLatin1String("ChosenCard")) {
+        return &card.chosenCardNames;
+    }
+    if (ref == QLatin1String("Imprinted")) {
+        return &card.imprintedNames;
     }
     return nullptr;
 }
@@ -510,6 +516,10 @@ Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
         }
     } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
         effective = card.attachedHostTypeRef;
+    } else if (ref == QLatin1String("ChosenCard")) {
+        effective = card.chosenCardTypeRef;
+    } else if (ref == QLatin1String("Imprinted")) {
+        effective = card.imprintedTypeRef;
     }
     if (card.typesMutable || effective.typesMutable) {
         return Match::Unknown;
