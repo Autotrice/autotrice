@@ -33,7 +33,7 @@ TEST(ManaConvertValidtgtsSpecTest, CardTargetStaysManual)
 
 TEST(ManaConvertValidtgtsSpecTest, TargetWithDefinedStaysManual)
 {
-    EXPECT_FALSE(supported("Mana | ValidTgts$ Player | Defined$ You | Produced$ R"));
+    EXPECT_FALSE(supported("Mana | ValidTgts$ Player | Defined$ Opponent | Produced$ R"));
 }
 
 TEST(ManaConvertValidtgtsSpecTest, SeveralTargetsStayManual)

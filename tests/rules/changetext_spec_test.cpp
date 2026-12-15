@@ -1,4 +1,4 @@
-// ChangeText: swap a colour or basic land type word: ChangeText: swap a colour or basic land type word
+// ChangeText: swap a colour or basic land type word.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

@@ -184,7 +184,10 @@ bool abilityLossWalkActive()
     return abilityLossWalkDepth > 0;
 }
 
-AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+namespace
+{
+
+AbilityLoss staticAbilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     AbilityLoss result;
     if (!game || !card || !game->getAutomateCardEffects() || card->isOfferedTrigger() || abilityLossWalkActive()) {
@@ -332,6 +335,34 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     if (cache) {
         cache->abilityLosses.insert(card, result);
+    }
+    return result;
+}
+
+} // namespace
+
+AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    AbilityLoss result = staticAbilityLossOf(game, library, card);
+    if (!game || !card || !game->getAutomateCardEffects() || card->isOfferedTrigger() || abilityLossWalkActive()) {
+        return result;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(card)) {
+        return result;
+    }
+    // `Animate | RemoveAllAbilities$ True`: a buff on this permanent takes its abilities away, stamped like a static.
+    const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (!buff.removeAllAbilities || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+            continue;
+        }
+        result.kind = AbilityLossKind::Lost;
+        if (buff.timestamp == 0) {
+            result.missingStamp = true;
+        } else if (buff.timestamp > result.maxRemovalStamp) {
+            result.maxRemovalStamp = buff.timestamp;
+        }
     }
     return result;
 }
