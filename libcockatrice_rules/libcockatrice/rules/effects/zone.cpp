@@ -42,10 +42,10 @@ QStringList imprintReasons(const ScriptAbility &ability)
 /// CHANGEZONE-V2/W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a move onto the battlefield ("return it
 /// with a +1/+1 counter on it"), on a targeted, `Defined$`, or untargeted hand/graveyard pick move. One counter type
 /// (any Forge counter name — keyword, P1P1, FINALITY, TIME...); the amount is an integer (1 when left out) or an `X` /
-/// `Count$...` expression that doesn't depend on targets or trigger values. A comma list of types places each one; decayed/exalted
-/// counters stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined. @p origins is the move's allowed
-/// origins for this shape; @p destination is the single destination the server grants the counters on (`Battlefield` for
-/// every caller but the self-exile shape, which grants them on the way to `Exile`).
+/// `Count$...` expression that doesn't depend on targets or trigger values. A comma list of types places each one;
+/// decayed/exalted counters stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined. @p
+/// origins is the move's allowed origins for this shape; @p destination is the single destination the server grants the
+/// counters on (`Battlefield` for every caller but the self-exile shape, which grants them on the way to `Exile`).
 QStringList counterShapeReasons(const ScriptAbility &ability,
                                 const QSet<QString> &origins,
                                 const QString &destination,
@@ -74,8 +74,8 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
                        !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() &&
                        !expr.usesTriggeredDefendingPlayer() && !expr.usesTriggeredPlayer() &&
                        !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
-                       !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() &&
-                       !expr.usesTriggerStormCount() && !expr.usesTriggerAttackerCount();
+                       !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() && !expr.usesTriggerStormCount() &&
+                       !expr.usesTriggerAttackerCount();
             ok = computed;
             amount = 1;
         }
@@ -86,16 +86,14 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
     for (const QString &part : type.split(QLatin1Char(','))) {
         const QString name = part.trimmed();
         const bool keyword = keywordCounters.contains(name.toLower().remove(QLatin1Char(' ')));
-        if (name.isEmpty() ||
-            (keyword && (destination != QLatin1String("Battlefield") ||
-                         name.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
-                         name.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0))) {
+        if (name.isEmpty() || (keyword && (destination != QLatin1String("Battlefield") ||
+                                           name.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
+                                           name.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0))) {
             typesOk = false;
             break;
         }
     }
-    if (!typesOk ||
-        !ok || amount < 1 || !origins.contains(ability.param(QStringLiteral("Origin")).trimmed()) ||
+    if (!typesOk || !ok || amount < 1 || !origins.contains(ability.param(QStringLiteral("Origin")).trimmed()) ||
         ability.param(QStringLiteral("Destination")).trimmed() != destination) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};
     }
@@ -195,10 +193,11 @@ bool gainControlForm(const QString &who)
            PlayerSpec::parse(who).usesTriggered();
 }
 
-/// CHANGEZONE-ATTACHED: `Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ <host>`: the Aura or
-/// Equipment returns attached to the parent link's target (`ParentTarget`) or the permanent that set the trigger off
+/// CHANGEZONE-ATTACHED: `Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ <host>`: the Aura
+/// or Equipment returns attached to the parent link's target (`ParentTarget`) or the permanent that set the trigger off
 /// (`TriggeredCardLKICopy`). It carries none of the other entering states; every other host or shape stays manual.
-QStringList attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin, const QString &destination)
+QStringList
+attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin, const QString &destination)
 {
     if (!ability.has(QStringLiteral("AttachedTo"))) {
         return {};
@@ -615,7 +614,9 @@ bool rememberedExilePick(const ScriptAbility &ability)
     const QStringList types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
     return !ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() &&
            std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
-               return type.trimmed().split(QRegularExpression(QStringLiteral("[.+]"))).contains(QLatin1String("IsRemembered"));
+               return type.trimmed()
+                   .split(QRegularExpression(QStringLiteral("[.+]")))
+                   .contains(QLatin1String("IsRemembered"));
            });
 }
 
@@ -692,8 +693,9 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
 
 /// FLOW-R1: every card remembered earlier in the same resolve moves out of a graveyard or exile. Which cards were
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
-QStringList
-checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
+                                      bool playerChosen,
+                                      const QMap<QString, QString> *svars = nullptr)
 {
     static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",      "Destination",
                                           "LibraryPosition",       "Defined",     "Tapped",

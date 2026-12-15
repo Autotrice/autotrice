@@ -2398,10 +2398,10 @@ private:
             return manual;
         }
         const bool exileOnly = origin == QLatin1String(ZoneNames::EXILE) && !graveOrExile;
-        if (exileOnly && (!rememberedPick || anyGrave || spec.gainControl || spec.atRandom || spec.reorder ||
-                          spec.shuffle || spec.imprint || !spec.withCountersType.isEmpty() ||
-                          destination == QLatin1String(ZoneNames::EXILE) ||
-                          destination == QLatin1String(ZoneNames::DECK))) {
+        if (exileOnly &&
+            (!rememberedPick || anyGrave || spec.gainControl || spec.atRandom || spec.reorder || spec.shuffle ||
+             spec.imprint || !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
+             destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
         QList<Server_Card *> candidates;
@@ -2670,7 +2670,8 @@ private:
             if (spec.rememberChanged && ctx.remembered) {
                 ctx.remembered->cards.append(card);
             }
-            if (exileOnly && ctx.remembered && link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
+            if (exileOnly && ctx.remembered &&
+                link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
                 ctx.remembered->cards.removeAll(card);
             }
             if (moved) {
