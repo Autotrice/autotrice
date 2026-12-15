@@ -361,7 +361,8 @@ TEST_F(SetStateTest, RefusalsChangeNothing)
     EXPECT_EQ(castAt(players[0], "Test Turn Spell", villager), Response::RespContextError);
     villager->setFaceDown(false);
     EXPECT_EQ(castAt(players[0], "Test Flip Spell", villager), Response::RespContextError); // transform card, flip mode
-    EXPECT_EQ(castAt(players[0], "Test Face Up Spell", villager), Response::RespContextError); // a face-up villager: nothing to turn up
+    EXPECT_EQ(castAt(players[0], "Test Face Up Spell", villager),
+              Response::RespContextError); // a face-up villager: nothing to turn up
     EXPECT_EQ(castAt(players[0], "Test Cond Spell", villager), Response::RespContextError);
     EXPECT_EQ(villager->getActiveFace(), QString());
 }
