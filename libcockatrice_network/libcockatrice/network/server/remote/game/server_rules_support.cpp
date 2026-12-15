@@ -1771,8 +1771,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 fillTypeRefFromFacts(src, onTable(source) && isTableMutable(), facts.sourceTypeRef);
             }
             // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
-            auto fillCardSetRefs = [&](const QList<Server_Card *> &cards,
-                                       rules::CardFacts::NameRef &names,
+            auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
                                        rules::CardFacts::CreatureTypeRef &typeRef) {
                 bool namesKnown = true;
                 typeRef.known = true;
