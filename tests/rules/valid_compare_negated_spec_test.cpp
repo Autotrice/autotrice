@@ -118,3 +118,18 @@ TEST(ValidCompareNegatedSpecTest, SeekAcceptsNamedSVar)
     ASSERT_EQ(b.abilities.size(), 1);
     EXPECT_FALSE(b.abilities[0].supported);
 }
+
+TEST(ValidCompareNegatedSpecTest, LibrarySearchAcceptsNamedSVar)
+{
+    const QString good = QStringLiteral("Name:T\nManaCost:1\nTypes:Sorcery\n"
+                                        "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ "
+                                        "Creature.cmcLEFoo\nSVar:Foo:Count$xPaid\n");
+    const FaceSupport s = checkSupport(CardScript::parse(good).faces[0]);
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported);
+    const QString bad = QStringLiteral("Name:T\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+                                       "Destination$ Hand | ChangeType$ Creature.cmcLEFoo\n");
+    const FaceSupport b = checkSupport(CardScript::parse(bad).faces[0]);
+    ASSERT_EQ(b.abilities.size(), 1);
+    EXPECT_FALSE(b.abilities[0].supported);
+}
