@@ -3,6 +3,7 @@ set(RULES_GROUPED_TESTS
     blocker_attribution_test
     mill_default_one_test
     remove_types_static_test
+    remove_creature_types_layers_test
     trigger_spec_test
     trigger_crime_unlock_spec_test
     descend_spent_gate_test

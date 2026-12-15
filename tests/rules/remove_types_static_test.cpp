@@ -100,8 +100,7 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    for (const char *rest :
-         {" | RemoveAllAbilities$ True", " | SetName$ Humble Merchant", " | Goad$ True", " | RemoveSubTypes$ True"}) {
+    for (const char *rest : {" | SetName$ Humble Merchant", " | Goad$ True", " | RemoveSubTypes$ True"}) {
         const auto result = supportOf(base + rest);
         EXPECT_TRUE(result.vetoed) << rest;
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
@@ -124,7 +123,7 @@ TEST(RemoveTypesStatic, WithPowerOrKeywordsOnlyWhenTheSelectorTestsNoType)
                        "SetToughness$ 4 | AddKeyword$ Hexproof",
                        "Legendary Planeswalker Kaito\nLoyalty:4");
     EXPECT_FALSE(result.vetoed) << why(result);
-    const QString typed = "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
+    const QString typed = "Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature.Human | AddPower$ 2 | "
                           "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True";
     EXPECT_TRUE(supportOf("S:" + typed).vetoed);
     // All or nothing: no reader runs its part of a line whose type change is refused.

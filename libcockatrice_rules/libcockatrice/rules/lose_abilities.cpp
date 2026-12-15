@@ -63,9 +63,11 @@ LoseAbilitiesStatic LoseAbilitiesStatic::parse(const ScriptAbility &ability, con
         result.unsupported.append(QStringLiteral("static-param:Continuous.EffectZone"));
     }
 
-    static const QSet<QString> allowed = {"Affected",     "AffectedDefined", "RemoveAllAbilities", "AffectedZone",
-                                          "EffectZone",   "AddPower",        "AddToughness",       "SetPower",
-                                          "SetToughness", "Secondary"};
+    static const QSet<QString> allowed = {
+        "Affected", "AffectedDefined", "RemoveAllAbilities", "AffectedZone", "EffectZone", "AddPower", "AddToughness",
+        "SetPower", "SetToughness", "Secondary",
+        // layers 4/5 of the same line: TypeGrant and ColorStatic judge these
+        "AddType", "SetColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes", "RemoveArtifactTypes"};
     bool hasDisallowedParam = false;
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
