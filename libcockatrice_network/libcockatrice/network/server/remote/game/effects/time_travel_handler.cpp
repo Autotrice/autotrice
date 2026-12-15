@@ -2,9 +2,9 @@
 //
 // CR 701.56: for each suspended card the caster owns (a face-up card in their exile with a time counter) and each
 // permanent they control with a time counter, they may add one time counter or remove one. The caster answers one
-// PICK_MODE prompt per object, in battlefield-then-exile order; "leave it" is always an option. When only one of add
-// and remove is legal the question is skipped and that one is taken. The undo step lists every counter changed with
-// the value it reached and refuses when one has changed since.
+// PICK_MODE prompt per object, in battlefield-then-exile order, offering add, remove and "leave it". Add and remove
+// are always both legal here, since only objects with at least one time counter are asked about. The undo step lists
+// every counter changed with the value it reached and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"

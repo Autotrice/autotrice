@@ -1,6 +1,5 @@
 /** @file timetravel_test.cpp
- *  @brief TimeTravel: add or remove a time counter on each suspended card or permanent: TimeTravel: add or remove a
- * time counter on each suspended card or permanent Uses made-up scripts only.
+ *  @brief TimeTravel: add or remove a time counter on each suspended card or permanent. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -245,6 +244,16 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
     return {};
 }
 
+bool promptSent(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Option indexes: 0 add, 1 remove, 2 leave.
 TEST_F(TimetravelTest, AddsToAPermanentAndRemovesFromASuspendedCardThenUndoes)
 {
@@ -310,7 +319,7 @@ TEST_F(TimetravelTest, OnlyOwnCardsAndControlledPermanentsAreAsked)
     ASSERT_TRUE(theirsInExile->setCounterByType("time", 1));
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Travel", ZoneNames::STACK), ges), Response::RespOk);
-    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0) << "nothing of the caster's has a time counter: no question";
+    EXPECT_FALSE(promptSent(ges)) << "nothing of the caster's has a time counter: no question";
     EXPECT_EQ(timeOf(theirsOnTable), 1);
     EXPECT_EQ(timeOf(theirsInExile), 1);
 }
@@ -322,8 +331,9 @@ TEST_F(TimetravelTest, AutomationOffLeavesItManual)
     ASSERT_NE(permanent, nullptr);
     ASSERT_TRUE(permanent->setCounterByType("time", 2));
     GameEventStorage ges;
-    resolve(players[0], put(players[0], "Test Travel", ZoneNames::STACK), ges);
-    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Travel", ZoneNames::STACK), ges),
+              Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(promptSent(ges));
     EXPECT_EQ(timeOf(permanent), 2);
 }
 
