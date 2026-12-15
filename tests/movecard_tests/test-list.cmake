@@ -90,6 +90,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_attacking_test
   changezone_changenum_expr_test
   changezone_checksvar_test
+  changezone_chooser_player_test
   changezone_chooser_test
   changezone_diff_cmc_test
   changezone_duration_test
@@ -579,6 +580,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_none_attach_test
   targets_none_core_test
   targets_none_fight_test
+  targets_none_flashback_test
   targets_none_gain_control_test
   targets_none_rearrange_test
   targets_peek_rest_test

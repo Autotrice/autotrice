@@ -6,6 +6,7 @@
 // The family covers only that form (see EffectCheck::applies); the built-in table has every other pump. A
 // `Flashback:<cost>` stays there too, with its old reasons: its price is not the card's mana cost.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../play_permission_static.h"
 
@@ -18,7 +19,8 @@ namespace
 QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     const bool all = ability.api == QLatin1String("PumpAll");
-    static const QSet<QString> one = {"ValidTgts", "TgtZone", "TargetMin", "TargetMax", "KW", "PumpZone", "Duration"};
+    static const QSet<QString> one = {"ValidTgts", "TgtZone",  "TargetMin", "TargetMax",
+                                      "KW",        "PumpZone", "Duration",  "Defined"};
     static const QSet<QString> every = {"ValidCards", "KW", "PumpZone", "Duration"};
     // The keyword and zone are judged here (isFlashbackPump); the built-in pump table would refuse both.
     ScriptAbility rest = ability;
@@ -36,7 +38,18 @@ QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, 
             out.append(QStringLiteral("param:PumpAll.ValidCards"));
         }
     } else if (!ability.has(QStringLiteral("ValidTgts"))) {
-        out.append(QStringLiteral("targets:none")); // `Defined$`: only a targeted card is read
+        // A1: no ValidTgts$: the card comes from `Defined$`, read as the server's definedresolver does: Self, Targeted
+        // (an earlier link's card), Remembered or TriggeredCard. Any other form stays manual.
+        if (!ability.has(QStringLiteral("Defined"))) {
+            out.append(QStringLiteral("targets:none"));
+        } else {
+            const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+            const auto kind = defined.kind;
+            if (kind != DefinedSpec::Self && kind != DefinedSpec::Targeted && kind != DefinedSpec::Remembered &&
+                kind != DefinedSpec::Triggered) {
+                out.append(QStringLiteral("defined:Pump.%1").arg(defined.form));
+            }
+        }
     } else if (ability.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
         out.append(QStringLiteral("param:Pump.TgtZone"));
     }
