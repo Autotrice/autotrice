@@ -515,7 +515,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     const bool needKw = !spec.cards.keywordsRead().isEmpty();
-    rules::CardFacts facts = factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
+    rules::CardFacts facts =
+        factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
     if (!onBattlefield) {
         facts.ownerKnown = true; // every non-battlefield zone (graveyard, exile, ...) belongs to its owner
         facts.youOwn = controller == caster;
@@ -4790,7 +4791,13 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.parentTargets.append({each.player, each.card, each.controller});
         }
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
-        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        // A1: Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
+        // Self); every other effect still reads a missing Defined$ as You.
+        const QString defined =
+            link.param(QStringLiteral("Defined"),
+                       (api == QLatin1String("Destroy") || api == QLatin1String("DealDamage")) ? QStringLiteral("Self")
+                                                                                               : QStringLiteral("You"))
+                .trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
         if (api == QLatin1String("Nothing")) {
             choiceResolvedToNoOp = true;
@@ -5351,14 +5358,13 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(step);
             ++supportedEffects;
         } else if (((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) ||
-                   (api == QLatin1String("Destroy") && link.has(QStringLiteral("Defined")))) {
+                   (api == QLatin1String("Destroy") && !targeted)) {
             QList<Target> subjects = allTargets;
             if (!targeted) {
                 // DEFINED-S1: the permanent(s) come from Defined$ instead of an arrow.
                 QList<EffectTarget> named;
-                if (const QString reason =
-                        definedresolver::resolveCards(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))),
-                                                      handlerContext, ZoneNames::TABLE, named);
+                if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined),
+                                                                         handlerContext, ZoneNames::TABLE, named);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -7687,8 +7693,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 return;
             }
         } else {
-            refuse(Response_ValidTargets::UNSUPPORTED,
-                   QStringLiteral("the target of this trigger is chosen by hand"));
+            refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("the target of this trigger is chosen by hand"));
             return;
         }
     } else {
@@ -7707,10 +7712,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.sourcePermanent = spell->getOfferedTriggerSource();
     queryContext.players = livePlayers(game);
     queryContext.targeted = true;
-    queryContext.plannedAscend = !spell->isOfferedTrigger() && !spell->isOfferedAbility() &&
-                                 face.keywords.contains(QStringLiteral("Ascend")) &&
-                                 !game->hasCitysBlessing(caster->getPlayerId()) &&
-                                 serverrules::countControlledPermanents(caster) >= 10;
+    queryContext.plannedAscend =
+        !spell->isOfferedTrigger() && !spell->isOfferedAbility() && face.keywords.contains(QStringLiteral("Ascend")) &&
+        !game->hasCitysBlessing(caster->getPlayerId()) && serverrules::countControlledPermanents(caster) >= 10;
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {

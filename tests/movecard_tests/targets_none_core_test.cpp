@@ -93,6 +93,11 @@ const char *kScripts[][2] = {
     {"grower", "Name:Test Grower\nManaCost:1 G\nTypes:Creature Plant\nPT:1/1\n"
                "A:AB$ PutCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ 2\n"
                "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // Neither ValidTgts$ nor Defined$: Destroy takes the ability's own permanent, DealDamage hurts it.
+    {"doomed", "Name:Test Doomed\nManaCost:1 B\nTypes:Creature Imp\nPT:1/5\n"
+               "A:AB$ Destroy | Cost$ 0\n"},
+    {"burner", "Name:Test Burner\nManaCost:1 R\nTypes:Creature Imp\nPT:1/5\n"
+               "A:AB$ DealDamage | Cost$ 0 | NumDmg$ 2\n"},
     // Defined$ Remembered: the permanent an earlier link remembered.
     {"echo", "Name:Test Echo\nManaCost:1 G\nTypes:Sorcery\n"
              "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | RememberCards$ True | "
@@ -106,6 +111,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 2 ? "Test Bear" : "Test Grower", "main");
         deck.addCard("Test Echo", "main");
+        deck.addCard(i % 3 ? "Test Doomed" : "Test Burner", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -307,6 +313,34 @@ TEST_F(TargetsNoneCoreTest, DefinedRememberedPutsMoreCountersOnTheRememberedPerm
     EXPECT_EQ(plusOnes(bear), 3);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(plusOnes(bear), 0);
+}
+
+TEST_F(TargetsNoneCoreTest, DestroyWithNoSubjectDestroysItsOwnPermanentAndUndoes)
+{
+    startGame();
+    Server_Card *doomed = put(players[0], "Test Doomed");
+    ASSERT_NE(doomed, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], activate(players[0], doomed, 0), ges), Response::RespOk)
+        << noticeText(ges).toStdString();
+    EXPECT_EQ(doomed->getZone()->getName(), QString(ZoneNames::GRAVE));
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(doomed->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+TEST_F(TargetsNoneCoreTest, DealDamageWithNoSubjectHurtsItsOwnPermanentAndUndoes)
+{
+    startGame();
+    Server_Card *burner = put(players[0], "Test Burner");
+    ASSERT_NE(burner, nullptr);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], activate(players[0], burner, 0), ges), Response::RespOk)
+        << noticeText(ges).toStdString();
+    EXPECT_EQ(burner->getDamage(), 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), life); // the default is Self, not You
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(burner->getDamage(), 0);
 }
 
 TEST_F(TargetsNoneCoreTest, AutomationOffLeavesTheCountersAlone)
