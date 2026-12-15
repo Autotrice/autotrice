@@ -2980,6 +2980,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Exploit")) {
             // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Fabricate")) {
+            // KW-FABRICATE: CardScript::parse expands `Fabricate:<N>` (integer N >= 1) into an enters trigger with a
+            // GenericChoice between N +1/+1 counters and N Servo tokens, judged by the `T:` checks. Another shape
+            // (X, a missing amount) is not expanded and stays manual.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+            if (!isInt || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
+            }
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
