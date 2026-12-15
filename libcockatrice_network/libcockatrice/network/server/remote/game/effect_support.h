@@ -197,6 +197,12 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     bool appliesPrevention = false,
                                     bool appliesDamageAmount = false);
 
+/// A face-up battlefield permanent whose `GrantedCantBeCountered` line ("spells you control can't be countered")
+/// covers the spell @p spell on a stack; null when none does.
+const Server_Card *grantedUncounterableBy(const rules::CardScriptLibrary &library,
+                                          const QList<Server_Player *> &players,
+                                          const Server_Card *spell);
+
 /// S1-I: outcome of checking whether an automated event can proceed against face-up permanents
 /// and active Effects carrying replacement lines.
 struct EventGateResult

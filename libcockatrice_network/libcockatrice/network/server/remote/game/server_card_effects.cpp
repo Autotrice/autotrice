@@ -551,9 +551,16 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
 }
 
 /// The card's own script says it can't be countered: `K:CantBeCountered` or `R:Event$ Counter | ValidCard$ Card.Self`
-/// (Abrupt Decay). Effects that grant this to other spells (Cavern of Souls, Dovin's Veto) are not seen.
+/// (Abrupt Decay), or a battlefield permanent's `R:Event$ Counter | ValidSA$ Spell... | ActiveZones$ Battlefield`
+/// covers it (Rhythm of the Wild). Effect-granted forms (Cavern of Souls) are not seen.
 bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    if (const auto *owner =
+            card->getZone() ? dynamic_cast<const Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+        owner && owner->getGame() &&
+        effectsupport::grantedUncounterableBy(library, livePlayers(owner->getGame()), card)) {
+        return true;
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
     if (!face) {
         return false;

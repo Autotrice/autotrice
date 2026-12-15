@@ -1124,6 +1124,43 @@ ReplacementSpec::ManaProduce parseManaProduce(const ScriptAbility &line)
     return out;
 }
 
+/// `Event$ Counter | ValidSA$ Spell[.<props>][,...] | Layer$ CantHappen | ActiveZones$ Battlefield` (optionally with a
+/// `ValidCard$` selector other than `Card.Self`). Anything else (ValidCause$, Secondary$, an ability kind in ValidSA$,
+/// conditions) is not read.
+bool parseCounterGrant(const ScriptAbility &r, ReplacementSpec::CounterGrant &out)
+{
+    static const QSet<QString> keys = {"ValidCard", "ValidSA", "Layer", "ActiveZones"};
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Counter") || !onlyKeys(r, keys) ||
+        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen") ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        !r.has(QStringLiteral("ValidSA"))) {
+        return false;
+    }
+    if (r.has(QStringLiteral("ValidCard"))) {
+        const QString card = r.param(QStringLiteral("ValidCard")).trimmed();
+        if (card == QLatin1String("Card.Self") || card.startsWith(QLatin1String("Card.Self+"))) {
+            return false;
+        }
+        out.validCard = ValidSelector::parse(card);
+        out.hasValidCard = true;
+        if (!out.validCard.isSupported()) {
+            return false;
+        }
+    }
+    for (const QString &part : r.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString text = part.trimmed();
+        if (text != QLatin1String("Spell") && !text.startsWith(QLatin1String("Spell."))) {
+            return false;
+        }
+        const ValidSelector selector = ValidSelector::parse(QStringLiteral("Card") + text.mid(5));
+        if (!selector.isSupported()) {
+            return false;
+        }
+        out.spells.append(selector);
+    }
+    return !out.spells.isEmpty();
+}
+
 } // namespace
 
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
@@ -1183,6 +1220,12 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     if (line.api == QLatin1String("ProduceMana")) {
         spec.manaProduce = parseManaProduce(line);
     }
+
+    if (parseCounterGrant(line, spec.counterGrant)) {
+        spec.kind = GrantedCantBeCountered;
+        return spec;
+    }
+    spec.counterGrant = {};
 
     spec.kind = classifyApplied(face, line, spec.enterTapped);
     if (spec.isApplied()) {

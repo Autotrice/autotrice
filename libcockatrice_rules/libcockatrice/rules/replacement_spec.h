@@ -92,6 +92,11 @@ struct ReplacementSpec
         /// countered\"). Casting it is automated; the server's event gate refuses any automated Counter aimed at
         /// the spell, so it is never countered (resolve by hand).
         SelfCantBeCountered,
+        /// `Event$ Counter | ValidSA$ Spell[.<props>][,...] [| ValidCard$ <selector>] | Layer$ CantHappen |
+        /// ActiveZones$ Battlefield` on a permanent (Rhythm of the Wild, Chimil, Nezahal style: "spells you control
+        /// can't be countered"). The server's event gate refuses an automated Counter aimed at a spell the
+        /// `counterGrant` selectors match, judged from the permanent's controller ("You").
+        GrantedCantBeCountered,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -378,6 +383,15 @@ struct ReplacementSpec
         bool stepOnly = true;
     } untapBlock;
 
+    /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`)
+    /// and, when the line has one, ANDed with `ValidCard$`.
+    struct CounterGrant
+    {
+        QList<ValidSelector> spells;
+        ValidSelector validCard;
+        bool hasValidCard = false;
+    } counterGrant;
+
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
     /// can't match. Other events always match.
     [[nodiscard]] bool matchesMove(const QString &origin, const QString &destination) const;
@@ -395,7 +409,8 @@ struct ReplacementSpec
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered;
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
+               kind == GrantedCantBeCountered;
     }
     [[nodiscard]] QString reason() const
     {

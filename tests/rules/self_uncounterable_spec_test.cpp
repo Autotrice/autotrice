@@ -36,7 +36,7 @@ TEST(SelfUncounterableSpecTest, ConditionalAndGlobalFormsStayUnsupported)
                              "X | SVarCompare$ GE5",
                              "Event$ Counter | ValidSA$ Spell | Layer$ CantHappen",
                              "Event$ Counter | ValidCard$ Card.Other | ValidSA$ Spell | Layer$ CantHappen",
-                             "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen | ActiveZones$ Battlefield",
+                             "Event$ Counter | ValidSA$ Spell.YouCtrl | Layer$ CantHappen",
                              "Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell,Activated | Layer$ CantHappen"}) {
         CardFace face;
         EXPECT_EQ(parseReplacement(line, face).kind, ReplacementSpec::Unsupported) << line;
