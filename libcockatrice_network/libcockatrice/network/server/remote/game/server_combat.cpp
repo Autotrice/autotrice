@@ -369,20 +369,13 @@ void CombatState::fillInfo(ServerInfo_Combat *info) const
 namespace
 {
 
-/// Fills @p types with the card's type words and returns true, or returns false when they are unknown
-/// (a token without a script and without P/T).
+/// Fills @p types with the card's current layer-4 type words (including copy mods, AddType$ statics, and Animate
+/// buffs) and returns true, or returns false when they are unknown (a token without a script and without P/T).
 bool typesOf(const rules::CardScriptLibrary &library, const Server_Card *card, QStringList &types)
 {
-    if (card->getFaceDown()) {
-        types = {QStringLiteral("Creature")};
-        return true;
-    }
-    if (const rules::CardFace *face = serverrules::printedFaceOf(library, card)) {
-        types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        return true;
-    }
-    if (!card->getPT().isEmpty()) {
-        types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
+    const rules::CardFacts facts = serverrules::factsOf(library, card, false);
+    if (facts.typesKnown || !facts.types.isEmpty()) {
+        types = facts.types;
         return true;
     }
     return false;
