@@ -1670,7 +1670,8 @@ int usePreventShields(Server_Game *game,
                       int amount,
                       ResolveRecord &record,
                       GameEventStorage &ges,
-                      int noticePlayerId)
+                      int noticePlayerId,
+                      const Server_Card *damageSource)
 {
     const int playerId = controller->getPlayerId();
     const int cardId = card ? card->getId() : -1; // no card: a shield on the player
@@ -1684,9 +1685,14 @@ int usePreventShields(Server_Game *game,
         if (buff.preventAmount <= 0 || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
+        // CHOOSESOURCE-PREVENT: a shield tied to a chosen source stops only that source's damage.
+        if (buff.preventsOnlyFromSource() && (!damageSource || !Server_Game::preventShieldFrom(buff, damageSource))) {
+            continue;
+        }
         const int taken = qMin(remaining, buff.preventAmount);
         remaining -= taken;
-        const int left = buff.preventAmount - taken;
+        // A once-only shield is gone after one damage event, whatever it had left.
+        const int left = buff.preventOnce ? 0 : buff.preventAmount - taken;
         game->removeEotBuffs({buff});
         if (left > 0) {
             EndOfTurnBuff rest = buff;

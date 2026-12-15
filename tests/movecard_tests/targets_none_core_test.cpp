@@ -1,6 +1,6 @@
-/** @file hand_size_effect_test.cpp
- *  @brief Effect-made Continuous static: SetMaxHandSize Unlimited for the rest of the game: Effect-made Continuous
- * static: SetMaxHandSize Unlimited for the rest of the game Uses made-up scripts only.
+/** @file targets_none_core_test.cpp
+ *  @brief A1: PutCounter/RemoveCounter with no ValidTgts$ (missing Defined$, Targeted, Remembered)
+ *         Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -18,10 +18,13 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -86,25 +89,28 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"emblem", "Name:Test Emblem\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ "
-               "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
-    {"restore", "Name:Test Restore\nManaCost:1 R\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBEff\n"
-                "SVar:DBEff:DB$ Effect | StaticAbilities$ Hand | Duration$ Permanent\n"
-                "SVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
+    // Neither ValidTgts$ nor Defined$: the counters go on the ability's own permanent.
+    {"grower", "Name:Test Grower\nManaCost:1 G\nTypes:Creature Plant\nPT:1/1\n"
+               "A:AB$ PutCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ 2\n"
+               "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // Defined$ Remembered: the permanent an earlier link remembered.
+    {"echo", "Name:Test Echo\nManaCost:1 G\nTypes:Sorcery\n"
+             "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | RememberCards$ True | "
+             "SubAbility$ DBMore\n"
+             "SVar:DBMore:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    deck.addCard("Test Emblem", "main");
-    deck.addCard("Test Restore", "main");
-    for (int i = 0; i < 28; ++i) {
-        deck.addCard("Test Bear", "main");
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard(i % 2 ? "Test Bear" : "Test Grower", "main");
+        deck.addCard("Test Echo", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
 
-class HandSizeEffectTest : public ::testing::Test
+class TargetsNoneCoreTest : public ::testing::Test
 {
 protected:
     QuietRng testRng;
@@ -212,43 +218,109 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Server_Card *activate(Server_Player *player, Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::STACK)->getCards().last();
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, Server_Card *from, Server_Card *to)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(to->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(to->getZone()->getName().toStdString());
+        cmd.set_target_card_id(to->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int plusOnes(const Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
     }
+
+    static QString noticeText(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
 };
 
-TEST_F(HandSizeEffectTest, PermanentUnlimitedEffectIsRecordedAndUndone)
+TEST_F(TargetsNoneCoreTest, PutCounterWithNoSubjectLandsOnItsOwnPermanentAndUndoes)
 {
     startGame();
-    EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    Server_Card *emblem = put(players[0], "Test Emblem", ZoneNames::STACK);
+    Server_Card *grower = put(players[0], "Test Grower");
+    ASSERT_NE(grower, nullptr);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], emblem, ges), Response::RespOk);
-    EXPECT_EQ(game->getEffectStatics().size(), 1);
-
-    GameEventStorage undoGes;
-    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    EXPECT_EQ(emblem->getZone()->getName(), QString(ZoneNames::STACK));
+    ASSERT_EQ(resolve(players[0], activate(players[0], grower, 0), ges), Response::RespOk);
+    EXPECT_EQ(plusOnes(grower), 2);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(plusOnes(grower), 0);
 }
 
-TEST_F(HandSizeEffectTest, UnlimitedAsSubAbilityOfDrawResolvesAndUndoes)
+TEST_F(TargetsNoneCoreTest, RemoveCounterWithNoSubjectTakesFromItsOwnPermanentAndUndoes)
 {
     startGame();
-    Server_Card *spell = put(players[0], "Test Restore", ZoneNames::STACK);
-    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    Server_Card *grower = put(players[0], "Test Grower");
+    ASSERT_NE(grower, nullptr);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], activate(players[0], grower, 0), first), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], activate(players[0], grower, 1), second), Response::RespOk);
+    EXPECT_EQ(plusOnes(grower), 1);
+    ASSERT_EQ(undoResolve(players[0], second), Response::RespOk);
+    EXPECT_EQ(plusOnes(grower), 2);
+}
 
-    GameEventStorage undoGes;
-    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+TEST_F(TargetsNoneCoreTest, DefinedRememberedPutsMoreCountersOnTheRememberedPermanentAndUndoesAsOne)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *echo = put(players[0], "Test Echo", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(echo, nullptr);
+    ASSERT_EQ(arrow(players[0], echo, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], echo, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(plusOnes(bear), 3);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(plusOnes(bear), 0);
+}
+
+TEST_F(TargetsNoneCoreTest, AutomationOffLeavesTheCountersAlone)
+{
+    startGame(false, false);
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *echo = put(players[0], "Test Echo", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(echo, nullptr);
+    GameEventStorage ges;
+    // Automation off: the server declines the card as a plain spell (not a refusal), so nothing resolves.
+    const Response::ResponseCode rc = resolve(players[0], echo, ges);
+    EXPECT_NE(rc, Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(plusOnes(bear), 0);
 }
 
 } // namespace

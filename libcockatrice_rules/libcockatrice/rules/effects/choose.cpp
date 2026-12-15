@@ -406,6 +406,33 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
+/// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ Card[.props],Emblem`: the chooser picks a card (a
+/// permanent or a spell on the stack); emblems are never damage sources here, so an `Emblem` alternative adds nothing.
+QStringList checkChooseSource(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> keys = {"Defined", "Choices", "ChoiceTitle", "AILogic"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
+    if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("choosesource:defined"));
+    }
+    QStringList cards;
+    for (const QString &raw : ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString alt = raw.trimmed();
+        if (alt == QLatin1String("Emblem")) {
+            continue;
+        }
+        if (alt != QLatin1String("Card") && !alt.startsWith(QLatin1String("Card."))) {
+            reasons.append(QStringLiteral("choosesource:choices"));
+            return reasons;
+        }
+        cards.append(alt);
+    }
+    if (cards.isEmpty() || !ValidSelector::parse(cards.join(QLatin1Char(','))).isSupported()) {
+        reasons.append(QStringLiteral("choosesource:choices"));
+    }
+    return reasons;
+}
+
 } // namespace
 
 ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
@@ -492,6 +519,9 @@ void registerChooseChecks(EffectRegistry &registry)
     EffectCheck card;
     card.check = checkChooseCard;
     registry.add(QStringLiteral("ChooseCard"), card);
+    EffectCheck source;
+    source.check = checkChooseSource;
+    registry.add(QStringLiteral("ChooseSource"), source);
     EffectCheck check;
     check.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkChoose(ability, playerChosen, nullptr);

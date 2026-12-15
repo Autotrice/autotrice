@@ -2188,11 +2188,23 @@ bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, 
     return changed;
 }
 
-int Server_Game::preventShieldOf(int playerId, int cardId) const
+bool Server_Game::preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source)
+{
+    if (!buff.preventsOnlyFromSource()) {
+        return true;
+    }
+    const Server_CardZone *zone = source ? source->getZone() : nullptr;
+    return source && zone && source->getId() == buff.preventSourceCardId &&
+           zone->getPlayer()->getPlayerId() == buff.preventSourcePlayerId &&
+           source->getZoneChanges() == buff.preventSourceZoneChanges;
+}
+
+int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *source) const
 {
     qint64 total = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+        if (buff.preventAmount > 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
+            (!source || preventShieldFrom(buff, source))) {
             total += buff.preventAmount;
         }
     }

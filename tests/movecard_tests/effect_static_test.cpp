@@ -224,7 +224,7 @@ protected:
 
     void SetUp() override
     {
-        rng = &testRng;
+        rng = &testRng; // grouped test: the group binary defines the shared RNG_Abstract *rng
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -372,6 +372,17 @@ protected:
     }
 };
 
+namespace
+{
+/// F1: the chain check's reasons for a one-link face (`A:` line plus SVars); a targets:none reason means it is refused.
+QStringList chainReasons(const QString &link, const QString &svars)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:") + link + QLatin1Char('\n') + svars;
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 ? s.abilities[0].reasons : QStringList{QStringLiteral("no-ability")};
+}
+} // namespace
+
 TEST_F(EffectStaticTest, SupportCheck)
 {
     using rules::ScriptAbility;
@@ -386,7 +397,14 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilEndOfNextTurn"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ T"), svars).supported());
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars).supported());
+    // F1: kept from the parent link; the chain check (not the spec) refuses it without an earlier target.
+    EXPECT_TRUE(EffectStaticSpec::parse(
+                    ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars)
+                    .remembersParentTarget);
+    // Standalone (no earlier targeted link): the chain check refuses it.
+    EXPECT_TRUE(chainReasons("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted",
+                             "SVar:Pump:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1")
+                    .contains("targets:none"));
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
 }
@@ -408,7 +426,8 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
     // Forms the server can't read name themselves.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").reasons.contains("param:Effect.ExileOnMoved.Stack"));
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").reasons.contains("targets:none"));
+    // F1: no ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").remembersParentTarget);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
     EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain").reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
 }
@@ -620,7 +639,11 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
-    EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted").supported());
+    EXPECT_TRUE(parse("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted").remembersParentTarget);
+    // Standalone (no earlier targeted link): the chain check refuses it.
+    EXPECT_FALSE(chainReasons("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted",
+                              "SVar:Up:Mode$ Phase | Phase$ Upkeep | Execute$ Go\nSVar:Go:DB$ Draw")
+                     .isEmpty());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up,Bad").supported());
 }
 

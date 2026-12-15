@@ -4288,7 +4288,8 @@ QString runResolveSegment(SegmentContext &seg,
         QString counterType;
         const int shield =
             keepShield ? 0
-                       : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1) -
+                       : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
+                                               effectDamageSource) -
                              (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
         const int result = effectsupport::replacedDamageAmount(
             game, library, effectDamageSource, effectDamageSourceController, victim, victimCard, amount, false,
@@ -4298,6 +4299,7 @@ QString runResolveSegment(SegmentContext &seg,
             Step prevent{Step::Prevent, {}, shieldUsed};
             prevent.card = victimCard;
             prevent.controller = victim;
+            prevent.source = effectDamageSource;
             steps.append(prevent);
         }
         if (stopped > 0) {
@@ -6875,7 +6877,7 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
             case Step::Prevent:
                 effectsupport::usePreventShields(game, step.controller, step.card, step.amount, record, ges,
-                                                 caster->getPlayerId());
+                                                 caster->getPlayerId(), step.source);
                 break;
             case Step::Regenerate:
                 regenerateCard(game, step.controller, step.card, record, ges, caster->getPlayerId());

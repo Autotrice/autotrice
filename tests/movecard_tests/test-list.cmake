@@ -96,11 +96,13 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   choices_namecard_test
   choose_color_spell_test
+  choosesource_prevention_test
   combat_static_forms_test
   clone_target_test
   class_forms_test
   combat_toxic_test
   commander_ninjutsu_test
+  condition_remembered_test
   connive_n_test
   clone_gain_ability_test
   continuous_checksvar_test
@@ -109,8 +111,6 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copypermanent_defined_test
   count_laststate_fallback_test
-  count_trigger_remembered_test
-  cztfep_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
@@ -140,7 +140,6 @@ set(MOVECARD_STANDARD_TESTS
   fight_keywords_test
   gain_control_newcontroller_test
   grant_static_abilities_test
-  hand_size_effect_test
   hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
@@ -310,9 +309,6 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   mobilizekw_test
   movecounter_extra_test
-  movecounter_targets_test
-  mrestrict_test
-  multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
@@ -575,6 +571,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
+  targets_none_core_test
   targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test

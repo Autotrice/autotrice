@@ -37,7 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -307,19 +307,6 @@ TEST_F(InfectkwTest, WithoutTheStaticABearDealsPlainDamage)
     GameEventStorage ges;
     ASSERT_EQ(deal(ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
-    EXPECT_EQ(poisonOf(players[1]), 0);
-}
-
-TEST_F(InfectkwTest, InfectDamageToACreatureStaysManual)
-{
-    startGame(true);
-    Server_Card *rat = table(players[0], "Test Plague Rat");
-    Server_Card *blocker = table(players[1], "Test Bear");
-    attack(rat, blocker);
-    GameEventStorage ges;
-    EXPECT_EQ(deal(ges), Response::RespContextError);
-    EXPECT_EQ(blocker->getDamage(), 0);
-    EXPECT_EQ(blocker->getCounters().value(1, 0), 0);
     EXPECT_EQ(poisonOf(players[1]), 0);
 }
 

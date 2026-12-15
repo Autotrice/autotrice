@@ -334,7 +334,8 @@ int usePreventShields(Server_Game *game,
                       int amount,
                       ResolveRecord &record,
                       GameEventStorage &ges,
-                      int noticePlayerId);
+                      int noticePlayerId,
+                      const Server_Card *damageSource = nullptr);
 
 /// CANT-PREVENT: whether a `Mode$ CantPreventDamage` static (a face-up permanent's or a resolved Effect's) applies to
 /// the damage @p source (controlled by @p sourceControllerId; null for unknown) deals now (CR 615.12). A spell whose

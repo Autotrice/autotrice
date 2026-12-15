@@ -250,6 +250,11 @@ struct ReplacementSpec
         /// PREVENT-TOKEN: `PreventionEffect$ True | ReplaceWith$ <DB$ Token>` whose amount is the damage: the combat
         /// damage is prevented and that many tokens of this script are made. Empty for a plain prevention.
         QString tokenScript;
+        /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
+        /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
+        bool chosenSource = false;
+        /// `PreventionEffect$ True | ReplaceWith$ <exile the Effect>`: prevents one damage event, then the Effect ends.
+        bool nextOnly = false;
         bool combatOnly = false;   ///< `IsCombat$ True`
         bool nonCombatOnly = false; ///< `IsCombat$ False`
         bool anySource = true;     ///< no ValidSource$

@@ -130,6 +130,17 @@ struct EndOfTurnBuff
     /// (PreventDamage; "All" is a very large number). 0 for every other buff.
     int preventAmount = 0;
     static constexpr int kPreventAll = 1000000; ///< preventAmount of a shield that prevents all damage
+    /// CHOOSESOURCE-PREVENT: a shield that stops only damage dealt by one chosen source (-1: any source): the source's
+    /// controller / card id and the zone-change count it had when chosen (a card that moved is another object).
+    int preventSourcePlayerId = -1;
+    int preventSourceCardId = -1;
+    int preventSourceZoneChanges = -1;
+    /// CHOOSESOURCE-PREVENT: the shield ends after it prevented one damage event, whatever its amount.
+    bool preventOnce = false;
+    [[nodiscard]] bool preventsOnlyFromSource() const
+    {
+        return preventSourceCardId >= 0;
+    }
     /// DAMAGE-PARAMS: `ReplaceDyingDefined$`. If the permanent would die this turn it is exiled instead (a graveyard
     /// move from the battlefield becomes an exile move, see effectsupport::moveVerdict). Lapses with the other buffs.
     bool exileIfDies = false;
@@ -208,7 +219,9 @@ struct EndOfTurnBuff
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
                sameAttackerAs(o) && combatFog == o.combatFog && sourceName == o.sourceName &&
                regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower &&
+               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
+               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
+               preventOnce == o.preventOnce && setsPT == o.setsPT && setsPower == o.setsPower &&
                setsToughness == o.setsToughness && setPower == o.setPower && setToughness == o.setToughness &&
                addTypes == o.addTypes && duration == o.duration && addTriggers == o.addTriggers &&
                addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&

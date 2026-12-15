@@ -1,10 +1,11 @@
-/** @file movecounter_targets_test.cpp
- *  @brief MoveCounter with two ValidTgts (source then destination) and CounterNum Any: MoveCounter with two ValidTgts
- * (source then destination) and CounterNum Any Uses made-up scripts only.
+/** @file condition_remembered_test.cpp
+ *  @brief Effect | RememberObjects$ Targeted keeps the parent link's target (F1, was `targets:none`); with
+ *         automation off nothing is applied. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
@@ -21,16 +22,12 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -92,23 +89,23 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"pair", "Name:Test Pair Mover\nManaCost:U\nTypes:Sorcery\n"
-             "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ Any | "
-             "CounterNum$ Any\n"},
+    // F1: the Effect link after a targeted Pump keeps the Pump's target and buffs only it.
+    {"chain", "Name:Test Chain\nManaCost:1 G\nTypes:Sorcery\n"
+              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBFx\n"
+              "SVar:DBFx:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big | Duration$ EndOfTurn\n"
+              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    deck.addCard("Test Pair Mover", "main");
-    deck.addCard("Test Pair Mover", "main");
-    for (int i = 0; i < 28; ++i) {
-        deck.addCard("Test Bear", "main");
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard(i % 2 ? "Test Chain" : "Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
 
-class MovecounterTargetsTest : public ::testing::Test
+class ConditionRememberedTest : public ::testing::Test
 {
 protected:
     QuietRng testRng;
@@ -223,6 +220,20 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -233,133 +244,56 @@ protected:
         }
         return {};
     }
-
-    static void setCounter(Server_Player *controller, Server_Card *card, const char *type, int value)
-    {
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(type);
-        cmd.set_counter_value(value);
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        ASSERT_EQ(controller->cmdSetCardCounter(cmd, rc, ges), Response::RespOk);
-    }
-
-    static int countOf(const Server_Card *card, const char *type)
-    {
-        return card->getCounter(card->counterIdForType(QString::fromLatin1(type)));
-    }
-
-    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *from, const Server_Card *target)
-    {
-        Command_CreateArrow cmd;
-        cmd.set_start_player_id(from->getZone()->getPlayer()->getPlayerId());
-        cmd.set_start_zone(ZoneNames::STACK);
-        cmd.set_start_card_id(from->getId());
-        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
-        cmd.set_target_zone(target->getZone()->getName().toStdString());
-        cmd.set_target_card_id(target->getId());
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        return player->cmdCreateArrow(cmd, rc, ges);
-    }
-
-    static Response::ResponseCode
-    answerAmounts(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts, GameEventStorage &ges)
-    {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
-        for (int amount : amounts) {
-            cmd.add_amount(amount);
-        }
-        ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
-    }
-
-    static Event_PromptRequest requestOf(const GameEventStorage &ges)
-    {
-        for (const auto *item : ges.getGameEventList()) {
-            const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_PromptRequest::ext) &&
-                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
-                return event.GetExtension(Event_PromptRequest::ext);
-            }
-        }
-        return {};
-    }
-
-    unsigned pendingId() const
-    {
-        return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
-    }
 };
 
-TEST_F(MovecounterTargetsTest, TwoTargetsAnyKindAnyAmountPromptsMovesAndUndoes)
+TEST_F(ConditionRememberedTest, EffectAfterATargetedLinkKeepsThatTarget)
 {
     startGame();
-    Server_Card *giver = put(players[0], "Test Bear");
-    Server_Card *receiver = put(players[0], "Test Bear");
-    setCounter(players[0], giver, "+1/+1", 3);
-    setCounter(players[0], giver, "oil", 2);
-
-    Server_Card *spell = put(players[0], "Test Pair Mover", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, giver), Response::RespOk);
-    ASSERT_EQ(arrow(players[0], spell, receiver), Response::RespOk);
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *other = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Chain", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    const Event_PromptRequest ask = requestOf(ges);
-    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_AMOUNTS);
-    ASSERT_EQ(ask.prompt().options_size(), 2);
-    EXPECT_EQ(ask.prompt().options(0).max(), 3u);
-    EXPECT_EQ(ask.prompt().options(1).max(), 2u);
-
-    GameEventStorage done;
-    ASSERT_EQ(answerAmounts(players[0], ask.prompt().prompt_id(), {2, 1}, done), Response::RespOk);
-    EXPECT_EQ(countOf(giver, "+1/+1"), 1);
-    EXPECT_EQ(countOf(receiver, "+1/+1"), 2);
-    EXPECT_EQ(countOf(giver, "oil"), 1);
-    EXPECT_EQ(countOf(receiver, "oil"), 1);
-
-    ASSERT_EQ(undoResolve(players[0], done), Response::RespOk);
-    EXPECT_EQ(countOf(giver, "+1/+1"), 3);
-    EXPECT_EQ(countOf(receiver, "+1/+1"), 0);
-    EXPECT_EQ(countOf(giver, "oil"), 2);
-    EXPECT_EQ(countOf(receiver, "oil"), 0);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("5/5")); // 2/2 + Pump 1/1 + static 2/2
+    EXPECT_EQ(other->getPT(), QString("2/2"));
 }
 
-TEST_F(MovecounterTargetsTest, FirstTargetIsTheSource)
+TEST_F(ConditionRememberedTest, UndoResolveTakesTheKeptTargetEffectBack)
 {
     startGame();
-    Server_Card *a = put(players[0], "Test Bear");
-    Server_Card *b = put(players[0], "Test Bear");
-    setCounter(players[0], b, "+1/+1", 2);
-
-    // Source is the first arrow (a, no counters), destination b: nothing to pick, nothing moves off b.
-    Server_Card *spell = put(players[0], "Test Pair Mover", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, a), Response::RespOk);
-    ASSERT_EQ(arrow(players[0], spell, b), Response::RespOk);
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Chain", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_EQ(pendingId(), 0u);
-    EXPECT_EQ(countOf(b, "+1/+1"), 2);
-    EXPECT_EQ(countOf(a, "+1/+1"), 0);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("2/2"));
 }
 
-TEST_F(MovecounterTargetsTest, ManualWhenAutomationOff)
+TEST_F(ConditionRememberedTest, AutomationOffAppliesNothing)
 {
     startGame(false, false);
-    Server_Card *giver = put(players[0], "Test Bear");
-    Server_Card *receiver = put(players[0], "Test Bear");
-    setCounter(players[0], giver, "+1/+1", 2);
-    Server_Card *spell = put(players[0], "Test Pair Mover", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, giver), Response::RespOk);
-    ASSERT_EQ(arrow(players[0], spell, receiver), Response::RespOk);
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Chain", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_EQ(pendingId(), 0u);
-    EXPECT_EQ(countOf(giver, "+1/+1"), 2);
-    EXPECT_EQ(countOf(receiver, "+1/+1"), 0);
+    const QString before = mine->getPT();
+    // With automation off the server refuses the resolve outright, so neither the Pump nor the static is applied.
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), before);
+    EXPECT_NE(mine->getPT(), QString("5/5"));
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
 
 } // namespace
