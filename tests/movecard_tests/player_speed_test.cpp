@@ -29,8 +29,10 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -256,7 +258,7 @@ protected:
     }
 
     /// Moves the card called @p name (from the library or the hand) of @p player into @p destination.
-    static void put(Server_Player *player, const QString &name, const char *destination)
+    static void put(Server_Player *player, const QString &name, const char *destination, bool faceDown = false)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
@@ -266,8 +268,11 @@ protected:
                 }
                 CardToMove move;
                 move.set_card_id(from == ZoneNames::DECK ? index : cards[index]->getId());
+                if (faceDown) {
+                    move.set_face_down(true);
+                }
                 GameEventStorage ges;
-                ASSERT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, destination), 0, 0),
+                ASSERT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, destination), 0, 0, faceDown),
                           Response::RespOk);
                 return;
             }
@@ -311,6 +316,56 @@ TEST_F(PlayerSpeedTest, SpeedStopsAtMaxSpeed)
     EXPECT_TRUE(players[0]->hasMaxSpeed());
     players[1]->changeLife(-1, ges);
     EXPECT_EQ(players[0]->getSpeed(), 4);
+}
+
+TEST_F(PlayerSpeedTest, FaceDownPermanentDoesNotStartSpeed)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE, /*faceDown=*/true);
+    EXPECT_EQ(players[0]->getSpeed(), 0);
+}
+
+TEST_F(PlayerSpeedTest, DeletingSpeedCounterResetsSpeedCounterId)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+
+    int speedId = -1;
+    for (const Server_Counter *c : players[0]->getCounters()) {
+        if (c->getName() == QLatin1String("speed")) {
+            speedId = c->getId();
+            break;
+        }
+    }
+    ASSERT_NE(speedId, -1);
+
+    GameEventStorage ges;
+    Command_DelCounter del;
+    del.set_counter_id(speedId);
+    ASSERT_EQ(players[0]->cmdDelCounter(del, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 0);
+
+    // Creating a new counter reuses the freed id; it must not be treated as the speed counter.
+    Command_CreateCounter create;
+    create.set_counter_name("energy");
+    create.set_value(3);
+    create.set_radius(20);
+    ASSERT_EQ(players[0]->cmdCreateCounter(create, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 0);
+
+    // Starting speed again creates a separate speed counter without clobbering the energy counter.
+    players[0]->startYourEngines(ges);
+    EXPECT_EQ(players[0]->getSpeed(), 1);
+    const Server_Counter *energy = nullptr;
+    for (const Server_Counter *c : players[0]->getCounters()) {
+        if (c->getName() == QLatin1String("energy")) {
+            energy = c;
+            break;
+        }
+    }
+    ASSERT_NE(energy, nullptr);
+    EXPECT_EQ(energy->getCount(), 3);
 }
 
 } // namespace

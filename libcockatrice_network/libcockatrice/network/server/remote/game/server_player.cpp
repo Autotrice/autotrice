@@ -1577,6 +1577,9 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
         poisonCounterId = -1;
     completedDungeons.clear();
     }
+    if (speedCounterId == counterId) {
+        speedCounterId = -1;
+    }
 
     Event_DelCounter event;
     event.set_counter_id(counterId);
