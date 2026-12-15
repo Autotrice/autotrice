@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -745,6 +746,43 @@ TEST(ReplacementRunChain, BodySupportedWalksSubAbilityAndStopsOnCycles)
     f.svars.insert("Next", "DB$ MadeUpApi | SubAbility$ Next");
     EXPECT_FALSE(s.bodySupported(f));
     EXPECT_FALSE(ReplacementSpec().bodySupported(f)); // no runChain
+}
+
+TEST(ReplacementRunChain, WinsGameBodyIsSupportedAndNotVetoed)
+{
+    for (const char *body : {"DB$ WinsGame | Defined$ You", "DB$ WinsGame", "DB$ WinsGame | Defined$ ReplacedPlayer"}) {
+        CardFace f = drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
+                              "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Body",
+                              body);
+        const ReplacementSpec s = parse(f);
+        ASSERT_TRUE(s.runChain.has_value()) << body;
+        EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << body;
+        EXPECT_TRUE(s.bodySupported(f)) << body;
+        const FaceSupport support = checkSupport(f);
+        EXPECT_FALSE(support.vetoed) << body;
+        EXPECT_TRUE(support.anythingAutomated(f)) << body;
+    }
+}
+
+TEST(ReplacementRunChain, OtherBodiesAndUnreadableWinsGameStayRefusedAndVeto)
+{
+    for (const char *body : {"DB$ MadeUpApi", "DB$ LosesGame | Defined$ You", "DB$ WinsGame | Defined$ MadeUpWord",
+                             "DB$ WinsGame | ValidTgts$ Player", "DB$ WinsGame | Defined$ You | SubAbility$ Next"}) {
+        CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", body);
+        f.svars.insert("Next", "DB$ MadeUpApi");
+        const ReplacementSpec s = parse(f);
+        EXPECT_FALSE(s.bodySupported(f)) << body;
+        EXPECT_TRUE(checkSupport(f).vetoed) << body;
+    }
+}
+
+TEST(ReplacementRunChain, ReplacedPlayerIsOnlyReadableInsideABody)
+{
+    const ScriptAbility link = ScriptAbility::parse("DB$ WinsGame | Defined$ ReplacedPlayer");
+    EXPECT_FALSE(checkAbilityLink(link).isEmpty());
+    TriggerScope scope;
+    scope.replacementBody = true;
+    EXPECT_TRUE(checkAbilityLink(link, false, nullptr, scope).isEmpty());
 }
 
 TEST(ReplacementPreventChosen, EmblemWithExtraPropertiesIsRefused)

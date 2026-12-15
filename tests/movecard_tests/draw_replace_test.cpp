@@ -125,6 +125,7 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"drawthree", "Name:Test Draw Three\nManaCost:3 U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 3\n"},
     {"cantrip", "Name:Test Cantrip\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | Defined$ You | NumCards$ 1\n"},
     {"reflection", "Name:Test Reflection\nManaCost:4 U U U\nTypes:Enchantment\n"
                    "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
@@ -163,8 +164,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight",
-                             "Test Scrivener", "Test Dredger", "Test Maniac", "Test Body", "Test Learn", "Test Cycler",
-                             "Test Connive", "Test Remember Draw"}) {
+                             "Test Scrivener", "Test Dredger", "Test Maniac", "Test Draw Three", "Test Body",
+                             "Test Learn", "Test Cycler", "Test Connive", "Test Remember Draw"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Reflection", "main");
@@ -857,3 +858,122 @@ TEST_F(DrawReplaceTest, EmptyLibraryWithThoughtReflectionStillAnnouncesLoss)
 }
 
 } // namespace
+
+// C1-5: a supported `ReplaceWith$ <DB$ WinsGame>` line on an empty library applies to the draws an effect makes.
+// Manual draws and the draw step never go through the draw gate, so they stay literal.
+namespace
+{
+Event_PromptRequest concedeAsk(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return item->getGameEvent().GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+} // namespace
+
+TEST_F(DrawReplaceTest, WinBodyDrawsWhatIsLeftThenOffersTheConcede)
+{
+    startGame();
+    put(players[0], "Test Maniac");
+    Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
+    leaveInLibrary(players[0], 2);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The question is asked before anything moves, like every other prompt of a resolve.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    const Event_PromptRequest ask = concedeAsk(ges);
+    ASSERT_TRUE(ask.has_prompt()); // the opponent is asked whether to concede
+    EXPECT_EQ(ask.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+    Command_PromptResponse keep;
+    keep.set_prompt_id(ask.prompt().prompt_id());
+    keep.add_option(1); // keep playing
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(keep, rc, done), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 2); // the two cards the library held
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), 0);
+    EXPECT_FALSE(players[1]->getConceded());
+    EXPECT_FALSE(players[0]->getConceded());
+    EXPECT_TRUE(game->getGameStarted());
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), 2);
+}
+
+TEST_F(DrawReplaceTest, WinBodyDoesNotRunWhenTheLibraryHoldsEveryDraw)
+{
+    startGame();
+    put(players[0], "Test Maniac");
+    Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
+    leaveInLibrary(players[0], 3);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 3);
+    for (const auto *item : ges.getGameEventList()) {
+        EXPECT_FALSE(item->getGameEvent().HasExtension(Event_PromptRequest::ext));
+    }
+}
+
+TEST_F(DrawReplaceTest, WinBodyRunsOnAnEmptyLibrary)
+{
+    startGame();
+    put(players[0], "Test Maniac");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    leaveInLibrary(players[0], 0);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    bool asked = false;
+    for (const auto *item : ges.getGameEventList()) {
+        asked = asked || item->getGameEvent().HasExtension(Event_PromptRequest::ext);
+    }
+    EXPECT_TRUE(asked);
+}
+
+TEST_F(DrawReplaceTest, WinBodyCountsDoubledDraws)
+{
+    startGame();
+    put(players[0], "Test Maniac");
+    put(players[0], "Test Reflection");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    leaveInLibrary(players[0], 1);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk); // one draw doubled to two with one card left
+    const Event_PromptRequest ask = concedeAsk(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    Command_PromptResponse keep;
+    keep.set_prompt_id(ask.prompt().prompt_id());
+    keep.add_option(1);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(keep, rc, done), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1); // the one card left, then the win
+}
+
+TEST_F(DrawReplaceTest, WinBodyOnlyAppliesToItsControllersDraws)
+{
+    startGame();
+    put(players[0], "Test Maniac");
+    Server_Card *spell = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    leaveInLibrary(players[1], 0);
+    const int handBefore = size(players[1], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), handBefore);
+    for (const auto *item : ges.getGameEventList()) {
+        EXPECT_FALSE(item->getGameEvent().HasExtension(Event_PromptRequest::ext));
+    }
+}
