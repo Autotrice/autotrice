@@ -174,8 +174,8 @@ struct TriggerSpec
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
-    bool staticCleanup = false; ///< ChangesZone: `Static$ True` bookkeeping (a Cleanup-only chain, checked by
-                                ///< checkTrigger); never offered
+    bool staticCleanup = false; ///< Any chain-checked mode: `Static$ True` bookkeeping (a Cleanup-only chain, checked
+                                ///< by checkTrigger); never offered
     ValidSelector
         validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
@@ -190,6 +190,9 @@ struct TriggerSpec
         activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
     bool activationFromBattlefield = false; ///< AbilityActivated: only an ability of a permanent counts
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
+    /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
+    SpellFilter spellAbilityFilter;
+    bool hasSpellAbilityFilter = false;
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
     /// SpellCast triggers: `ValidActivatingPlayer$ Player.!Active` / `Opponent.!Active`, the caster is not the player
     /// whose turn it is (TriggerContext::casterIsTurnPlayer); no offer when the turn player is unknown.
@@ -267,7 +270,7 @@ struct TriggerSpec
     /// True when this trigger waits for @p what and nothing else about it keeps it manual.
     [[nodiscard]] bool matches(Event what) const
     {
-        return supported() && event == what;
+        return supported() && !staticCleanup && event == what;
     }
 
     static TriggerSpec parse(const ScriptAbility &trigger);

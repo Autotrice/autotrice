@@ -4790,7 +4790,13 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.parentTargets.append({each.player, each.card, each.controller});
         }
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
-        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        // A1: Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
+        // Self); every other effect still reads a missing Defined$ as You.
+        const QString defined =
+            link.param(QStringLiteral("Defined"),
+                       (api == QLatin1String("Destroy") || api == QLatin1String("DealDamage")) ? QStringLiteral("Self")
+                                                                                               : QStringLiteral("You"))
+                .trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
         if (api == QLatin1String("Nothing")) {
             choiceResolvedToNoOp = true;
@@ -5351,14 +5357,13 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(step);
             ++supportedEffects;
         } else if (((api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone")) && targeted) ||
-                   (api == QLatin1String("Destroy") && link.has(QStringLiteral("Defined")))) {
+                   (api == QLatin1String("Destroy") && !targeted)) {
             QList<Target> subjects = allTargets;
             if (!targeted) {
                 // DEFINED-S1: the permanent(s) come from Defined$ instead of an arrow.
                 QList<EffectTarget> named;
-                if (const QString reason =
-                        definedresolver::resolveCards(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))),
-                                                      handlerContext, ZoneNames::TABLE, named);
+                if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined),
+                                                                         handlerContext, ZoneNames::TABLE, named);
                     !reason.isEmpty()) {
                     return reason;
                 }

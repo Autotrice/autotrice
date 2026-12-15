@@ -230,6 +230,7 @@ set(MOVECARD_GROUPED_TESTS
     library_look_test
     library_position_n_test
     monarch_draw_test
+    player_speed_test
     move_counter_forms_test
     loss_notices_test
     library_search_test

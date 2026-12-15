@@ -133,6 +133,13 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("Monarch")) {
         return board.youAreMonarch;
     }
+    if (name == QLatin1String("MaxSpeed")) {
+        if (!board.yourSpeed) {
+            return std::nullopt;
+        }
+        // 4 duplicates Server_Player::MAX_SPEED (the rules library cannot see it); keep the two in step.
+        return *board.yourSpeed >= 4;
+    }
     if (name == QLatin1String("Blessing")) {
         return board.youHaveCitysBlessing;
     }
@@ -283,7 +290,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
         static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold",   "Hellbent", "Metalcraft",
-                                          "Delirium",   "Monarch",       "FatefulHour", "Blessing"};
+                                          "Delirium",   "Monarch",       "FatefulHour", "Blessing", "MaxSpeed"};
         result.conditional = true;
         if (known.contains(name)) {
             result.named = name;

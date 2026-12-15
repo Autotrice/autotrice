@@ -30,6 +30,9 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.spellFilter.matches(context.spell) != Match::Yes) {
         return false;
     }
+    if (spec.hasSpellAbilityFilter && spec.spellAbilityFilter.matches(context.spell) != Match::Yes) {
+        return false;
+    }
     // TargetsValid$ triggers wait for a target (a spell with none never matches); the rest judge the cast itself.
     if (spec.hasTargetsValid != context.spellTargetEvent) {
         return false;
