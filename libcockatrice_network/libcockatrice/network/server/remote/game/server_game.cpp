@@ -135,6 +135,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
@@ -3243,6 +3244,50 @@ QString Server_Game::stepBookkeepingDigest() const
     return parts.join(QLatin1Char('|'));
 }
 
+namespace
+{
+/// BEGINPHASE-SKIP: the gate for steps and phases that begin by themselves. Like effectsupport::eventGate for
+/// BeginPhaseEvent, except a permanent's "skip your draw step" line (rules::BeginPhaseSkip) is applied by
+/// Server_Game::takePhaseSkip and so never blocks. Any other BeginPhase line still refuses and records a gap.
+bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &library, const QString &site)
+{
+    const auto refuse = [&](const Server_Card *holder) {
+        if (!gaplog::QuietProbe::active()) {
+            gaplog::recordGap(game, QStringLiteral("refused:replacement"), holder->getName(), {},
+                              QStringLiteral("BeginPhase"),
+                              QStringLiteral("%1 changes how this happens; resolve it by hand")
+                                  .arg(holder->getName()),
+                              site);
+        }
+        return false;
+    };
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(library, permanent);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if ((spec.events & rules::ReplacementSpec::BeginPhaseEvent) && !spec.selfOnly &&
+                    spec.kind == rules::ReplacementSpec::Unsupported && !rules::BeginPhaseSkip::parse(r).supported) {
+                    return refuse(permanent);
+                }
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : source.lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
+            if ((spec.events & rules::ReplacementSpec::BeginPhaseEvent) && !spec.selfOnly && !spec.isApplied() &&
+                !spec.isInert()) {
+                return refuse(source.card);
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
 void Server_Game::setActivePhase(int newPhase)
 {
     QMutexLocker locker(&gameMutex);
@@ -3251,11 +3296,7 @@ void Server_Game::setActivePhase(int newPhase)
     if (automateCardEffects && gameStarted && newPhase != activePhase) {
         if (const rules::CardScriptLibrary *library =
                 room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            beginPhaseAllowed =
-                effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
-                                         rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {}, false, false, {},
-                                         QStringLiteral("BeginPhase"), QStringLiteral("setActivePhase"))
-                    .allowed();
+            beginPhaseAllowed = ::beginPhaseAllowed(this, *library, QStringLiteral("setActivePhase"));
         }
     }
     if (beginPhaseAllowed) {
@@ -3331,10 +3372,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     const auto advance = [this, &ges](int phase) {
         if (const rules::CardScriptLibrary *library =
                 room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            if (!effectsupport::eventGate(this, *library, serverrules::livePlayers(this),
-                                          rules::ReplacementSpec::BeginPhaseEvent, nullptr, {}, {}, false, false, {},
-                                          QStringLiteral("BeginPhase"), QStringLiteral("autoPassSteps"))
-                     .allowed()) {
+            if (!beginPhaseAllowed(this, *library, QStringLiteral("autoPassSteps"))) {
                 return false;
             }
         }
@@ -4103,10 +4141,39 @@ void Server_Game::turnOverPhaseSkips()
     }
 }
 
+namespace
+{
+/// BEGINPHASE-SKIP: whether a permanent the active player controls skips @p phase of their turn (rules::BeginPhaseSkip).
+bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
+{
+    const auto *player = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
+    const Server_CardZone *table = library && player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+        const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(*library, permanent);
+        for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+            if (const rules::BeginPhaseSkip skip = rules::BeginPhaseSkip::parse(r);
+                skip.supported && skip.phase == phase) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 int Server_Game::takePhaseSkip(int origin, int newPhase)
 {
     if (!automateCardEffects || !gameStarted) {
         return -1;
+    }
+    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of its controller's turn every time and
+    // is never used up, so it goes before the queued skips (which stay for a later turn).
+    const rules::CardScriptLibrary *standingLibrary =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (origin < 2 && newPhase == 2 && standingSkipsPhase(*this, standingLibrary, 2)) {
+        rules->offeredPhasesThisTurn |= 1 << 2;
+        rules->stopsNotifiedThisTurn |= 1 << 2;
+        return 2;
     }
     // One skip is used per step or phase skipped (CR 614.10a: two "skip your next" effects skip the next two). With
     // several to choose from the affected player would spend the lasting one first (the enum's order), then the oldest.

@@ -444,6 +444,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_beginphase_test
   replacement_choice_test
   replacement_gate_retire_test
   replacement_order_test
