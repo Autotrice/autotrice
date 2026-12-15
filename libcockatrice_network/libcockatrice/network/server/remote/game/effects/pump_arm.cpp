@@ -69,8 +69,8 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
         if (!literal) {
-            return failOrSkipPump(QStringLiteral(
-                "a pump counted from the board after a link that creates tokens: resolve it by hand"));
+            return failOrSkipPump(
+                QStringLiteral("a pump counted from the board after a link that creates tokens: resolve it by hand"));
         }
     }
     // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
@@ -126,8 +126,9 @@ QString planPumpArm(PlanArmContext &arm,
         // controller's next turn begins (Server_Game::sweepDurations).
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
         if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
-            proto.duration = duration == QLatin1String("Perpetual") ? serverrules::Duration{.kind = serverrules::Duration::Kind::Perpetual}
-                                                                    : serverrules::Duration::permanent();
+            proto.duration = duration == QLatin1String("Perpetual")
+                                 ? serverrules::Duration{.kind = serverrules::Duration::Kind::Perpetual}
+                                 : serverrules::Duration::permanent();
         } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
             // W24: lapses at end of turn (not permanent), or sooner when the source leaves the battlefield.
             if (!sourcePermanent || !handlerContext.game) {
@@ -187,12 +188,14 @@ QString planPumpArm(PlanArmContext &arm,
         const QString zone = name.trimmed();
         if (zone == QLatin1String("Battlefield")) {
             pumpZones.append(QLatin1String(ZoneNames::TABLE));
-        } else if (perpetual && zone == QLatin1String("Hand")) {
+        } else if (zone == QLatin1String("Hand")) {
             pumpZones.append(QLatin1String(ZoneNames::HAND));
-        } else if (perpetual && zone == QLatin1String("Graveyard")) {
+        } else if (zone == QLatin1String("Graveyard")) {
             pumpZones.append(QLatin1String(ZoneNames::GRAVE));
-        } else if (perpetual && zone == QLatin1String("Exile")) {
+        } else if (zone == QLatin1String("Exile")) {
             pumpZones.append(QLatin1String(ZoneNames::EXILE));
+        } else if (zone == QLatin1String("Library")) {
+            pumpZones.append(QLatin1String(ZoneNames::DECK));
         } else {
             return QStringLiteral("this pump works in a zone the server does not pump; apply it by hand");
         }
@@ -201,16 +204,26 @@ QString planPumpArm(PlanArmContext &arm,
         pumpZones.append(QLatin1String(ZoneNames::TABLE));
     }
     // Points the buff at @p subject, held by @p holder.
+    // PUMP-ZONE-FORMS: an until-end-of-turn (or other non-perpetual) pump on a card in a hand, graveyard, library or
+    // exile ends as the card changes zone (CR 400.7), and the server reads no pump off the battlefield, so there is
+    // nothing to record for it.
+    bool skippedOffBattlefield = false;
+    bool offBattlefieldSubject = false;
     auto aim = [&](Server_Card *subject, Server_Player *holder) {
         proto.targetPlayerId = holder->getPlayerId();
         const Server_CardZone *zone = subject->getZone();
-        const bool offTable = perpetual && zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
-        proto.targetCardId = offTable ? EndOfTurnBuff::kOffBattlefield : subject->getId();
+        const bool offTable = zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
+        offBattlefieldSubject = offTable && !perpetual;
+        proto.targetCardId = offTable && perpetual ? EndOfTurnBuff::kOffBattlefield : subject->getId();
         proto.duration.card = perpetual ? subject : nullptr;
     };
     Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
+        if (offBattlefieldSubject) {
+            skippedOffBattlefield = true;
+            return;
+        }
         if (doubleAtt || doubleDef) {
             // The subject's power and toughness now, plus what earlier links of this resolve already planned for it.
             Server_Card *subject = nullptr;
@@ -221,8 +234,7 @@ QString planPumpArm(PlanArmContext &arm,
                     }
                 }
             }
-            const rules::CardFacts facts =
-                subject ? serverrules::factsOf(library, subject, false) : rules::CardFacts{};
+            const rules::CardFacts facts = subject ? serverrules::factsOf(library, subject, false) : rules::CardFacts{};
             if (!subject || subject->getFaceDown() || !facts.powerKnown) {
                 doubleFailure = QStringLiteral("its power or toughness is not known; double it by hand");
                 return;
@@ -415,7 +427,9 @@ QString planPumpArm(PlanArmContext &arm,
                     if (m == rules::Match::Unknown) {
                         // A card in a hand is hidden information: the message doesn't name it.
                         const QString who =
-                            zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("a card") : nameOf(each);
+                            zoneName == QLatin1String(ZoneNames::HAND) || zoneName == QLatin1String(ZoneNames::DECK)
+                                ? QStringLiteral("a card")
+                                : nameOf(each);
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(who, valid);
                     }
                     if (m == rules::Match::Yes) {
@@ -429,6 +443,11 @@ QString planPumpArm(PlanArmContext &arm,
     if (!doubleFailure.isEmpty()) {
         return failOrSkipPump(doubleFailure);
     }
+    if (skippedOffBattlefield) {
+        arm.skippedWarnings.append(
+            QStringLiteral("Pump: until-end-of-turn pump on a card outside the battlefield ends when it changes zone; "
+                           "nothing is recorded"));
+    }
     // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
     if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef) {
         steps.append(step);
@@ -440,67 +459,66 @@ QString planPumpArm(PlanArmContext &arm,
 
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges)
 {
-        if (!step.buffs.isEmpty()) {
-            game->addEotBuffs(step.buffs);
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::EotBuff;
-            undoStep.addedBuffs = step.buffs;
-            recordSteps.append(undoStep);
-            if (step.amount != 0) {
-                // PUMP-TAIL: one duty per pumped permanent, kept by Server_Game (as TOKEN-ATEOT's are); undo drops it.
-                QSet<std::pair<int, int>> seen;
-                for (const EndOfTurnBuff &buff : step.buffs) {
-                    Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);
-                    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                    Server_Card *subject =
-                        table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
-                    if (!subject || seen.contains({buff.targetPlayerId, buff.targetCardId})) {
-                        continue;
-                    }
-                    seen.insert({buff.targetPlayerId, buff.targetCardId});
-                    bool already = false;
-                    for (const EndStepDuty &have : game->getEndStepDuties()) {
-                        already = already || (have.playerId == buff.targetPlayerId && have.cardId == buff.targetCardId);
-                    }
-                    if (already) {
-                        continue; // a second pump on the same permanent leaves the first duty (and its undo) alone
-                    }
-                    EndStepDuty duty;
-                    duty.playerId = buff.targetPlayerId;
-                    duty.cardId = buff.targetCardId;
-                    duty.card = subject;
-                    duty.action = step.amount;
-                    duty.source = buff.sourceName;
-                    game->addEndStepDuty(duty);
-                    ResolveUndoStep dutyUndo;
-                    dutyUndo.kind = ResolveUndoStep::EotBuff;
-                    dutyUndo.playerId = buff.targetPlayerId;
-                    dutyUndo.cardId = buff.targetCardId;
-                    dutyUndo.data.insert(QStringLiteral("endStepDuty"), true);
-                    recordSteps.append(dutyUndo);
+    if (!step.buffs.isEmpty()) {
+        game->addEotBuffs(step.buffs);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::EotBuff;
+        undoStep.addedBuffs = step.buffs;
+        recordSteps.append(undoStep);
+        if (step.amount != 0) {
+            // PUMP-TAIL: one duty per pumped permanent, kept by Server_Game (as TOKEN-ATEOT's are); undo drops it.
+            QSet<std::pair<int, int>> seen;
+            for (const EndOfTurnBuff &buff : step.buffs) {
+                Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);
+                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+                Server_Card *subject = table && buff.targetCardId >= 0 ? table->getCard(buff.targetCardId) : nullptr;
+                if (!subject || seen.contains({buff.targetPlayerId, buff.targetCardId})) {
+                    continue;
                 }
+                seen.insert({buff.targetPlayerId, buff.targetCardId});
+                bool already = false;
+                for (const EndStepDuty &have : game->getEndStepDuties()) {
+                    already = already || (have.playerId == buff.targetPlayerId && have.cardId == buff.targetCardId);
+                }
+                if (already) {
+                    continue; // a second pump on the same permanent leaves the first duty (and its undo) alone
+                }
+                EndStepDuty duty;
+                duty.playerId = buff.targetPlayerId;
+                duty.cardId = buff.targetCardId;
+                duty.card = subject;
+                duty.action = step.amount;
+                duty.source = buff.sourceName;
+                game->addEndStepDuty(duty);
+                ResolveUndoStep dutyUndo;
+                dutyUndo.kind = ResolveUndoStep::EotBuff;
+                dutyUndo.playerId = buff.targetPlayerId;
+                dutyUndo.cardId = buff.targetCardId;
+                dutyUndo.data.insert(QStringLiteral("endStepDuty"), true);
+                recordSteps.append(dutyUndo);
             }
         }
-        // PUMP-HIDDEN-KW: mark the permanents that skip their controller's next untap step; undo puts back what each had.
-        for (const auto &[playerId, cardId] : step.noUntap) {
-            Server_Player *owner = findLivePlayer(game, playerId);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(cardId) : nullptr;
-            if (!card) {
-                continue;
-            }
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::EotBuff;
-            undoStep.playerId = playerId;
-            undoStep.cardId = cardId;
-            undoStep.data.insert(QStringLiteral("hadDoesntUntap"), card->getDoesntUntap());
-            undoStep.data.insert(QStringLiteral("hadDoesntUntapOnce"), card->getDoesntUntapOnce());
-            recordSteps.append(undoStep);
-            if (!card->getDoesntUntap()) {
-                owner->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
-                card->setDoesntUntapOnce(true); // after the attribute: a hand-made toggle clears it
-            }
+    }
+    // PUMP-HIDDEN-KW: mark the permanents that skip their controller's next untap step; undo puts back what each had.
+    for (const auto &[playerId, cardId] : step.noUntap) {
+        Server_Player *owner = findLivePlayer(game, playerId);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(cardId) : nullptr;
+        if (!card) {
+            continue;
         }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::EotBuff;
+        undoStep.playerId = playerId;
+        undoStep.cardId = cardId;
+        undoStep.data.insert(QStringLiteral("hadDoesntUntap"), card->getDoesntUntap());
+        undoStep.data.insert(QStringLiteral("hadDoesntUntapOnce"), card->getDoesntUntapOnce());
+        recordSteps.append(undoStep);
+        if (!card->getDoesntUntap()) {
+            owner->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
+            card->setDoesntUntapOnce(true); // after the attribute: a hand-made toggle clears it
+        }
+    }
 }
 
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
