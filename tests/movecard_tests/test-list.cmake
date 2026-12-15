@@ -316,6 +316,7 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   mobilizekw_test
   movecounter_extra_test
+  name_card_test
   noted_play_test
   object_identity_rest_test
   object_identity_test

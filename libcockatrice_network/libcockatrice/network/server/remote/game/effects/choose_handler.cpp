@@ -11,6 +11,7 @@
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -34,6 +35,7 @@ const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfter = QStringLiteral("after");
 const QString kType = QStringLiteral("type");
 const QString kColor = QStringLiteral("color");
+const QString kName = QStringLiteral("name");
 const QString kPrefix = QStringLiteral("Chosen: ");
 
 /// The annotation with its "Chosen:" line replaced by @p summary (removed when empty).
@@ -53,10 +55,16 @@ QString annotationWith(const QString &annotation, const QString &summary)
 }
 
 /// Sets both choices and the matching annotation through the ordinary attribute event.
-void store(Server_Player *player, GameEventStorage &ges, Server_Card *card, const QString &type, const QString &color)
+void store(Server_Player *player,
+           GameEventStorage &ges,
+           Server_Card *card,
+           const QString &type,
+           const QString &color,
+           const QString &name)
 {
     card->setChosenType(type);
     card->setChosenColor(color);
+    card->setChosenName(name);
     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                               annotationWith(card->getAnnotation(), card->chosenSummary()));
     if (player) {
@@ -67,20 +75,25 @@ void store(Server_Player *player, GameEventStorage &ges, Server_Card *card, cons
 class ChooseEffect : public PlannedEffect
 {
 public:
-    ChooseEffect(Server_Card *_card, Server_Player *_controller, bool _isColor, QString _value)
-        : card(_card), controller(_controller), isColor(_isColor), value(std::move(_value))
+    ChooseEffect(Server_Card *_card, Server_Player *_controller, bool _isColor, QString _value, bool _isName = false)
+        : card(_card), controller(_controller), isColor(_isColor), isName(_isName), value(std::move(_value))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        effecthandlers::applyChoice(card, controller, isColor, value, ges, undoSteps);
+        if (isName) {
+            effecthandlers::applyNameChoice(card, controller, value, ges, undoSteps);
+        } else {
+            effecthandlers::applyChoice(card, controller, isColor, value, ges, undoSteps);
+        }
     }
 
 private:
     Server_Card *card;
     Server_Player *controller;
     bool isColor;
+    bool isName;
     QString value;
 };
 
@@ -94,7 +107,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("ChooseType"), QStringLiteral("ChooseColor"), QStringLiteral("ChooseNumber")};
+        return {QStringLiteral("ChooseType"), QStringLiteral("ChooseColor"), QStringLiteral("ChooseNumber"),
+                QStringLiteral("NameCard")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -109,12 +123,18 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         const rules::ChooseSpec spec = rules::ChooseSpec::parse(link, &creatureTypes, svars);
         if (!spec.reasons.isEmpty()) {
-            return QStringLiteral("%1 can't be done by the server (%2); choose by hand")
-                .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
+            const QString reason = QStringLiteral("%1 can't be done by the server (%2); choose by hand")
+                                       .arg(link.api, spec.reasons.join(QStringLiteral(", ")));
+            if (link.api == QLatin1String("NameCard")) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+            }
+            return reason;
         }
+        const bool isName = spec.kind == rules::ChooseSpec::Name;
         // CHOOSE-TYPE-SPELLS: an instant or sorcery has no permanent to keep the choice on. The type lasts for this
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
-        const bool spellChoice = !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
+        const bool spellChoice = !isName && !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
                                  !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
                                  ctx.spell->getZone()->getName() == ZoneNames::STACK;
         if (spellChoice) {
@@ -146,8 +166,9 @@ public:
             prompt.kind = PromptSpec::PickMode;
             prompt.min = 1;
             prompt.max = spec.anyNumber ? int(spec.options.size()) : 1;
-            prompt.text = isColor ? QStringLiteral("Choose a color for %1").arg(nameOf(source))
-                                  : QStringLiteral("Choose a type for %1").arg(nameOf(source));
+            prompt.text = isName    ? QStringLiteral("Choose a card name for %1").arg(nameOf(source))
+                          : isColor ? QStringLiteral("Choose a color for %1").arg(nameOf(source))
+                                    : QStringLiteral("Choose a type for %1").arg(nameOf(source));
             for (const QString &option : spec.options) {
                 PromptOption o;
                 o.key = option;
@@ -183,7 +204,13 @@ public:
             out.counts = false; // the choice alone changes nothing on the board, and nothing outlives the resolve
             return {};
         }
-        out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value));
+        if (!spec.options.contains(value)) {
+            return QStringLiteral("the %1 chosen is not on offer; choose by hand")
+                .arg(isName    ? QStringLiteral("name")
+                     : isColor ? QStringLiteral("color")
+                               : QStringLiteral("type"));
+        }
+        out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value, isName));
         return {};
     }
 
@@ -250,6 +277,7 @@ public:
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         card->setChosenType(step.data.value(kType).toString());
         card->setChosenColor(step.data.value(kColor).toString());
+        card->setChosenName(step.data.value(kName).toString());
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
     }
@@ -854,17 +882,29 @@ public:
 
 } // namespace
 
-void effecthandlers::applyChoice(Server_Card *card,
-                                 Server_Player *controller,
-                                 bool isColor,
-                                 const QString &value,
-                                 GameEventStorage &ges,
-                                 QList<ResolveUndoStep> &undoSteps)
+namespace
+{
+
+enum class ChoiceKind
+{
+    Type,
+    Color,
+    Name
+};
+
+void applyValue(Server_Card *card,
+                Server_Player *controller,
+                ChoiceKind kind,
+                const QString &value,
+                GameEventStorage &ges,
+                QList<ResolveUndoStep> &undoSteps)
 {
     const QString oldType = card->getChosenType();
     const QString oldColor = card->getChosenColor();
+    const QString oldName = card->getChosenName();
     const QString oldAnnotation = card->getAnnotation();
-    store(controller, ges, card, isColor ? oldType : value, isColor ? value : oldColor);
+    store(controller, ges, card, kind == ChoiceKind::Type ? value : oldType,
+          kind == ChoiceKind::Color ? value : oldColor, kind == ChoiceKind::Name ? value : oldName);
 
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::Handler;
@@ -873,9 +913,31 @@ void effecthandlers::applyChoice(Server_Card *card,
     step.cardId = card->getId();
     step.data.insert(kType, oldType);
     step.data.insert(kColor, oldColor);
+    step.data.insert(kName, oldName);
     step.data.insert(kBeforeNote, oldAnnotation);
     step.data.insert(kAfter, card->chosenSummary());
     undoSteps.append(step);
+}
+
+} // namespace
+
+void effecthandlers::applyChoice(Server_Card *card,
+                                 Server_Player *controller,
+                                 bool isColor,
+                                 const QString &value,
+                                 GameEventStorage &ges,
+                                 QList<ResolveUndoStep> &undoSteps)
+{
+    applyValue(card, controller, isColor ? ChoiceKind::Color : ChoiceKind::Type, value, ges, undoSteps);
+}
+
+void effecthandlers::applyNameChoice(Server_Card *card,
+                                     Server_Player *controller,
+                                     const QString &value,
+                                     GameEventStorage &ges,
+                                     QList<ResolveUndoStep> &undoSteps)
+{
+    applyValue(card, controller, ChoiceKind::Name, value, ges, undoSteps);
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
