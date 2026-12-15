@@ -1,6 +1,6 @@
 /** @file multiply_counter_group_test.cpp
- *  @brief MultiplyCounter over a Defined$ Valid group: MultiplyCounter over a Defined$ Valid group
- *         Uses made-up scripts only.
+ *  @brief Pins MultiplyCounter over a Defined$ Valid group as SP$, DB$ and AB$, over creatures and other
+ *         permanents, and the gap record left by an unreadable selector. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,6 +19,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -92,6 +94,14 @@ const char *kScripts[][2] = {
                  "A:SP$ MultiplyCounter | Defined$ Valid Creature.YouCtrl\n"},
     {"grouptype", "Name:Test Group Type\nManaCost:3 G\nTypes:Sorcery\n"
                   "A:SP$ MultiplyCounter | Defined$ Valid Creature.YouCtrl | CounterType$ P1P1\n"},
+    {"groupdb", "Name:Test Group Db\nManaCost:3 G\nTypes:Sorcery\n"
+                "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBDouble\n"
+                "SVar:DBDouble:DB$ MultiplyCounter | Defined$ Valid Creature.YouCtrl | CounterType$ P1P1\n"},
+    {"groupab", "Name:Test Group Ab\nManaCost:2 G\nTypes:Artifact\n"
+                "A:AB$ MultiplyCounter | Cost$ 0 | Defined$ Valid Permanent.YouCtrl | CounterType$ Charge\n"},
+    {"groupbad", "Name:Test Group Bad\nManaCost:3 G\nTypes:Sorcery\n"
+                 "A:SP$ MultiplyCounter | Defined$ Valid Creature.NoSuchProperty\n"},
+    {"idol", "Name:Test Idol\nManaCost:2\nTypes:Artifact\n"},
     {"doubler", "Name:Test Doubler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
                 "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
@@ -105,6 +115,10 @@ std::string makeDeck()
     deck.addCard("Test Group All", "main");
     deck.addCard("Test Group Type", "main");
     deck.addCard("Test Doubler", "main");
+    deck.addCard("Test Group Db", "main");
+    deck.addCard("Test Group Ab", "main");
+    deck.addCard("Test Group Bad", "main");
+    deck.addCard("Test Idol", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -243,6 +257,17 @@ protected:
         return card->getCounter(card->counterIdForType(QString::fromLatin1(type)));
     }
 
+    static Server_Card *activate(Server_Player *player, Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::STACK)->getCards().last();
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -307,6 +332,69 @@ TEST_F(MultiplyCounterGroupTest, GroupAddedCountersPassTheReplacementLayer)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(countOf(a, "+1/+1"), 3);
+}
+
+TEST_F(MultiplyCounterGroupTest, SubAbilityFormDoublesTheGroupAndUndoes)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *opp = put(players[1], "Test Bear");
+    setCounter(players[0], a, "+1/+1", 2);
+    setCounter(players[0], a, "charge", 2);
+    setCounter(players[1], opp, "+1/+1", 5);
+    Server_Card *spell = put(players[0], "Test Group Db", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(countOf(a, "+1/+1"), 4);
+    EXPECT_EQ(countOf(a, "charge"), 2);
+    EXPECT_EQ(countOf(opp, "+1/+1"), 5);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(countOf(a, "+1/+1"), 2);
+}
+
+TEST_F(MultiplyCounterGroupTest, ActivatedFormDoublesNonCreaturePermanentsToo)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Group Ab");
+    Server_Card *idol = put(players[0], "Test Idol");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *oppIdol = put(players[1], "Test Idol");
+    setCounter(players[0], idol, "charge", 3);
+    setCounter(players[0], source, "charge", 1);
+    setCounter(players[0], bear, "charge", 2);
+    setCounter(players[0], bear, "+1/+1", 2);
+    setCounter(players[1], oppIdol, "charge", 4);
+    Server_Card *token = activate(players[0], source, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(countOf(idol, "charge"), 6);
+    EXPECT_EQ(countOf(source, "charge"), 2);
+    EXPECT_EQ(countOf(bear, "charge"), 4);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+    EXPECT_EQ(countOf(oppIdol, "charge"), 4);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(countOf(idol, "charge"), 3);
+    EXPECT_EQ(countOf(bear, "charge"), 2);
+}
+
+TEST_F(MultiplyCounterGroupTest, UnreadableSelectorChangesNothingAndRecordsAGap)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    setCounter(players[0], a, "+1/+1", 3);
+    Server_Card *spell = put(players[0], "Test Group Bad", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(countOf(a, "+1/+1"), 3);
+    int hits = 0;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.card == QLatin1String("Test Group Bad")) {
+            hits += gap.count;
+        }
+    }
+    EXPECT_GE(hits, 1);
 }
 
 } // namespace
