@@ -1,5 +1,7 @@
 #include "class_spec.h"
 
+#include "attach_spec.h"
+
 #include <QList>
 
 namespace rules
@@ -47,8 +49,8 @@ bool parseLine(const QString &line, ClassLevel &out, QStringList &reasons)
             out.statics.append(value);
         } else {
             reasons.append(QStringLiteral("keyword:Class.") + (key == QLatin1String("AddReplacementEffect")
-                                                                     ? QStringLiteral("replacement")
-                                                                     : QStringLiteral("param")));
+                                                                   ? QStringLiteral("replacement")
+                                                                   : QStringLiteral("param")));
             return false;
         }
     }
@@ -161,6 +163,8 @@ QStringList ClassSpec::problems(const CardFace &face)
 
 void ClassSpec::synthesize(CardFace &face)
 {
+    // KW-RECONFIGURE: CardScript::parse calls this once per face, so the Reconfigure expansion rides along here.
+    AttachSpec::synthesizeReconfigure(face);
     if (!present(face)) {
         return;
     }
@@ -176,7 +180,8 @@ void ClassSpec::synthesize(CardFace &face)
                 .arg(level.cost, levelCounter())
                 .arg(level.level - 2)
                 .arg(level.level)));
-        const QString gate = QStringLiteral(" | IsPresent$ Card.Self+counters_GE%1_%2").arg(level.level - 1).arg(levelCounter());
+        const QString gate =
+            QStringLiteral(" | IsPresent$ Card.Self+counters_GE%1_%2").arg(level.level - 1).arg(levelCounter());
         for (const QString &name : level.triggers) {
             const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
             if (line.api == QLatin1String("ClassLevelGained")) {

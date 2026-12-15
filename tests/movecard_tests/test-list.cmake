@@ -469,6 +469,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_tail_test
   radiation_villainous_test
   rebound_test
+  reconfigurekw_test
   reconnect_test
   recruit_test
   reducecost_amount_test

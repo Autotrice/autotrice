@@ -432,9 +432,9 @@ bool isCounterApi(const QString &api)
 /// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
-    static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",   "UntapAll",
-                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone",
-                                       "StoreSVar"};
+    static const QSet<QString> apis = {"Mana",          "MultiplyCounter", "MakeCard", "Investigate",
+                                       "UntapAll",      "TapAll",          "DigUntil", "CopySpellAbility",
+                                       "CopyPermanent", "ChangeZone",      "StoreSVar"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
@@ -760,8 +760,7 @@ void checkParams(const ScriptAbility &ability,
             }
         }
         if (key == QLatin1String("Activator") && ability.api == QLatin1String("Pump") &&
-            ability.kind == QLatin1String("AB") &&
-            value.trimmed() == QLatin1String("Player")) {
+            ability.kind == QLatin1String("AB") && value.trimmed() == QLatin1String("Player")) {
             // PUMP-ACTIVATOR: "any player may activate this ability". Command_ActivateAbility.player_id names the
             // controller, and activateAbility lets another player run only a Pump that says `Activator$ Player`; the
             // pump lands on the source as usual. Other Activator$ values stay manual.
@@ -1408,8 +1407,8 @@ struct ChainFlow
 {
     QString hand;
     QString board;
-    bool parentTargets = false;    ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
-    bool remembers = false;        ///< an earlier link of the chain remembers cards (`Remember...$`)
+    bool parentTargets = false; ///< the link just before this one has its own ValidTgts$ (ParentTarget names it)
+    bool remembers = false;     ///< an earlier link of the chain remembers cards (`Remember...$`)
     bool remembersPlayers =
         false; ///< an earlier Discard remembers the players who discarded (RememberDiscardingPlayers$)
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
@@ -3047,6 +3046,15 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (((!isInt || time < 1) && !xTime) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
                 cost.contains(QLatin1Char('$'))) {
                 entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
+            }
+        } else if (entry.family == QLatin1String("Reconfigure")) {
+            // KW-RECONFIGURE: AttachSpec::synthesizeReconfigure expands `Reconfigure:<cost>` into a gated Attach, a
+            // gated Unattach and a "not a creature while attached" static, judged by the `A:`/`S:` checks. A cost
+            // the expansion won't take (empty, `|`, `$`, more fields) or can't pay stays manual.
+            entry.recognised = true;
+            QString cost;
+            if (!AttachSpec::parseReconfigure(line, cost) || !Cost::parse(cost).isSupported()) {
+                entry.reasons.append(QStringLiteral("keyword:Reconfigure.cost"));
             }
         } else if (entry.family == QLatin1String("Ninjutsu")) {
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
