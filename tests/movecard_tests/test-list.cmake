@@ -372,6 +372,7 @@ set(MOVECARD_STANDARD_TESTS
   pay_cost_test
   payment_undo_test
   peek_reveal_kinship_test
+  phasing_imprint_test
   player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
