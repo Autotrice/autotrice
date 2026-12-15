@@ -72,3 +72,52 @@ TEST(ClassFormsSpecTest, SynthesizedFaceIsSupported)
         EXPECT_TRUE(k.parsed) << k.reasons.join(QStringLiteral(",")).toStdString();
     }
 }
+
+TEST(ClassFormsSpecTest, EmptyValidCardStaysManual)
+{
+    const CardFace f = face("K:Class:2:1:AddTrigger$ Lv\n"
+                            "SVar:Lv:Mode$ ClassLevelGained | ClassLevel$ 2 | Execute$ D\n"
+                            "SVar:D:DB$ Draw | NumCards$ 1\n");
+    EXPECT_TRUE(ClassSpec::problems(f).contains(QStringLiteral("keyword:Class.level-trigger")));
+    EXPECT_TRUE(f.triggers.isEmpty());
+}
+
+TEST(ClassFormsSpecTest, SynthesizedTriggerHasOneModeKey)
+{
+    const CardFace f = face(kLevelTrigger);
+    ASSERT_EQ(f.triggers.size(), 1);
+    int modes = 0;
+    for (const auto &pair : f.triggers[0].params) {
+        modes += pair.first == QLatin1String("Mode") ? 1 : 0;
+    }
+    EXPECT_EQ(modes, 0) << "Mode is the kind/api pair, never a second param";
+    EXPECT_EQ(f.triggers[0].kind, QLatin1String("Mode"));
+    EXPECT_EQ(f.triggers[0].api, QLatin1String("CounterAdded"));
+}
+
+// Pins the forms that were already handled before ClassLevelGained: plain level lines keep their IsPresent gate, and a
+// Continuous Card.Self static (Barbarian-style) next to a trigger line is gated by the level too.
+TEST(ClassFormsSpecTest, StaticAndPlainTriggerLevelsAreGated)
+{
+    const CardFace f = face("K:Class:2:1:AddStaticAbility$ S | AddTrigger$ T\n"
+                            "SVar:S:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Haste\n"
+                            "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                            "Execute$ D\n"
+                            "SVar:D:DB$ Draw | NumCards$ 1\n");
+    EXPECT_TRUE(ClassSpec::problems(f).isEmpty());
+    ASSERT_EQ(f.statics.size(), 1);
+    ASSERT_EQ(f.triggers.size(), 1);
+    EXPECT_EQ(f.statics[0].param(QStringLiteral("IsPresent")), QLatin1String("Card.Self+counters_GE1_LEVEL"));
+    EXPECT_EQ(f.triggers[0].param(QStringLiteral("IsPresent")), QLatin1String("Card.Self+counters_GE1_LEVEL"));
+}
+
+TEST(ClassFormsSpecTest, ReplacementAndAlreadyGatedLinesStayManual)
+{
+    const CardFace repl = face("K:Class:2:1:AddReplacementEffect$ Re\n"
+                               "SVar:Re:Event$ Moved | ValidCard$ Card.Self | ReplaceWith$ X\n");
+    EXPECT_TRUE(ClassSpec::problems(repl).contains(QStringLiteral("keyword:Class.replacement")));
+    const CardFace gated =
+        face("K:Class:2:1:AddStaticAbility$ S\n"
+             "SVar:S:Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Haste | IsPresent$ Land\n");
+    EXPECT_TRUE(ClassSpec::problems(gated).contains(QStringLiteral("keyword:Class.gated")));
+}

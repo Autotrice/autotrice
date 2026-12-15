@@ -1,6 +1,6 @@
 /** @file class_forms_test.cpp
- *  @brief K:Class level forms that are still unparsed: K:Class level forms that are still unparsed
- *         Uses made-up scripts only.
+ *  @brief K:Class ClassLevelGained triggers run as LEVEL-counter triggers: fire on the matching level-up only,
+ *         undo with the level. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -93,6 +93,15 @@ const char *kScripts[][2] = {
               "SVar:Lv2:Mode$ ClassLevelGained | ClassLevel$ 2 | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
               "Execute$ Gain | TriggerDescription$ When this Class becomes level 2, gain 3 life.\n"
               "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"class3", "Name:Test Class Three\nManaCost:1 G\nTypes:Enchantment Class\n"
+               "K:Class:2:1 G:AddTrigger$ Lv2\n"
+               "K:Class:3:2 G:AddTrigger$ Lv3\n"
+               "SVar:Lv2:Mode$ ClassLevelGained | ClassLevel$ 2 | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+               "Execute$ Gain2\n"
+               "SVar:Gain2:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+               "SVar:Lv3:Mode$ ClassLevelGained | ClassLevel$ 3 | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+               "Execute$ Gain3\n"
+               "SVar:Gain3:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"},
 };
 
 std::string makeDeck()
@@ -102,6 +111,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     deck.addCard("Test Class", "main");
+    deck.addCard("Test Class Three", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -205,6 +215,38 @@ protected:
         return nullptr;
     }
 
+    int offers() const
+    {
+        int n = 0;
+        for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+            n += c->isOfferedTrigger() ? 1 : 0;
+        }
+        return n;
+    }
+
+    /// Activates level-up ability @p index on @p card and resolves it; returns the resolved ability card.
+    Server_Card *levelUp(Server_Card *card, int index)
+    {
+        GameCommand activate;
+        auto *act = activate.MutableExtension(Command_ActivateAbility::ext);
+        act->set_card_id(card->getId());
+        act->set_ability_index(index);
+        {
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            EXPECT_EQ(players[0]->processGameCommand(activate, rc, ges), Response::RespOk);
+            ges.sendToGame(game);
+        }
+        Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+        GameCommand res;
+        res.MutableExtension(Command_ResolveCard::ext)->set_card_id(ability->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(res, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+        return ability;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -226,34 +268,41 @@ TEST_F(ClassFormsTest, LevelGainedTriggerFiresOnLevelUp)
     startGame();
     Server_Card *card = put(players[0], "Test Class");
     ASSERT_NE(card, nullptr);
-    auto offers = [&]() {
+    EXPECT_EQ(offers(), 0);
+    levelUp(card, 0);
+    EXPECT_EQ(offers(), 1) << "becoming level 2 offers the trigger";
+}
+
+TEST_F(ClassFormsTest, EachLevelTriggerFiresOnlyAtItsLevel)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Class Three");
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(offers(), 0);
+    levelUp(card, 0);
+    EXPECT_EQ(offers(), 1) << "level 2 offers only the level 2 trigger";
+    levelUp(card, 1);
+    EXPECT_EQ(offers(), 2) << "level 3 adds the level 3 trigger and does not re-offer level 2";
+}
+
+TEST_F(ClassFormsTest, UndoingLevelUpTakesTheLevelBack)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Class Three");
+    ASSERT_NE(card, nullptr);
+    auto levelCounters = [&]() {
         int n = 0;
-        for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
-            n += c->isOfferedTrigger() ? 1 : 0;
+        for (int v : card->getCounters()) {
+            n += v;
         }
         return n;
     };
-    EXPECT_EQ(offers(), 0);
-    GameCommand activate;
-    auto *act = activate.MutableExtension(Command_ActivateAbility::ext);
-    act->set_card_id(card->getId());
-    act->set_ability_index(0);
-    {
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->processGameCommand(activate, rc, ges), Response::RespOk);
-        ges.sendToGame(game);
-    }
-    Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
-    GameCommand res;
-    res.MutableExtension(Command_ResolveCard::ext)->set_card_id(ability->getId());
-    {
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->processGameCommand(res, rc, ges), Response::RespOk);
-        ges.sendToGame(game);
-    }
-    EXPECT_EQ(offers(), 1) << "becoming level 2 offers the trigger";
+    levelUp(card, 0);
+    levelUp(card, 1);
+    ASSERT_EQ(levelCounters(), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(levelCounters(), 1) << "undo takes back only the level 3 step";
 }
 
 } // namespace

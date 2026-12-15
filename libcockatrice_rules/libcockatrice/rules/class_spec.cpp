@@ -66,21 +66,23 @@ bool hasGate(const ScriptAbility &line)
 }
 
 /// `Mode$ ClassLevelGained | ClassLevel$ N | ValidCard$ Card.Self | ...` as the equivalent CounterAdded trigger: level
-/// N is reached when the Nth-1 LEVEL counter lands. Empty when the line names another level or card.
+/// N is reached when the Nth-1 LEVEL counter lands (CounterAmount compares the running LEVEL total, see
+/// server_mutators.cpp). Empty when the line names another level, or any card but Card.Self (an absent ValidCard stays
+/// manual: it may mean any Class).
 QString levelTrigger(const ScriptAbility &line, int level)
 {
     if (line.param(QStringLiteral("ClassLevel")).trimmed().toInt() != level) {
         return {};
     }
-    const QString valid = line.param(QStringLiteral("ValidCard")).trimmed();
-    if (!valid.isEmpty() && valid != QLatin1String("Card.Self")) {
+    if (line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         return {};
     }
     QStringList parts = {QStringLiteral("Mode$ CounterAdded"), QStringLiteral("ValidCard$ Card.Self"),
                          QStringLiteral("CounterType$ ") + ClassSpec::levelCounter(),
                          QStringLiteral("CounterAmount$ EQ%1").arg(level - 1)};
     for (const auto &pair : line.params) {
-        if (pair.first == QLatin1String("ClassLevel") || pair.first == QLatin1String("ValidCard")) {
+        if (pair.first == QLatin1String("Mode") || pair.first == QLatin1String("ClassLevel") ||
+            pair.first == QLatin1String("ValidCard")) {
             continue;
         }
         parts.append(pair.first + QStringLiteral("$ ") + pair.second);
