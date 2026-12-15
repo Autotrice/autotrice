@@ -24,7 +24,7 @@ add_library(
                              libcockatrice/rules/optional_attack_cost.cpp libcockatrice/rules/effects/attack_exert.cpp
                              libcockatrice/rules/cost_modifier.cpp libcockatrice/rules/count_expr.cpp libcockatrice/rules/defined_spec.cpp libcockatrice/rules/player_spec.cpp
                              libcockatrice/rules/control_spec.cpp libcockatrice/rules/copy_spec.cpp
-                             libcockatrice/rules/effects/amass.cpp libcockatrice/rules/effects/protection.cpp
+                             libcockatrice/rules/effects/amass.cpp libcockatrice/rules/effects/assimilate.cpp libcockatrice/rules/effects/protection.cpp
                              libcockatrice/rules/effects/manifest.cpp
                              libcockatrice/rules/cost_payment.cpp
                              libcockatrice/rules/effect_registry.cpp libcockatrice/rules/effects/animate.cpp libcockatrice/rules/effects/attach.cpp libcockatrice/rules/effects/counter_pick.cpp libcockatrice/rules/effects/counter_defined.cpp libcockatrice/rules/effects/choose.cpp libcockatrice/rules/effects/copy_permanent.cpp libcockatrice/rules/effects/copy_spell.cpp libcockatrice/rules/effects/effect_static.cpp libcockatrice/rules/effects/flashback_grant.cpp libcockatrice/rules/effects/fight.cpp libcockatrice/rules/effects/fixed_tokens.cpp libcockatrice/rules/effects/seek.cpp libcockatrice/rules/effects/make_card.cpp libcockatrice/rules/effects/gain_control.cpp

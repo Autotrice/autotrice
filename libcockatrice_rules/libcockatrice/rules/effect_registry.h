@@ -93,6 +93,11 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability,
 /// / `Count$` amount the server works out when the effect resolves (needs the face's @p svars). Empty when it can.
 QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
+/// ASSIMILATE (effects/assimilate.cpp): the graveyard-to-battlefield `ChangeZone` an `Assimilate` link stands for, and
+/// @p svars plus the SVar that move's `StaticEffect$` names (the Borg artifact type change). Both sides use them.
+ScriptAbility assimilateAsChangeZone(const ScriptAbility &link);
+QMap<QString, QString> assimilateSvars(const QMap<QString, QString> *svars);
+
 /// `valid:` reasons for the ChangeType$ selector of @p ability. `cmcLEX` style numeric tests against X are allowed
 /// when the face's X SVar is an amount the server can work out at resolve (effectsupport::evalAmount).
 QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QString> *svars);
@@ -117,6 +122,7 @@ void registerExtraTurnChecks(EffectRegistry &registry);
 void registerProliferateChecks(EffectRegistry &registry);
 void registerDiceChecks(EffectRegistry &registry);
 void registerAmassChecks(EffectRegistry &registry);
+void registerAssimilateChecks(EffectRegistry &registry);
 void registerManifestChecks(EffectRegistry &registry);
 void registerTimeTravelChecks(EffectRegistry &registry);
 void registerProtectionChecks(EffectRegistry &registry);

@@ -32,6 +32,7 @@ set(MOVECARD_STANDARD_TESTS
   api_small_3_test
   api_small_4_test
   ascend_blessing_test
+  assimilate_test
   at_random_owner_test
   at_random_test
   attach_defined_host_test
@@ -114,6 +115,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_optional_dest_test
   dig_until_params_test
   diguntil_amount_player_test
+  discover_remember_test
   doubled_triggers_mutate_test
   draw_replace_test
   each_damage_players_test
@@ -281,6 +283,7 @@ set(MOVECARD_STANDARD_TESTS
   immediate_remember_test
   imprint_effect_test
   keyword_grants_rest_test
+  landwalkkw_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test
@@ -297,6 +300,7 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   movecounter_extra_test
   movecounter_targets_test
+  mrestrict_test
   multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
@@ -467,6 +471,7 @@ set(MOVECARD_STANDARD_TESTS
   remembered_play_test
   remove_counter_remember_test
   remove_types_static_server_test
+  removekeyword_test
   repeat_choose_card_test
   repeat_each_player_counts_test
   repeat_each_test
@@ -533,6 +538,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_test
   suspend_removed_test
   suspend_x_test
+  swflash_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
