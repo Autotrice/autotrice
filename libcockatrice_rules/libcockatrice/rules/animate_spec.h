@@ -76,8 +76,9 @@ struct AnimateSpec
     /// Debuff uses): the combat keywords plus Hexproof, Shroud and Indestructible, all read through combatKeywordsOf.
     /// Other keywords stay manual.
     QStringList removeKeywords;
-    /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration (EndOfTurnBuff::removeAllAbilities,
-    /// read by abilityLossOf like a `RemoveAllAbilities$` static). Not combined with grants in the same line.
+    /// `RemoveAllAbilities$ True`: the permanent loses all abilities for the duration
+    /// (EndOfTurnBuff::removeAllAbilities, read by abilityLossOf like a `RemoveAllAbilities$` static). Not combined
+    /// with grants in the same line.
     bool removeAllAbilities = false;
     Duration duration = EndOfTurn;
     /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
