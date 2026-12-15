@@ -1462,11 +1462,17 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     if (!runChain) {
         return false;
     }
-    static const QSet<QString> allowed; // each enabling slice adds the APIs it runs
+    // C1-5: WinsGame only. The handler never ends the game: it offers each other player a concede.
+    static const QSet<QString> allowed = {"WinsGame"};
+    TriggerScope scope;
+    scope.replacementBody = true;
     QSet<QString> seen;
     ScriptAbility link = runChain->body;
     while (link.isValid()) {
-        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api)) {
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api) || link.has(QStringLiteral("ValidTgts")) ||
+            (!who.isEmpty() && who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) ||
+            !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
             return false;
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
