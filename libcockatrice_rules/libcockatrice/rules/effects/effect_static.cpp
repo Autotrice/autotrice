@@ -440,8 +440,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             }
             return parts.join(QStringLiteral(" | "));
         }());
-        r.append(checkTriggerLine(scratch, trigger,
-                                  link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
+        r.append(
+            checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
     }
     r.removeDuplicates();
     return spec;
