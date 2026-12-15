@@ -38,8 +38,8 @@ message Command_ActivateAbility {
     // sender does not control it, a "can't cast" static forbids it, or the cost cannot be paid. `ability_index` is
     // ignored.
     optional bool cast_prepared = 9 [default = false];
-    // PUMP-ACTIVATOR: the controller of the permanent (zone "table") when it is not the sender, for an ability that says
-    // `Activator$ Player` ("any player may activate"). -1 (the default) is the sender. The server refuses another
+    // PUMP-ACTIVATOR: the controller of the permanent (zone "table") when it is not the sender, for an ability that
+    // says `Activator$ Player` ("any player may activate"). -1 (the default) is the sender. The server refuses another
     // player's permanent for any other ability.
     optional sint32 player_id = 10 [default = -1];
 }

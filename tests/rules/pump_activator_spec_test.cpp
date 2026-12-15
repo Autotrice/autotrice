@@ -38,5 +38,6 @@ TEST(PumpActivatorSpecTest, OtherActivatorsStayManual)
 
 TEST(PumpActivatorSpecTest, OtherApisStillRefuseActivator)
 {
-    EXPECT_FALSE(supported("PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player"));
+    EXPECT_FALSE(
+        supported("PutCounter | Cost$ 1 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player"));
 }
