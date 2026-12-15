@@ -1268,8 +1268,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                         sum += taken(id);
                     }
                     value = sum;
-                } else if (node.listName == QLatin1String("MaxOpp")) {
-                    int best = 0;
+                } else if (node.listName == QLatin1String("MaxOpp") || node.listName == QLatin1String("MaxAny")) {
+                    int best = node.listName == QLatin1String("MaxAny") ? taken(board.viewerId) : 0;
                     for (int id : board.opponentIds) {
                         best = qMax(best, taken(id));
                     }
@@ -2335,6 +2335,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!parseCountSelector(parts.at(2), false, *node, reasons)) {
             return nullptr;
         }
+        return node;
+    }
+    if (keyword == QLatin1String("MaxCombatDamageThisTurn") && arg.isEmpty()) {
+        // The most combat damage any one player was dealt this turn ("if a player was dealt 6 or more").
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = QStringLiteral("MaxAny");
+        node->listProp = QStringLiteral("Combat");
         return node;
     }
     if (keyword == QLatin1String("MaxOppDamageThisTurn") && arg.isEmpty()) {
