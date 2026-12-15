@@ -1024,11 +1024,12 @@ void checkParams(const ScriptAbility &ability,
             // card-valued Defined$ subject (deal_damage_arm.cpp / definedresolver::resolveCards); ValidTgts is
             // the targeted path instead, so the two never combine.
             const DefinedSpec defined = DefinedSpec::parse(value.trimmed());
-            const bool cardForm = defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
-                                  defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
-                                  (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
-                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
-                                  (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
+            const bool cardForm =
+                defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
+                defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
+                (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
             if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
