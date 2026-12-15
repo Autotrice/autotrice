@@ -121,9 +121,7 @@ const char *kScripts[][2] = {
                 "A:AB$ Discard | Cost$ 1 | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SorcerySpeed$ True\n"},
     {"charm", "Name:Test Charm\nManaCost:1\nTypes:Instant\nA:SP$ Draw | Cost$ 1 | NumCards$ 1\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
-             // Losing abilities on top of the Blood Moon shape stays unsupported (#1193 made the plain pair supported).
-             "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain | "
-             "RemoveLandTypes$ True\n"
+             "S:Mode$ CantRegenerate | ValidCard$ Creature | Description$ Creatures can't be regenerated.\n"
              "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"},
     // Forge's own script text for the legendary creature of webatrice #120 (token script rg_a_heartwood below).
     {"elder", "Name:Test Elder\nManaCost:1 R G G\nTypes:Legendary Creature Elder Sphinx\nPT:5/4\nK:Flying\n"
@@ -531,7 +529,9 @@ TEST_F(ActivateTest, RefusesOnlyWhatCannotRun)
     // A face with an unsupported static keeps the whole card manual.
     Server_Card *moon = put(players[0], QStringLiteral("Test Moon"));
     GameEventStorage ges2;
+    // (Mode$ CantRegenerate is a real Forge static with no spec; the Continuous Moon effect is supported since LOSE-ABILITIES.)
     EXPECT_EQ(activate(moon, 0, ges2), Response::RespFunctionNotAllowed);
+    EXPECT_NE(reasonOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).indexOf(QStringLiteral("CantRegenerate")), -1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
     // Only the controller can activate it.
     EXPECT_EQ(activate(card, 1, ges2, false, players[1]), Response::RespNameNotFound);
