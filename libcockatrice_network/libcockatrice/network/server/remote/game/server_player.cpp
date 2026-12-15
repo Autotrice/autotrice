@@ -168,6 +168,7 @@ void Server_Player::setupZones()
     completedDungeons.clear();
     speedCounterId = -1;
     speedRaisedTurn = -1;
+    speedRaisedTo = 0;
     if (game->getCommanderRules()) {
         poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
     }
@@ -1718,12 +1719,14 @@ void Server_Player::noteLifeLost(int amount, GameEventStorage &ges)
     }
     auto *turnPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer(), nullptr));
     if (!turnPlayer || turnPlayer == this || turnPlayer->getConceded() ||
-        turnPlayer->speedRaisedTurn == game->getTurnNumber()) {
+        (turnPlayer->speedRaisedTurn == game->getTurnNumber() &&
+         turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
         return;
     }
     const int speed = turnPlayer->getSpeed();
     if (speed >= 1 && speed < MAX_SPEED) {
         turnPlayer->speedRaisedTurn = game->getTurnNumber();
+        turnPlayer->speedRaisedTo = speed + 1;
         turnPlayer->setSpeed(speed + 1, ges);
     }
 }

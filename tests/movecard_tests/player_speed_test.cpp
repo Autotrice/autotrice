@@ -4,9 +4,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
-#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -17,50 +15,21 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <QFile>
 #include <QList>
-#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
-#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_del_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/server_message.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -136,7 +105,7 @@ public:
     }
 };
 
-class ReconnectServer : public FakeServer
+class ScriptServer : public FakeServer
 {
 public:
     using Server::addRoom;
@@ -172,7 +141,7 @@ class PlayerSpeedTest : public ::testing::Test
 protected:
     static constexpr int kEndStep = 10;
     LowestRng testRng;
-    ReconnectServer server;
+    ScriptServer server;
     Server_Room *room = nullptr;
     ServerInfo_User users[3];
     QuietUserInterface *uis[3] = {};
@@ -296,6 +265,96 @@ TEST_F(PlayerSpeedTest, EnteringStartsSpeedAtOneAndLifeLossRaisesItOncePerTurn)
     players[1]->changeLife(-3, ges); // once on each of your turns
     EXPECT_EQ(players[0]->getSpeed(), 2);
     EXPECT_EQ(players[1]->getSpeed(), 0);
+}
+
+TEST_F(PlayerSpeedTest, SpeedRisesAgainOnTheOwnersNextTurn)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    GameEventStorage ges;
+    players[1]->changeLife(-1, ges);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+    game->nextTurn();
+    game->nextTurn();
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    players[1]->changeLife(-1, ges);
+    EXPECT_EQ(players[0]->getSpeed(), 3);
+}
+
+TEST_F(PlayerSpeedTest, UndoneRiseLetsTheTurnRaiseItAgain)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    GameEventStorage ges;
+    players[1]->changeLife(-1, ges);
+    ASSERT_EQ(players[0]->getSpeed(), 2);
+    players[0]->setSpeed(1, ges); // what undoing the counter change does
+    players[1]->changeLife(-1, ges);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, CounterCommandLifeLossRaisesSpeedOncePerTurn)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+    GameEventStorage ges;
+    Command_IncCounter inc;
+    inc.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    inc.set_delta(-2);
+    ASSERT_EQ(players[1]->cmdIncCounter(inc, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+    Command_SetCounter set;
+    set.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    set.set_value(players[1]->getLifeTotal() - 5);
+    ASSERT_EQ(players[1]->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2); // once on each of your turns
+    // Your own loss through the command path does nothing.
+    inc.set_delta(-1);
+    ASSERT_EQ(players[0]->cmdIncCounter(inc, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, SetCounterLifeLossRaisesSpeed)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    GameEventStorage ges;
+    Command_SetCounter set;
+    set.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    set.set_value(players[1]->getLifeTotal() - 1);
+    ASSERT_EQ(players[1]->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, CounterCommandUndoLetsTheTurnRaiseItAgain)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    GameEventStorage ges;
+    players[1]->changeLife(-1, ges);
+    ASSERT_EQ(players[0]->getSpeed(), 2);
+    // Undoing the rise puts the speed counter back through the counter command.
+    Command_SetCounter undo;
+    for (const Server_Counter *counter : players[0]->getCounters()) {
+        if (counter->getName() == QLatin1String("speed")) {
+            undo.set_counter_id(counter->getId());
+        }
+    }
+    undo.set_value(1);
+    ASSERT_EQ(players[0]->cmdSetCounter(undo, rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+    players[1]->changeLife(-1, ges);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, StartYourEnginesKeepsExistingSpeed)
+{
+    startGame();
+    GameEventStorage ges;
+    players[0]->setSpeed(3, ges);
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    EXPECT_EQ(players[0]->getSpeed(), 3);
 }
 
 TEST_F(PlayerSpeedTest, NoSpeedMeansNoIncrease)
