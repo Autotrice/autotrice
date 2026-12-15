@@ -529,6 +529,8 @@ int maxLandPlays(Server_Game *game, int playerId)
         return 1;
     }
     int extra = 0;
+    bool unlimited = false;
+    bool forbidden = false; // a CantPlayLand static wins over any number of extra plays
     auto checkCard = [&](bool isController, const Server_Card *card) -> bool {
         const rules::CardFace *face = faceOf(*library, card);
         if (!face) {
@@ -539,19 +541,20 @@ int maxLandPlays(Server_Game *game, int playerId)
             if (!spec.isSupported() || !spec.affects(isController)) {
                 continue;
             }
-            if (spec.unlimited) {
-                return true;
+            if (spec.forbids) {
+                forbidden = true;
+            } else if (spec.unlimited) {
+                unlimited = true;
+            } else {
+                extra += spec.extra;
             }
-            extra += spec.extra;
         }
         return false;
     };
     if (BoardEvalCache *cache = activeEvalCache(game, *library)) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            if (checkCard(ref.player->getPlayerId() == playerId, ref.card)) {
-                return kUnlimitedLandPlays;
-            }
+            checkCard(ref.player->getPlayerId() == playerId, ref.card);
         }
     } else {
         for (Server_Player *controller : livePlayers(game)) {
@@ -568,9 +571,7 @@ int maxLandPlays(Server_Game *game, int playerId)
                 if (!printed || printed->statics.isEmpty()) {
                     continue;
                 }
-                if (checkCard(isController, card)) {
-                    return kUnlimitedLandPlays;
-                }
+                checkCard(isController, card);
             }
         }
     }
@@ -580,12 +581,15 @@ int maxLandPlays(Server_Game *game, int playerId)
         if (!spec.isSupported() || !effect.controller || !spec.affects(effect.controller->getPlayerId() == playerId)) {
             continue;
         }
-        if (spec.unlimited) {
-            return kUnlimitedLandPlays;
+        if (spec.forbids) {
+            forbidden = true;
+        } else if (spec.unlimited) {
+            unlimited = true;
+        } else {
+            extra += spec.extra;
         }
-        extra += spec.extra;
     }
-    return 1 + extra;
+    return forbidden ? 0 : unlimited ? kUnlimitedLandPlays : 1 + extra;
 }
 
 int endStepEpochFor(Server_Game *game, int playerId)
