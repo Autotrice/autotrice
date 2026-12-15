@@ -195,23 +195,32 @@ bool parsePowerVsToughness(const QString &prop, QString &op)
     return true;
 }
 
-/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY.
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY, and
+/// any other SVar name (`cmcLEFoo`) needs @p allowNamed. @p var receives the SVar name of a non-literal value.
 bool parseNumeric(const QString &prop,
                   QString &stat,
                   QString &op,
                   int &value,
                   bool &isX,
                   bool allowX,
-                  bool allowY = true)
+                  bool allowY = true,
+                  bool allowNamed = false,
+                  QString *var = nullptr)
 {
-    static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|X|Y)$"));
+    static const QRegularExpression shape(
+        QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|[A-Z][A-Za-z0-9_]*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
     }
-    isX = m.captured(3) == QLatin1String("X") || m.captured(3) == QLatin1String("Y");
-    if (isX && (!allowX || (!allowY && m.captured(3) == QLatin1String("Y")))) {
+    const QString rhs = m.captured(3);
+    isX = !rhs.at(0).isDigit();
+    const bool plainXY = rhs == QLatin1String("X") || rhs == QLatin1String("Y");
+    if (isX && (!allowX || (!allowY && rhs == QLatin1String("Y")) || (!plainXY && !allowNamed))) {
         return false;
+    }
+    if (var) {
+        *var = isX ? rhs : QString();
     }
     stat = m.captured(1);
     op = m.captured(2);
@@ -625,7 +634,8 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
     return PlayerWord::None;
 }
 
-ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCombatRefs)
+ValidSelector
+ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCombatRefs, bool allowNamedVar)
 {
     static const QSet<QString> props = {"YouCtrl",
                                         "OppCtrl",
@@ -732,12 +742,14 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
             QString numOp;
             // A negated test (`!cmcLEX`) reads the same SVar as the plain form, so it binds X the same way.
             const QString numProp = (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) ? prop.mid(1) : prop;
-            const bool numeric = parseNumeric(numProp, stat, numOp, number, isX, allowX, allowY);
+            QString var;
+            const bool numeric =
+                parseNumeric(numProp, stat, numOp, number, isX, allowX, allowY, allowNamedVar, &var);
             if (numeric && isX) {
                 selector.hasX = true;
                 if (selector.xVar.isEmpty()) {
-                    selector.xVar = prop.right(1); // `powerLTX` reads SVar X, `powerLTY` SVar Y
-                } else if (selector.xVar != prop.right(1)) {
+                    selector.xVar = var; // `powerLTX` reads SVar X, `powerLTY` SVar Y, `cmcLEFoo` SVar Foo
+                } else if (selector.xVar != var) {
                     selector.unsupported.append(prop); // X and Y in one selector: only one value is read
                 }
             }
@@ -762,7 +774,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                 return props.contains(p) || stateProps.contains(p) || !attachedToWord(p).isEmpty() || negType ||
                        isColorProp(p) || typeProps().contains(p) || subtypeProps().contains(p) ||
                        parseCounterProp(p, o, n, ck) || parsePowerVsToughness(p, o) ||
-                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY) || parseKeywordProp(p, k, f) ||
+                       parseNumeric(p, s, o, n, ix, xOk && allowX, allowY, allowNamedVar) || parseKeywordProp(p, k, f) ||
                        parseEnteredProp(p, ef, f) || parseNamedProp(p, named) || parseSharesProp(p, sk, sref);
             };
             // The generic `!` prefix negates any such property (an Unknown stays Unknown), `X` tests included (bound
@@ -1099,7 +1111,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             QString numOp;
             if (isColorProp(prop)) {
                 m = colorPropMatch(prop, card);
-            } else if (parseNumeric(prop, stat, numOp, number, isX, true)) {
+            } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true)) {
                 const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
                 const bool known =
                     (stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown) && (!isX || xValue.has_value());

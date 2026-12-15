@@ -250,8 +250,13 @@ public:
     /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker`: only a caller
     /// whose facts come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown
     /// answer may pass it; everywhere else they stay unsupported, so the ability is reported manual.
-    static ValidSelector
-    parse(const QString &text, bool allowX = false, bool allowY = false, bool allowCombatRefs = false);
+    /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
+    /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
+    static ValidSelector parse(const QString &text,
+                               bool allowX = false,
+                               bool allowY = false,
+                               bool allowCombatRefs = false,
+                               bool allowNamedVar = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.
@@ -273,7 +278,7 @@ public:
     {
         return hasX;
     }
-    /// CANT-BLOCK-BY: the SVar the `X`/`Y` of a dynamic numeric test names ("X" or "Y"; empty without one).
+    /// CANT-BLOCK-BY: the SVar a dynamic numeric test names ("X", "Y" or, with allowNamedVar, any SVar; empty without one).
     QString xVar;
     /// Parts the server can't evaluate, e.g. `cmcLE3`.
     QStringList unsupported;

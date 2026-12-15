@@ -17,7 +17,7 @@ namespace
 ValidSelector selectorParam(const ScriptAbility &ability, const QString &key, QStringList &reasons, bool allowX = false)
 {
     const ValidSelector selector =
-        ValidSelector::parse(ability.has(key) ? ability.param(key).trimmed() : QStringLiteral("Card"), allowX, allowX);
+        ValidSelector::parse(ability.has(key) ? ability.param(key).trimmed() : QStringLiteral("Card"), allowX, allowX, false, allowX);
     for (const QString &part : selector.unsupported) {
         reasons.append(QStringLiteral("selector:") + part);
     }
