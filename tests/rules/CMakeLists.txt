@@ -13,6 +13,7 @@ cockatrice_add_grouped_tests(
 
 # Standalone rules tests (custom main, heavy/sweep targets, mismatched filenames, or shared suite names).
 # New tests appended below continue to work standalone with zero merge conflicts.
+cockatrice_add_test(NAME animate_remove_keywords_spec_test SOURCES animate_remove_keywords_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attacks_player_spec_test SOURCES attacks_player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME becomes_target_spell_spec_test SOURCES becomes_target_spell_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
