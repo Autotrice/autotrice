@@ -51,6 +51,7 @@ QString resolveCards(const rules::DefinedSpec &spec,
     const QString where = zoneName == QLatin1String(ZoneNames::TABLE)   ? QStringLiteral("battlefield")
                           : zoneName == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("exile")
                           : zoneName == QLatin1String(ZoneNames::HAND)  ? QStringLiteral("hand")
+                          : zoneName == QLatin1String(ZoneNames::COMMAND) ? QStringLiteral("command zone")
                                                                         : QStringLiteral("graveyard");
     // One named card: it must be in the zone the link works on, and not already leaving it.
     auto add = [&](Server_Card *card) -> QString {

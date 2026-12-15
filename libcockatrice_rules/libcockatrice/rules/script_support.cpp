@@ -3022,7 +3022,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Ninjutsu")) {
             // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
-            // which the `A:` checks judge. Commander ninjutsu is another family and stays manual.
+            // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
             entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Storm")) {
             // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and

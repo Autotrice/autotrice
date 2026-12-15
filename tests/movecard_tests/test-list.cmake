@@ -98,6 +98,7 @@ set(MOVECARD_STANDARD_TESTS
   clone_target_test
   class_forms_test
   combat_toxic_test
+  commander_ninjutsu_test
   connive_n_test
   clone_gain_ability_test
   continuous_checksvar_test

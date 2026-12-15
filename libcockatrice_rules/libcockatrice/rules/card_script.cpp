@@ -592,22 +592,33 @@ CardScript CardScript::parse(const QString &text)
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked
-    // attacker qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu (from
-    // the command zone) is not expanded: it stays manual.
+    // attacker qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu
+    // (`Ninjutsu:<cost>:Commander`, CR 702.49d) adds a second ability, the same move from the command zone.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             if (!keyword.startsWith(QLatin1String("Ninjutsu:"))) {
                 continue;
             }
-            if (keyword.mid(9).contains(QLatin1Char(':'))) {
-                continue; // `Ninjutsu:<cost>:Commander` (activated from the command zone) stays manual
+            QString cost = keyword.mid(9);
+            bool commander = false;
+            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+                if (cost.mid(colon + 1).trimmed() != QLatin1String("Commander")) {
+                    continue; // any other trailer stays manual
+                }
+                commander = true;
+                cost = cost.left(colon);
             }
-            face.abilities.append(ScriptAbility::parse(
-                QStringLiteral(
-                    "AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "
-                    "control> | Defined$ Self | Origin$ Hand | Destination$ Battlefield | Tapped$ True | "
-                    "Attacking$ True | ActivationZone$ Hand | SpellDescription$ Ninjutsu")
-                    .arg(keyword.mid(9).trimmed())));
+            for (const QLatin1String zone : {QLatin1String("Hand"), QLatin1String("Command")}) {
+                if (zone == QLatin1String("Command") && !commander) {
+                    break;
+                }
+                face.abilities.append(ScriptAbility::parse(
+                    QStringLiteral(
+                        "AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "
+                        "control> | Defined$ Self | Origin$ %2 | Destination$ Battlefield | Tapped$ True | "
+                        "Attacking$ True | ActivationZone$ %2 | SpellDescription$ Ninjutsu")
+                        .arg(cost.trimmed(), QString(zone))));
+            }
             break;
         }
     }
