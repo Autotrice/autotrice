@@ -6,8 +6,8 @@
 
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_cast_restrictions.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -19,11 +19,11 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -89,8 +89,9 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"refuge", "Name:Test Refuge\nManaCost:1 U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Flash | Duration$ EOT\n"
-               "SVar:Flash:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command\n"},
+    {"refuge",
+     "Name:Test Refuge\nManaCost:1 U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Flash | Duration$ EOT\n"
+     "SVar:Flash:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"inert", "Name:Test Inert\nManaCost:1\nTypes:Artifact\n"
               "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | EffectZone$ Command\n"},
