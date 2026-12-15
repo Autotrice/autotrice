@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
@@ -42,10 +43,10 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
+// The global `RNG_Abstract *rng` comes from movecard_rng.cpp (this test is in the grouped suite).
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -107,6 +108,20 @@ const char *kScripts[][2] = {
      "SVar:DBDraw:DB$ Draw | ConditionDefined$ Remembered | ConditionPresent$ Card | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Count$Valid Land.YouCtrl$DifferentCardNames\n"},
+    // CHANGEZONE-SHUFFLE: the same remembered library move to the hand, with and without `Shuffle$ True`.
+    {"shuffle",
+     "Name:Test Shuffle Chain\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | SubAbility$ DBMove\n"
+     "SVar:DBMove:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | Shuffle$ True | "
+     "SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"noshuffle",
+     "Name:Test NoShuffle Chain\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card | RememberRevealed$ True | SubAbility$ DBMove\n"
+     "SVar:DBMove:DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | Shuffle$ False | "
+     "SubAbility$ DBShuf\n"
+     "SVar:DBShuf:DB$ Shuffle | Defined$ You | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"island", "Name:Island\nTypes:Basic Land Island\n"},
@@ -130,7 +145,8 @@ QString readScript(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Reveal Chain", "Test Bear", "Island"}) {
+    for (const char *name :
+         {"Test Reveal Chain", "Test Shuffle Chain", "Test NoShuffle Chain", "Test Bear", "Island"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -149,6 +165,15 @@ Event_PromptRequest promptRequestOf(const GameEventStorage &ges)
         }
     }
     return {};
+}
+
+int shuffleEventsOf(const GameEventStorage &ges)
+{
+    int n = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        n += item->getGameEvent().HasExtension(Event_Shuffle::ext) ? 1 : 0;
+    }
+    return n;
 }
 
 bool faceSupported(const QString &text)
@@ -301,7 +326,7 @@ protected:
     }
 
     /// Two differently named lands in play (X = 2), @p top on top of the library, the chain on the stack.
-    Server_Card *setUpChain(const QString &top)
+    Server_Card *setUpChain(const QString &top, const QString &chainName = QStringLiteral("Test Reveal Chain"))
     {
         Server_Player *me = players[0];
         Server_CardZone *hand = me->getZones().value(ZoneNames::HAND);
@@ -314,7 +339,7 @@ protected:
         }
         moveFromDeck(me, "Forest", ZoneNames::TABLE);
         moveFromDeck(me, "Island", ZoneNames::TABLE);
-        Server_Card *chain = moveFromDeck(me, "Test Reveal Chain", ZoneNames::STACK);
+        Server_Card *chain = moveFromDeck(me, chainName, ZoneNames::STACK);
         moveFromDeck(me, top, ZoneNames::HAND);
         CardToMove move;
         move.set_card_id(hand->getCards().first()->getId());
@@ -327,9 +352,11 @@ protected:
     /// Resolves @p chain, answering each prompt with the next entry of @p answers (0 = yes / seen, 1 = no).
     void resolveAnswering(Server_Card *chain, const QList<unsigned> &answers)
     {
+        shuffles = 0;
         auto ges = std::make_unique<GameEventStorage>();
         ASSERT_EQ(resolveCard(players[0], chain, *ges), Response::RespOk);
         for (unsigned answer : answers) {
+            shuffles += shuffleEventsOf(*ges);
             const Event_PromptRequest req = promptRequestOf(*ges);
             ASSERT_TRUE(req.has_prompt());
             ges = std::make_unique<GameEventStorage>();
@@ -341,8 +368,11 @@ protected:
             ResponseContainer rc(0);
             ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, *ges), Response::RespOk);
         }
+        shuffles += shuffleEventsOf(*ges);
         EXPECT_FALSE(promptRequestOf(*ges).has_prompt());
     }
+
+    int shuffles = 0; ///< Event_Shuffle count seen by the last resolveAnswering
 
     int handSize() const
     {
@@ -395,6 +425,24 @@ TEST_F(ForgetPlayedTest, RevealedLandGoesToBattlefieldAndNothingIsDrawn)
     resolveAnswering(chain, {0, 0});
     EXPECT_EQ(int(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size()), lands + 1);
     EXPECT_EQ(handSize(), 0);
+}
+
+TEST_F(ForgetPlayedTest, RememberedLibraryMoveShufflesWhenShuffleIsTrue)
+{
+    startGame(true);
+    Server_Card *chain = setUpChain("Test Bear", "Test Shuffle Chain");
+    resolveAnswering(chain, {0}); // the look
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+    EXPECT_EQ(shuffles, 1);
+}
+
+TEST_F(ForgetPlayedTest, RememberedLibraryMoveWithShuffleFalseOnlyShufflesViaTheLaterLink)
+{
+    startGame(true);
+    Server_Card *chain = setUpChain("Test Bear", "Test NoShuffle Chain");
+    resolveAnswering(chain, {0});
+    EXPECT_TRUE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
+    EXPECT_EQ(shuffles, 1); // the move itself doesn't shuffle; the DB$ Shuffle link does, once
 }
 
 } // namespace

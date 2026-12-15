@@ -25,3 +25,10 @@ TEST(ChangeZoneShuffle, RememberedLibraryMoveRejectsOddShuffle)
                                   "Shuffle$ Maybe");
     EXPECT_TRUE(r.contains(QStringLiteral("param:ChangeZone.Shuffle")));
 }
+
+TEST(ChangeZoneShuffle, RememberedLibraryMoveAcceptsShuffleFalse)
+{
+    const QStringList r = reasons("DB$ ChangeZone | Defined$ Remembered | Origin$ Library | Destination$ Hand | "
+                                  "Shuffle$ False");
+    EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
+}
