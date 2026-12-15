@@ -246,6 +246,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
                 applySpellChosenType(facts, ctx.remembered);
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
+                facts.targetedControllerKnown = ctx.targetedController != nullptr;
+                facts.controlledByTargetedController = ctx.targetedController == player;
+                facts.chosenPlayerKnown = ctx.chosenPlayer != nullptr;
+                facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
+                facts.parentTargetKnown = ctx.parentTargetController != nullptr;
+                facts.controlledByParentTarget = ctx.parentTargetController == player;
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 if (ctx.game) {
                     serverrules::fillCombatRelations(facts, card, source,

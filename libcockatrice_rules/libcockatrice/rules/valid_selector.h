@@ -30,6 +30,15 @@ struct CardFacts
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)
+    /// E1: `ControlledBy TargetedController` / `ChosenPlayer` / `ParentTarget`. Each Known flag is true when the
+    /// effect has that player (a single target's zone owner, an earlier ChoosePlayer, an earlier targeted link);
+    /// the matching controlledBy flag is then whether this card's controller is that player.
+    bool targetedControllerKnown = false;
+    bool controlledByTargetedController = false;
+    bool chosenPlayerKnown = false;
+    bool controlledByChosenPlayer = false;
+    bool parentTargetKnown = false;
+    bool controlledByParentTarget = false;
     bool triggeredTargetKnown =
         false; ///< controlledByTriggeredTarget is meaningful (a DamageDone trigger that damaged a player)
     bool controlledByTriggeredTarget =
