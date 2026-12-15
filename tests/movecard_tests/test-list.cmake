@@ -571,6 +571,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
+  targets_none_attach_test
   targets_none_core_test
   targets_peek_rest_test
   tgtzone_stack_test
@@ -625,6 +626,7 @@ set(MOVECARD_STANDARD_TESTS
   unprompted_after_test
   valid_attacking_you_server_test
   valid_chosen_card_server_test
+  valid_player_you_test
   valid_samename_test
   valid_selector_player_emblem_server_test
   valid_selector_shares_server_test
