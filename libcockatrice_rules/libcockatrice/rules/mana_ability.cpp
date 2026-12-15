@@ -779,8 +779,8 @@ namespace
 bool selectorTestsNoType(const QString &selector, bool keepsCreature = false)
 {
     // A line that never takes the Creature card type away leaves a bare `Creature` test true in every layer.
-    const QSet<QString> bases = keepsCreature ? QSet<QString>{"Card", "Permanent", "Creature"}
-                                              : QSet<QString>{"Card", "Permanent"};
+    const QSet<QString> bases =
+        keepsCreature ? QSet<QString>{"Card", "Permanent", "Creature"} : QSet<QString>{"Card", "Permanent"};
     static const QSet<QString> props = {"Self",    "Other",      "Enchanted", "EnchantedBy", "EquippedBy",
                                         "YouCtrl", "OppCtrl",    "tapped",    "untapped",    "attacking",
                                         "token",   "YouDontOwn", "YouOwn"};
@@ -855,9 +855,8 @@ void parseTypeRemoval(const ScriptAbility &ability,
     for (const QString &raw : ability.param(QStringLiteral("AddType")).split(QLatin1Char('&'))) {
         added.append(raw.trimmed());
     }
-    const bool keepsCreature =
-        !(grant.removal.words.contains(QStringLiteral("Creature")) || grant.removal.cardTypes) ||
-        added.contains(QStringLiteral("Creature"));
+    const bool keepsCreature = !(grant.removal.words.contains(QStringLiteral("Creature")) || grant.removal.cardTypes) ||
+                               added.contains(QStringLiteral("Creature"));
     if ((keywords.present || pt.kind != PtStatic::None) && !selectorTestsNoType(selector, keepsCreature)) {
         grant.unsupported.append(QStringLiteral("removal:selector-tests-types"));
     }
@@ -877,11 +876,11 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     }
     result.present = true;
     // All but Station: other readers (KeywordGrant, PtStatic).
-    static const QSet<QString> allowed = {"Secondary",    "Affected",   "AffectedDefined", "AddType",
-                                          "AffectedZone", "EffectZone", "AddKeyword",      "AddPower",
-                                          "AddToughness", "SetPower",   "SetToughness",    "Station",
-                                          "AddAbility",   "AddTrigger", "AddSVar",
-                                          "SetColor",     "RemoveAllAbilities"}; // the last two: ColorStatic, LoseAbilities
+    static const QSet<QString> allowed = {"Secondary",         "Affected",   "AffectedDefined", "AddType",
+                                          "AffectedZone",      "EffectZone", "AddKeyword",      "AddPower",
+                                          "AddToughness",      "SetPower",   "SetToughness",    "Station",
+                                          "AddAbility",        "AddTrigger", "AddSVar",         "SetColor",
+                                          "RemoveAllAbilities"}; // the last two: ColorStatic, LoseAbilities
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =

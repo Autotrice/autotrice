@@ -118,10 +118,11 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
                                                                        : QStringLiteral("Card"));
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
-    static const QSet<QString> additiveKeys = {
-        "Affected", "AffectedDefined", "AddPower",    "AddToughness", "AddKeyword", "AffectedZone",
-        "AddType",  "CanBlockAmount",  "CanBlockAny", "Station",      "AddAbility", "AddTrigger",
-        "AddSVar",  "EffectZone",      "SetColor",    "Goad",        "Secondary"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
+    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",   "AddToughness",
+                                               "AddKeyword",  "AffectedZone",    "AddType",    "CanBlockAmount",
+                                               "CanBlockAny", "Station",         "AddAbility", "AddTrigger",
+                                               "AddSVar",     "EffectZone",      "SetColor",   "Goad",
+                                               "Secondary"}; // SetColor$: ColorStatic's, Goad$: GoadStatic's
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness",           "SetColor"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
@@ -130,8 +131,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
     static const QSet<QString> setKeys = {"Affected",     "AffectedDefined", "SetPower", "SetToughness", "AddKeyword",
                                           "AffectedZone", "AddType",         "Station",  "EffectZone",   "AddAbility",
-                                          "AddTrigger",   "AddSVar",         "SetColor", "Goad",
-                                          "Secondary"};
+                                          "AddTrigger",   "AddSVar",         "SetColor", "Goad",         "Secondary"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
