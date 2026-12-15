@@ -82,6 +82,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   choices_namecard_test
+  clone_gain_ability_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
@@ -94,9 +95,11 @@ set(MOVECARD_STANDARD_TESTS
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
   facedown_selector_test
+  fight_keywords_test
   gain_control_newcontroller_test
   host_identity_test
   changezone_facedown_test
@@ -258,6 +261,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_riders_test
   mayplay_anyspend_test
   movecounter_extra_test
+  multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
@@ -356,6 +360,7 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   payment_undo_test
+  peek_reveal_kinship_test
   player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
