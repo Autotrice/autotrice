@@ -233,14 +233,21 @@ bool faceFullyAutomated(const rules::CardFace &face)
 bool describeCardSupport(const rules::CardScriptLibrary *library,
                          const QString &cardName,
                          const QString &faceName,
-                         Response_CardSupport &out)
+                         Response_CardSupport &out,
+                         std::shared_ptr<const rules::CardScript> tokenScript)
 {
     out.set_status(Response_CardSupport::NO_SCRIPT);
     if (!library) {
         out.set_summary("this server has no card scripts");
         return true;
     }
-    const rules::CardScriptLibrary::Lookup lookup = library->find(cardName);
+    rules::CardScriptLibrary::Lookup lookup;
+    if (tokenScript) {
+        lookup.script = std::move(tokenScript);
+        lookup.face = 0;
+    } else {
+        lookup = library->find(cardName);
+    }
     if (!lookup) {
         out.set_summary("no card script for this card");
         return true;

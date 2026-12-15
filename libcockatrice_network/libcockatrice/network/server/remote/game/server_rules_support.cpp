@@ -97,9 +97,10 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
         return choice;
     };
 
-    // RING-VENTURE: a dungeon room's trigger is named after the dungeon, a token script, not a card.
-    if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
-        !card->getTokenScript().isEmpty()) {
+    // A token made from a script (cockatrice-commander#1199: "Treasure Token") is no cardsfolder card, so its own
+    // script is its only source of abilities, as in printedFace(). RING-VENTURE: a dungeon room's trigger is named
+    // after the dungeon, also a token script.
+    if (!card->getTokenScript().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
             return store({script, 0});
         }
