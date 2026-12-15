@@ -4,6 +4,7 @@
 // permanent's `S:` line, and the turn-ended hook clears it. Generic over every card: the static comes from the
 // source card's script and no card name is looked at.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -18,6 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost_modifier.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -650,10 +652,13 @@ QList<Server_Card *> flashbackCards(const rules::ScriptAbility &link,
 class FlashbackGrantEffect : public PlannedEffect
 {
 public:
-    FlashbackGrantEffect(const EffectPlanContext &ctx, const rules::ScriptAbility &_link, const Server_Card *_source)
+    FlashbackGrantEffect(const EffectPlanContext &ctx,
+                         const QList<EffectTarget> &named,
+                         const rules::ScriptAbility &_link,
+                         const Server_Card *_source)
         : game(ctx.game), players(ctx.players), library(ctx.library), caster(ctx.caster), link(_link), source(_source)
     {
-        for (const EffectTarget &target : ctx.targets) {
+        for (const EffectTarget &target : named) {
             if (target.card) {
                 targets.append({target.card, target.card->getZoneChanges()});
             }
@@ -759,16 +764,36 @@ public:
             return QStringLiteral("nobody controls this effect; apply it by hand");
         }
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        QList<EffectTarget> named;
         if (link.api == QLatin1String("PumpAll")) {
             bool unknown = false;
             flashbackCards(link, ctx.players, *ctx.library, ctx.caster, source, unknown);
             if (unknown) {
                 return QStringLiteral("which graveyard cards gain flashback is not known; apply it by hand");
             }
+        } else if (!link.has(QStringLiteral("ValidTgts"))) {
+            // A1: `Defined$` Self / Targeted / Remembered / TriggeredCard, the forms the parser accepts.
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+            using Kind = rules::DefinedSpec::Kind;
+            QString reason;
+            if (!link.has(QStringLiteral("Defined")) ||
+                (defined.kind != Kind::Self && defined.kind != Kind::Targeted && defined.kind != Kind::Remembered &&
+                 defined.kind != Kind::Triggered)) {
+                reason = QStringLiteral("this effect names a card the server can't find; apply it by hand");
+            } else {
+                reason = definedresolver::resolveCards(defined, ctx, ZoneNames::GRAVE, named);
+            }
+            if (!reason.isEmpty()) {
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
+                                  link.api, reason, QStringLiteral("resolve"));
+                return reason;
+            }
         } else if (!ctx.targeted) {
             return QStringLiteral("this effect needs a target card in a graveyard; apply it by hand");
+        } else {
+            named = ctx.targets;
         }
-        out.effects.append(std::make_shared<FlashbackGrantEffect>(ctx, link, source));
+        out.effects.append(std::make_shared<FlashbackGrantEffect>(ctx, named, link, source));
         return {};
     }
 
