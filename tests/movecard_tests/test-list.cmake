@@ -20,6 +20,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_chosen_color_test
   animate_half_pt_test
   animate_remembered_test
+  animate_remove_all_test
   animate_remove_keywords_test
   animate_test
   animate_parent_target_test
@@ -33,6 +34,7 @@ set(MOVECARD_STANDARD_TESTS
   ascend_blessing_test
   at_random_owner_test
   at_random_test
+  attach_defined_host_test
   attach_effect_test
   attach_move_aura_test
   attach_nonspell_test
@@ -59,6 +61,8 @@ set(MOVECARD_STANDARD_TESTS
   cant_change_life_test
   cant_prevent_damage_test
   cant_target_test
+  cantbecast_forms_test
+  cantplayland_test
   card_effects_test
   card_eot_buffs_test
   card_trigger_amount_test
@@ -74,10 +78,12 @@ set(MOVECARD_STANDARD_TESTS
   change_targets_test
   change_zone_forget_targets_test
   change_zone_forget_test
+  changetext_test
   changecombatants_test
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
+  changezone_changenum_expr_test
   changezone_checksvar_test
   changezone_chooser_test
   changezone_diff_cmc_test
@@ -85,7 +91,9 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   choices_namecard_test
   choose_color_spell_test
+  combat_static_forms_test
   clone_target_test
+  class_forms_test
   connive_n_test
   clone_gain_ability_test
   continuous_checksvar_test
@@ -93,11 +101,13 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copypermanent_defined_test
+  delayed_trigger_number_test
   dice_coins_upkeep_test
   dice_modifiers_test
   dig_attacking_test
   dig_optional_dest_test
   dig_until_params_test
+  diguntil_amount_player_test
   doubled_triggers_mutate_test
   draw_replace_test
   each_damage_players_test
@@ -111,6 +121,7 @@ set(MOVECARD_STANDARD_TESTS
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test
+  hand_size_effect_test
   host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
@@ -270,10 +281,12 @@ set(MOVECARD_STANDARD_TESTS
   mana_convert_validtgts_test
   mana_cost_loyalty_mill_test
   mana_riders_test
+  mana_targeted_opponent_test
   manifest_players_test
   mayplay_anyspend_test
   miracle_test
   movecounter_extra_test
+  movecounter_targets_test
   multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
@@ -374,6 +387,7 @@ set(MOVECARD_STANDARD_TESTS
   pay_cost_test
   payment_undo_test
   peek_reveal_kinship_test
+  phasing_imprint_test
   player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
@@ -406,6 +420,7 @@ set(MOVECARD_STANDARD_TESTS
   player_protection_test
   populate_test
   power_up_test
+  pump_activator_test
   pump_zone_test
   put_counter_remember_test
   prevent_damage_amount_test
@@ -431,6 +446,7 @@ set(MOVECARD_STANDARD_TESTS
   recruit_test
   reducecost_amount_test
   reducecost_relative_test
+  regenerate_remember_test
   regenerate_test
   registered_condition_svar_test
   remember_discard_draw_test
@@ -500,6 +516,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   suspend_removed_test
+  suspend_x_test
   taken_card_enters_test
   tap_anynumber_explore_test
   tap_defined_controller_test
@@ -522,6 +539,7 @@ set(MOVECARD_STANDARD_TESTS
   this_turn_entered_test
   timestamp_test
   timetravel_test
+  token_amount_expr_test
   token_ateot_test
   token_attached_test
   token_attacking_test
@@ -553,6 +571,7 @@ set(MOVECARD_STANDARD_TESTS
   triggered_player_poison_test
   triggered_source_counter_test
   turn_face_down_test
+  turn_face_up_effect_test
   turned_face_up_test
   turn_history_test
   descend_spent_gate_resolve_test
@@ -564,6 +583,7 @@ set(MOVECARD_STANDARD_TESTS
   unless_pays_test
   unpreventable_effects_test
   unprompted_after_test
+  valid_chosen_card_server_test
   valid_samename_test
   valid_selector_player_emblem_server_test
   valid_selector_shares_server_test

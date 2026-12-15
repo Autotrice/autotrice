@@ -440,6 +440,7 @@ std::shared_ptr<const EffectHandler> makeCopyHandler();
 std::shared_ptr<const EffectHandler> makeCopySpellHandler();
 /// CHANGE-TARGETS (effects/change_targets_handler.cpp): ChangeTargets.
 std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
+std::shared_ptr<const EffectHandler> makeChangeTextHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
 /// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.

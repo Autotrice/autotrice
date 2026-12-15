@@ -36,3 +36,18 @@ TEST(PlayerProtectionSpecTest, ProtectionFromEverythingIsPlayersOnly)
     EXPECT_FALSE(supported("ProtectionAll | ValidCards$ Creature | Gains$ Everything"));
     EXPECT_FALSE(supported("ProtectionAll | ValidCards$ Creature | ValidPlayers$ You | Gains$ Everything"));
 }
+
+TEST(PlayerProtectionSpecTest, RefusalReasonsNameTheParameter)
+{
+    const auto reasons = [](const char *ability) {
+        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") +
+                             QString::fromLatin1(ability) + QLatin1Char('\n');
+        return checkSupport(CardScript::parse(text).faces[0]).abilities[0].reasons;
+    };
+    EXPECT_TRUE(reasons("ProtectionAll | ValidPlayers$ Opponent | Gains$ Everything").isEmpty());
+    EXPECT_TRUE(reasons("ProtectionAll | ValidPlayers$ You | Gains$ red").isEmpty());
+    EXPECT_TRUE(reasons("ProtectionAll | ValidPlayers$ Enchanted | Gains$ red")
+                    .contains(QStringLiteral("param:ProtectionAll.ValidPlayers")));
+    EXPECT_TRUE(reasons("ProtectionAll | ValidCards$ Creature | Gains$ Everything")
+                    .contains(QStringLiteral("param:ProtectionAll.Gains")));
+}
