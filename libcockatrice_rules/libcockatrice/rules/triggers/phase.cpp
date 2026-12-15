@@ -111,7 +111,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
             }
         }
     }
-    if (who.isEmpty() || who == QLatin1String("Player")) {
+    // Player.Active: a phase belongs to the active player, so every phase's player already is the active one.
+    if (who.isEmpty() || who == QLatin1String("Player") || who == QLatin1String("Player.Active")) {
         spec.player = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {
         spec.player = TriggerSpec::PlayerFilter::You;

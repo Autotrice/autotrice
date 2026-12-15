@@ -56,6 +56,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     const QString effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (effectZone == QLatin1String("All")) {
         out.everyZone = true;
+    } else if (effectZone == QLatin1String("Command") && out.kind == CastWithFlash) {
+        out.commandZone = true;
     } else if (effectZone != QLatin1String("Battlefield")) {
         out.reasons.append(QStringLiteral("zone:") + effectZone);
     }

@@ -107,7 +107,7 @@ const char *kScripts[][2] = {
     {"lose_mana", "Name:Test Lose Mana\nManaCost:3\nTypes:Artifact\n"
                   "R:Event$ LoseMana | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ ConvertMana\n"},
     {"begin_phase", "Name:Test Begin Phase\nManaCost:2 B\nTypes:Enchantment\n"
-                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True\n"},
+                    "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True\n"},
     {"begin_turn", "Name:Test Begin Turn\nManaCost:2 W\nTypes:Artifact\n"
                    "R:Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True\n"},
     {"game_loss", "Name:Test Game Loss\nManaCost:2 W\nTypes:Creature Angel\nPT:4/4\n"
