@@ -50,6 +50,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  awakenkw_test
   becomes_target_spell_test
   becomes_target_valiant_test
   behold_exile_test
@@ -107,6 +108,7 @@ set(MOVECARD_STANDARD_TESTS
   copypermanent_defined_test
   count_laststate_fallback_test
   count_trigger_remembered_test
+  cztfep_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
@@ -118,6 +120,7 @@ set(MOVECARD_STANDARD_TESTS
   discover_remember_test
   doubled_triggers_mutate_test
   draw_replace_test
+  dredgekw_test
   each_damage_players_test
   endturn_test
   enter_premove_resolve_test
@@ -129,10 +132,12 @@ set(MOVECARD_STANDARD_TESTS
   evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
+  fabricate_test
   facedown_selector_test
   fight_keywords_test
   gain_control_newcontroller_test
   hand_size_effect_test
+  hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
   changezone_gain_control_test
@@ -282,6 +287,7 @@ set(MOVECARD_STANDARD_TESTS
   facts_pumped_pt_test
   immediate_remember_test
   imprint_effect_test
+  infectkw_test
   keyword_grants_rest_test
   landwalkkw_test
   life_totals_replacement_test
@@ -298,6 +304,7 @@ set(MOVECARD_STANDARD_TESTS
   manifest_players_test
   mayplay_anyspend_test
   miracle_test
+  mobilizekw_test
   movecounter_extra_test
   movecounter_targets_test
   mrestrict_test
@@ -437,6 +444,7 @@ set(MOVECARD_STANDARD_TESTS
   populate_test
   power_up_test
   prevent_damage_params_test
+  prowlkw_test
   pump_activator_test
   pump_zone_test
   put_counter_remember_test
@@ -459,6 +467,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_perpetual_test
   pump_tail_test
   radiation_villainous_test
+  rebound_test
   reconnect_test
   recruit_test
   reducecost_amount_test
@@ -514,6 +523,7 @@ set(MOVECARD_STANDARD_TESTS
   set_pt_test
   set_state_gate_test
   set_state_test
+  setlife_redistribute_test
   shockland_fetch_test
   sick_state_test
   skip_phase_test
@@ -601,6 +611,7 @@ set(MOVECARD_STANDARD_TESTS
   descend_spent_gate_resolve_test
   turn_hooks_test
   two_piles_zones_test
+  undauntedkw_test
   undo_fidelity_test
   unearth_timing_test
   unless_nonmana_test

@@ -950,6 +950,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     costText = amount ? QStringLiteral("{%1}").arg(*amount) : QStringLiteral("the cost");
                 }
                 QSet<QPair<int, int>> charged; // one payment per blocking creature, however many it blocks
+                QSet<QPair<int, int>> declaredAttackers; // distinct creatures attacking, for "can only attack alone"
+                for (const CombatAttack &attack : attacks) {
+                    declaredAttackers.insert({attack.attackerPlayerId, attack.attackerCardId});
+                }
+                const int attackerCount = int(declaredAttackers.size());
                 for (const CombatAttack &attack : attacks) {
                     const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                     const bool attackerMatches = attacker && restriction.kind != R::CantBlock &&
@@ -1006,6 +1011,15 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                 ctx.add(blockerPlayerId, blockerCardId,
                                         QStringLiteral("pay %1 to block with %2 (%3)")
                                             .arg(costText, nameOf(blocker), nameOf(source)));
+                            }
+                            break;
+                        case R::OnlyAttackAlone:
+                            // HIDDEN-KW: "can only attack alone": another declared attacker bars this one.
+                            if (attackerMatches && attackerCount > 1) {
+                                ctx.attackBarred.insert({attack.attackerPlayerId, attack.attackerCardId});
+                                ctx.add(attack.attackerPlayerId, attack.attackerCardId,
+                                        QStringLiteral("%1 can only attack alone because of %2")
+                                            .arg(nameOf(attacker), nameOf(source)));
                             }
                             break;
                         case R::MustBeBlocked:
