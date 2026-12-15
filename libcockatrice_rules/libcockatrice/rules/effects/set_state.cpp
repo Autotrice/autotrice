@@ -1,7 +1,7 @@
-// SetState (Transform, Flip and TurnFaceDown): the support side. The resolve side is game/effects/set_state_handler.cpp
-// in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only `Mode$ Transform`, `Mode$ Flip` and
-// `Mode$ TurnFaceDown` (without FaceDownPower$ and the like) on the source itself or one targeted permanent are
-// resolved. TurnFaceUp, Unspecialize and Meld stay manual.
+// SetState (Transform, Flip, TurnFaceDown and TurnFaceUp): the support side. The resolve side is
+// game/effects/set_state_handler.cpp in the network library. The parsing is rules::SetStateSpec (XFORM-S1a); only
+// `Mode$ Transform`, `Mode$ Flip` and `Mode$ TurnFaceDown` (without FaceDownPower$ and the like) and `Mode$ TurnFaceUp`
+// on the source itself or one targeted permanent are resolved. Unspecialize and Meld stay manual.
 
 #include "../effect_registry.h"
 #include "../set_state_spec.h"
@@ -31,7 +31,8 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
     }
     reasons.removeAll(QStringLiteral("condition:CheckSVar"));
     if (spec.mode != SetStateSpec::Transform && spec.mode != SetStateSpec::Flip &&
-        spec.mode != SetStateSpec::TurnFaceDown && spec.mode != SetStateSpec::UnknownMode) {
+        spec.mode != SetStateSpec::TurnFaceDown && spec.mode != SetStateSpec::TurnFaceUp &&
+        spec.mode != SetStateSpec::UnknownMode) {
         reasons.append(QStringLiteral("mode:") + SetStateSpec::modeName(spec.mode));
     }
     if (spec.mode == SetStateSpec::TurnFaceDown && spec.target == SetStateSpec::Other) {

@@ -11,6 +11,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 
@@ -33,7 +34,10 @@ const QString kGrant = QStringLiteral("grant");
 class GrantShieldEffect : public PlannedEffect
 {
 public:
-    GrantShieldEffect(Server_Game *_game, Server_Card *_card, Server_AbstractPlayer *_controller, const QString &_sourceName)
+    GrantShieldEffect(Server_Game *_game,
+                      Server_Card *_card,
+                      Server_AbstractPlayer *_controller,
+                      const QString &_sourceName)
         : game(_game), card(_card), controller(_controller), sourceName(_sourceName)
     {
     }
@@ -78,6 +82,17 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // RegenerationAbility$ (a sub-ability that runs when the shield is used) and the RememberObjects$ that feeds it
+        // need a hook in the resolver's regenerateCard(); the support check refuses them, and so does this.
+        for (const QString &param : {QStringLiteral("RegenerationAbility"), QStringLiteral("RememberObjects")}) {
+            if (link.has(param)) {
+                const QString reason =
+                    QStringLiteral("Regenerate %1 is not resolved by the server yet; do it by hand").arg(param);
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                  QStringLiteral("resolve"));
+                return reason;
+            }
+        }
         QList<EffectTarget> subjects;
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
