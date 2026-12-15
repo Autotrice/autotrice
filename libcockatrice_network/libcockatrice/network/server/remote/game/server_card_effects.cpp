@@ -7480,7 +7480,8 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             ? spell->getTokenScript()
             : QString();
     moveSpellOffStack(game, *libraryPtr, spell, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
-                      adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record, ges);
+                      adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record,
+                      ges);
 }
 
 } // namespace resolvepause
