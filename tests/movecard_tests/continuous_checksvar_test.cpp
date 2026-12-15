@@ -1,6 +1,5 @@
 /** @file continuous_checksvar_test.cpp
- *  @brief Continuous statics gated by CheckSVar/SVarCompare on a Count SVar (devotion gods): Continuous statics gated
- * by CheckSVar/SVarCompare on a Count SVar (devotion gods) Uses made-up scripts only.
+ *  @brief Continuous statics gated by CheckSVar/SVarCompare on a Count SVar (devotion gods). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -237,9 +236,10 @@ TEST_F(ContinuousChecksvarTest, DevotionDualGodFollowsItsDevotion)
     startGame();
     Server_Card *god = put(players[0], "Test God");
     ASSERT_NE(god, nullptr);
-    // The god itself gives G and W: devotion 2, below 7, so it is only an enchantment.
+    // The god itself gives G and W: devotion 2, below 7, so it is only an enchantment. Losing the Creature type also
+    // drops the creature subtype God (CR 205.1b), so "God" is absent here and present once the static stops applying.
     EXPECT_EQ(typesOf(god), (QStringList{"Legendary", "Enchantment"}));
-    Server_Card *shrine = put(players[0], "Test Shrine"); // +4: 6
+    put(players[0], "Test Shrine"); // +4: 6
     EXPECT_FALSE(typesOf(god).contains("Creature"));
     Server_Card *altar = put(players[0], "Test Altar"); // +2 green: 8, the static drops
     EXPECT_EQ(typesOf(god), (QStringList{"Legendary", "Enchantment", "Creature", "God"}));
@@ -254,7 +254,6 @@ TEST_F(ContinuousChecksvarTest, DevotionDualGodFollowsItsDevotion)
                                    0, 0),
               Response::RespOk);
     EXPECT_FALSE(typesOf(god).contains("Creature"));
-    (void)shrine;
 }
 
 TEST_F(ContinuousChecksvarTest, SingleColourLessOrEqualGate)

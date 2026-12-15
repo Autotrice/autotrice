@@ -70,6 +70,15 @@ TEST(ContinuousChecksvarSpecTest, CountExpressionAsTheGateItself)
     const FaceSupport s =
         godSupport(QStringLiteral("Number$0"), QStringLiteral("LT7"), QStringLiteral("Count$DevotionDual.Green.White"));
     EXPECT_TRUE(s.vetoReasons.isEmpty()) << QStringList(s.vetoReasons).join(", ").toStdString();
+
+    // And the gate evaluates the devotion itself, with no SVar behind it.
+    const StaticCondition gate = conditionOf(QStringLiteral("LT7"), QStringLiteral("Count$DevotionDual.Green.White"));
+    ASSERT_TRUE(gate.isSupported());
+    BoardView board;
+    board.battlefield = {permanent(QStringLiteral("G G W W")), permanent(QStringLiteral("G G W"))};
+    EXPECT_EQ(holdsWith(gate, board, {}), Match::No);
+    board.battlefield.removeLast();
+    EXPECT_EQ(holdsWith(gate, board, {}), Match::Yes);
 }
 
 TEST(ContinuousChecksvarSpecTest, UnreadableCountStaysManual)
@@ -91,13 +100,13 @@ TEST(ContinuousChecksvarSpecTest, GateFollowsTheDevotionCount)
     EXPECT_TRUE(lt7.unmeasurable(svars).isEmpty());
 
     BoardView board;
-    board.battlefield = {permanent(QStringLiteral("2 G W")), permanent(QStringLiteral("1 G G"))}; // 5 symbols
+    board.battlefield = {permanent(QStringLiteral("2 G W")), permanent(QStringLiteral("1 G G"))}; // devotion 4 (coloured pips only)
     EXPECT_EQ(holdsWith(lt7, board, svars), Match::Yes); // below 7: the static applies (it is no creature)
 
-    board.battlefield.append(permanent(QStringLiteral("G G W W"))); // 9 symbols
+    board.battlefield.append(permanent(QStringLiteral("G G W W"))); // devotion 8
     EXPECT_EQ(holdsWith(lt7, board, svars), Match::No); // devotion reached: the static drops, it is a creature
 
-    board.battlefield.removeLast(); // the permanent leaves: back to 5, the static applies again
+    board.battlefield.removeLast(); // the permanent leaves: back to 4, the static applies again
     EXPECT_EQ(holdsWith(lt7, board, svars), Match::Yes);
 }
 
