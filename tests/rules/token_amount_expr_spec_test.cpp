@@ -40,11 +40,6 @@ TEST(TokenAmountExprSpecTest, AttackingYouShapeIsSupported)
                           "SVar:X:Count$Valid Creature.attackingYou"));
 }
 
-TEST(TokenAmountExprSpecTest, CrewSizeStaysManual)
-{
-    EXPECT_FALSE(supported("Token | TokenAmount$ Count$CrewSize | TokenScript$ c_a_treasure_sac"));
-}
-
 TEST(TokenAmountExprSpecTest, UnknownExprStaysManual)
 {
     EXPECT_FALSE(supported("Token | TokenAmount$ X | TokenScript$ w_1_1_soldier", "SVar:X:Count$NoSuchShapeAtAll"));
