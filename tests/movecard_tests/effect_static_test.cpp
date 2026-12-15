@@ -36,6 +36,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// (grouped test: the group binary defines the shared `RNG_Abstract *rng`)
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -386,7 +387,8 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Duration$ UntilEndOfNextTurn"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | Triggers$ T"), svars).supported());
-    EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars).supported());
+    // F1: kept from the parent link; the chain check (not the spec) refuses it without an earlier target.
+    EXPECT_TRUE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars).remembersParentTarget);
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
 }
@@ -408,7 +410,8 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
     // Forms the server can't read name themselves.
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").reasons.contains("param:Effect.ExileOnMoved.Stack"));
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").reasons.contains("targets:none"));
+    // F1: no ValidTgts keeps the parent link's target; the chain check refuses it when no earlier link targets.
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").remembersParentTarget);
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
     EXPECT_TRUE(parse("SP$ Effect | ExileOnMoved$ Battlefield | StaticAbilities$ Plain").reasons.contains("param:Effect.ExileOnMoved.nothing-remembered"));
 }
@@ -620,7 +623,7 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Bad").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
-    EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted").supported());
+    EXPECT_TRUE(parse("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted").remembersParentTarget);
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up,Bad").supported());
 }
 

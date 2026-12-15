@@ -1631,15 +1631,26 @@ void checkChain(const CardFace &face,
             ConditionCompare::parse(ability.param(QStringLiteral("ConditionSVarCompare")), cmp)) {
             operand = cmp.operandSVar.isEmpty() ? QString() : textOf(cmp.operandSVar);
         }
-        if (count.contains(QLatin1String("Remembered")) || operand.contains(QLatin1String("Remembered"))) {
+        // F1: within one resolve the size of what an earlier link remembered is measured when the link is planned,
+        // after the producer planned it, and later links cannot change a list's size. Any other Remembered read
+        // (a card's power, a computed count) stays manual, as does a Remembered count with no producer.
+        const auto rememberedSize = [](const QString &text) {
+            return text == QLatin1String("Remembered$Amount") || text == QLatin1String("Count$RememberedSize");
+        };
+        const bool readsRemembered =
+            count.contains(QLatin1String("Remembered")) || operand.contains(QLatin1String("Remembered"));
+        const bool rememberedOnlyBySize = (!count.contains(QLatin1String("Remembered")) || rememberedSize(count)) &&
+                                          (!operand.contains(QLatin1String("Remembered")) || rememberedSize(operand));
+        if (readsRemembered && !(flow.remembers && rememberedOnlyBySize)) {
             reasons.append(QStringLiteral("condition:Remembered"));
         }
         if (ability.has(QStringLiteral("Optional"))) {
             reasons.append(QStringLiteral("condition:Optional"));
         }
         if (!flow.earlier.isEmpty()) {
-            const auto stable = [](const QString &text) {
+            const auto stable = [&](const QString &text) {
                 return text.isEmpty() || isInteger(text) || text.startsWith(QLatin1String("Number$")) ||
+                       (flow.remembers && rememberedSize(text)) ||
                        text.startsWith(QLatin1String("Count$ResolvedThisTurn")) ||
                        text.startsWith(QLatin1String("Count$Monarch")) ||
                        text.startsWith(QLatin1String("Count$PromisedGift")) ||
@@ -2481,6 +2492,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 definedPlayerSupported(who, triggerScope)) {
                 registeredReasons.removeAll(QStringLiteral("param:%1.TargetsWithDefinedController").arg(ability.api));
             }
+        }
+        // F1: an Effect that remembers `Targeted` with no ValidTgts of its own keeps the parent link's target (the
+        // handler reads the parent's targets); with no earlier target there is nothing to keep.
+        if (ability.api == QLatin1String("Effect") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Targeted")) {
+            registeredReasons.removeAll(QStringLiteral("targets:none"));
         }
         // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
         // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.

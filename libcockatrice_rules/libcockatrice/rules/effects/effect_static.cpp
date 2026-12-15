@@ -511,7 +511,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (spec.rememberObjects == QLatin1String("Targeted")) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
-            spec.reasons.append(QStringLiteral("targets:none")); // the parent's target is not kept
+            spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
         } else if (TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             spec.reasons.append(QStringLiteral("valid:Player"));
         }
@@ -899,7 +899,12 @@ QStringList checkEffect(const ScriptAbility &ability, bool, const QMap<QString, 
     if (!svars) {
         return {QStringLiteral("static:svars")};
     }
-    return EffectStaticSpec::parse(ability, *svars).reasons;
+    const EffectStaticSpec spec = EffectStaticSpec::parse(ability, *svars);
+    QStringList reasons = spec.reasons;
+    if (spec.remembersParentTarget) {
+        reasons.append(QStringLiteral("targets:none")); // checkAbilityLink drops it behind a targeted link
+    }
+    return reasons;
 }
 
 } // namespace

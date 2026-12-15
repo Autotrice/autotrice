@@ -158,6 +158,9 @@ struct EffectStaticSpec
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
     bool remembersTriggered = false;
+    /// `RememberObjects$ Targeted` with no ValidTgts: the effect keeps the parent link's targets, so it is supported
+    /// only behind a targeted link (the chain check adds `targets:none` when there is none).
+    bool remembersParentTarget = false;
     /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
     bool oneOff = false;
     /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
