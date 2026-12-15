@@ -136,6 +136,26 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
+    // combatKeywordsOf drops the keyword from the affected permanents.
+    const KeywordRemoval removal = KeywordRemoval::parse(ability);
+    bool removalOk = removal.supported();
+    for (const QString &keyword : removal.keywords) {
+        if (!isGrantableKeyword(keyword, face.svars)) {
+            removalOk = false;
+            if (removal.supported()) {
+                reasons.append(QStringLiteral("keyword:") + keyword);
+            }
+        }
+    }
+    if (removal.present && !removal.supported()) {
+        for (const QString &why : removal.unsupported) {
+            if (!why.startsWith(QLatin1String("valid:")) &&
+                !reasons.contains(why)) { // the Affected$ loop reports those
+                reasons.append(why);
+            }
+        }
+    }
     // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
     // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
     const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability);
@@ -226,6 +246,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (key == QLatin1String("RemoveKeyword")) {
+            if (!removalOk) {
+                reasons.append(QStringLiteral("static-param:Continuous.RemoveKeyword")); // reasons above say why
+            }
+        } else if (removalOk && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
+            continue; // KeywordRemoval has read the affected set and the zone
         } else if (gainsRun) {
             continue; // GainedAbilities has read the whole line; the reasons above are the Affected$ selector's
         } else if (key == QLatin1String("AddColor") && standaloneAddColor) {

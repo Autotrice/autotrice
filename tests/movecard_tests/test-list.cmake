@@ -283,6 +283,7 @@ set(MOVECARD_STANDARD_TESTS
   immediate_remember_test
   imprint_effect_test
   keyword_grants_rest_test
+  landwalkkw_test
   life_totals_replacement_test
   life_gain_replace_test
   exhaust_test
@@ -299,6 +300,7 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   movecounter_extra_test
   movecounter_targets_test
+  mrestrict_test
   multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
@@ -468,6 +470,7 @@ set(MOVECARD_STANDARD_TESTS
   remembered_play_test
   remove_counter_remember_test
   remove_types_static_server_test
+  removekeyword_test
   repeat_choose_card_test
   repeat_each_player_counts_test
   repeat_each_test

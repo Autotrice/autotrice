@@ -45,6 +45,26 @@ struct KeywordGrant
 };
 
 /**
+ * What one `S:Mode$ Continuous | Affected$ <selector> | RemoveKeyword$ A & B` line takes away: the affected battlefield
+ * permanents lose the named plain keywords while the static applies (Archetype of Aggression / Courage). The server
+ * reads it in combatKeywordsOf. Gates, selectors that test keywords (the walk would loop), parameterised keywords and
+ * any other parameter than the affected set, the zone and descriptive text leave the line unsupported.
+ */
+struct KeywordRemoval
+{
+    bool present = false; ///< a Continuous static with RemoveKeyword$
+    ValidSelector affected;
+    QStringList keywords;    ///< each keyword as written, e.g. "First Strike"
+    QStringList unsupported; ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty() && !keywords.isEmpty();
+    }
+    static KeywordRemoval parse(const ScriptAbility &ability);
+};
+
+/**
  * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` line grants to
  * the cards in a player's hand. Only plain `Cycling:<cost>` and `Miracle:<cost>` are read: the server asks for them
  * when the card is cycled, or drawn as the first card of the turn (granted keywords of the card in that zone, computed
