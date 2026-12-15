@@ -153,10 +153,14 @@ public:
             }
             colors = keys.mid(0, 1);
         } else if (gains == QLatin1String("ChosenColor")) {
-            if (!ctx.sourcePermanent) {
+            if (ctx.remembered && ctx.remembered->spellChosenColor && !ctx.sourcePermanent) {
+                // An instant or sorcery's own ChooseColor: the colour lasts for this resolve.
+                colors = {ctx.remembered->spellChosenColor->toLower()};
+            } else if (!ctx.sourcePermanent) {
                 return QStringLiteral("no color has been chosen; give protection by hand");
+            } else {
+                chooser = ctx.sourcePermanent;
             }
-            chooser = ctx.sourcePermanent;
         } else if (colorsOfTarget) {
             if (!ctx.targetCard || !ctx.targetController) {
                 return QStringLiteral("the target's colors can't be read; give protection by hand");
