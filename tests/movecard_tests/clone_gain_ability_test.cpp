@@ -319,6 +319,14 @@ TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)
         EXPECT_FALSE(planClone(*this, QString::fromLatin1(line), sub, forest, plan).isEmpty()) << line;
         EXPECT_TRUE(plan.effects.isEmpty()) << line;
     }
+    // The sub-ability form: the card's own DBCopy link (DB$ Clone | GainThisAbility$ True) is refused.
+    const rules::CardFace *face = serverrules::printedFaceOf(server.library, sub);
+    ASSERT_NE(face, nullptr);
+    const QString dbLine = face->svars.value(QStringLiteral("DBCopy"));
+    ASSERT_FALSE(dbLine.isEmpty());
+    EffectPlan subPlan;
+    EXPECT_FALSE(planClone(*this, dbLine, sub, forest, subPlan).isEmpty());
+    EXPECT_TRUE(subPlan.effects.isEmpty());
     EXPECT_TRUE(sub->getCopyOf().isEmpty());
     EXPECT_TRUE(sub->getCopyMods().isEmpty());
 }

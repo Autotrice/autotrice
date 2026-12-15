@@ -130,7 +130,11 @@ namespace
 {
 
 /// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
-/// per (copied face, line), kept so the pointer stays valid like the library's own faces.
+/// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
+/// face's address; the check below (name, ability count, svars) catches a face reloaded at the same address with
+/// other contents, and then the entry is rebuilt in place (std::map nodes are stable, so the address a caller holds
+/// stays valid and now reads the fresh face). A stale hit needs a reload that keeps name, ability count and svars
+/// identical.
 const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
 {
     static thread_local std::map<std::pair<const rules::CardFace *, QString>, rules::CardFace> cache;
