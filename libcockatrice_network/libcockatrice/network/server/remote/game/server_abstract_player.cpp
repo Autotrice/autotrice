@@ -1137,6 +1137,17 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
     if (targetzone->getName() == ZoneNames::TABLE && startzone->getName() != ZoneNames::TABLE) {
         unlockDoorAndNoteFully(game, card);
     }
+    // SPEED: a permanent with "Start your engines!" entering gives its controller speed 1 if they have none.
+    if (targetzone->getName() == ZoneNames::TABLE && startzone->getName() != ZoneNames::TABLE && !card->getFaceDown() &&
+        game->getAutomateCardEffects()) {
+        if (auto *enterer = qobject_cast<Server_Player *>(targetzone->getPlayer())) {
+            const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+            const rules::CardFace *face = library ? serverrules::faceOf(*library, card) : nullptr;
+            if (face && face->keywords.contains(QStringLiteral("Start your engines"))) {
+                enterer->startYourEngines(ges);
+            }
+        }
+    }
 
     // set card pt
     QString ptString = QString::fromStdString(thisCardProperties->pt());
