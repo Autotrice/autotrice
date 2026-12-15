@@ -31,7 +31,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // The grouped build defines `RNG_Abstract *rng` for this file.
 namespace
 {
@@ -273,7 +272,8 @@ TEST_F(DiceCoinsTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ X | Sides$ 6")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Modifier$ Y | ResultSubAbilities$ 1-14:A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSubAbilities$ x-y:A")).isEmpty());
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ A")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | Flipper$ Player | WinSubAbility$ A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RollDice")), nullptr);
