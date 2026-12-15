@@ -5,59 +5,34 @@
  */
 
 #include "game/game_config.h"
-#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
-#include "game/server_keyword_statics.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
-#include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <QFile>
 #include <QList>
-#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
-#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -250,93 +225,12 @@ protected:
         return response;
     }
 
-    Response::ResponseCode drawCmd(Server_Player *player, int number)
-    {
-        GameCommand command;
-        command.MutableExtension(Command_DrawCards::ext)->set_number(number);
-        return send(player, command);
-    }
-
-    Response::ResponseCode tapCmd(Server_Player *player, Server_Card *card, bool tapped)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
-        cmd->set_zone(ZoneNames::TABLE);
-        cmd->set_card_id(card->getId());
-        cmd->set_attribute(AttrTapped);
-        cmd->set_attr_value(tapped ? "1" : "0");
-        return send(player, command);
-    }
-
-    /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode
-    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(player->getPlayerId());
-        cmd->set_start_zone(from);
-        for (const Server_Card *card : cards) {
-            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
-        }
-        cmd->set_target_player_id(player->getPlayerId());
-        cmd->set_target_zone(to);
-        cmd->set_x(0);
-        cmd->set_y(0);
-        return send(player, command);
-    }
-
     Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
         cmd->set_card_id(card->getId());
         return send(player, command);
-    }
-
-    Response::ResponseCode
-    stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
-        cmd->set_start_player_id(from->getPlayerId());
-        cmd->set_start_zone(ZoneNames::STACK);
-        cmd->set_start_card_id(source->getId());
-        cmd->set_target_player_id(to->getPlayerId());
-        cmd->set_target_zone(ZoneNames::STACK);
-        cmd->set_target_card_id(target->getId());
-        return send(from, command);
-    }
-
-    static int countIn(Server_Player *player, const char *zoneName, const QString &name)
-    {
-        int n = 0;
-        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
-            n += card->getName() == name ? 1 : 0;
-        }
-        return n;
-    }
-
-    Response::ResponseCode lifeCmd(Server_Player *player, int delta)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_IncCounter::ext);
-        cmd->set_counter_id(0);
-        cmd->set_delta(delta);
-        return send(player, command);
-    }
-
-    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
-        cmd->set_start_player_id(from->getPlayerId());
-        cmd->set_start_zone(ZoneNames::STACK);
-        cmd->set_start_card_id(source->getId());
-        cmd->set_target_player_id(to->getPlayerId());
-        cmd->set_target_zone(ZoneNames::TABLE);
-        cmd->set_target_card_id(target->getId());
-        return send(from, command);
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -348,12 +242,6 @@ protected:
             }
         }
         return result;
-    }
-
-    /// Puts @p name on the battlefield outside any command.
-    Server_Card *put(Server_Player *player, const QString &name)
-    {
-        return place(player, name, ZoneNames::TABLE);
     }
 
     Response::ResponseCode phaseCmd(Server_Player *player, int newPhase)
@@ -380,12 +268,6 @@ protected:
         ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     }
 
-    static int ageOf(const Server_Card *card)
-    {
-        const int id = card->counterIdForType(QStringLiteral("AGE"));
-        return id >= 0 ? card->getCounter(id) : 0;
-    }
-
     void floatMana(Server_Player *player, QChar letter, int amount)
     {
         const int id = ManaTapper::counterIdFor(player, letter);
@@ -398,22 +280,6 @@ protected:
         return player->getCounters().value(ManaTapper::counterIdFor(player, letter))->getCount();
     }
 
-    /// Answers the pending UnlessPay prompt: option 0 pays, 1 declines.
-    void answer(Server_Player *player, int option)
-    {
-        const PendingResolve *pending = game->getPendingResolve();
-        ASSERT_NE(pending, nullptr);
-        ASSERT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
-        EXPECT_EQ(pending->responderId, player->getPlayerId());
-        Command_PromptResponse response;
-        response.set_prompt_id(pending->promptId);
-        response.add_option(option);
-        GameEventStorage ges;
-        ResponseContainer rc2(0);
-        ASSERT_EQ(player->cmdPromptResponse(response, rc2, ges), Response::RespOk);
-        ges.sendToGame(game);
-    }
-
     void undoResolve(Server_Player *player)
     {
         GameCommand command;
@@ -421,10 +287,6 @@ protected:
         ASSERT_EQ(send(player, command), Response::RespOk);
     }
 
-    static bool inZone(Server_Player *player, const char *zoneName, const Server_Card *card)
-    {
-        return zone(player, zoneName)->getCards().contains(const_cast<Server_Card *>(card));
-    }
     /// The index of the suspend hand ability K:Suspend expanded into (the ChangeZone to exile from the hand).
     int suspendIndex(const QString &name)
     {
@@ -491,26 +353,6 @@ protected:
         }
         return nullptr;
     }
-
-    /// Answers the pending Confirm prompt: option 0 is yes, 1 is no.
-    void confirm(Server_Player *player, int option)
-    {
-        const PendingResolve *pending = game->getPendingResolve();
-        ASSERT_NE(pending, nullptr);
-        ASSERT_EQ(pending->spec.kind, PromptSpec::Confirm);
-        Command_PromptResponse response;
-        response.set_prompt_id(pending->promptId);
-        response.add_option(option);
-        GameEventStorage ges;
-        ResponseContainer rc2(0);
-        ASSERT_EQ(player->cmdPromptResponse(response, rc2, ges), Response::RespOk);
-        ges.sendToGame(game);
-    }
-
-    static bool hasHaste(Server_Game *g, const rules::CardScriptLibrary &library, const Server_Card *card)
-    {
-        return grantedKeywordsOf(g, library, card).keywords.contains(QStringLiteral("Haste"));
-    }
 };
 
 TEST_F(SuspendXTest, ChosenXBecomesTheNumberOfTimeCounters)
@@ -548,7 +390,9 @@ TEST_F(SuspendXTest, UndoPutsTheCardBackInHandWithoutCounters)
     ASSERT_NE(exiled, nullptr);
     undoResolve(players[0]);
     EXPECT_EQ(find(players[0], ZoneNames::EXILE, "X Bolt"), nullptr);
-    EXPECT_NE(find(players[0], ZoneNames::HAND, "X Bolt"), nullptr);
+    Server_Card *back = find(players[0], ZoneNames::HAND, "X Bolt");
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(timeOf(back), 0);
 }
 
 } // namespace

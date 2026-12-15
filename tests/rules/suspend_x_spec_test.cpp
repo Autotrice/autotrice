@@ -31,6 +31,16 @@ bool allSupported(const CardScript &script)
     }
     return !s.keywordLines.isEmpty();
 }
+
+const AbilitySupport *changeZone(const FaceSupport &support)
+{
+    for (const auto &a : support.abilities) {
+        if (a.api == QLatin1String("ChangeZone")) {
+            return &a;
+        }
+    }
+    return nullptr;
+}
 } // namespace
 
 TEST(SuspendXSpecTest, XExpandsToHandAbilityWithXCounters)
@@ -63,4 +73,26 @@ TEST(SuspendXSpecTest, UnsupportedXFormsStayManual)
     EXPECT_FALSE(allSupported(parse("Suspend:Y:X 3 U")));
     EXPECT_FALSE(allSupported(parse("Suspend:0:U")));
     EXPECT_EQ(parse("Suspend:X:3 U").faces[0].abilities.size(), 1) << "refused forms are not expanded";
+}
+
+TEST(SuspendXSpecTest, ChangeZoneReasonsForXCounterAmount)
+{
+    // The expanded hand ability is judged by the ChangeZone check itself (zone.cpp), not only by the keyword line.
+    const CardScript good = parse("Suspend:X:X 3 U");
+    const FaceSupport ok = checkSupport(good.faces[0]);
+    const AbilitySupport *hand = changeZone(ok);
+    ASSERT_NE(hand, nullptr);
+    EXPECT_TRUE(hand->supported);
+    EXPECT_TRUE(hand->reasons.isEmpty());
+
+    // The same shape written as an ability whose X is not the paid amount is refused with the WithCounters reason.
+    const CardScript bad = CardScript::parse(QStringLiteral(
+        "Name:Test\nManaCost:X U\nTypes:Sorcery\nSVar:X:Count$Valid Land.YouCtrl\n"
+        "A:AB$ ChangeZone | Cost$ X 3 U | ActivationZone$ Hand | Origin$ Hand | Destination$ Exile | Defined$ Self | "
+        "WithCountersType$ TIME | WithCountersAmount$ X\n"));
+    const FaceSupport refused = checkSupport(bad.faces[0]);
+    const AbilitySupport *bound = changeZone(refused);
+    ASSERT_NE(bound, nullptr);
+    EXPECT_FALSE(bound->supported);
+    EXPECT_FALSE(bound->reasons.isEmpty());
 }
