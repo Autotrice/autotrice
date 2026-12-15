@@ -722,6 +722,9 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                         "nonOutlaw",
                                         "Permanent",
                                         "nonPermanent",
+                                        "ControlledBy TargetedController",
+                                        "ControlledBy ChosenPlayer",
+                                        "ControlledBy ParentTarget",
                                         "ControlledBy TriggeredTarget",
                                         "ControlledBy TriggeredDefendingPlayer",
                                         "ControlledBy TriggeredPlayer",
@@ -877,6 +880,14 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                    prop == QLatin1String("ControlledBy TargetedPlayer")) {
             // Controlled by the player the effect targets; unanswerable when the effect has no player target.
             m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TargetedController")) {
+            m = !card.targetedControllerKnown         ? Match::Unknown
+                : card.controlledByTargetedController ? Match::Yes
+                                                      : Match::No;
+        } else if (prop == QLatin1String("ControlledBy ChosenPlayer")) {
+            m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy ParentTarget")) {
+            m = !card.parentTargetKnown ? Match::Unknown : card.controlledByParentTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
             // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
             m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
