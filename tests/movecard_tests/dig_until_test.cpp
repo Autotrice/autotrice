@@ -23,12 +23,12 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -37,6 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// The grouped-test build defines the global `RNG_Abstract *rng = nullptr;` this file assigns below.
 
 namespace
 {
@@ -116,8 +117,9 @@ const char *kScripts[][2] = {
                   "Battlefield | Tapped$ True | RevealedDestination$ Library | RevealRandomOrder$ True\n"},
     {"digtgt", "Name:Test Dig Tgt\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | ValidTgts$ Player | Valid$ Card.Land | "
                "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
-    {"digshuf", "Name:Test Dig Shuffle\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ "
-                "Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | Shuffle$ True\n"},
+    {"digshuf",
+     "Name:Test Dig Shuffle\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ "
+     "Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | Shuffle$ True\n"},
     {"digctrlorder",
      "Name:Test Dig Ctrl Order\nManaCost:2 R\nTypes:Instant\n"
      "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | SubAbility$ DBDig\n"
@@ -143,10 +145,11 @@ std::string makeDeck(int unscripted = 0)
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
-                             "Test Dig Land", "Test Dig Two", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt",
-                             "Test Dig Shuffle", "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order",
-                             "Test Dig Ctrl Order", "Test Dig Ctrl Shuffle", "Test Dig Ctrl Player Tgt"}) {
+    for (const char *name :
+         {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember", "Test Dig Land",
+          "Test Dig Two", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt", "Test Dig Shuffle",
+          "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order",
+          "Test Dig Ctrl Shuffle", "Test Dig Ctrl Player Tgt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -302,7 +305,8 @@ protected:
         return nullptr;
     }
 
-    static void pointArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard)
+    static void
+    pointArrow(Server_Player *caster, Server_Card *spell, Server_Player *targetPlayer, Server_Card *targetCard)
     {
         Command_CreateArrow arrow;
         arrow.set_start_player_id(caster->getPlayerId());
@@ -374,10 +378,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -406,11 +408,13 @@ TEST_F(DigUntilTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | "
-                                                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | "
+                  "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Saga | FoundDestination$ Battlefield | "
-                                                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ DigUntil | Valid$ Saga | FoundDestination$ Battlefield | "
+                  "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
               QStringList{});
     // What stays manual, and why.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Defined$ TriggeredTarget"))
@@ -424,10 +428,14 @@ TEST_F(DigUntilTest, SupportCheck)
                     .contains(QStringLiteral("dig:found-destination")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | RevealedLibraryPosition$ 0"))
                     .contains(QStringLiteral("dig:library-position")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | GainControl$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | ImprintFound$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | NoMoveRevealed$ True")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land")), QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | GainControl$ True")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | ImprintFound$ True")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | NoMoveRevealed$ True")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land")),
+              QStringList{});
     for (const char *who : {"Player", "Opponent", "Player.Opponent"}) {
         EXPECT_TRUE(
             checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ DigUntil | Valid$ Land | Defined$ %1").arg(who)))
@@ -437,12 +445,15 @@ TEST_F(DigUntilTest, SupportCheck)
                     .contains(QStringLiteral("param:DigUntil.Tapped")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("DigUntil")), nullptr);
     // DIG-VALIDTGTS / DIG-SHUFFLE
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Valid$ Card.Land")).isEmpty());
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Opponent | Valid$ Card.Land")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Valid$ Card.Land")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Opponent | Valid$ Card.Land")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Creature | Valid$ Card.Land"))
                     .contains(QStringLiteral("param:DigUntil.ValidTgts")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Defined$ You | Valid$ Card.Land"))
-                    .contains(QStringLiteral("param:DigUntil.ValidTgts")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Defined$ You | Valid$ Card.Land"))
+            .contains(QStringLiteral("param:DigUntil.ValidTgts")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Shuffle$ True")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Shuffle$ X"))
                     .contains(QStringLiteral("param:DigUntil.Shuffle")));
@@ -643,7 +654,7 @@ TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)
     EXPECT_EQ(notices[0].value(), 4);
     EXPECT_EQ(notices[0].card_id(), before[3]);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos); // the reveal is public
-    ASSERT_EQ(notices[0].revealed_cards_size(), 4); // cockatrice-commander#636
+    ASSERT_EQ(notices[0].revealed_cards_size(), 4);                        // cockatrice-commander#636
     for (int i = 0; i < 4; ++i) {
         EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
     }
@@ -826,7 +837,8 @@ TEST_F(DigUntilTest, TheTopMovingOnSkipsTheRevealInsteadOfActingOnOtherCards)
     CardToMove move;
     move.set_card_id(0);
     GameEventStorage manual;
-    ASSERT_EQ(players[0]->moveCard(manual, deck, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(manual, deck, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0),
+              Response::RespOk);
     const QList<int> now = library(players[0]);
     GameEventStorage done;
     EXPECT_NE(answer(players[0], order.prompt().prompt_id(), {0, 1, 2}, done), Response::RespOk);
