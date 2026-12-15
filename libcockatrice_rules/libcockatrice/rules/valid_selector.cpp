@@ -696,6 +696,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                              "!isDamaged",
                                              "attackedThisTurn",
                                              "!attackedThisTurn",
+                                             "faceDown",
+                                             "!faceDown",
                                              "equipped",
                                              "Attached",
                                              "!equipped",
@@ -860,6 +862,12 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
             m = !card.attackedKnown                                                      ? Match::Unknown
                 : (card.attackedThisTurn == (prop == QLatin1String("attackedThisTurn"))) ? Match::Yes
                                                                                          : Match::No;
+        } else if (prop == QLatin1String("faceDown") || prop == QLatin1String("!faceDown")) {
+            // FACEDOWN-SELECTOR: the permanent (or last-known card) is face down; unknown where the server didn't read
+            // it.
+            m = !card.faceDownKnown                                      ? Match::Unknown
+                : (card.faceDown == (prop == QLatin1String("faceDown"))) ? Match::Yes
+                                                                         : Match::No;
         } else if (prop == QLatin1String("isDamaged") || prop == QLatin1String("!isDamaged")) {
             // Damage currently marked on it (the server fills dealtDamage from card->getDamage() > 0, so removed or
             // healed damage no longer counts; the same fact wasDealtDamageThisTurn reads).

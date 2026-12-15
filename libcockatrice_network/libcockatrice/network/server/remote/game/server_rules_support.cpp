@@ -1309,6 +1309,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     }
     facts.monstrousKnown = true;
     facts.monstrous = card->isMonstrous();
+    facts.faceDownKnown = true; // FACEDOWN-SELECTOR
+    facts.faceDown = card->getFaceDown();
     // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
     if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
         card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
