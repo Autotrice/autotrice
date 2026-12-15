@@ -598,6 +598,7 @@ set(MOVECARD_STANDARD_TESTS
   token_attacking_test
   token_created_expend_test
   token_etb_test
+  token_mana_amount_test
   token_order_test
   token_pump_test
   token_row_test

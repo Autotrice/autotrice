@@ -82,11 +82,18 @@ TEST(ChangezoneCountersAttachedSpecTest, HandPickAttachedToSelfOrParentTargetIsS
     EXPECT_TRUE(supported(QByteArray(pick).constData())); // positive control
 }
 
+TEST(ChangezoneCountersAttachedSpecTest, HandPickAttachedTappedIsSupported)
+{
+    const char *pick = "Origin$ Hand | Destination$ Battlefield | ChangeType$ Aura | ChangeNum$ 1 | Hidden$ True | ";
+    EXPECT_TRUE(supported(QByteArray(pick).append("AttachedTo$ Self | Tapped$ True").constData()));
+    EXPECT_TRUE(supported(QByteArray(pick).append("AttachedTo$ ParentTarget | Tapped$ True").constData()));
+}
+
 TEST(ChangezoneCountersAttachedSpecTest, HandPickOtherAttachedShapesStayManual)
 {
     const char *pick = "Origin$ Hand | Destination$ Battlefield | ChangeType$ Aura | ChangeNum$ 1 | Hidden$ True | ";
     EXPECT_FALSE(supported(QByteArray(pick).append("AttachedTo$ ChosenCard").constData()));
-    EXPECT_FALSE(supported(QByteArray(pick).append("AttachedTo$ Self | Tapped$ True").constData()));
+    EXPECT_FALSE(supported(QByteArray(pick).append("AttachedTo$ Self | Attacking$ True").constData()));
     EXPECT_FALSE(supported(QByteArray(pick).append("AttachedToPlayer$ Targeted").constData()));
     EXPECT_FALSE(supported("Origin$ Hand | Destination$ Library | ChangeType$ Aura | Hidden$ True | AttachedTo$ Self"));
     EXPECT_FALSE(
