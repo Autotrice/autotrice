@@ -236,6 +236,14 @@ const char *kScripts[][2] = {
                   "Name:Test Gale\nManaCost:U\nTypes:Instant\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    // Mirari's Wake's script (cockatrice-commander#1212): the anthem beside a TapsForMana mana trigger.
+    {"wake", "Name:Test Wake\nManaCost:3 G W\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
+             "Description$ Creatures you control get +1/+1.\n"
+             "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | "
+             "Static$ True | TriggerDescription$ Whenever you tap a land for mana, add one mana of any type that land "
+             "produced.\n"
+             "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
     {"captain", "Name:Test Captain\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
                 "S:Mode$ Continuous | Affected$ Creature.Other+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"blight", "Name:Test Blight\nManaCost:2 B\nTypes:Enchantment\n"
@@ -500,35 +508,166 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Insight", "Test Bargain", "Test Purge", "Test Bolt", "Test Bear", "Test Bear",
-                             "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
-                             "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
-                             "Test Shroud Bear", "Test Pro Bear", "Test Warded Bear", "Test Cheap Smite", "Test Modal",
-                             "Test Twice", "Test Ember // Test Frost", "Test Churn", "Test Half Mill", "Test Grind", "Test Crown",
-                             "Test Dare", "Test Rival", "Test Chill", "Test Thaw", "Test Boon", "Test Pick",
-                             "Test Twin Mode", "Test Favor", "Test Bad Favor", "Test Hollow", "Test Blast",
-                             "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
-                             "Test Fang", "Test Sweep", "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt",
-                             "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census",
-                             "Test Crescendo", "Test Pair",
-                             "Test Study", "Test Gift Spirit", "Test Cond Low", "Test Cond High", "Test Ghost", "Test Horde", "Test Opt", "Test Draw Scry", "Test Draw Scry Gain",
-                             "Test Draw Target Tail", "Test Draw Scry Desc", "Test Scry Opt Draw", "Test Evendo",
-                             "Test Reanimate Land", "Test Plow", "Test Rollick",
-                             "Test Scry Only", "Test Zap Draw", "Test Chime",
-                             "Test Chime", "Test Twin", "Test Reaper", "Test Cobbler", "Test Shrouded",
-                             "Test Flame // Test Gale", "Test Banner", "Test Captain", "Test Captain", "Test Blight",
-                             "Test Mask", "Test Rally", "Test Shifter", "Test Blade", "Test Elf Lord", "Test Warden",
-                             "Test Mood", "Test Uncounted", "Test Swarm", "Test Grower", "Test Scholar", "Test Tyrant", "Test Drain",
-                             "Test Oddity", "Test Sprawl", "Test Mire", "Test Morpher", "Test Reshaper",
-                             "Test Growth", "Test Wither", "Test Oilrain", "Test Toxin",
-                             "Test Pumper", "Test Ashen", "Test Voidstone", "Test Oppvoid", "Test Anchor", "Test Limbo", "Test Hush", "Test Shade", "Test Tide",
-                             "Test Dryad Land", "Test Tapland", "Test Spellside", "Test Tapchime", "Test Checkland", "Test Sloth",
-                             "Test Islandcheck", "Test Fastland", "Test Crowdland", "Test Lifeland", "Test Shockland",
-                             "Test Revealland", "Island", "Island", "Island",
-                             "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
-                             "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
-                             "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling", "Test Inspiration"}) {
+    for (const char *name : {"Test Insight",
+                             "Test Bargain",
+                             "Test Purge",
+                             "Test Bolt",
+                             "Test Bear",
+                             "Test Bear",
+                             "Test Golem",
+                             "Test Sword",
+                             "Mystery Card",
+                             "Test Smite",
+                             "Test Banish",
+                             "Test Recall",
+                             "Test Bury",
+                             "Test Tuck",
+                             "Test Jab",
+                             "Test Ward Bear",
+                             "Test Mantle",
+                             "Test Maybe",
+                             "Test Shroud Bear",
+                             "Test Pro Bear",
+                             "Test Warded Bear",
+                             "Test Cheap Smite",
+                             "Test Modal",
+                             "Test Twice",
+                             "Test Ember // Test Frost",
+                             "Test Churn",
+                             "Test Half Mill",
+                             "Test Grind",
+                             "Test Crown",
+                             "Test Dare",
+                             "Test Rival",
+                             "Test Chill",
+                             "Test Thaw",
+                             "Test Boon",
+                             "Test Pick",
+                             "Test Twin Mode",
+                             "Test Favor",
+                             "Test Bad Favor",
+                             "Test Hollow",
+                             "Test Blast",
+                             "Test Titan",
+                             "Test Phoenix",
+                             "Test Wisp",
+                             "Test Walker",
+                             "Test Siege",
+                             "Test Leech",
+                             "Test Fang",
+                             "Test Sweep",
+                             "Test Scorch",
+                             "Test Pinch",
+                             "Test Zap",
+                             "Test Bolt",
+                             "Test Bolt",
+                             "Test Bolt",
+                             "Test Zap",
+                             "Test Siege",
+                             "Test Muster",
+                             "Test Census",
+                             "Test Crescendo",
+                             "Test Pair",
+                             "Test Study",
+                             "Test Gift Spirit",
+                             "Test Cond Low",
+                             "Test Cond High",
+                             "Test Ghost",
+                             "Test Horde",
+                             "Test Opt",
+                             "Test Draw Scry",
+                             "Test Draw Scry Gain",
+                             "Test Draw Target Tail",
+                             "Test Draw Scry Desc",
+                             "Test Scry Opt Draw",
+                             "Test Evendo",
+                             "Test Reanimate Land",
+                             "Test Plow",
+                             "Test Rollick",
+                             "Test Scry Only",
+                             "Test Zap Draw",
+                             "Test Chime",
+                             "Test Chime",
+                             "Test Twin",
+                             "Test Reaper",
+                             "Test Cobbler",
+                             "Test Shrouded",
+                             "Test Flame // Test Gale",
+                             "Test Banner",
+                             "Test Wake",
+                             "Test Captain",
+                             "Test Captain",
+                             "Test Blight",
+                             "Test Mask",
+                             "Test Rally",
+                             "Test Shifter",
+                             "Test Blade",
+                             "Test Elf Lord",
+                             "Test Warden",
+                             "Test Mood",
+                             "Test Uncounted",
+                             "Test Swarm",
+                             "Test Grower",
+                             "Test Scholar",
+                             "Test Tyrant",
+                             "Test Drain",
+                             "Test Oddity",
+                             "Test Sprawl",
+                             "Test Mire",
+                             "Test Morpher",
+                             "Test Reshaper",
+                             "Test Growth",
+                             "Test Wither",
+                             "Test Oilrain",
+                             "Test Toxin",
+                             "Test Pumper",
+                             "Test Ashen",
+                             "Test Voidstone",
+                             "Test Oppvoid",
+                             "Test Anchor",
+                             "Test Limbo",
+                             "Test Hush",
+                             "Test Shade",
+                             "Test Tide",
+                             "Test Dryad Land",
+                             "Test Tapland",
+                             "Test Spellside",
+                             "Test Tapchime",
+                             "Test Checkland",
+                             "Test Sloth",
+                             "Test Islandcheck",
+                             "Test Fastland",
+                             "Test Crowdland",
+                             "Test Lifeland",
+                             "Test Shockland",
+                             "Test Revealland",
+                             "Island",
+                             "Island",
+                             "Island",
+                             "Test Mind Rot",
+                             "Test Rummage",
+                             "Test Loot",
+                             "Test Sneer",
+                             "Test Cull",
+                             "Test Churner",
+                             "Test Edict",
+                             "Test Mandate",
+                             "Test Counterspell",
+                             "Test Negate",
+                             "Test Denial",
+                             "Test Lapse",
+                             "Test Decay",
+                             "Test Sequester",
+                             "Test Volley",
+                             "Test Lash",
+                             "Test Siphon",
+                             "Test Plowshares",
+                             "Test Offer",
+                             "Test GiftRock",
+                             "Test Kinbearer",
+                             "Test Hulk",
+                             "Test Elfling",
+                             "Test Inspiration"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -5438,6 +5577,42 @@ TEST_F(PtStaticsTest, CreatureEntersUnderAnAnthemWithOneEvent)
     EXPECT_EQ(events[0].playerId, players[0]->getPlayerId());
     EXPECT_EQ(events[0].cardId, bear->getId());
     EXPECT_EQ(events[0].value, "3/3");
+}
+
+// cockatrice-commander#1212: Mirari's Wake's +1/+1 applies to creatures already there and ones that enter later.
+TEST_F(PtStaticsTest, MirarisWakeAnthemAppliesBesideItsManaTrigger)
+{
+    startGame();
+    Server_Card *before = enter(players[0], "Test Bear");
+    ASSERT_NE(before, nullptr);
+    Server_Card *wake = enter(players[0], "Test Wake");
+    ASSERT_NE(wake, nullptr);
+    EXPECT_EQ(pt(before), "3/3");
+    Server_Card *after = enter(players[0], "Test Bear");
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(pt(after), "3/3");
+}
+
+// The same, with Mirari's Wake cast: from the hand to the stack, then resolved onto the battlefield.
+TEST_F(PtStaticsTest, MirarisWakeAnthemAppliesWhenCastAndResolved)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *inHand = put(players[0], "Test Wake", ZoneNames::HAND);
+    ASSERT_NE(inHand, nullptr);
+    GameEventStorage cast;
+    Server_Card *onStack = move(players[0], inHand, players[0], ZoneNames::STACK, cast);
+    ASSERT_NE(onStack, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], onStack, ges), Response::RespOk);
+    EXPECT_EQ(onStack->getZone() ? onStack->getZone()->getName() : QString(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(pt(bear), "3/3");
+    bool sent = false;
+    for (const PtEvent &event : ptEvents(ges)) {
+        sent = sent || (event.cardId == bear->getId() && event.value == "3/3");
+    }
+    EXPECT_TRUE(sent) << "clients are told the new P/T";
 }
 
 TEST_F(PtStaticsTest, LeavingAnthemRestoresBase)
