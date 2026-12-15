@@ -536,6 +536,7 @@ set(MOVECARD_STANDARD_TESTS
   target_unique_test
   targeted_player_count_test
   targets_each_test
+  targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
   targets_peek_rest_test
