@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -139,12 +140,19 @@ const char *kScripts[][2] = {
     {"ahead", "Name:Test Ahead\nManaCost:W\nTypes:Enchantment Saga\nK:Read ahead\nK:Chapter:2:DBOne,DBTwo\n"
               "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\nSVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
     {"leaf", "Name:Test Leaf\nManaCost:1\nTypes:Artifact\n"},
+    // F3-4: clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads it.
+    {"archive", "Name:Test Archive\nManaCost:1\nTypes:Artifact\n"
+                "A:AB$ Token | Cost$ 0 | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
+                "SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True | SubAbility$ DBPick\n"
+                "SVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SubAbility$ DBWreck\n"
+                "SVar:DBWreck:DB$ DestroyAll | ValidCards$ Enchantment | RememberDestroyed$ True\n"
+                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
+    for (const char *name : {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
                              "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald", "Test Raise",
                              "Test Chronicle", "Test Saga", "Test Ahead"}) {
         for (int i = 0; i < 8; ++i) {
@@ -545,6 +553,35 @@ TEST_F(ResolvePauseTest, BounceThenOwnerDiscardsTheBouncedCard)
 }
 
 /// With one card in hand there is nothing to choose: the whole spell resolves at once.
+/// F3-4: the Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
+TEST_F(ResolvePauseTest, ClearRememberedBeforeTheQuestionStillClearsAfterIt)
+{
+    startGame();
+    Server_Card *archive = put(players[0], "Test Archive", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *old = put(players[0], "Test Rock", ZoneNames::EXILE);
+    ASSERT_TRUE(archive && bear && old);
+    put(players[0], "Test Witness", ZoneNames::TABLE);
+    archive->setRemembered({old}, {}, true);
+
+    GameCommand activate;
+    auto *cmd = activate.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(archive->getId());
+    cmd->set_ability_index(0);
+    GameEventStorage ges;
+    ASSERT_EQ(run(players[0], activate, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], players[0]->getZones().value(ZoneNames::STACK)->getCards().last(), ges),
+              Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the new token is an option, so the sacrifice is asked";
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], bear->getId(), done), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(archive->isRememberedKnown());
+    ASSERT_EQ(archive->getRememberedCards().size(), 1) << "only the card destroyed now, not the one cleared earlier";
+    EXPECT_EQ(archive->getRememberedCards().first()->getName(), "Test Witness");
+}
+
 TEST_F(ResolvePauseTest, OnlyCardIsDiscardedWithoutAsking)
 {
     startGame();

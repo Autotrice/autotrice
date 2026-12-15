@@ -4573,7 +4573,6 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return planned;
     };
-    bool memoryCleared = false;                  // F3-4: a `ClearRemembered$ True` Cleanup ran in this chain
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
     handlerContext.remembered = &remembered;
     rememberedForPlayers = &remembered;
@@ -4848,7 +4847,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
-                memoryCleared = true;
+                remembered.cleared = true;
                 remembered.cards.clear();
                 remembered.amount.reset();
                 remembered.produced = false;
@@ -6284,7 +6283,7 @@ QString runResolveSegment(SegmentContext &seg,
                     step.effect = effect;
                     steps.append(step);
                 };
-                if (memoryCleared) {
+                if (remembered.cleared) {
                     addStep(effecthandlers::makeRememberEffect(sourcePermanent, {}, {},
                                                                effecthandlers::RememberMode::Clear));
                 }
@@ -6293,7 +6292,7 @@ QString runResolveSegment(SegmentContext &seg,
                     for (const Server_Player *each : remembered.players) {
                         playerIds.append(each->getPlayerId());
                     }
-                    const bool known = sourcePermanent->isRememberedKnown() || memoryCleared;
+                    const bool known = sourcePermanent->isRememberedKnown() || remembered.cleared;
                     addStep(effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds,
                                                                known ? effecthandlers::RememberMode::Append
                                                                      : effecthandlers::RememberMode::Replace));
@@ -7303,6 +7302,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.amount = remembered.amount;
         resume->remembered.produced = remembered.produced;
         resume->remembered.highestDiscarded = remembered.highestDiscarded;
+        resume->remembered.cleared = remembered.cleared;
         resume->remembered.revealed = remembered.revealed;
         resume->remembered.chosenProduced = remembered.chosenProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
@@ -7503,6 +7503,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.amount = st.remembered.amount;
     seg.remembered.produced = st.remembered.produced;
     seg.remembered.highestDiscarded = st.remembered.highestDiscarded;
+    seg.remembered.cleared = st.remembered.cleared;
     seg.remembered.revealed = st.remembered.revealed;
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;
