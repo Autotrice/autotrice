@@ -94,6 +94,7 @@ set(MOVECARD_STANDARD_TESTS
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
   facedown_selector_test
