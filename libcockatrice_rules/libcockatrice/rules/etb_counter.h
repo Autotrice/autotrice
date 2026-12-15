@@ -12,11 +12,11 @@ namespace rules
  * A card's own `K:etbCounter:TYPE:COUNT[:CONDITION:DESCRIPTION]` keyword: it enters the battlefield with COUNT
  * counters of TYPE (a replacement effect, applied by the server as the card enters). COUNT is an integer or an
  * amount the face's SVars name (`X` with `SVar:X:Count$...`, anything CountExpr::parseAmount reads). CONDITION is
- * empty / `no Condition` / a bare reminder-text sentence with no `$` in it, `Revolt$ True`, `IsPresent$ <selector>` (+ `PresentCompare$`), `ValidCard$ Card.Self+<cast
- * props>`, `Adamant$ <colour|Any>`, or `CheckSVar$ <SVar>` with an optional `| SVarCompare$ <GE|GT|LE|LT|EQ|NE><n>`
- * (the SVar is a CountExpr; the default test is "at least 1"). Anything else (other condition kinds, `EACH` lists, an
- * amount or SVar CountExpr can't read) is listed in `unsupported` as a `keyword:etbCounter.*` reason and the
- * keyword stays manual.
+ * empty / `no Condition` / a bare reminder-text sentence with no `$` in it, `Revolt$ True`, `IsPresent$ <selector>` (+
+ * `PresentCompare$`), `ValidCard$ Card.Self+<cast props>`, `Adamant$ <colour|Any>`, or `CheckSVar$ <SVar>` with an
+ * optional `| SVarCompare$ <GE|GT|LE|LT|EQ|NE><n>` (the SVar is a CountExpr; the default test is "at least 1").
+ * Anything else (other condition kinds, `EACH` lists, an amount or SVar CountExpr can't read) is listed in
+ * `unsupported` as a `keyword:etbCounter.*` reason and the keyword stays manual.
  */
 struct EtbCounter
 {
