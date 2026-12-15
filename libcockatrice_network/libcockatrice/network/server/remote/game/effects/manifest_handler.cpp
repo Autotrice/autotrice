@@ -215,15 +215,39 @@ public:
         return {QStringLiteral("Manifest"), QStringLiteral("ManifestDread")};
     }
 
+    /// Manifest with several target players: plan() manifests for each in turn.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (ctx.targeted || !ctx.caster) {
+        const bool targetsPlayers = link.has(QStringLiteral("ValidTgts"));
+        if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+        }
+        // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
+        if (targetsPlayers) {
+            if (link.api != QLatin1String("Manifest")) {
+                return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.player || each.card) {
+                    return QStringLiteral("Manifest needs a targeted player; target one, or resolve it by hand");
+                }
+            }
         }
         // MANIFEST-PLAYER: `DefinedPlayer$ TargetedController` is whoever controlled the parent link's single target
         // (read at plan time, before an exile or the like moves it); Opponent / Player name those players; the default
         // is the caster.
         QList<Server_Player *> manifesters{ctx.caster};
+        if (targetsPlayers) {
+            manifesters.clear();
+            for (const EffectTarget &each : ctx.targets) {
+                manifesters.append(each.player);
+            }
+        }
         const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
         if (who == QLatin1String("TargetedController")) {
             if (ctx.parentTargets.size() != 1 || !ctx.parentTargetController) {

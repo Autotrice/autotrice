@@ -55,6 +55,7 @@ set(MOVECARD_STANDARD_TESTS
   blessing_gates_server_test
   blight_test
   blocking_selector_test
+  branch_conditionsvar_test
   branch_phasing_rest_test
   branch_test
   cant_block_by_shapes_test
@@ -102,6 +103,8 @@ set(MOVECARD_STANDARD_TESTS
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copypermanent_defined_test
+  count_laststate_fallback_test
+  count_trigger_remembered_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
@@ -273,6 +276,7 @@ set(MOVECARD_STANDARD_TESTS
   event_triggers_test
   exchange_life_test
   facts_pumped_pt_test
+  immediate_remember_test
   imprint_effect_test
   keyword_grants_rest_test
   life_totals_replacement_test
@@ -507,6 +511,7 @@ set(MOVECARD_STANDARD_TESTS
   soulbond_banding_test
   special_cost_mana_test
   spell_cast_triggers_test
+  spellcast_orderduplicates_test
   spellcast_origins_test
   spree_modecost_test
   stack_convoke_grant_test
@@ -540,6 +545,7 @@ set(MOVECARD_STANDARD_TESTS
   target_unique_test
   targeted_player_count_test
   targets_each_test
+  targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
   targets_peek_rest_test
