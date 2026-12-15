@@ -214,6 +214,9 @@ void offerTriggers(Server_Game *game,
         return;
     }
 
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, *library);
+
     QList<TriggerEvent> expandedEvents;
     const QList<TriggerEvent> *eventsPtr = &rawEvents;
     const bool hasCreatedToken = std::any_of(rawEvents.cbegin(), rawEvents.cend(), [](const TriggerEvent &e) {
@@ -307,9 +310,6 @@ void offerTriggers(Server_Game *game,
         }
         return int((seat - active + seats.size()) % seats.size());
     };
-
-    std::optional<serverrules::BoardEvalScope> evalScope;
-    evalScope.emplace(game, *library);
 
     QHash<QString, Prepared> prepared;
     auto prepare = [&](const QString &name, const QString &activeFace) -> const Prepared & {

@@ -1,5 +1,5 @@
 /** @file changezone_changenum_expr_test.cpp
- *  @brief ChangeZone ChangeNum$ with a count expression: ChangeZone ChangeNum$ with a count expression
+ *  @brief ChangeZone ChangeNum$ given as a count expression (X or Count$) in a library search
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -222,9 +222,9 @@ protected:
     }
 };
 
-bool onStack(Server_Player *player, Server_Card *card)
+bool onStack(Server_Card *card)
 {
-    return card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK) && player;
+    return card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK);
 }
 
 TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithCountOfZeroTakesNothingAndResolves)
@@ -237,7 +237,7 @@ TEST_F(ChangezoneChangenumExprTest, LibrarySearchWithCountOfZeroTakesNothingAndR
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr); // nothing to choose
-    EXPECT_FALSE(onStack(players[0], spell));      // it resolved (X = 0 creatures)
+    EXPECT_FALSE(onStack(spell));                  // it resolved (X = 0 creatures)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     // The shuffle can't be taken back, as for any search.
@@ -265,7 +265,7 @@ TEST_F(ChangezoneChangenumExprTest, HandPickWithCountOfZeroMovesNothing)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_FALSE(onStack(players[0], spell));
+    EXPECT_FALSE(onStack(spell));
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
 }

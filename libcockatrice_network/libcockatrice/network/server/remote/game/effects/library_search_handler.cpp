@@ -208,7 +208,7 @@ private:
     bool shuffle;
     int libraryX;
     bool announceEmpty;
-    QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
+    QStringList alsoFrom; ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
 };
 
@@ -281,7 +281,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     // `NoShuffle$ True` is the same: a later link shuffles.
-    const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
+    const bool shuffle =
+        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
                                 : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
                                 : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
