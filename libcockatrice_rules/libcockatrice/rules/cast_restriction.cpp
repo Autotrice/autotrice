@@ -61,7 +61,18 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     }
 
     if (ability.has(QStringLiteral("ValidCard"))) {
-        out.card = ValidSelector::parse(ability.param(QStringLiteral("ValidCard")));
+        QString validCard = ability.param(QStringLiteral("ValidCard"));
+        // `Card.!wasCastFromTheirHand` (CantBeCast, one clause): the spell is refused unless it came from the caster's
+        // hand. The cast origin is known when the cast is checked, so the term is read here and left out of the
+        // selector.
+        static const QString notFromHand = QStringLiteral("!wasCastFromTheirHand");
+        if (out.kind == CantBeCast && !validCard.contains(QLatin1Char(',')) && validCard.contains(notFromHand)) {
+            validCard.replace(QLatin1Char('.') + notFromHand + QLatin1Char('+'), QStringLiteral("."));
+            validCard.remove(QLatin1Char('.') + notFromHand);
+            validCard.remove(QLatin1Char('+') + notFromHand);
+            out.notFromCasterHand = true;
+        }
+        out.card = ValidSelector::parse(validCard);
         out.hasCard = true;
         for (const QString &why : out.card.unsupported) {
             out.reasons.append(QStringLiteral("selector:") + why);

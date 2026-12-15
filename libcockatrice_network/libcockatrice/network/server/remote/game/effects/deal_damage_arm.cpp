@@ -32,7 +32,8 @@ bool resolveDamageDefinedCards(const PlanArmContext &arm,
     const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
     using Kind = rules::DefinedSpec::Kind;
     if (spec.kind != Kind::Self && spec.kind != Kind::Enchanted && spec.kind != Kind::Equipped &&
-        spec.kind != Kind::Remembered && spec.kind != Kind::Triggered && spec.kind != Kind::TriggeredAttacker) {
+        spec.kind != Kind::Remembered && spec.kind != Kind::Triggered && spec.kind != Kind::TriggeredAttacker &&
+        spec.kind != Kind::TriggeredBlocker) {
         return false;
     }
     reason = definedresolver::resolveCards(spec, arm.handlerContext, ZoneNames::TABLE, out);
