@@ -76,7 +76,8 @@ struct StaticCondition
     ConditionCompare presentCompare;
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
     QStringList reasons;
-    /// `Condition$ PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed` (the
+    /// `Condition$
+    /// PlayerTurn|NotPlayerTurn|Threshold|Hellbent|Metalcraft|Delirium|Monarch|FatefulHour|Blessing|MaxSpeed` (the
     /// controller's turn, 7+ cards in their graveyard, no cards in hand, 3+ artifacts, 4+ card types in the graveyard,
     /// they are the monarch, 5 or less life, they have the city's blessing); empty for none.
     QString named;

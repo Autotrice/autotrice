@@ -274,7 +274,6 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
     }
-
 };
 
 TEST_F(PlayerSpeedTest, EnteringStartsSpeedAtOneAndLifeLossRaisesItOncePerTurn)
