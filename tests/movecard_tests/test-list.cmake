@@ -90,6 +90,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_color_spell_test
   clone_target_test
   class_forms_test
+  combat_toxic_test
   connive_n_test
   clone_gain_ability_test
   control_change_preserve_test
