@@ -105,13 +105,15 @@ const char *kScripts[][2] = {
              "SVar:DBMore:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2\n"},
 };
 
-std::string makeDeck()
+std::string makeDeck(bool withSelfCards = false)
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 2 ? "Test Bear" : "Test Grower", "main");
         deck.addCard("Test Echo", "main");
-        deck.addCard(i % 3 ? "Test Doomed" : "Test Burner", "main");
+        if (withSelfCards) {
+            deck.addCard(i % 3 ? "Test Doomed" : "Test Burner", "main");
+        }
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -149,6 +151,8 @@ protected:
         rng = nullptr;
     }
 
+    bool withSelfCards = false; // the Doomed/Burner cards stay out of every other test's deck
+
     void startGame(bool commander = false, bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
@@ -178,7 +182,7 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
+            cmd.set_deck(makeDeck(withSelfCards));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
@@ -317,6 +321,7 @@ TEST_F(TargetsNoneCoreTest, DefinedRememberedPutsMoreCountersOnTheRememberedPerm
 
 TEST_F(TargetsNoneCoreTest, DestroyWithNoSubjectDestroysItsOwnPermanentAndUndoes)
 {
+    withSelfCards = true;
     startGame();
     Server_Card *doomed = put(players[0], "Test Doomed");
     ASSERT_NE(doomed, nullptr);
@@ -330,6 +335,7 @@ TEST_F(TargetsNoneCoreTest, DestroyWithNoSubjectDestroysItsOwnPermanentAndUndoes
 
 TEST_F(TargetsNoneCoreTest, DealDamageWithNoSubjectHurtsItsOwnPermanentAndUndoes)
 {
+    withSelfCards = true;
     startGame();
     Server_Card *burner = put(players[0], "Test Burner");
     ASSERT_NE(burner, nullptr);

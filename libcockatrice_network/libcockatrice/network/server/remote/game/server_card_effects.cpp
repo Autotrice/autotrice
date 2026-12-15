@@ -515,8 +515,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         return Legality::Unknown;
     }
     const bool needKw = !spec.cards.keywordsRead().isEmpty();
-    rules::CardFacts facts =
-        factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
+    rules::CardFacts facts = factsOf(library, card, controller == caster, source && card == source, false, nullptr, needKw);
     if (!onBattlefield) {
         facts.ownerKnown = true; // every non-battlefield zone (graveyard, exile, ...) belongs to its owner
         facts.youOwn = controller == caster;
@@ -7693,7 +7692,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 return;
             }
         } else {
-            refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("the target of this trigger is chosen by hand"));
+            refuse(Response_ValidTargets::UNSUPPORTED,
+                   QStringLiteral("the target of this trigger is chosen by hand"));
             return;
         }
     } else {
@@ -7712,9 +7712,10 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.sourcePermanent = spell->getOfferedTriggerSource();
     queryContext.players = livePlayers(game);
     queryContext.targeted = true;
-    queryContext.plannedAscend =
-        !spell->isOfferedTrigger() && !spell->isOfferedAbility() && face.keywords.contains(QStringLiteral("Ascend")) &&
-        !game->hasCitysBlessing(caster->getPlayerId()) && serverrules::countControlledPermanents(caster) >= 10;
+    queryContext.plannedAscend = !spell->isOfferedTrigger() && !spell->isOfferedAbility() &&
+                                 face.keywords.contains(QStringLiteral("Ascend")) &&
+                                 !game->hasCitysBlessing(caster->getPlayerId()) &&
+                                 serverrules::countControlledPermanents(caster) >= 10;
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
