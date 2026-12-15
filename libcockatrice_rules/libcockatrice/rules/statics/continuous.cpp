@@ -1,5 +1,6 @@
 #include "../ability_grant.h"
 #include "../block_count_grant.h"
+#include "../cant_target.h"
 #include "../card_script.h"
 #include "../control_static.h"
 #include "../goad_static.h"
@@ -230,9 +231,21 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         typeGrant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
     }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
+    // PLAYER-HEXPROOF: `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;
+    // the server reads it where a player is targeted (server_cant_target.cpp). `You` is a player, not a card selector,
+    // so it is not a `valid:` reason here. Only a line whose Affected$ is just `You` is read this way: a mixed line
+    // would also grant the keyword to permanents, which KeywordGrant judges.
+    const PlayerKeywordStatic playerKeyword = PlayerKeywordStatic::parse(ability);
+    const bool youKeyword = playerKeyword.supported() &&
+                            ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+                            !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
             continue;
+        }
+        if (youKeyword && (key == QLatin1String("Affected") || key == QLatin1String("AddKeyword") ||
+                           key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key))) {
+            continue; // PlayerKeywordStatic has read these
         }
         if (key == QLatin1String("Affected")) {
             if (pt.defining && value.trimmed() != QLatin1String("Card.Self")) {

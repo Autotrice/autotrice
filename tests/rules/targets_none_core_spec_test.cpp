@@ -61,11 +61,21 @@ TEST(TargetsNoneCoreSpecTest, CounterDefinedTargetedCarriesAnEarlierTarget)
                        "SVar:DBRem:DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"));
 }
 
-TEST(TargetsNoneCoreSpecTest, OtherApisWithoutSubjectStayManual)
+TEST(TargetsNoneCoreSpecTest, DestroyAndDealDamageWithoutSubjectActOnTheirOwnPermanent)
 {
-    // The server resolves these only with an arrow or a Defined$; the refusal stays.
-    EXPECT_FALSE(supported("Destroy"));
-    EXPECT_FALSE(supported("DealDamage | NumDmg$ 2"));
+    EXPECT_TRUE(supported("Destroy"));
+    EXPECT_TRUE(supported("DealDamage | NumDmg$ 2"));
+    EXPECT_TRUE(supported("DealDamage | Defined$ Self | NumDmg$ 2"));
+}
+
+TEST(TargetsNoneCoreSpecTest, DealDamageStillNeedsItsAmount)
+{
+    EXPECT_FALSE(supported("DealDamage"));
+}
+
+TEST(TargetsNoneCoreSpecTest, CounterWithoutSubjectStaysManual)
+{
+    // Counter.Defined is slice A2; ChangeZone with no subject is a pick the zone handler owns, not a Self default.
     EXPECT_FALSE(supported("Counter"));
 }
 

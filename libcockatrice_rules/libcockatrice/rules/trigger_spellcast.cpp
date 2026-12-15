@@ -165,8 +165,8 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::SpellCast;
     static const QSet<QString> known = {
-        "ValidCard",    "ValidActivatingPlayer", "TriggerZones", "OptionalDecider", "Execute",        "PlayerTurn",
-        "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid", "IsSingleTarget",  "OrderDuplicates"};
+        "ValidCard",    "ValidActivatingPlayer", "TriggerZones", "OptionalDecider", "Execute",         "PlayerTurn",
+        "OpponentTurn", "ActivatorThisTurnCast", "TargetsValid", "IsSingleTarget",  "OrderDuplicates", "ValidSA"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || known.contains(key)) {
@@ -182,6 +182,31 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
     static const QRegularExpression attachment(QStringLiteral("EquippedBy|EnchantedBy|AttachedBy"));
     if (!spec.spellFilter.isSupported() || (!valid.isEmpty() && attachment.match(valid).hasMatch())) {
         spec.unsupported.append(QStringLiteral("trigger-valid:") + valid);
+    }
+    // ValidSA$ Spell / Spell.<props>: every cast is a spell, so the bare word filters nothing; the props are judged
+    // against the spell as ValidCard$ is. Anything not starting with `Spell` (Activated, SpellAbility, ...) stays
+    // manual.
+    if (trigger.has(QStringLiteral("ValidSA"))) {
+        QStringList cardParts;
+        bool ok = true;
+        for (const QString &raw : trigger.param(QStringLiteral("ValidSA")).split(QLatin1Char(','))) {
+            const QString part = raw.trimmed();
+            if (part == QLatin1String("Spell")) {
+                cardParts.append(QStringLiteral("Card"));
+            } else if (part.startsWith(QLatin1String("Spell.")) && part.size() > 6) {
+                cardParts.append(QStringLiteral("Card") + part.mid(5));
+            } else {
+                ok = false;
+            }
+        }
+        if (ok) {
+            spec.spellAbilityFilter = SpellFilter::parse(cardParts.join(QLatin1Char(',')));
+            spec.hasSpellAbilityFilter = true;
+        }
+        if (!ok || !spec.spellAbilityFilter.isSupported() ||
+            attachment.match(trigger.param(QStringLiteral("ValidSA"))).hasMatch()) {
+            spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.ValidSA"));
+        }
     }
     // TargetsValid$: judged when a target is chosen (an arrow from the spell), not when the spell is put on the stack.
     if (trigger.has(QStringLiteral("TargetsValid"))) {
