@@ -18,6 +18,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -103,10 +104,18 @@ const char *kScripts2[][2] = {
                 "AddPower$ 3 | AddToughness$ 1\n"},
 };
 
+const char *kScripts3[][2] = {
+    {"ownturn", "Name:Test OwnTurn\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+                "AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 1 | PlayerTurn$ True\n"},
+    {"foeturn", "Name:Test FoeTurn\nManaCost:2\nTypes:Artifact\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+                "AddAbility$ Gain\nSVar:Gain:AB$ Pump | Cost$ 0 | Defined$ Self | NumAtt$ 1 | OpponentTurn$ True\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift"}) {
+    for (const char *name :
+         {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift", "Test OwnTurn", "Test FoeTurn"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -132,6 +141,9 @@ protected:
             server.library.addScript(path, text);
         }
         for (const auto &[path, text] : kScripts2) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kScripts3) {
             server.library.addScript(path, text);
         }
         for (int i = 0; i < 3; ++i) {
@@ -297,6 +309,42 @@ TEST_F(ContinuousAddabilityTest, AnimateStaticAddsABonusAndUndoTakesItBack)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+static std::string keyOf(const Server_Card *grantor)
+{
+    return QStringLiteral("G:%1:%2:Gain")
+        .arg(grantor->getZone()->getPlayer()->getPlayerId())
+        .arg(grantor->getId())
+        .toStdString();
+}
+
+TEST_F(ContinuousAddabilityTest, GrantedAbilityBehindAPlayerTurnGateIsOfferedOnItsControllersTurn)
+{
+    startGame();
+    Server_Card *grantor = put(players[0], "Test OwnTurn");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(bear->getId());
+    cmd.set_ability_key(keyOf(grantor));
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+}
+
+TEST_F(ContinuousAddabilityTest, GrantedAbilityBehindAnOpponentTurnGateIsNotOfferedOnYourTurn)
+{
+    startGame();
+    Server_Card *grantor = put(players[0], "Test FoeTurn");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_EQ(game->getActivePlayer(), 0);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(bear->getId());
+    cmd.set_ability_key(keyOf(grantor));
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
 }
 
 TEST_F(ContinuousAddabilityTest, AutomationOffChangesNothing)

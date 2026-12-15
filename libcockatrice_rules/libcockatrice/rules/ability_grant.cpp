@@ -210,11 +210,20 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line)
         return false;
     }
     const ActivationRestriction restriction = ActivationRestriction::parse(line);
-    if (restriction.limit != 0 || !restriction.reasons.isEmpty()) {
-        return false;
-    }
     const StaticCondition gate = StaticCondition::parseParams(line);
     if (gate.conditional && (!gate.isSupported() || !gate.unmeasurable(grantor.svars).isEmpty())) {
+        return false;
+    }
+    // D2: `PlayerTurn$` / `OpponentTurn$` are part of the activation gate, which the grant is offered under
+    // (activationGateHolds), so a gate that parses and measures answers them. Every other reason stays a refusal.
+    for (const QString &reason : restriction.reasons) {
+        const bool turnGate =
+            reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
+        if (!turnGate || !gate.conditional) {
+            return false;
+        }
+    }
+    if (restriction.limit != 0) {
         return false;
     }
     return grantedCostPayable(line.param(QStringLiteral("Cost")));

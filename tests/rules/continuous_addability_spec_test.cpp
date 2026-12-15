@@ -2,6 +2,7 @@
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/card_script.h>
 
@@ -78,4 +79,41 @@ TEST(ContinuousAddabilitySpecTest, AdditiveWithNoBaseOrALiveAmountStaysManual)
                                             "staticAbilities$ St")),
         {{"St", QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ X | AddToughness$ 1")}});
     EXPECT_TRUE(live.unsupported.contains("grants:staticAbilities"));
+}
+
+namespace
+{
+AbilityGrant grantOf(const char *granted, const char *extraSvar = nullptr)
+{
+    CardFace face;
+    face.svars.insert("G", QString::fromUtf8(granted));
+    if (extraSvar) {
+        face.svars.insert("X", QString::fromUtf8(extraSvar));
+    }
+    return AbilityGrant::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ G")), face);
+}
+} // namespace
+
+TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithATurnGateRuns)
+{
+    for (const char *line : {"AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | PlayerTurn$ True",
+                             "AB$ Draw | Cost$ 2 | NumCards$ 1 | OpponentTurn$ True",
+                             "AB$ Pump | Cost$ T | Defined$ Self | NumAtt$ 1 | PlayerTurn$ True"}) {
+        const AbilityGrant g = grantOf(line);
+        EXPECT_TRUE(g.runs) << line;
+        EXPECT_TRUE(g.activatedOnly) << line;
+        EXPECT_TRUE(g.unsupported.isEmpty()) << line;
+    }
+}
+
+TEST(ContinuousAddabilitySpecTest, GrantedAbilityWithALimitOrAnUnreadGateStaysManual)
+{
+    for (const char *line : {"AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | ActivationLimit$ 1",
+                             "AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1 | PlayerTurn$ True | "
+                             "ActivationLimit$ 1",
+                             "AB$ Draw | Cost$ T | NumCards$ 1 | Boast$ True | PlayerTurn$ True",
+                             "AB$ Draw | Cost$ T | NumCards$ 1 | ActivationZone$ Graveyard | PlayerTurn$ True"}) {
+        EXPECT_FALSE(grantOf(line).runs) << line;
+    }
 }
