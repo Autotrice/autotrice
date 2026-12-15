@@ -841,6 +841,8 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     }
     QStringList keys;
     if (!ctx.ask(prompt, keys)) {
+        // ask() false means the prompt is open and the answer comes later (the plan is replanned then), as at the
+        // other PickCards sites in this file. It is neither a refusal nor a decline, so nothing is recorded or planned.
         return {};
     }
     if (keys.isEmpty()) {

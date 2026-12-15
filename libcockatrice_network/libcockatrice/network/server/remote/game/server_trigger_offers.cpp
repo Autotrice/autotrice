@@ -1641,6 +1641,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::TapsForMana, Event::LifeLost,
         Event::Drawn, // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
+        Event::TurnFaceUp, // a SetState effect turned a face-down permanent up (the flip hook notes the same event)
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,
