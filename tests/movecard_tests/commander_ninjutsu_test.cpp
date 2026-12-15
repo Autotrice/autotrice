@@ -18,9 +18,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <QFile>
 #include <QList>
-#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -107,18 +105,6 @@ const char *kScripts[][2] = {
                "K:Ninjutsu:U B:Commander\n"},
 };
 
-/// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
-QString realScript(const QString &file)
-{
-    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
-    QFile f(folder + "/" + file);
-    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
-}
-
-const char *kRealScripts[][2] = {
-    {"s/silent_hallcreeper.txt", "silent hallcreeper"},
-};
-
 std::string makeDeck()
 {
     DeckList deck;
@@ -176,12 +162,6 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
-        }
-        for (const auto &[file, name] : kRealScripts) {
-            const QString text = realScript(file);
-            if (!text.isEmpty()) {
-                server.library.addScript(name, text);
-            }
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
