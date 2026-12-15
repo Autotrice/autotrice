@@ -94,6 +94,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_static_forms_test
   clone_target_test
   class_forms_test
+  combat_toxic_test
   connive_n_test
   clone_gain_ability_test
   continuous_checksvar_test
