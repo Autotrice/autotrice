@@ -21,7 +21,6 @@
 #include <QString>
 #include <QStringList>
 #include <algorithm>
-#include <functional>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 
@@ -84,7 +83,6 @@ bool splice(const rules::ScriptAbility &link,
             const rules::CardFace &face,
             Server_Player *caster,
             const QList<Server_Player *> &players,
-            const std::function<QList<Server_Player *>(const QString &)> &definedPlayers,
             Ask &&ask,
             Splice &&spliceLink,
             bool &halted,
@@ -111,8 +109,10 @@ bool splice(const rules::ScriptAbility &link,
     QList<Server_Player *> voters = votersFrom(caster, players);
     const QString who = link.param(QStringLiteral("Defined")).trimmed();
     if (!who.isEmpty() && who != QLatin1String("Player")) {
-        const QList<Server_Player *> named = definedPlayers(who);
-        voters.erase(std::remove_if(voters.begin(), voters.end(), [&](Server_Player *p) { return !named.contains(p); }),
+        // Defined$ Opponent (every player but the caster) or You, the forms the rules side accepts.
+        const bool youOnly = who == QLatin1String("You");
+        voters.erase(std::remove_if(voters.begin(), voters.end(),
+                                    [&](Server_Player *p) { return youOnly ? p != caster : p == caster; }),
                      voters.end());
         if (voters.isEmpty()) {
             halted = true;
