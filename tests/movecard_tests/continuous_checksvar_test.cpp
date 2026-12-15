@@ -87,7 +87,7 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Karametra-shaped: a creature only while devotion to green and white is 7 or more.
+    // Devotion-threshold shape: a creature only while devotion to green and white is 7 or more.
     {"god", "Name:Test God\nManaCost:2 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
             "S:Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
             "SVar:X:Count$DevotionDual.Green.White\n"},
