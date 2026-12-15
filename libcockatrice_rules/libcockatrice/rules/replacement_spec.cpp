@@ -4,6 +4,7 @@
 
 #include <QHash>
 #include <QRegularExpression>
+#include <optional>
 
 namespace rules
 {
@@ -75,6 +76,39 @@ bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSp
     out.counterType = type;
     out.counterCount = count;
     return true;
+}
+
+/// C1-2: the body of a `ReplaceWith$ <DB$>` draw line, when every parameter on the line is one the draw gate reads.
+std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, const ScriptAbility &line)
+{
+    if (line.kind != QLatin1String("Event") ||
+        (line.api != QLatin1String("Draw") && line.api != QLatin1String("DrawCards"))) {
+        return std::nullopt;
+    }
+    static const QSet<QString> keys = {"ReplaceWith",    "ActiveZones", "ValidPlayer",     "Number",     "ValidCause",
+                                       "ActivePhases",   "PlayerTurn",  "Hellbent",        "IsPresent",  "PresentZone",
+                                       "PresentCompare", "Optional",    "OptionalDecider", "Description"};
+    if (!onlyKeys(line, keys)) {
+        return std::nullopt;
+    }
+    // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
+    const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
+                            line.has(QStringLiteral("PresentCompare"));
+    if (anyPresent && (line.param(QStringLiteral("PresentZone")).trimmed() != QLatin1String("Library") ||
+                       line.param(QStringLiteral("PresentCompare")).trimmed() != QLatin1String("EQ0") ||
+                       line.param(QStringLiteral("IsPresent")).trimmed() != QLatin1String("Card.YouOwn"))) {
+        return std::nullopt;
+    }
+    const QString svar = line.param(QStringLiteral("ReplaceWith")).trimmed();
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(svar));
+    if (svar.isEmpty() || !body.isValid() || body.kind != QLatin1String("DB")) {
+        return std::nullopt;
+    }
+    ReplacementSpec::RunChain out;
+    out.svar = svar;
+    out.body = body;
+    out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+    return out;
 }
 
 /// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
@@ -827,13 +861,16 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     const QString sourceText = r.param(QStringLiteral("ValidSource")).trimmed();
     QStringList narrowing;
     bool allChosen = !sourceText.isEmpty();
+    bool emblemNarrowed = false;
     for (const QString &raw : sourceText.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QRegularExpressionMatch m = chosen.match(raw.trimmed());
         if (!m.hasMatch()) {
             allChosen = false;
             break;
         }
-        if (!m.captured(1).isEmpty() && !raw.trimmed().startsWith(QLatin1String("Emblem"))) {
+        if (!m.captured(1).isEmpty() && raw.trimmed().startsWith(QLatin1String("Emblem"))) {
+            emblemNarrowed = true; // the selector cannot read an emblem's extra properties: refuse, do not drop them
+        } else if (!m.captured(1).isEmpty()) {
             // "A red source" (`RedSource`) is a damage source that is red; the selector reads the colour itself.
             static const QRegularExpression colorSource(
                 QStringLiteral("(?<=^|\\+)(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
@@ -866,6 +903,9 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
         out.hellbent || out.playerTurn || !out.targetYou || out.hasTargetCard || !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+    }
+    if (emblemNarrowed) {
+        out.reasons.append(QStringLiteral("prevent:ValidSource"));
     }
     if (!narrowing.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidSource")); // a narrowing is judged at damage time: not read
@@ -1403,6 +1443,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.kind = RememberedEntersWithCounters;
     }
 
+    if (spec.kind == Unsupported) {
+        spec.runChain = parseRunChain(face, line);
+    }
+
     // Anything else is Unsupported; the label says what would be needed.
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
     if (!with.isEmpty()) {
@@ -1411,6 +1455,31 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.label += QStringLiteral(".Prevent");
     }
     return spec;
+}
+
+bool ReplacementSpec::bodySupported(const CardFace &face) const
+{
+    if (!runChain) {
+        return false;
+    }
+    static const QSet<QString> allowed; // each enabling slice adds the APIs it runs
+    QSet<QString> seen;
+    ScriptAbility link = runChain->body;
+    while (link.isValid()) {
+        if (link.kind != QLatin1String("DB") || !allowed.contains(link.api)) {
+            return false;
+        }
+        const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty()) {
+            return true;
+        }
+        if (seen.contains(next)) {
+            return false;
+        }
+        seen.insert(next);
+        link = ScriptAbility::parse(face.svars.value(next));
+    }
+    return false;
 }
 
 bool ReplacementSpec::isEntersUntappedShape(const CardFace &face, const ScriptAbility &line)
