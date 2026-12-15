@@ -384,12 +384,16 @@ TEST_F(ChangecombatantsTest, OpponentOfFormOffersEveryOtherPlayerAndAPlaneswalke
     const Event_PromptRequest prompt = lastPrompt(asked);
     ASSERT_EQ(prompt.prompt().options_size(), 2) << "player 2 and their planeswalker";
     int walkerIndex = -1;
+    int playerOptions = 0;
     for (int i = 0; i < prompt.prompt().options_size(); ++i) {
         if (prompt.prompt().options(i).card_id() == walker->getId()) {
             walkerIndex = i;
+        } else if (prompt.prompt().options(i).card_id() < 0) {
+            ++playerOptions;
         }
     }
     ASSERT_GE(walkerIndex, 0);
+    EXPECT_EQ(playerOptions, 1) << "the other player is offered as a player option too";
     Command_PromptResponse answer;
     answer.set_prompt_id(prompt.prompt().prompt_id());
     answer.add_option(walkerIndex);
