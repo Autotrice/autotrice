@@ -91,11 +91,13 @@ public:
                         int _libraryX = 0,
                         bool _announceEmpty = true,
                         QStringList _alsoFrom = {},
-                        QHash<int, QString> _manualTableReasons = {})
+                        QHash<int, QString> _manualTableReasons = {},
+                        Server_Card *_attachHost = nullptr,
+                        Server_Player *_hostController = nullptr)
         : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
           tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
           libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom)),
-          manualTableReasons(std::move(_manualTableReasons))
+          manualTableReasons(std::move(_manualTableReasons)), attachHost(_attachHost), hostController(_hostController)
     {
     }
 
@@ -148,6 +150,12 @@ public:
                 const Server_Card *entered = to->getCard(cardId);
                 if (tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(player, ges, cardId, true, false);
+                }
+                if (entered && attachHost) {
+                    // B3 `AttachedTo$`: the pick enters the battlefield, then is attached to the host. Undo needs no
+                    // step of its own: the card leaving the battlefield detaches it.
+                    effecthandlers::attachEnteredCard(ges, player, player, const_cast<Server_Card *>(entered),
+                                                      attachHost, hostController);
                 }
                 if (entered) {
                     if (const QString reason = manualTableReasons.value(cardId); !reason.isEmpty()) {
@@ -210,6 +218,8 @@ private:
     bool announceEmpty;
     QStringList alsoFrom;                   ///< ORIGIN-ALT: zones searched besides the library
     QHash<int, QString> manualTableReasons; ///< card id -> manual follow-up notice after entering the battlefield
+    Server_Card *attachHost;                ///< B3 `AttachedTo$`: the permanent the pick is attached to, or null
+    Server_Player *hostController;          ///< whose battlefield attachHost is on
 };
 
 /// `DB$ Shuffle`: the caster shuffles their library.
@@ -304,6 +314,27 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (!deck) {
         return QStringLiteral("the library is unavailable");
     }
+    // B3 `AttachedTo$ Self | ParentTarget`: the permanent the found card enters attached to, worked out now.
+    Server_Card *attachHost = nullptr;
+    Server_Player *attachController = nullptr;
+    if (!spec.attachedTo.isEmpty()) {
+        if (spec.destination != Zone::Battlefield || otherChooser || !spec.originAlternatives.isEmpty() ||
+            wanted != 1) {
+            return manual;
+        }
+        if (spec.attachedTo == QLatin1String("Self")) {
+            attachHost = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+        } else if (spec.attachedTo == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
+            attachHost = ctx.parentTargets.first().card;
+        }
+        Server_CardZone *hostZone = attachHost ? attachHost->getZone() : nullptr;
+        if (hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE)) {
+            attachController = qobject_cast<Server_Player *>(hostZone->getPlayer());
+        }
+        if (!attachHost || !attachController) {
+            return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
+        }
+    }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
     // ORIGIN-ALT: the library first, then the other zones the search may take from.
     QList<Server_CardZone *> sources{deck};
@@ -381,6 +412,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 candidates.append(card);
             } else if (m == rules::Match::Yes) {
                 candidates.append(card);
+            }
+        }
+        if (attachHost) {
+            // The pick is private, so a card that can't go onto the host refuses the whole search without naming it.
+            for (Server_Card *candidate : candidates) {
+                if (unchecked.contains(candidate) ||
+                    !effecthandlers::attachedToRefusal(ctx, candidate, searcher, attachHost, attachController)
+                         .isEmpty()) {
+                    return QStringLiteral("a card this search can find can't be attached to the permanent, or the "
+                                          "server can't tell; search by hand");
+                }
             }
         }
         if (effectsupport::tooManyUnchecked(int(unchecked.size()), considered)) {
@@ -529,7 +571,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
-            if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, chosen); !reason.isEmpty()) {
+            if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, chosen, attachHost != nullptr);
+                !reason.isEmpty()) {
                 manualTableReasons.insert(chosen->getId(), reason);
             }
         }
@@ -571,7 +614,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     out.effects.append(std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
-        spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons)));
+        spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
+        attachController));
     return {};
 }
 

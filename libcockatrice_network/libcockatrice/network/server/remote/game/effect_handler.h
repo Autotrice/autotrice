@@ -320,7 +320,23 @@ std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
 /// (effects/zone_handler.cpp). Handlers that put such a card onto the battlefield emit emitManualEnterNotice so players
 /// resolve the manual part by hand.
-QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card);
+/// @p attaching: the card is being attached to a host as it enters (an Aura's `Enchant` is then not left to players).
+QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching = false);
+/// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host (on @p hostController's
+/// battlefield), or an empty string (effects/zone_handler.cpp).
+QString attachedToRefusal(const EffectPlanContext &ctx,
+                          Server_Card *card,
+                          Server_Player *owner,
+                          Server_Card *host,
+                          Server_Player *hostController);
+/// Attaches @p card, just entered on @p enterer's battlefield, to @p host and logs it for @p logPlayer. Does nothing
+/// when either card is no longer where it was planned.
+void attachEnteredCard(GameEventStorage &ges,
+                       Server_Player *enterer,
+                       Server_Player *logPlayer,
+                       Server_Card *card,
+                       Server_Card *host,
+                       Server_Player *hostController);
 /// Emits Event_GameLogNotice::CARD_PARTIALLY_RESOLVED for @p card on the battlefield with manual follow-up @p reason.
 void emitManualEnterNotice(GameEventStorage &ges, int casterPlayerId, const Server_Card *card, const QString &reason);
 
