@@ -3091,6 +3091,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Dredge")) {
+            // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual
+            // while a usable Dredge card sits in the graveyard, so the player dredges by hand and no draw is made
+            // for them behind their back; any other shape is unknown.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int n = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+            if (!isInt || n < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Dredge.shape"));
+            }
         } else if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
             // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
             entry.recognised = true;

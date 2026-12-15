@@ -118,6 +118,7 @@ set(MOVECARD_STANDARD_TESTS
   discover_remember_test
   doubled_triggers_mutate_test
   draw_replace_test
+  dredgekw_test
   each_damage_players_test
   endturn_test
   enter_premove_resolve_test
