@@ -2997,6 +2997,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Affinity")) {
             entry.recognised = true;
             prefixed(CostModifier::fromAffinityKeyword(line).reasons);
+        } else if (entry.family == QLatin1String("Undaunted")) {
+            // KW-UNDAUNTED: CostPayer reduces the spell's cost by {1} per opponent (CR 702.125); only the bare keyword.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Undaunted")) {
+                entry.reasons.append(QStringLiteral("keyword:Undaunted.shape"));
+            }
         } else if (entry.family == QLatin1String("Convoke")) {
             // KW-CONVOKE: CostPayer lets the caster tap creatures to pay (CR 702.51); only the bare keyword is a shape.
             entry.recognised = true;
