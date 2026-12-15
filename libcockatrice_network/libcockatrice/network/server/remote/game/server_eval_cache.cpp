@@ -127,7 +127,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
     for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
         if (buff.changesColors) {
             cache.anyColorEffectOrBuff = true;
-            break;
+        }
+        if (buff.removeAllAbilities) {
+            cache.anyRemoveAllAbilities = true;
         }
     }
 

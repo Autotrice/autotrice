@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// The RNG_Abstract *rng global comes from the grouped movecard test binary, not from this file.
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
@@ -289,7 +290,7 @@ TEST_F(SetStateTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Transform")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SetState | ValidTgts$ Creature | Mode$ Flip")), QStringList{});
     // Everything else stays manual.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ TurnFaceUp")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ TurnFaceUp")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Unspecialize")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
     // TARGETS-NONE-2: Defined$ forms the shared resolver reads.
@@ -360,7 +361,8 @@ TEST_F(SetStateTest, RefusalsChangeNothing)
     EXPECT_EQ(castAt(players[0], "Test Turn Spell", villager), Response::RespContextError);
     villager->setFaceDown(false);
     EXPECT_EQ(castAt(players[0], "Test Flip Spell", villager), Response::RespContextError); // transform card, flip mode
-    EXPECT_EQ(castAt(players[0], "Test Face Up Spell", villager), Response::RespContextError); // TurnFaceUp stays manual
+    EXPECT_EQ(castAt(players[0], "Test Face Up Spell", villager),
+              Response::RespContextError); // a face-up villager: nothing to turn up
     EXPECT_EQ(castAt(players[0], "Test Cond Spell", villager), Response::RespContextError);
     EXPECT_EQ(villager->getActiveFace(), QString());
 }
