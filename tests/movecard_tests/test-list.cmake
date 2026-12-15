@@ -117,6 +117,7 @@ set(MOVECARD_STANDARD_TESTS
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  equipforms_test
   etbcopy_addsvars_test
   etb_counter_forms_test
   evasion_block_test
