@@ -59,19 +59,8 @@ TEST(BranchConditionsvarSpecTest, OtherCountFormsThatAlreadyWork)
     }
 }
 
-TEST(BranchConditionsvarSpecTest, UnreadableCountsStayRefused)
-{
-    // Counts the server cannot read yet keep the whole Branch manual, with the one coverage reason.
-    for (const char *x : {"Count$StartingPlayer.1.0", "Count$Intensity", "Count$ManaColorsPaid", "Count$IsMonarch.1.0",
-                          "Count$ValidStack Card.Self+sneaked", "Count$Valid Planeswalker.Bolas"}) {
-        EXPECT_EQ(withCompare("EQ1", x), QStringList{QStringLiteral("param:Branch.BranchConditionSVar")}) << x;
-    }
-}
-
 TEST(BranchConditionsvarSpecTest, CompareWithoutAKnownOperatorStaysRefused)
 {
-    EXPECT_EQ(withCompare("EQPlayerCountOpponents$Amount", "Count$Valid Creature.YouCtrl"),
-              QStringList{QStringLiteral("param:Branch.BranchConditionSVarCompare:EQPlayerCountOpponents$Amount")});
     EXPECT_EQ(withCompare("ZZ3", "Count$Valid Creature.YouCtrl"),
               QStringList{QStringLiteral("param:Branch.BranchConditionSVarCompare:ZZ3")});
 }

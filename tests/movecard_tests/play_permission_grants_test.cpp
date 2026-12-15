@@ -712,4 +712,4 @@ TEST_F(PlayPermissionGrantsTest, AnEffectRemembersTheImprintedCards)
 
 } // namespace
 
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).

@@ -79,6 +79,8 @@ TEST(ChangezoneChangenumExprSpecTest, LiteralZeroStaysManual)
                            "ChangeType$ Creature | ChangeNum$ 0"));
 }
 
+namespace
+{
 // Representative script shapes matching the spec, using synthetic test cards. Each verdict below is the
 // engine's current answer for that shape, pinned so a change to it is deliberate.
 FaceSupport testCard(const char *script)
@@ -94,6 +96,7 @@ QStringList allReasons(const FaceSupport &s)
     }
     return all;
 }
+} // namespace
 
 TEST(ChangezoneChangenumExprSpecTest, TestEtbSelfNamedSearch)
 {

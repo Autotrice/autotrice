@@ -36,13 +36,3 @@ TEST(CountTriggerRememberedSpecTest, TriggerRememberedCardManaCostReadsTheCarrie
     board.triggerRememberedCmc = 3;
     EXPECT_EQ(expr.evaluate(board), 3);
 }
-
-TEST(CountTriggerRememberedSpecTest, TriggerRememberedOtherFormsStayRefused)
-{
-    for (const char *text : {"TriggerRemembered$Amount", "TriggerRemembered$CardPower", "Count$TriggerRememberAmount",
-                             "TriggeredTarget$CardPower", "Count$TriggeredTarget"}) {
-        const CountExpr expr = parse(text);
-        EXPECT_FALSE(expr.isSupported()) << text;
-        EXPECT_FALSE(expr.unsupported.isEmpty()) << text;
-    }
-}

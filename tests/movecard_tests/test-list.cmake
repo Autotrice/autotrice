@@ -109,8 +109,6 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copypermanent_defined_test
   count_laststate_fallback_test
-  count_trigger_remembered_test
-  cztfep_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
@@ -140,7 +138,6 @@ set(MOVECARD_STANDARD_TESTS
   fight_keywords_test
   gain_control_newcontroller_test
   grant_static_abilities_test
-  hand_size_effect_test
   hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
@@ -310,9 +307,6 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   mobilizekw_test
   movecounter_extra_test
-  movecounter_targets_test
-  mrestrict_test
-  multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
   object_identity_test

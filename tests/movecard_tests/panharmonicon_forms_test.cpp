@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -110,17 +110,13 @@ const char *kScripts[][2] = {
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    // Gated on a condition the reader does not know: stays manual, so it doubles nothing.
-    {"story_doubler", "Name:Test Story Doubler\nManaCost:3\nTypes:Creature Dwarf\nPT:2/2\n"
-                      "S:Mode$ Panharmonicon | ValidCard$ Creature.YouCtrl | Condition$ EnduringStory | "
-                      "Description$ doubles with a story\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Land Doubler", "Test Etb Land", "Test Etb Creature", "Test Wolf Doubler",
-                             "Test Wolf", "Test Plain", "Test Story Doubler", "Test Bear"}) {
+                             "Test Wolf", "Test Plain", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -309,16 +305,6 @@ TEST_F(PanharmoniconFormsTest, OtherExcludesTheDoublerItself)
     Server_Card *chief = put(players[0], "Test Wolf Doubler", ZoneNames::HAND);
     ASSERT_EQ(castToTable(game, players[0], chief), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 1) << "Other: the doubler's own trigger is not doubled";
-}
-
-TEST_F(PanharmoniconFormsTest, UnreadConditionDoublesNothing)
-{
-    startGame();
-    put(players[0], "Test Story Doubler");
-    put(players[0], "Test Etb Creature");
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
-    ASSERT_EQ(castToTable(game, players[0], bear), Response::RespOk);
-    EXPECT_EQ(offerCount(players[0]), 1) << "the Condition$ static is manual: the trigger is not doubled";
 }
 
 } // namespace

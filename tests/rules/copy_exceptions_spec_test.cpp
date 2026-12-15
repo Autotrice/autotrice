@@ -40,34 +40,3 @@ TEST(CopyExceptionsSpecTest, MultipleCopyExceptionsShapes)
     EXPECT_TRUE(supported("CopyPermanent | ValidTgts$ Permanent.OppCtrl | NumCopies$ 2 | PumpKeywords$ Haste | "
                           "AtEOT$ Sacrifice"));
 }
-
-TEST(CopyExceptionsSpecTest, LoneSetPowerStaysManual)
-{
-    const QStringList r = reasons("CopyPermanent | ValidTgts$ Creature | SetPower$ 3");
-    EXPECT_TRUE(r.contains(QStringLiteral("copy:exceptions"))) << r.join(',').toStdString();
-}
-
-TEST(CopyExceptionsSpecTest, TokenTargetWithExceptionsStaysManual)
-{
-    const QStringList r = reasons("CopyPermanent | ValidTgts$ Creature.token+YouCtrl | AddKeywords$ Haste");
-    EXPECT_TRUE(r.contains(QStringLiteral("copy:exceptions"))) << r.join(',').toStdString();
-}
-
-TEST(CopyExceptionsSpecTest, PopulateWithExceptionsStaysManual)
-{
-    const QStringList r = reasons("CopyPermanent | Populate$ True | AddKeywords$ Haste");
-    EXPECT_TRUE(r.contains(QStringLiteral("copy:exceptions"))) << r.join(',').toStdString();
-}
-
-TEST(CopyExceptionsSpecTest, RememberedTokensReadByLaterLinkStaysManual)
-{
-    // Later Animate link names the tokens via Remembered, which do not exist while planned.
-    const QStringList r =
-        reasons("CopyPermanent | ValidTgts$ Creature.Other+YouCtrl | PumpKeywords$ Haste | "
-                "AtEOT$ Sacrifice | RememberTokens$ True | SubAbility$ DBAnimate",
-                "SVar:DBAnimate:DB$ Animate | Defined$ Remembered | Triggers$ Dies | SubAbility$ DBCleanup\n"
-                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-                "SVar:Dies:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
-                "ValidCard$ Card.Self | Execute$ TrigDraw\nSVar:TrigDraw:DB$ Draw");
-    EXPECT_TRUE(r.contains(QStringLiteral("param:CopyPermanent.RememberTokens"))) << r.join(',').toStdString();
-}

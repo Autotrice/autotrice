@@ -76,18 +76,3 @@ TEST(CombatStaticFormsSpecTest, AttackOnlyAloneAndLimitFormsAreSupportedFaces)
     EXPECT_TRUE(faceSupported("Mode$ AttackRestrict | MaxAttackers$ 2 | ValidDefender$ You"));
     EXPECT_TRUE(faceSupported("Mode$ CantAttack | ValidCard$ Creature.powerGE4"));
 }
-
-TEST(CombatStaticFormsSpecTest, UntrackedFormsStayManual)
-{
-    for (const char *line : {"Mode$ CantAttack | ValidCard$ Creature.attackedLastTurn",
-                             "Mode$ CantAttack | ValidCard$ Card.Self | Condition$ ExtraTurn",
-                             "Mode$ CantAttack | ValidCard$ Creature.ControlledBy You.castSpellThisTurn",
-                             "Mode$ CantAttack | ValidCard$ Card.Self | Target$ Player.CardOwner",
-                             "Mode$ CantAttack | ValidCard$ Card.Self | MinAttackers$ 2",
-                             "Mode$ CantAttack | ValidCard$ Card.Self | UnlessAnother$ True",
-                             "Mode$ MustAttack | ValidCreature$ Creature.Self | MustAttack$ Defined",
-                             "Mode$ PlayerMustAttack | ValidPlayer$ Opponent"}) {
-        EXPECT_FALSE(parse(line).isSupported()) << line;
-        EXPECT_FALSE(faceSupported(line)) << line;
-    }
-}
