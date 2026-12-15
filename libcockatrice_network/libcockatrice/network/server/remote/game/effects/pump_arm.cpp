@@ -211,7 +211,9 @@ QString planPumpArm(PlanArmContext &arm,
     auto aim = [&](Server_Card *subject, Server_Player *holder) {
         proto.targetPlayerId = holder->getPlayerId();
         const Server_CardZone *zone = subject->getZone();
-        const bool offTable = zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
+        // A card the earlier link is putting onto the battlefield is still in its old zone while this plans.
+        const bool offTable = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
+                              !arm.remembered.enteringBattlefield.contains(subject);
         offBattlefieldSubject = offTable && !perpetual;
         proto.targetCardId = offTable && perpetual ? EndOfTurnBuff::kOffBattlefield : subject->getId();
         proto.duration.card = perpetual ? subject : nullptr;
