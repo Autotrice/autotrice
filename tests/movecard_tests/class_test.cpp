@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+// (grouped suite: its RNG_Abstract *rng comes from the shared test main)
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
