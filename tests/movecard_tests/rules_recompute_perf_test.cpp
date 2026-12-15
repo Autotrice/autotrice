@@ -5,11 +5,13 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -125,6 +127,19 @@ const char *kScripts[][2] = {
                           "S:Mode$ ReduceCost | ValidCard$ Card.White | Type$ Spell | Activator$ You | Amount$ 1\n"},
     {"test_x_spell", "Name:Test X Spell\nManaCost:X W W\nTypes:Instant\n"
                      "A:SP$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
+    {"test_single_choice_lord", "Name:Test Single Choice Lord\nManaCost:2 G\nTypes:Enchantment\n"
+                                "K:ETBReplacement:Other:ChooseCT\n"
+                                "SVar:ChooseCT:DB$ ChooseType | Type$ Creature | ValidTypes$ Elf\n"
+                                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddType$ ChosenType\n"},
+    {"test_elf_tapped_watcher",
+     "Name:Test Elf Tapped Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+     "R:Event$ Moved | ValidCard$ Creature.Elf+YouCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped\n"
+     "SVar:ETBTapped:DB$ Tap | Defined$ ReplacedCard | ETB$ True\n"},
+    {"test_grave_trigger_grant",
+     "Name:Test Grave Trigger Grant\nManaCost:2 B\nTypes:Creature Zombie\nPT:2/2\n"
+     "S:Mode$ Continuous | EffectZone$ Graveyard | Affected$ Creature.YouCtrl | AddTrigger$ T | AddSVar$ A\n"
+     "SVar:T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ A\n"
+     "SVar:A:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -151,6 +166,9 @@ std::string makeDeck()
     deck.addCard("Test Ooze Banner", "main");
     deck.addCard("Test Cost Reducer", "main");
     deck.addCard("Test X Spell", "main");
+    deck.addCard("Test Single Choice Lord", "main");
+    deck.addCard("Test Elf Tapped Watcher", "main");
+    deck.addCard("Test Grave Trigger Grant", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -693,6 +711,105 @@ TEST_F(RulesRecomputePerfTest, EvalCacheDifferentialEquivalence)
     EXPECT_EQ(cached.payCost, "3 W W");    // X=4 reduced by {1} from Test Cost Reducer
     EXPECT_EQ(cached.payAdjustments, 1);
     EXPECT_EQ(cached.stackTriggerOffers, 2); // 2 Test Watchers (P0 + P1) triggered by handBear entering
+}
+
+TEST_F(RulesRecomputePerfTest, ApplyChoiceInvalidatesActiveEvalCache)
+{
+    Server_Card *lord = putQuiet(players[0], QStringLiteral("Test Single Choice Lord"));
+    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(lord, nullptr);
+    ASSERT_NE(bear, nullptr);
+
+    // Prime BoardEvalCache before applyChoice runs inside the same scope (mirrors EnterBatch::run auto-resolving a
+    // single-option ChooseType).
+    serverrules::BoardEvalScope evalScope(game, server.library);
+    EXPECT_FALSE(serverrules::grantedTypesOf(server.library, bear).contains(QStringLiteral("Elf")));
+
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    effecthandlers::applyChoice(lord, players[0], false, QStringLiteral("Elf"), ges, undoSteps);
+
+    EXPECT_EQ(lord->getChosenType(), QStringLiteral("Elf"));
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, bear).contains(QStringLiteral("Elf")));
+}
+
+TEST_F(RulesRecomputePerfTest, EnterBatchSingleChoiceMatchesUncached)
+{
+    auto runBatch = [&](bool cacheEnabled) -> QPair<QString, bool> {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+
+        TearDown();
+        SetUp();
+
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Elf Tapped Watcher")), nullptr);
+        Server_Card *lord = putQuiet(players[0], QStringLiteral("Test Single Choice Lord"), ZoneNames::HAND);
+        Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+        EXPECT_NE(lord, nullptr);
+        EXPECT_NE(bear, nullptr);
+
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::HAND);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(lord->getId());
+        mv->mutable_cards_to_move()->add_card()->set_card_id(bear->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::TABLE);
+        mv->set_x(-1);
+        mv->set_y(0);
+        EXPECT_EQ(send(players[0], cmd), Response::RespOk);
+
+        const Server_Card *lordOnTable = nullptr;
+        const Server_Card *bearOnTable = nullptr;
+        for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (c->getName() == QLatin1String("Test Single Choice Lord")) {
+                lordOnTable = c;
+            } else if (c->getName() == QLatin1String("Test Bear")) {
+                bearOnTable = c;
+            }
+        }
+        EXPECT_NE(lordOnTable, nullptr);
+        EXPECT_NE(bearOnTable, nullptr);
+        return {lordOnTable ? lordOnTable->getChosenType() : QString(), bearOnTable ? bearOnTable->getTapped() : false};
+    };
+
+    const auto cached = runBatch(true);
+    const auto uncached = runBatch(false);
+    EXPECT_EQ(cached, uncached);
+    EXPECT_EQ(cached.first, QStringLiteral("Elf"));
+}
+
+TEST_F(RulesRecomputePerfTest, OffBoardStaticIndexesTriggerGrantUnderEvalScope)
+{
+    Server_Card *graveGrant = putQuiet(players[0], QStringLiteral("Test Grave Trigger Grant"), ZoneNames::GRAVE);
+    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(graveGrant, nullptr);
+    ASSERT_NE(bear, nullptr);
+
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+
+    serverrules::setEvalCacheEnabledForTest(false);
+    const GrantedTriggerSet uncached = grantedTriggersOf(game, server.library, bear);
+
+    serverrules::setEvalCacheEnabledForTest(true);
+    serverrules::BoardEvalScope evalScope(game, server.library);
+    const GrantedTriggerSet cached = grantedTriggersOf(game, server.library, bear);
+
+    EXPECT_EQ(uncached.lines.size(), 1);
+    EXPECT_EQ(cached.lines.size(), uncached.lines.size());
 }
 
 } // namespace

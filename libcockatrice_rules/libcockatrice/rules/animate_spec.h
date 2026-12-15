@@ -72,9 +72,9 @@ struct AnimateSpec
     QStringList colors; ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
-    /// `RemoveKeywords$ A & B`: combat keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords,
-    /// the list Debuff uses). Keywords the server reads from the printed face alone (Hexproof, Indestructible) stay
-    /// manual.
+    /// `RemoveKeywords$ A & B`: keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords, the list
+    /// Debuff uses): the combat keywords plus Hexproof, Shroud and Indestructible, all read through combatKeywordsOf.
+    /// Other keywords stay manual.
     QStringList removeKeywords;
     Duration duration = EndOfTurn;
     /// `AtEOT$ Sacrifice|Exile|Destroy` with `Duration$ Permanent`: each animated permanent is dealt with at the
