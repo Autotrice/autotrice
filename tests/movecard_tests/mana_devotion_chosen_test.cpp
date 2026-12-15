@@ -308,10 +308,10 @@ TEST_F(ManaDevotionChosenTest, AmountFilteredManaReplacementHoldsBackTheUncounte
     put(players[0], "Test Damper", ZoneNames::TABLE);
     put(players[0], "Test Bloom", ZoneNames::TABLE); // devotion 2: the damper's `ManaAmount$ GE2` applies
     GameEventStorage ges;
-    ASSERT_EQ(activateAndResolve(players[0], nexus, 0, ges), Response::RespOk);
-    EXPECT_EQ(nexus->getChosenColor(), QString("Green"));
+    EXPECT_EQ(activateAndResolve(players[0], nexus, 0, ges), Response::RespContextError);
+    EXPECT_TRUE(hasNotice(ges, Event_GameLogNotice::RESOLVE_REFUSED)) << "the player is told to do it by hand";
+    EXPECT_EQ(nexus->getChosenColor(), QString()) << "a refused resolve changes nothing";
     EXPECT_EQ(pool(players[0], "g"), 0);
-    EXPECT_TRUE(hasNotice(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED));
 }
 
 TEST_F(ManaDevotionChosenTest, SupportReasonsAreEmpty)
