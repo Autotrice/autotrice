@@ -179,18 +179,20 @@ const char *kScripts[][2] = {
      "Name:Test Avernus Chain\nManaCost:3 R\nTypes:Sorcery\n"
      "A:SP$ Token | TokenOwner$ Player | TokenAmount$ 10 | TokenScript$ w_1_1_test | SubAbility$ DBDmg\n"
      "SVar:DBDmg:DB$ DealDamage | Defined$ Player | NumDmg$ 3\n"},
-    {"test_crescendo", "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
-                       "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
-                       "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
-                       "SVar:X:Count$xPaid\n"},
+    {"test_crescendo",
+     "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
+     "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
+     "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
+     "SVar:X:Count$xPaid\n"},
     {"test_token_doubler",
      "Name:Test Token Doubler\nManaCost:3 W W\nTypes:Enchantment\n"
      "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken\n"
      "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
-    {"test_dies_watcher", "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
-                          "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-                          "TriggerZones$ Battlefield | Execute$ TrigGain\n"
-                          "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"test_dies_watcher",
+     "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     // C1-1: made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
     {"test_draw_stopper", "Name:Test Draw Stopper\nManaCost:2 U\nTypes:Enchantment\n"
                           "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Mystery\n"
@@ -1364,8 +1366,8 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
     EXPECT_EQ(refusing.size(), 4) << refusing.join(QLatin1Char(';')).toStdString();
 }
 
-// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the enter and the
-// leave drop the cache, as every board mutation does).
+// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and leave
+// paths must drop the cache themselves; the test never invalidates by hand).
 TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
 {
     const auto run = [&](bool cacheEnabled) {
@@ -1382,17 +1384,17 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
         QStringList seen;
         serverrules::BoardEvalScope scope(game, server.library);
         const auto read = [&]() {
-            QList<Server_Player *> live;
-            for (Server_AbstractPlayer *each : game->getPlayers()) {
-                live.append(qobject_cast<Server_Player *>(each));
-            }
             const effectsupport::DrawReplacementPlan plan = effectsupport::planDrawReplacement(
                 game, server.library, players[0], 1, effectsupport::DrawCheckContext{});
             seen.append(plan.refusedBy ? plan.refusedBy->getName() : QStringLiteral("-"));
         };
         read();
-        Server_Card *stopper = putQuiet(players[0], QStringLiteral("Test Draw Stopper"));
-        serverrules::invalidateActiveEvalCache(game);
+        // The real enter path: resolve the enchantment spell from the stack. No manual invalidation.
+        Server_Card *stopper = putQuiet(players[0], QStringLiteral("Test Draw Stopper"), ZoneNames::STACK);
+        EXPECT_NE(stopper, nullptr);
+        GameCommand resolve;
+        resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(stopper->getId());
+        EXPECT_EQ(send(players[0], resolve), Response::RespOk);
         read();
         Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
         Server_CardZone *grave = zone(players[0], ZoneNames::GRAVE);
@@ -1400,7 +1402,6 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
         move.set_card_id(stopper->getId());
         GameEventStorage ges;
         EXPECT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
-        serverrules::invalidateActiveEvalCache(game);
         read();
         return seen;
     };
