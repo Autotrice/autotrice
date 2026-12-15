@@ -1296,7 +1296,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
 {
     rules::CardFacts facts;
     BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
-                                   !keywordWalkActive() && !abilityLossWalkActive())
+                                   !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current())
                                       ? activeEvalCache(library, card)
                                       : nullptr;
     if (noHostCache) {
@@ -1817,7 +1817,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // E3: `sharesNameWith|sharesCreatureTypeWith|sharesCardTypeWith Targeted|TriggeredCard`, only when the
         // resolving caller opened a RefCardsScope; otherwise the references stay unknown and the ability stays manual.
-        if (const RefCardsScope *refs = RefCardsScope::current()) {
+        // The nested buildFacts calls of the fill below must not fill again (targeted <-> triggered would recurse
+        // without end), so only the outermost call does.
+        static thread_local bool fillingScopedRefs = false;
+        if (const RefCardsScope *refs = fillingScopedRefs ? nullptr : RefCardsScope::current()) {
+            fillingScopedRefs = true;
+            struct Reset
+            {
+                ~Reset()
+                {
+                    fillingScopedRefs = false;
+                }
+            } reset;
             if (refs->targetedSet) {
                 fillCardSetRefs(refs->targeted ? QList<Server_Card *>{const_cast<Server_Card *>(refs->targeted)}
                                                : QList<Server_Card *>{},
