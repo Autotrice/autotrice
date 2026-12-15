@@ -83,6 +83,7 @@ set(MOVECARD_STANDARD_TESTS
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
+  copypermanent_defined_test
   dice_coins_upkeep_test
   dig_attacking_test
   dig_optional_dest_test

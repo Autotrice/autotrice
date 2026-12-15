@@ -2475,6 +2475,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
             }
         }
+        // COPY-PARENT-TARGET: `CopyPermanent | Defined$ Targeted` with no ValidTgts$ copies the permanent an earlier
+        // targeted link chose (the handler refuses a player or a card that has left, per resolve).
+        if (ability.api == QLatin1String("CopyPermanent") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
+            registeredReasons.removeAll(QStringLiteral("defined:CopyPermanent.Targeted"));
+        }
         // PUTCOUNTER-NUM: the counter family reads the link alone; its computed CounterNum stands when the amount can
         // be worked out from the chain (an earlier link's target) and the trigger's event.
         if (ability.api == QLatin1String("PutCounter") && svars &&

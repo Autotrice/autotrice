@@ -93,9 +93,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
         // player-targeted forms stay manual.
         if (spec.attacking &&
-            (spec.populate || !spec.definedName.isEmpty() || spec.defined == QLatin1String("TriggeredCards") ||
-             spec.defined == QLatin1String("Remembered") || spec.targetsController() ||
-             (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
+            (spec.populate || (spec.defined == QLatin1String("Targeted") && !targeted) || !spec.definedName.isEmpty() ||
+             spec.defined == QLatin1String("TriggeredCards") || spec.defined == QLatin1String("Remembered") ||
+             spec.targetsController() || (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
         // PumpKeywords$ without AtEOT$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with
