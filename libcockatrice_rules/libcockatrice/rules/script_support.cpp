@@ -2987,6 +2987,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             } else {
                 prefixed(checkAbilityChain(face, ScriptAbility::parse(face.svars.value(kOverloadSpellSVar))));
             }
+        } else if (entry.family == QLatin1String("Awaken")) {
+            // KW-AWAKEN: CardScript::parse expands `Awaken:<N>:<cost>` into a Kicker line and two `Condition$ Kicked`
+            // links (judged by the `K:` and `A:` checks); a line it could not expand has no such links.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("AwakenCounters"))) {
+                entry.reasons.append(QStringLiteral("keyword:Awaken.shape"));
+            }
         } else if (entry.family == QLatin1String("Exploit")) {
             // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
             entry.recognised = true;

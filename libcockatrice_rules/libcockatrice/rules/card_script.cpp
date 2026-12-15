@@ -576,6 +576,78 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-AWAKEN (CR 702.113): `K:Awaken:<N>:<cost>` is an optional additional cost; if it was paid, put N +1/+1
+    // counters on a land you control and it becomes a 0/0 Elemental creature with haste that's still a land. Written as
+    // the existing optional additional cost (`Kicker:<cost>`, the payer records it) and two `Condition$ Kicked` links
+    // at the end of the spell's chain. A shape this can't write (a second kicker, no one `SP$` line, an N that isn't a
+    // positive integer, an odd cost) is left as it was; checkKeywords reports it as `keyword:Awaken.shape`.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Awaken:"))) {
+                continue;
+            }
+            const QStringList parts = keyword.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int counters = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
+            const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
+            if (!isInt || counters < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+                cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char('<')) ||
+                face.svars.contains(QStringLiteral("AwakenCounters"))) {
+                break;
+            }
+            bool hasKicker = false;
+            for (const QString &other : std::as_const(face.keywords)) {
+                hasKicker = hasKicker || other.startsWith(QLatin1String("Kicker:")) ||
+                            other.startsWith(QLatin1String("Multikicker:"));
+            }
+            int spellIndex = -1;
+            int spells = 0;
+            for (int i = 0; i < face.abilities.size(); ++i) {
+                if (face.abilities[i].kind == QLatin1String("SP")) {
+                    spellIndex = i;
+                    ++spells;
+                }
+            }
+            if (hasKicker || spells != 1) {
+                break;
+            }
+            // Walk the SubAbility chain to its last link.
+            QString tail; // empty: the SP$ line itself
+            QSet<QString> seen;
+            bool walkable = true;
+            QString next = face.abilities[spellIndex].param(QStringLiteral("SubAbility"));
+            while (!next.isEmpty()) {
+                const auto found = face.svars.constFind(next);
+                if (found == face.svars.constEnd() || seen.contains(next)) {
+                    walkable = false;
+                    break;
+                }
+                seen.insert(next);
+                tail = next;
+                next = ScriptAbility::parse(found.value()).param(QStringLiteral("SubAbility"));
+            }
+            if (!walkable) {
+                break;
+            }
+            if (tail.isEmpty()) {
+                face.abilities[spellIndex].params.append(
+                    {QStringLiteral("SubAbility"), QStringLiteral("AwakenCounters")});
+            } else {
+                face.svars[tail] += QStringLiteral(" | SubAbility$ AwakenCounters");
+            }
+            face.svars.insert(QStringLiteral("AwakenCounters"),
+                              QStringLiteral("DB$ PutCounter | ValidTgts$ Land.YouCtrl | TgtPrompt$ Select target land "
+                                             "you control | CounterType$ P1P1 | CounterNum$ %1 | Condition$ Kicked | "
+                                             "SubAbility$ AwakenAnimate")
+                                  .arg(counters));
+            face.svars.insert(QStringLiteral("AwakenAnimate"),
+                              QStringLiteral("DB$ Animate | Defined$ Targeted | Power$ 0 | Toughness$ 0 | Types$ "
+                                             "Creature,Elemental | Keywords$ Haste | Duration$ Permanent | "
+                                             "Condition$ Kicked"));
+            face.keywords.append(QStringLiteral("Kicker:") + cost);
+            break;
+        }
+    }
     // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
     // so the server notes it for Mode$ Exploited triggers.
     for (CardFace &face : script.faces) {
