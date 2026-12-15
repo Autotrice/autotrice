@@ -63,6 +63,9 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     bool remembers = false;             ///< the effect has a remembered set (it may have emptied)
+    /// `DelayedTrigger | RememberNumber$ True`: the number the setting-up resolve remembered (a countered spell's mana
+    /// value), read by the trigger's chain as `Count$RememberedNumber`.
+    std::optional<int> rememberedNumber;
     /// FX-S4-PLAYER: `RememberObjects$ TriggeredPlayer`: the effect remembers a player (the triggering event's
     /// player), read by its static as `ControlledBy Remembered`, instead of a card.
     bool remembersPlayer = false;

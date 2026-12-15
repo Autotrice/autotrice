@@ -2046,6 +2046,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     Server_Card *sourcePermanent = nullptr; // the card an offered trigger came from, if it is still around
     bool delayedRemembers = false;          // DELAY-S1: the offered trigger is a delayed one that carries cards
     QList<Server_Card *> delayedCards;
+    std::optional<int> delayedAmount; // RememberNumber$: the number a delayed trigger carries
     bool typeCyclingOffer = false;
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
@@ -2209,6 +2210,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar), true);
             // DELAY-S1: a delayed trigger carries the cards it remembered; the chain reads them as Remembered.
+            if (entry->delayed && entry->rememberedNumber) {
+                delayedRemembers = true; // RememberNumber$: the number the setting-up resolve recorded
+                delayedAmount = *entry->rememberedNumber;
+            }
             if (entry->delayed && entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
@@ -3951,6 +3956,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.conditionLapsed = conditionLapsed;
     seg.remembered.cards = delayedCards;
     seg.remembered.produced = delayedRemembers;
+    seg.remembered.amount = delayedAmount;
     seg.definedRefusal = definedRefusal;
     seg.hasCursor = (cursor != nullptr);
     return runResolveSegment(seg, ges, recordOut, warningOut, prompts);
@@ -5337,6 +5343,18 @@ QString runResolveSegment(SegmentContext &seg,
                                             ? link.param(QStringLiteral("Destination")).trimmed()
                                             : QStringLiteral("Graveyard");
             Step step{Step::Counter, {}, 0};
+            if (link.param(QStringLiteral("RememberCounteredCMC")).trimmed() == QLatin1String("True")) {
+                // The countered spell's mana value, read while it is still on the stack, for `Count$RememberedNumber`.
+                // An ability on the stack has none, so the number stays unrecorded and a later read refuses.
+                remembered.amount.reset();
+                if (!target.card->isOfferedTrigger()) {
+                    const rules::CardFacts countered =
+                        serverrules::factsOf(library, target.card, target.controller == caster);
+                    if (countered.cmcKnown) {
+                        remembered.amount = countered.cmc;
+                    }
+                }
+            }
             if (target.card->isOfferedTrigger()) {
                 // CR 701.6a: a countered ability just ceases to exist. Its token leaves the stack and is destroyed; it
                 // never reaches a graveyard, so Destination$ and the graveyard replacers don't apply, and undo

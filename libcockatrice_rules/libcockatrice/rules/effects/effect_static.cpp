@@ -233,7 +233,7 @@ bool effectTriggerRemembers(const QString &svarValue)
 {
     const ScriptAbility line = ScriptAbility::parse(svarValue);
     if (isDelayedLine(line)) {
-        return line.has(QStringLiteral("RememberObjects"));
+        return line.has(QStringLiteral("RememberObjects")) || line.has(QStringLiteral("RememberNumber"));
     }
     return marksRememberedSubject(line.api) && onlyIsRemembered(line.param(QStringLiteral("ValidCard")));
 }
@@ -353,7 +353,7 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     static const QSet<QString> known = {
         "Mode",     "Phase",           "ValidPlayer",      "ValidActivatingPlayer", "Execute",    "ThisTurn",
         "NextTurn", "RememberObjects", "ConditionDefined", "ConditionPresent",      "SubAbility", "TriggerDescription",
-        "Origin",   "Destination",     "ValidCard"};
+        "Origin",   "Destination",     "ValidCard",        "RememberNumber"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
@@ -391,6 +391,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
     };
     spec.thisTurn = isTrueParam("ThisTurn");
     spec.nextTurn = isTrueParam("NextTurn");
+    spec.rememberNumber = isTrueParam("RememberNumber");
+    if (link.has(QStringLiteral("RememberNumber")) && (!spec.rememberNumber || mode != QLatin1String("Phase"))) {
+        r << QStringLiteral("param:DelayedTrigger.RememberNumber");
+    }
     if (spec.thisTurn && spec.nextTurn) {
         r << QStringLiteral("delayed:ThisTurn-with-NextTurn");
     }
@@ -436,7 +440,8 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
             }
             return parts.join(QStringLiteral(" | "));
         }());
-        r.append(checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects"))));
+        r.append(checkTriggerLine(scratch, trigger,
+                                  link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
     }
     r.removeDuplicates();
     return spec;
