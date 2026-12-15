@@ -99,12 +99,11 @@ TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Abilities$ ABDraw | Types$ Creature")
                     .unsupported.contains("svar-missing:ABDraw"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ Foo | Types$ Creature")
-                    .unsupported.contains("grants:staticAbilities"));
+                    .unsupported.contains("svar-missing:Foo"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg | Types$ Creature").unsupported.contains("svar-missing:TrigDmg"));
     const AnimateSpec granted = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg", {{"TrigDmg", "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(granted.isSupported()) << granted.unsupported.join(",").toStdString();
     EXPECT_EQ(granted.triggers, QStringList{"TrigDmg"});
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ StBuff | Types$ Creature").unsupported.contains("grants:staticAbilities"));
     // A "when this dies" trigger of the permanent itself is granted; others dying stay manual.
     const AnimateSpec dies = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(dies.isSupported()) << dies.unsupported.join(",").toStdString();
