@@ -51,8 +51,7 @@ TEST(ChoosesourcePreventionSpec, ColorNarrowing)
 
 TEST(ChoosesourcePreventionSpec, OtherBodyIsNotRead)
 {
-    const ReplacementSpec spec =
-        parse(line("Card.ChosenCardStrict"), QStringLiteral("DB$ GainLife | LifeAmount$ 1"));
+    const ReplacementSpec spec = parse(line("Card.ChosenCardStrict"), QStringLiteral("DB$ GainLife | LifeAmount$ 1"));
     EXPECT_FALSE(spec.prevention.chosenSource);
     EXPECT_FALSE(spec.prevention.nextOnly);
 }
