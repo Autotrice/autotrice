@@ -277,7 +277,7 @@ TEST_F(FightTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Imprinted & Remembered")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ TriggeredCardLKICopy | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Fight")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // A1: reads Defined$ Self
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
                                       "SP$ Fight | ValidTgts$ Creature | TargetsWithoutSameCreatureType$ True | TargetMin$ 2 | TargetMax$ 2"))
                      .isEmpty());
