@@ -553,6 +553,10 @@ public:
         QList<Server_Card *> hosts;
         // ATTACH-UNTARGETED: no `Defined$` (and no target): the host is the source permanent.
         if (!link.has(QStringLiteral("Defined"))) {
+            if (link.has(QStringLiteral("ValidTgts")) || ctx.targeted) {
+                return QStringLiteral(
+                    "this attach names no host; attach by hand"); // a targeted step's host is its target
+            }
             Server_Card *source = ctx.sourcePermanent;
             Server_CardZone *sourceZone = source ? source->getZone() : nullptr;
             if (!sourceZone || sourceZone->getName() != QLatin1String(ZoneNames::TABLE)) {

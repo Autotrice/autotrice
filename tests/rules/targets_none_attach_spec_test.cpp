@@ -1,4 +1,4 @@
-// A1: targets:none in attach.cpp: A1: targets:none in attach.cpp
+// A1: targets:none in attach.cpp
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -27,6 +27,13 @@ TEST(TargetsNoneAttachSpecTest, AbilityNamingOnlyADefinedHostIsRead)
 {
     EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | Defined$ TriggeredCard"), QStringList{});
     EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | Defined$ Remembered"), QStringList{});
+    EXPECT_EQ(reasons("AB$ Attach | Cost$ 1 | Defined$ Self"), QStringList{});
+}
+
+TEST(TargetsNoneAttachSpecTest, PlayerHostStaysManual)
+{
+    // `Defined$ You` is a player, not a card: attaching to a player is still done by hand.
+    EXPECT_FALSE(reasons("AB$ Attach | Cost$ 1 | Defined$ You").isEmpty());
 }
 
 TEST(TargetsNoneAttachSpecTest, StillRefusedWithNoHostOrObject)

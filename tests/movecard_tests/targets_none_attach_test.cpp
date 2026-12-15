@@ -1,5 +1,5 @@
 /** @file targets_none_attach_test.cpp
- *  @brief A1: targets:none in attach.cpp: A1: targets:none in attach.cpp
+ *  @brief A1: targets:none in attach.cpp
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -286,7 +286,7 @@ TEST_F(TargetsNoneAttachTest, NoEquipmentToAttachDoesNothing)
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges;
-    (void)resolve(players[0], offer, ges);
+    EXPECT_EQ(resolve(players[0], offer, ges), Response::RespOk);
     EXPECT_TRUE(fitter->getAttachedCards().isEmpty());
 }
 
