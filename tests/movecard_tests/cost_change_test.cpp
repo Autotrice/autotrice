@@ -185,7 +185,9 @@ std::string makeDeck(bool withBanner)
                              "Diamond Weapon",
                              "Shadow of Mortality",
                              "Nightscape Familiar",
-                             "Divination"}) {
+                             "Divination",
+                             "Urza's Incubator",
+                             "Curiosity Crafter"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -629,6 +631,39 @@ TEST_F(CostChangeTest, RealNightscapeFamiliarReducesABlueSpell)
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_EQ(planned.response.base_cost(), "2 U");
     EXPECT_EQ(planned.response.cost(), "1 U");
+}
+
+/// DanFLewis/cockatrice-commander#1191: Urza's Incubator ("Creature spells of the chosen type cost {2} less") naming
+/// Wizard takes {2} off Curiosity Crafter (Bird Wizard, {3}{U}), and nothing off it when it names another type.
+TEST_F(CostChangeTest, RealUrzasIncubatorReducesACreatureOfTheChosenType)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile incubator(folder + "/u/urzas_incubator.txt");
+    QFile crafter(folder + "/c/curiosity_crafter.txt");
+    if (folder.isEmpty() || !incubator.open(QIODevice::ReadOnly) || !crafter.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("u/urzas_incubator.txt", QString::fromUtf8(incubator.readAll()));
+    server.library.addScript("c/curiosity_crafter.txt", QString::fromUtf8(crafter.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *inc = put(p, "Urza's Incubator");
+    ASSERT_NE(inc, nullptr);
+    Server_Card *spell = put(p, "Curiosity Crafter", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+
+    inc->setChosenType(QStringLiteral("Wizard"));
+    GameEventStorage preview;
+    Paid planned = pay(p, spell, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.base_cost(), "3 U");
+    EXPECT_EQ(planned.response.cost(), "1 U");
+
+    inc->setChosenType(QStringLiteral("Goblin"));
+    GameEventStorage other;
+    Paid unreduced = pay(p, spell, other, Pay{.preview = true});
+    ASSERT_EQ(unreduced.code, Response::RespOk);
+    EXPECT_EQ(unreduced.response.cost(), "3 U");
 }
 
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
