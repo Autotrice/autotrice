@@ -1065,9 +1065,16 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         ManaAbility parsed;
         parseProduced(effect, face.svars, parsed);
         bonus.unsupported += parsed.unsupported;
-        if (parsed.unsupported.isEmpty() &&
-            (parsed.choose || parsed.chosenColor || parsed.counted || parsed.fixed.isEmpty())) {
-            bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
+        if (parsed.unsupported.isEmpty()) {
+            // `Produced$ Any` / `Combo Any`: one mana of a colour the player picks at tap time (BONUS-PICK).
+            const bool anyOne = parsed.choose && parsed.options == kColors && !parsed.chosenColor &&
+                                !parsed.commanderIdentity && !parsed.anyDifferent && !parsed.counted &&
+                                parsed.amount == 1 && parsed.fixed.isEmpty();
+            if (anyOne) {
+                bonus.anyColor = true;
+            } else if (parsed.choose || parsed.chosenColor || parsed.counted || parsed.fixed.isEmpty()) {
+                bonus.unsupported << QStringLiteral("produced:%1").arg(effect.param(QStringLiteral("Produced")));
+            }
         }
         for (const QString &key : {QStringLiteral("SubAbility"), QStringLiteral("RestrictValid")}) {
             if (effect.has(key)) {
