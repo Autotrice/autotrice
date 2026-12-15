@@ -581,6 +581,35 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
     return false;
 }
 
+/// A2: whether one of the TargetType$ terms in @p kinds takes a stack object of @p kind, which is the counterspell
+/// caster's own when @p youCtrl. A spell is also judged against the term's card words with @p facts. Legal when a term
+/// takes it, Illegal when none does, Unknown when only an unreadable card word stood in the way.
+Legality counterKindLegality(const rules::CounterKinds &kinds,
+                             rules::CounterKinds::Kind kind,
+                             bool youCtrl,
+                             const rules::CardFacts *facts)
+{
+    bool unknown = false;
+    for (const rules::CounterKinds::Term &term : kinds.terms) {
+        if (term.kind != kind || (term.ctrl == rules::CounterKinds::Ctrl::You && !youCtrl) ||
+            (term.ctrl == rules::CounterKinds::Ctrl::NotYou && youCtrl)) {
+            continue;
+        }
+        if (term.hasSelector) {
+            const rules::Match m = facts ? term.selector.matches(*facts) : rules::Match::Unknown;
+            if (m == rules::Match::No) {
+                continue;
+            }
+            if (m == rules::Match::Unknown) {
+                unknown = true;
+                continue;
+            }
+        }
+        return Legality::Legal;
+    }
+    return unknown ? Legality::Unknown : Legality::Illegal;
+}
+
 /// Whether @p card can be countered by the counterspell @p source (which @p caster cast), written as @p valid:
 /// it must be a spell on a live player's stack other than @p source, match the selector and be counterable.
 /// Fills @p reason when not. @p controller receives whose stack it is on, when known.
@@ -626,7 +655,9 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
             reason = QStringLiteral("can't tell what kind of ability %1 is; resolve it by hand").arg(nameOf(card));
             return Legality::Unknown;
         }
-        if (!kinds || (activated ? !kinds->activated : !kinds->triggered)) {
+        if (!kinds || counterKindLegality(*kinds, activated ? rules::CounterKinds::Kind::Activated
+                                                            : rules::CounterKinds::Kind::Triggered,
+                                          controller == caster, nullptr) != Legality::Legal) {
             reason = QStringLiteral("%1 is %2 ability, which this spell can't counter")
                          .arg(nameOf(card), activated ? QStringLiteral("an activated") : QStringLiteral("a triggered"));
             return Legality::Illegal;
@@ -663,6 +694,20 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     }
     rules::CardFacts facts = factsOf(library, card, controller == caster, false);
     facts.xValue = xValue;
+    if (kinds) {
+        // A2: Spell.nonCreature, Spell.OppCtrl, ... narrow which spells a term takes.
+        const Legality kindLegality =
+            counterKindLegality(*kinds, rules::CounterKinds::Kind::Spell, controller == caster, &facts);
+        if (kindLegality == Legality::Illegal) {
+            reason = QStringLiteral("%1 is a spell this ability can't counter (TargetType$)").arg(nameOf(card));
+            return Legality::Illegal;
+        }
+        if (kindLegality == Legality::Unknown) {
+            reason = QStringLiteral("can't tell whether %1 is a spell this ability can counter; resolve it by hand")
+                         .arg(nameOf(card));
+            return Legality::Unknown;
+        }
+    }
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
@@ -5475,12 +5520,45 @@ QString runResolveSegment(SegmentContext &seg,
                 steps.append(step);
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Counter") && targeted) {
-            if (!target.card) {
+        } else if (api == QLatin1String("Counter") && (targeted || link.has(QStringLiteral("Defined")))) {
+            Target ctr = target;
+            if (!targeted) {
+                // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about; no arrow.
+                Server_Card *named = handlerContext.triggeredSpell;
+                if (defined != QLatin1String("TriggeredSpellAbility") || !named || !named->getZone() ||
+                    named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                    const QString why = QStringLiteral("the spell this counters is no longer on the stack; resolve it "
+                                                       "by hand");
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                const rules::CounterKinds spellOnly = rules::CounterKinds::parse(QStringLiteral("Spell"));
+                QString why;
+                Server_Player *namedController = nullptr;
+                const Legality namedLegality =
+                    stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
+                                        QStringLiteral("Card"), named, card, namedController, why, std::nullopt,
+                                        &spellOnly);
+                if (namedLegality == Legality::Unknown) {
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                      QStringLiteral("resolve"));
+                    return why;
+                }
+                if (namedLegality == Legality::Illegal) {
+                    ++supportedEffects;
+                    continue; // a spell that can't be countered is left alone; the rest of the ability still happens
+                }
+                ctr = Target();
+                ctr.card = named;
+                ctr.controller = namedController;
+                ctr.zone = QString::fromLatin1(ZoneNames::STACK);
+            }
+            if (!ctr.card) {
                 return QStringLiteral("this spell targets a spell, not a player");
             }
             if (const effectsupport::EventGateResult gate =
-                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, target.card,
+                    effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card,
                                              {}, {}, false, false, nameOf(card), api, QStringLiteral("resolve"));
                 !gate.allowed()) {
                 return gate.reason;
@@ -5493,21 +5571,21 @@ QString runResolveSegment(SegmentContext &seg,
                 // The countered spell's mana value, read while it is still on the stack, for `Count$RememberedNumber`.
                 // An ability on the stack has none, so the number stays unrecorded and a later read refuses.
                 remembered.amount.reset();
-                if (!target.card->isOfferedTrigger()) {
+                if (!ctr.card->isOfferedTrigger()) {
                     const rules::CardFacts countered =
-                        serverrules::factsOf(library, target.card, target.controller == caster);
+                        serverrules::factsOf(library, ctr.card, ctr.controller == caster);
                     if (countered.cmcKnown) {
                         remembered.amount = countered.cmc;
                     }
                 }
             }
-            if (target.card->isOfferedTrigger()) {
+            if (ctr.card->isOfferedTrigger()) {
                 // CR 701.6a: a countered ability just ceases to exist. Its token leaves the stack and is destroyed; it
                 // never reaches a graveyard, so Destination$ and the graveyard replacers don't apply, and undo
                 // brings the token back from its snapshot.
                 step.destination = QString::fromLatin1(ZoneNames::GRAVE);
-                step.card = target.card;
-                step.controller = target.controller;
+                step.card = ctr.card;
+                step.controller = ctr.controller;
                 steps.append(step);
                 ++supportedEffects;
             } else {
@@ -5518,7 +5596,7 @@ QString runResolveSegment(SegmentContext &seg,
                 step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
                 // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
                 Server_Player *owner = nullptr;
-                const QString reason = findOwner(game, target.card, target.controller, owner);
+                const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
                 if (!reason.isEmpty()) {
                     return reason;
                 }
@@ -5526,7 +5604,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is
                 // manual.
                 const effectsupport::MoveVerdict counterVerdict =
-                    moveVerdict(library, players, target.card, target.controller, owner, QStringLiteral("Stack"),
+                    moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
                                 forgeZone(step.destination));
                 if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
                                                   : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
@@ -5539,8 +5617,8 @@ QString runResolveSegment(SegmentContext &seg,
                     step.x = counterVerdict.libraryPosition;
                     step.redirector = counterVerdict.redirector;
                 }
-                step.card = target.card;
-                step.controller = target.controller;
+                step.card = ctr.card;
+                step.controller = ctr.controller;
                 steps.append(step);
                 ++supportedEffects;
             }

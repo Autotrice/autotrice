@@ -46,14 +46,38 @@ struct TargetSpec
 
 /**
  * `TargetType$` of a Counter link: which stack objects the effect may target, written as a comma list of `Spell`,
- * `Activated` and `Triggered` (CR 701.6a). The dotted forms (`Spell.nonCreature`, `Activated.YouDontCtrl`) and any other
- * word are listed in `unsupported`, so the link stays manual.
+ * `Activated` and `Triggered` (CR 701.6a). Each word may carry dotted limits (A2): `YouCtrl` / `YouDontCtrl` /
+ * `OppCtrl` (whose stack object it is, judged from the counterspell's controller) and, on `Spell`, card words a spell's
+ * facts answer (`Spell.nonCreature`, `Spell.Legendary`, `Spell.Colorless`). Any other word is listed in `unsupported`,
+ * so the link stays manual.
  */
 struct CounterKinds
 {
+    enum class Kind
+    {
+        Spell,
+        Activated,
+        Triggered
+    };
+    enum class Ctrl
+    {
+        Any,
+        You,
+        NotYou
+    };
+    /// One comma-separated alternative: a kind, whose it must be, and (spells only) what the spell must be.
+    struct Term
+    {
+        Kind kind = Kind::Spell;
+        Ctrl ctrl = Ctrl::Any;
+        bool hasSelector = false;
+        ValidSelector selector;
+    };
+
     bool spell = false;
     bool activated = false;
     bool triggered = false;
+    QList<Term> terms;
     QStringList unsupported;
 
     static CounterKinds parse(const QString &text);

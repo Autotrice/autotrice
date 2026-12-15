@@ -116,6 +116,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copypermanent_defined_test
   count_laststate_fallback_test
+  counter_defined_target_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
