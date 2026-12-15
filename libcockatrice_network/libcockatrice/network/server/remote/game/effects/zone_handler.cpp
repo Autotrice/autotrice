@@ -1369,9 +1369,12 @@ public:
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
         const bool pickLink = picking && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::DECK) &&
                               (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
+        // B2: another chooser (`You` or `Opponent`) searches the named player's library; planSearchBy narrows the
+        // shapes.
         const bool ownSearch = !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
                                (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
-                                (spec.chooser == QLatin1String("You") && !link.has(QStringLiteral("DefinedPlayer"))));
+                                spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Opponent") ||
+                                spec.chooser == QLatin1String("Player.Opponent"));
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
         const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou) ||
@@ -2530,7 +2533,9 @@ private:
         const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
         Server_Player *decider = nullptr;
         if (!spec.atRandom && (!forced || (spec.reorder && candidates.size() > 1))) {
-            if (const QString reason = effecthandlers::chooserFor(link, ctx, caster, decider); !reason.isEmpty()) {
+            bool pending = false;
+            if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, caster, decider, pending);
+                !reason.isEmpty() || pending) {
                 return reason;
             }
         }
@@ -2833,7 +2838,9 @@ private:
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             Server_Player *decider = nullptr;
-            if (const QString reason = effecthandlers::chooserFor(link, ctx, chooser, decider); !reason.isEmpty()) {
+            bool pending = false;
+            if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, chooser, decider, pending);
+                !reason.isEmpty() || pending) {
                 return reason;
             }
             prompt.responderId = decider->getPlayerId();

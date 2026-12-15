@@ -38,7 +38,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -395,9 +394,10 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
                         "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
                         "Mandatory$ True")
                     .contains(QStringLiteral("param:ChangeZone.ChangeType")));
-    // Another player picking in the same chain keeps working; an opponent of the caster's choice does not.
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
-                    .contains(QStringLiteral("param:ChangeZone.Chooser")));
+    // Another player picking in the same chain keeps working; B2: so does the caster's opponent (one, or the one
+    // picked).
+    EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
+                     .contains(QStringLiteral("param:ChangeZone.Chooser")));
     // DefendingPlayer only means something next to a defending-player owner.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ DefendingPlayer | "
                         "ChangeType$ Card | Hidden$ True")

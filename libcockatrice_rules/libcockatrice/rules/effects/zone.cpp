@@ -323,7 +323,8 @@ bool targetsPlayersOnly(const ScriptAbility &ability)
 
 /// W13-CHOOSER: `Chooser$` names who picks, `DefinedPlayer$` whose zone it is (the chooser by default). Read: `You`,
 /// the targeted player, or the zone's own player (the same word as DefinedPlayer$). "An opponent", a chosen player and
-/// the trigger's players stay manual. A library search (@p ownOnly) only reads a Chooser$ that is the searcher.
+/// the trigger's players stay manual. A library search (@p ownOnly) reads a Chooser$ that is the searcher, or (B2)
+/// `You` or `Opponent` searching another player's library into a public or hidden owner's zone (see below).
 QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
 {
     if (!ability.has(QStringLiteral("Chooser"))) {
@@ -340,7 +341,17 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     const bool named = PlayerSpec::parse(chooser).usesTriggered() || attachedPlayerForm(chooser) ||
                        (chooser == QLatin1String("DefendingPlayer") &&
                         PlayerSpec::parse(owner).kind == PlayerSpec::Kind::TriggeredDefendingPlayer);
-    if (ownOnly ? !same : !(same || you || targeted || named)) {
+    // B2: `Opponent` is the caster's one opponent, or the one the caster picks. A library search read by another
+    // chooser
+    // (`You` or an opponent, searching the named player's library) only moves cards into the owner's hand, graveyard or
+    // exile; the server reads the same shapes in planSearchBy.
+    const bool opponent = chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent");
+    const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+    const bool otherSearch = (you || opponent) && !ability.has(QStringLiteral("Reorder")) &&
+                             !ability.has(QStringLiteral("OriginAlternative")) &&
+                             (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
+                              destination == QLatin1String("Exile"));
+    if (ownOnly ? !(same || otherSearch) : !(same || you || targeted || named || opponent)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }
     return {};

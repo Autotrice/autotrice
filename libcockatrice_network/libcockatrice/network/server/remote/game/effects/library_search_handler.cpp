@@ -248,15 +248,23 @@ bool paramTrue(const rules::ScriptAbility &link, const QString &key)
 namespace
 {
 
-/// One player's search of their own library (the whole of a `ChangeZone` out of a library for that player).
+/// One search of @p searcher's library (the whole of a `ChangeZone` out of a library for that player). B2: @p chooser
+/// picks the cards (the library's owner unless `Chooser$` names another player); then only a plain move into the
+/// owner's hand, graveyard or exile is read, and only the chooser sees the library's cards.
 QString planSearchBy(const rules::ScriptAbility &link,
                      const rules::ZoneMoveSpec &spec,
                      const EffectPlanContext &ctx,
                      Server_Player *searcher,
+                     Server_Player *chooser,
                      EffectPlan &out)
 {
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
+    const bool otherChooser = chooser && chooser != searcher;
+    if (otherChooser && (spec.destination == Zone::Battlefield || spec.destination == Zone::Library || spec.reorder ||
+                         !spec.originAlternatives.isEmpty())) {
+        return manual;
+    }
     // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them,
     // put one onto the battlefield and the other into your hand") or with the pick put on top or at the bottom after
     // the shuffle.
@@ -390,10 +398,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                    wanted > 0) { // a count that works out to 0 takes nothing, but still shuffles
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards
+            prompt.responderId = (otherChooser ? chooser : searcher)->getPlayerId(); // only the chooser sees the cards
             prompt.min = required; // failing to find is always allowed, unless the cards are known
             prompt.max = qMin(wanted, int(candidates.size()));
-            const QString where =
+            QString where =
                 mode == SearchMode::Remember ? QStringLiteral("to reveal")
                 : mode == SearchMode::Position
                     ? (spec.libraryPosition == -1 ? QStringLiteral("to put on the bottom of your library")
@@ -402,11 +410,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 : destination == QLatin1String(ZoneNames::HAND)  ? QStringLiteral("to put into your hand")
                 : destination == QLatin1String(ZoneNames::GRAVE) ? QStringLiteral("to put into your graveyard")
                                                                  : QStringLiteral("to put into exile");
+            if (otherChooser) {
+                where.replace(QLatin1String("your "), QLatin1String("its owner's "));
+            }
+            const QString whose =
+                otherChooser ? QStringLiteral("%1's").arg(QString::fromStdString(searcher->getUserInfo()->name()))
+                             : QStringLiteral("your");
             prompt.text =
-                QStringLiteral("Search your %1: choose %2 %3%4")
+                QStringLiteral("Search %5 %1: choose %2 %3%4")
                     .arg(searched,
                          wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
-                         required > 0 ? QString() : QStringLiteral(", or none")) +
+                         required > 0 ? QString() : QStringLiteral(", or none"), whose) +
                 (spec.differentNames && wanted > 1 ? QStringLiteral(" (different names)") : QString()) +
                 (each.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(want)) +
                 effectsupport::uncheckedNote(int(unchecked.size()));
@@ -732,11 +746,23 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
         if (ctx.targetController->getConceded()) {
             return {};
         }
-        return planSearchBy(link, spec, ctx, ctx.targetController, out);
+        Server_Player *chooser = nullptr;
+        bool pending = false;
+        if (const QString reason = effecthandlers::chooserOrAsk(link, ctx, ctx.targetController, chooser, pending);
+            !reason.isEmpty() || pending) {
+            return reason;
+        }
+        return planSearchBy(link, spec, ctx, ctx.targetController, chooser, out);
     }
     // CHANGEZONE-V5: `DefinedPlayer$ Player` (each player), `Player.Opponent` / `Player.Other` and the like: each named
     // player searches their own library and answers their own prompt.
     return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
-        return planSearchBy(link, spec, inner, who, out);
+        Server_Player *chooser = nullptr;
+        bool pending = false;
+        if (const QString reason = effecthandlers::chooserOrAsk(link, inner, who, chooser, pending);
+            !reason.isEmpty() || pending) {
+            return reason;
+        }
+        return planSearchBy(link, spec, inner, who, chooser, out);
     });
 }
