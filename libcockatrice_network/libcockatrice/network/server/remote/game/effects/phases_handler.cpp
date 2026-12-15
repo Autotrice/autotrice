@@ -1,7 +1,8 @@
 // Phases: the resolve side (PHASING). The support side is libcockatrice/rules/effects/phases.cpp.
 // The same family resolves `EndTurn` (CR 723): every other spell on the stack is exiled, then the turn ends at once
 // (Server_Game::endTurnToCleanup), skipping the end step. Abilities on the stack (triggers and activated abilities) are
-// exiled too: they are tokens, so they just cease to exist. A turn can't be taken back, so the resolve can't be undone.
+// moved off the stack with the spells (effectsupport::moveCards); being tokens, they cease to exist rather than
+// land in exile, and no longer count toward ActivationLimit$. A turn can't be taken back, so the resolve can't be undone.
 // Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
 // attached to them phase out with them; they all phase in at their controller's next untap step
 // (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
@@ -76,9 +77,8 @@ public:
                 continue;
             }
             for (Server_Card *card : phasing::phaseOut(ges, each.card, direct)) {
-                const int ownerId = card->getZone() && card->getZone()->getPlayer()
-                                        ? card->getZone()->getPlayer()->getPlayerId()
-                                        : each.controller->getPlayerId();
+                const int ownerId = card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId()
+                                                                                     : each.controller->getPlayerId();
                 changedEntries.append(entry(card, ownerId));
                 if (card->getAttacking()) {
                     wasAttacking.append(QStringLiteral("%1:%2").arg(ownerId).arg(card->getId()));

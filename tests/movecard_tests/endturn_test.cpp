@@ -270,6 +270,12 @@ TEST_F(EndturnTest, EndStepTriggersDoNotFire)
     ASSERT_EQ(resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_NE(game->getActivePlayer(), before);
     EXPECT_EQ(stackTotal(game), 0); // no offered end-step trigger
+    for (auto *abstract : game->getPlayers()) {
+        auto *p = qobject_cast<Server_Player *>(abstract);
+        for (Server_Card *c : zone(p, ZoneNames::EXILE)->getCards()) {
+            EXPECT_FALSE(c->isOfferedTrigger());
+        }
+    }
 }
 
 TEST_F(EndturnTest, EndStepTriggersFireWhenTheTurnIsPassedNormally)
@@ -294,6 +300,7 @@ TEST_F(EndturnTest, AbilitiesOnTheStackAreExiledToo)
     game->passTurn(); // the end-step trigger is offered onto the stack
     ASSERT_EQ(zone(watcherOwner, ZoneNames::STACK)->getCards().size(), 1);
     ASSERT_TRUE(zone(watcherOwner, ZoneNames::STACK)->getCards().first()->isOfferedTrigger());
+    const int exileBefore = zone(watcherOwner, ZoneNames::EXILE)->getCards().size();
     const int now = game->getActivePlayer();
     Server_Player *caster = players[now];
     game->setActivePhase(3);
@@ -301,6 +308,8 @@ TEST_F(EndturnTest, AbilitiesOnTheStackAreExiledToo)
     ASSERT_EQ(resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(stackTotal(game), 0);
     EXPECT_NE(game->getActivePlayer(), now);
+    // The ability is a token: moving it off the stack ends it, nothing lands in exile.
+    EXPECT_EQ(zone(watcherOwner, ZoneNames::EXILE)->getCards().size(), exileBefore);
 }
 
 TEST_F(EndturnTest, RestOfTheChainRunsBeforeTheTurnEnds)
@@ -352,8 +361,12 @@ TEST_F(EndturnTest, AutomationOffLeavesTheTurnAlone)
     const int before = game->getActivePlayer();
     Server_Player *caster = players[before];
     GameEventStorage ges;
-    resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges);
+    Server_Card *spell = put(caster, "Test End Turn", ZoneNames::STACK);
+    const int exileBefore = zone(caster, ZoneNames::EXILE)->getCards().size();
+    resolve(caster, spell, ges);
     EXPECT_EQ(game->getActivePlayer(), before);
+    EXPECT_EQ(zone(caster, ZoneNames::EXILE)->getCards().size(), exileBefore);
+    EXPECT_NE(spell->getZone()->getName(), QString(ZoneNames::EXILE));
 }
 
 } // namespace
