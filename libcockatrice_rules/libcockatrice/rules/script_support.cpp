@@ -2987,9 +2987,27 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             } else {
                 prefixed(checkAbilityChain(face, ScriptAbility::parse(face.svars.value(kOverloadSpellSVar))));
             }
+        } else if (entry.family == QLatin1String("Awaken")) {
+            // KW-AWAKEN: CardScript::parse expands `Awaken:<N>:<cost>` into a Kicker line and two `Condition$ Kicked`
+            // links (judged by the `K:` and `A:` checks); a line it could not expand has no such links.
+            entry.recognised = true;
+            if (!face.svars.contains(QStringLiteral("AwakenCounters"))) {
+                entry.reasons.append(QStringLiteral("keyword:Awaken.shape"));
+            }
         } else if (entry.family == QLatin1String("Exploit")) {
             // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Fabricate")) {
+            // KW-FABRICATE: CardScript::parse expands `Fabricate:<N>` (integer N >= 1) into an enters trigger with a
+            // GenericChoice between N +1/+1 counters and N Servo tokens, judged by the `T:` checks. Another shape
+            // (X, a missing amount) is not expanded and stays manual.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+            if (!isInt || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
+            }
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
@@ -2997,6 +3015,12 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Affinity")) {
             entry.recognised = true;
             prefixed(CostModifier::fromAffinityKeyword(line).reasons);
+        } else if (entry.family == QLatin1String("Undaunted")) {
+            // KW-UNDAUNTED: CostPayer reduces the spell's cost by {1} per opponent (CR 702.125); only the bare keyword.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Undaunted")) {
+                entry.reasons.append(QStringLiteral("keyword:Undaunted.shape"));
+            }
         } else if (entry.family == QLatin1String("Convoke")) {
             // KW-CONVOKE: CostPayer lets the caster tap creatures to pay (CR 702.51); only the bare keyword is a shape.
             entry.recognised = true;
@@ -3030,6 +3054,16 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
+        } else if (entry.family == QLatin1String("Mobilize")) {
+            // KW-MOBILIZE: CardScript::parse expands `Mobilize:<N>` into an Attacks trigger running `DB$ Token`, which
+            // the `T:` and effect checks judge. A non-numeric N is left unexpanded and stays manual.
+            entry.recognised = true;
+            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (!ok || amount < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
+            }
         } else if (line.trimmed() == QLatin1String("Prowess")) {
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.
@@ -3098,6 +3132,17 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (line.trimmed() == QLatin1String("Ascend")) {
             // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Dredge")) {
+            // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual
+            // while a usable Dredge card sits in the graveyard, so the player dredges by hand and no draw is made
+            // for them behind their back; any other shape is unknown.
+            entry.recognised = true;
+            const QStringList parts = line.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int n = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+            if (!isInt || n < 1) {
+                entry.reasons.append(QStringLiteral("keyword:Dredge.shape"));
+            }
         } else if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
             // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
             entry.recognised = true;

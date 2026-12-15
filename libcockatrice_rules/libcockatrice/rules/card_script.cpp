@@ -576,6 +576,78 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-AWAKEN (CR 702.113): `K:Awaken:<N>:<cost>` is an optional additional cost; if it was paid, put N +1/+1
+    // counters on a land you control and it becomes a 0/0 Elemental creature with haste that's still a land. Written as
+    // the existing optional additional cost (`Kicker:<cost>`, the payer records it) and two `Condition$ Kicked` links
+    // at the end of the spell's chain. A shape this can't write (a second kicker, no one `SP$` line, an N that isn't a
+    // positive integer, an odd cost) is left as it was; checkKeywords reports it as `keyword:Awaken.shape`.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Awaken:"))) {
+                continue;
+            }
+            const QStringList parts = keyword.split(QLatin1Char(':'));
+            bool isInt = false;
+            const int counters = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
+            const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
+            if (!isInt || counters < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+                cost.contains(QLatin1Char('$')) || cost.contains(QLatin1Char('<')) ||
+                face.svars.contains(QStringLiteral("AwakenCounters"))) {
+                break;
+            }
+            bool hasKicker = false;
+            for (const QString &other : std::as_const(face.keywords)) {
+                hasKicker = hasKicker || other.startsWith(QLatin1String("Kicker:")) ||
+                            other.startsWith(QLatin1String("Multikicker:"));
+            }
+            int spellIndex = -1;
+            int spells = 0;
+            for (int i = 0; i < face.abilities.size(); ++i) {
+                if (face.abilities[i].kind == QLatin1String("SP")) {
+                    spellIndex = i;
+                    ++spells;
+                }
+            }
+            if (hasKicker || spells != 1) {
+                break;
+            }
+            // Walk the SubAbility chain to its last link.
+            QString tail; // empty: the SP$ line itself
+            QSet<QString> seen;
+            bool walkable = true;
+            QString next = face.abilities[spellIndex].param(QStringLiteral("SubAbility"));
+            while (!next.isEmpty()) {
+                const auto found = face.svars.constFind(next);
+                if (found == face.svars.constEnd() || seen.contains(next)) {
+                    walkable = false;
+                    break;
+                }
+                seen.insert(next);
+                tail = next;
+                next = ScriptAbility::parse(found.value()).param(QStringLiteral("SubAbility"));
+            }
+            if (!walkable) {
+                break;
+            }
+            if (tail.isEmpty()) {
+                face.abilities[spellIndex].params.append(
+                    {QStringLiteral("SubAbility"), QStringLiteral("AwakenCounters")});
+            } else {
+                face.svars[tail] += QStringLiteral(" | SubAbility$ AwakenCounters");
+            }
+            face.svars.insert(QStringLiteral("AwakenCounters"),
+                              QStringLiteral("DB$ PutCounter | ValidTgts$ Land.YouCtrl | TgtPrompt$ Select target land "
+                                             "you control | CounterType$ P1P1 | CounterNum$ %1 | Condition$ Kicked | "
+                                             "SubAbility$ AwakenAnimate")
+                                  .arg(counters));
+            face.svars.insert(QStringLiteral("AwakenAnimate"),
+                              QStringLiteral("DB$ Animate | Defined$ Targeted | Power$ 0 | Toughness$ 0 | Types$ "
+                                             "Creature,Elemental | Keywords$ Haste | Duration$ Permanent | "
+                                             "Condition$ Kicked"));
+            face.keywords.append(QStringLiteral("Kicker:") + cost);
+            break;
+        }
+    }
     // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
     // so the server notes it for Mode$ Exploited triggers.
     for (CardFace &face : script.faces) {
@@ -588,6 +660,45 @@ CardScript CardScript::parse(const QString &text)
                            "sacrifice a creature.)")));
         face.svars.insert(QStringLiteral("ExploitSac"),
                           QStringLiteral("DB$ Sacrifice | SacValid$ Creature | Optional$ True | Exploit$ True"));
+    }
+    // KW-FABRICATE (CR 702.123): `K:Fabricate:<N>` (integer N >= 1) is "when this permanent enters, put N +1/+1
+    // counters on it or create N 1/1 colorless Servo artifact creature tokens", a choice made by its controller.
+    // Written as the enters trigger and the GenericChoice it stands for; anything else is left for checkKeywords.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            static const QLatin1String prefix("Fabricate:");
+            if (!keyword.startsWith(prefix)) {
+                continue;
+            }
+            bool isInt = false;
+            const int amount = keyword.mid(prefix.size()).trimmed().toInt(&isInt);
+            if (!isInt || amount < 1) {
+                continue;
+            }
+            const QString suffix = instance == 0 ? QString() : QString::number(instance);
+            const QString trig = QStringLiteral("FabricateTrig") + suffix;
+            const QString counters = QStringLiteral("FabricateCounters") + suffix;
+            const QString servos = QStringLiteral("FabricateServos") + suffix;
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ %1 | TriggerDescription$ Fabricate %2 (When this permanent enters, put %2 "
+                               "+1/+1 counter(s) on it or create %2 1/1 colorless Servo artifact creature "
+                               "token(s).)")
+                    .arg(trig)
+                    .arg(amount)));
+            face.svars.insert(
+                trig, QStringLiteral("DB$ GenericChoice | Choices$ %1,%2 | Defined$ You").arg(counters, servos));
+            face.svars.insert(counters, QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | "
+                                                       "CounterNum$ %1 | SpellDescription$ Put %1 +1/+1 counter(s) "
+                                                       "on this permanent.")
+                                            .arg(amount));
+            face.svars.insert(servos, QStringLiteral("DB$ Token | TokenScript$ c_1_1_a_servo | TokenAmount$ %1 | "
+                                                     "SpellDescription$ Create %1 1/1 Servo artifact creature "
+                                                     "token(s).")
+                                          .arg(amount));
+            ++instance;
+        }
     }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
@@ -691,6 +802,35 @@ CardScript CardScript::parse(const QString &text)
                     "a noncreature spell, this creature gets +1/+1 until end of turn.)")
                     .arg(svar)));
             face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1"));
+            ++instance;
+        }
+    }
+    // KW-MOBILIZE (CR 702.181): `K:Mobilize:<N>` is "whenever this creature attacks, create N tapped and attacking 1/1
+    // red Warrior tokens; sacrifice them at the beginning of the next end step". Written the way Forge scripts the
+    // pieces, so the generic Attacks trigger and Token paths run it. Only a plain positive N is expanded; an X amount
+    // or anything extra stays a bare keyword (manual). Several instances are separate triggers.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QStringList parts = keyword.trimmed().split(QLatin1Char(':'));
+            bool ok = false;
+            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+            if (parts[0].trimmed() != QLatin1String("Mobilize") || !ok || amount < 1) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("MobilizeTrig") : QStringLiteral("MobilizeTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ %1 | "
+                               "TriggerDescription$ Mobilize %2 (Whenever this creature attacks, create %2 tapped and "
+                               "attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next "
+                               "end step.)")
+                    .arg(svar)
+                    .arg(amount)));
+            face.svars.insert(svar, QStringLiteral("DB$ Token | TokenAmount$ %1 | TokenScript$ r_1_1_warrior | "
+                                                   "TokenOwner$ You | TokenTapped$ True | TokenAttacking$ True | "
+                                                   "AtEOT$ Sacrifice")
+                                        .arg(amount));
             ++instance;
         }
     }

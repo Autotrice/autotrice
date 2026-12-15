@@ -1,5 +1,7 @@
 #include "alt_cast_spec.h"
 
+#include "gap_report.h"
+
 namespace rules
 {
 
@@ -64,6 +66,8 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.kind = Foretell; // KW-FORETELL
     } else if (name == QLatin1String("Miracle")) {
         spec.kind = Miracle; // KW-MIRACLE
+    } else if (name == QLatin1String("Prowl")) {
+        spec.kind = Prowl; // KW-PROWL
     } else {
         return spec;
     }
@@ -92,6 +96,11 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
     // KW-MORPH: the turn-face-up cost is paid from the pool; other parts (Reveal, PayLife, Discard...) stay manual.
     if ((spec.kind == Morph || spec.kind == Disguise) && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("morph:cost:") + spec.cost.parts.first().kind);
+    }
+
+    // KW-PROWL: only a mana cost; the condition is read from the turn's combat damage.
+    if (spec.kind == Prowl && !spec.cost.parts.isEmpty()) {
+        spec.reasons.append(QStringLiteral("prowl:cost:") + spec.cost.parts.first().kind);
     }
 
     if (spec.kind == Escape) {
@@ -131,9 +140,10 @@ AltCastSpec AltCastSpec::firstSupported(const CardFace &face, Kind wanted)
 ScriptAbility AltCastSpec::typeCyclingLink() const
 {
     const QString type = cardType == QLatin1String("Basic") ? QStringLiteral("Land.Basic") : cardType;
-    return ScriptAbility::parse(QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ %1 | "
-                                               "ChangeNum$ 1 | Reveal$ True")
-                                    .arg(type));
+    return ScriptAbility::parse(
+        QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ %1 | "
+                       "ChangeNum$ 1 | Reveal$ True")
+            .arg(type));
 }
 
 bool hasKickedCondition(const ScriptAbility &link)
@@ -197,7 +207,6 @@ ScriptAbility withoutKickedCondition(const ScriptAbility &link)
     return result;
 }
 
-
 namespace
 {
 const QStringList kColorWords = {"White", "Blue", "Black", "Red", "Green"};
@@ -247,7 +256,8 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
             }
         }
     }
-    pick.selector = ValidSelector::parse(props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+')));
+    pick.selector =
+        ValidSelector::parse(props.isEmpty() ? base : base + QLatin1Char('.') + props.join(QLatin1Char('+')));
     for (const QString &bad : pick.selector.unsupported) {
         reasons.append(QStringLiteral("valid:") + bad);
     }
@@ -321,10 +331,10 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     out.valid = true;
     out.evoke = line.param(QStringLiteral("Evoke")).trimmed() == QLatin1String("True");
     out.overload = line.param(QStringLiteral("Overload")).trimmed() == QLatin1String("True");
-    static const QStringList known = {"Mode",      "ValidSA",   "ValidCard",  "ValidPlayer",   "Cost",
-                                      "EffectZone", "Description", "IsPresent", "PresentCompare", "PresentZone",
-                                      "Condition", "CheckSVar", "SVarCompare", "CheckSecondSVar", "SecondSVarCompare",
-                                      "Evoke", "Overload"};
+    static const QStringList known = {
+        "Mode",        "ValidSA",         "ValidCard",         "ValidPlayer", "Cost",      "EffectZone",
+        "Description", "IsPresent",       "PresentCompare",    "PresentZone", "Condition", "CheckSVar",
+        "SVarCompare", "CheckSecondSVar", "SecondSVarCompare", "Evoke",       "Overload"};
     for (const auto &pair : line.params) {
         if (!known.contains(pair.first)) {
             out.reasons.append(QStringLiteral("param:") + pair.first);
@@ -334,10 +344,12 @@ AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, co
     if (validSA != QLatin1String("Spell") && validSA != QLatin1String("Spell.Self")) {
         out.reasons.append(QStringLiteral("validSA:") + validSA);
     }
-    if (line.has(QStringLiteral("ValidCard")) && line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+    if (line.has(QStringLiteral("ValidCard")) &&
+        line.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
         out.reasons.append(QStringLiteral("validCard:") + line.param(QStringLiteral("ValidCard")).trimmed());
     }
-    if (line.has(QStringLiteral("ValidPlayer")) && line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+    if (line.has(QStringLiteral("ValidPlayer")) &&
+        line.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
         out.reasons.append(QStringLiteral("validPlayer:") + line.param(QStringLiteral("ValidPlayer")).trimmed());
     }
     if (line.has(QStringLiteral("EffectZone"))) {
@@ -375,7 +387,67 @@ QList<AlternativeCostStatic> AlternativeCostStatic::forSpell(const CardFace &fac
             result.append(parsed);
         }
     }
+    // KW-PROWL: `K:Prowl:<cost>` is an alternative cost from hand, gated by prowlHolds() on the server.
+    for (const QString &keyword : face.keywords) {
+        const AltCastSpec spec = AltCastSpec::parse(keyword);
+        if (spec.kind != AltCastSpec::Prowl) {
+            continue;
+        }
+        AlternativeCostStatic prowl;
+        prowl.valid = true;
+        prowl.prowl = true;
+        prowl.cost = spec.cost;
+        prowl.effectZone = QStringLiteral("Hand");
+        prowl.reasons = spec.reasons;
+        result.append(prowl);
+    }
     return result;
+}
+
+QSet<QString> creatureTypeWords(const CardFacts &facts)
+{
+    static const QSet<QString> notSubtypes = {"Legendary", "Basic",        "Snow",   "World",       "Ongoing",
+                                              "Creature",  "Artifact",     "Land",   "Enchantment", "Instant",
+                                              "Sorcery",   "Planeswalker", "Battle", "Kindred",     "Tribal"};
+    QSet<QString> out;
+    for (const QString &word : facts.types) {
+        if (!notSubtypes.contains(word)) {
+            out.insert(word);
+        }
+    }
+    return out;
+}
+
+Match prowlHolds(const TurnHistory &history, const CardFacts &spell)
+{
+    if (!spell.typesKnown) {
+        reportGap(QStringLiteral("prowl:unknown"), QStringLiteral("the spell's types are not known"));
+        return Match::Unknown;
+    }
+    const QSet<QString> mine = creatureTypeWords(spell);
+    bool unknown = false;
+    for (const QSet<QString> &types : history.combatDamageTypesTaken) {
+        if (types.contains(kProwlUnknownType)) {
+            unknown = true;
+        }
+        if (types.contains(kProwlAnyType) && (spell.changeling || !mine.isEmpty())) {
+            return Match::Yes;
+        }
+        if (spell.changeling && (types.size() > (types.contains(kProwlUnknownType) ? 1 : 0))) {
+            return Match::Yes;
+        }
+        for (const QString &word : mine) {
+            if (types.contains(word)) {
+                return Match::Yes;
+            }
+        }
+    }
+    if (unknown) {
+        reportGap(QStringLiteral("prowl:unknown"),
+                  QStringLiteral("a combat damage source's creature types are unknown"));
+        return Match::Unknown;
+    }
+    return Match::No;
 }
 
 } // namespace rules

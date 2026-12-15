@@ -1,5 +1,6 @@
 #include "pt_static.h"
 
+#include "combat_restriction.h"
 #include "keyword_grant.h"
 #include "lose_abilities.h"
 #include "mana_ability.h"
@@ -147,8 +148,13 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // LOSE-ABILITIES: RemoveAllAbilities$ True shares a line with P/T when LoseAbilitiesStatic supports it.
         const bool loseAbilities = key == QLatin1String("RemoveAllAbilities") && !result.defining &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
+        // HIDDEN-KW-PT: a combat hidden keyword beside additive P/T ("gets +3/+0 and can only attack alone") is
+        // CombatRestriction's to read; any other hidden keyword text keeps the line manual.
+        const bool combatKeyword =
+            key == QLatin1String("AddHiddenKeyword") && !result.defining && !sets &&
+            CombatRestriction::fromHiddenKeyword(value, ValidSelector()).kind != CombatRestriction::None;
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant && !typeRemoval &&
-            !loseAbilities) {
+            !loseAbilities && !combatKeyword) {
             return result;
         }
     }
