@@ -1587,6 +1587,7 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
     if (!library || !caster || !startCard || !target || startCard->isOfferedTrigger() || startCard->getFaceDown()) {
         return Drawn::Unknown;
     }
+    serverrules::BoardEvalScope evalScope(game, *library);
     const FaceChoice choice = chooseFace(*library, startCard);
     if (!choice) {
         return Drawn::Unknown;

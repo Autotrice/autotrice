@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -29,6 +30,7 @@ bool locked(const Server_Player *player, bool gain)
     if (!library) {
         return false;
     }
+    BoardEvalScope evalScope(game, *library);
     const auto covers = [player, gain](const rules::ScriptAbility &ability, const Server_Player *controller) {
         const rules::LifeStatic lock = rules::LifeStatic::parse(ability);
         if (!lock.supported() || !(gain ? lock.stopsGain : lock.stopsLoss)) {
@@ -43,7 +45,14 @@ bool locked(const Server_Player *player, bool gain)
             continue;
         }
         for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(*library, card);
+            if (card->getFaceDown() || !exists(card)) {
+                continue;
+            }
+            const rules::CardFace *printed = printedFaceOf(*library, card);
+            if (!printed || printed->statics.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(*library, card);
             if (!face) {
                 continue;
             }

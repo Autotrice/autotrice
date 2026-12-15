@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
@@ -62,8 +63,16 @@ bool eachProvider(Server_Game *game,
                   const Server_Card *subject,
                   const std::function<bool(const Provider &)> &visit)
 {
+    BoardEvalScope evalScope(game, library);
     auto scan = [&](Server_Player *controller, const Server_Card *card, bool onlyEveryZone) {
-        const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
+        if (card->getFaceDown() || !exists(card)) {
+            return false;
+        }
+        const rules::CardFace *printed = printedFaceOf(library, card);
+        if (!printed || printed->statics.isEmpty()) {
+            return false;
+        }
+        const rules::CardFace *face = faceOf(library, card);
         if (!face) {
             return false;
         }

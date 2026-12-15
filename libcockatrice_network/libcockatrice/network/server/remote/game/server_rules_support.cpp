@@ -403,14 +403,16 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     }
     Server_Game *game = zone->getPlayer()->getGame();
     BoardEvalCache *cache = activeEvalCache(game, library);
-    const bool canCacheResult = cache && !abilityLossWalkActive() && !keywordWalkActive();
+    const bool canCacheResult = cache && !abilityLossWalkActive();
+    QHash<const Server_Card *, QList<TypeGrantStep>> *typeCache =
+        canCacheResult ? (keywordWalkActive() ? &cache->typeGrantsPrintedKw : &cache->typeGrants) : nullptr;
     if (cache) {
         ensureStaticIndex(*cache);
         if (cache->typeGrantCards.isEmpty()) {
             return granted;
         }
-        if (canCacheResult) {
-            if (const auto it = cache->typeGrants.constFind(card); it != cache->typeGrants.cend()) {
+        if (typeCache) {
+            if (const auto it = typeCache->constFind(card); it != typeCache->cend()) {
                 return *it;
             }
         }
@@ -420,6 +422,14 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         for (const rules::ScriptAbility &ability : face->statics) {
             if (ability.api != QLatin1String("Continuous") ||
                 !(ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
+                continue;
+            }
+            const QString affectedDef = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+            if (affectedDef == QLatin1String("Self") && source != card) {
+                continue;
+            }
+            if ((affectedDef == QLatin1String("Enchanted") || affectedDef == QLatin1String("Equipped")) &&
+                source->getParentCard() != card) {
                 continue;
             }
             bool removesLand = false;
@@ -432,8 +442,9 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
                 source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
                 continue;
             }
+            const bool needKeywords = !grant.affected.keywordsRead().isEmpty();
             rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
-                                             source->getParentCard() == card, source);
+                                             source->getParentCard() == card, source, needKeywords);
             // A selector sees the types the grants before this one gave (Conversion's `Affected$ Mountain` meets
             // a land an earlier grant made a Mountain). Later grants stay hidden, so the read cannot cycle.
             applyTypeGrantsTo(facts, granted);
@@ -444,9 +455,11 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             // can't be decided grants nothing. It sees printed types only (grantingTypes is set).
             if (grant.condition.conditional) {
                 const QList<Server_Player *> players = livePlayers(game);
-                const rules::BoardView board =
-                    buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
-                if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                const Server_Card *boardSource = conditionNeedsSource(grant.condition, face->svars) ? source : nullptr;
+                const bool boardKeywords = conditionReadsKeywords(grant.condition, face->svars);
+                const std::shared_ptr<const rules::BoardView> board = buildBoardShared(
+                    players, library, player, boardSource, anyTypeChangingStatic(players, library), boardKeywords);
+                if (grant.condition.evaluate(grant.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                     continue;
                 }
             }
@@ -483,8 +496,8 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
     }
     grantingTypes = false;
-    if (canCacheResult) {
-        cache->typeGrants.insert(card, granted);
+    if (typeCache) {
+        typeCache->insert(card, granted);
     }
     return granted;
 }
@@ -2041,14 +2054,141 @@ std::optional<int> commanderCastCount(const Server_Player *player)
     return casts;
 }
 
-/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
-rules::BoardView buildBoard(const QList<Server_Player *> &players,
-                            const rules::CardScriptLibrary &library,
-                            const Server_Player *controller,
-                            const Server_Card *source,
-                            bool typesMutable)
+namespace
 {
-    rules::BoardView board;
+bool isPureDevotionExpr(const QString &name, const QMap<QString, QString> &svars)
+{
+    const QString expr = svars.value(name, name).trimmed();
+    if (expr.contains(QLatin1String("Chosen"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    return expr.startsWith(QLatin1String("Count$Devotion.")) || expr.startsWith(QLatin1String("Count$DevotionDual."));
+}
+
+bool selectorDependsOnSource(const QString &sourceText)
+{
+    if (sourceText.isEmpty()) {
+        return true;
+    }
+    static const QStringList sourceTokens = {
+        QStringLiteral("Self"),      QStringLiteral("Other"),    QStringLiteral("Enchanted"),
+        QStringLiteral("Equipped"),  QStringLiteral("Attached"), QStringLiteral("Remembered"),
+        QStringLiteral("Parent"),    QStringLiteral("Source"),   QStringLiteral("Same"),
+        QStringLiteral("Attacking"), QStringLiteral("Blocked"),  QStringLiteral("Blocking"),
+        QStringLiteral("Triggered"), QStringLiteral("Chosen"),   QStringLiteral("Targeted"),
+        QStringLiteral("Paired")};
+    for (const QString &token : sourceTokens) {
+        if (sourceText.contains(token, Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+bool conditionNeedsSource(const rules::StaticCondition &condition, const QMap<QString, QString> &svars)
+{
+    if (!condition.isSupported()) {
+        return true;
+    }
+    if (condition.hasSVarCheck) {
+        if (!isPureDevotionExpr(condition.svarName, svars)) {
+            return true;
+        }
+        if (!condition.svarCompare.operandSVar.isEmpty() &&
+            !isPureDevotionExpr(condition.svarCompare.operandSVar, svars)) {
+            return true;
+        }
+    }
+    if (condition.hasSecondSVarCheck) {
+        if (!isPureDevotionExpr(condition.secondSvarName, svars)) {
+            return true;
+        }
+        if (!condition.secondSvarCompare.operandSVar.isEmpty() &&
+            !isPureDevotionExpr(condition.secondSvarCompare.operandSVar, svars)) {
+            return true;
+        }
+    }
+    if (condition.hasPresence) {
+        if (condition.presentSelfOnly) {
+            return true;
+        }
+        if (!condition.presentCompare.operandSVar.isEmpty() &&
+            !isPureDevotionExpr(condition.presentCompare.operandSVar, svars)) {
+            return true;
+        }
+        if (condition.presentZone != QLatin1String("Hand") &&
+            selectorDependsOnSource(condition.presentSelector.source)) {
+            return true;
+        }
+    }
+    if (condition.secondPresence && conditionNeedsSource(*condition.secondPresence, svars)) {
+        return true;
+    }
+    return false;
+}
+
+bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<QString, QString> &svars)
+{
+    if (!condition.isSupported()) {
+        return true;
+    }
+    if (condition.hasSVarCheck) {
+        if (!isPureDevotionExpr(condition.svarName, svars)) {
+            return true;
+        }
+        if (!condition.svarCompare.operandSVar.isEmpty() &&
+            !isPureDevotionExpr(condition.svarCompare.operandSVar, svars)) {
+            return true;
+        }
+    }
+    if (condition.hasSecondSVarCheck) {
+        if (!isPureDevotionExpr(condition.secondSvarName, svars)) {
+            return true;
+        }
+        if (!condition.secondSvarCompare.operandSVar.isEmpty() &&
+            !isPureDevotionExpr(condition.secondSvarCompare.operandSVar, svars)) {
+            return true;
+        }
+    }
+    if (condition.hasPresence) {
+        if (!condition.presentSelector.keywordsRead().isEmpty()) {
+            return true;
+        }
+        if (!condition.presentCompare.operandSVar.isEmpty() &&
+            !isPureDevotionExpr(condition.presentCompare.operandSVar, svars)) {
+            return true;
+        }
+    }
+    if (condition.secondPresence && conditionReadsKeywords(*condition.secondPresence, svars)) {
+        return true;
+    }
+    return false;
+}
+
+/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
+                                                         const rules::CardScriptLibrary &library,
+                                                         const Server_Player *controller,
+                                                         const Server_Card *source,
+                                                         bool typesMutable,
+                                                         bool includeKeywords)
+{
+    Server_Game *game =
+        controller ? controller->getGame() : (!players.isEmpty() ? players.first()->getGame() : nullptr);
+    BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
+    BoardEvalCache::BoardViewKey cacheKey;
+    const bool canCache = cache && players.size() == livePlayers(game).size();
+    if (canCache) {
+        const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
+                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8);
+        cacheKey = {controller, source, typesMutable, walkFlags};
+        if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
+            return *it;
+        }
+    }
+    auto boardPtr = std::make_shared<rules::BoardView>();
+    rules::BoardView &board = *boardPtr;
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
         board.commanderCasts = commanderCastCount(controller);
@@ -2075,7 +2215,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 }
                 rules::CardFacts facts =
                     buildFacts(library, card, mine, card == source, source && source->getParentCard() == card, source,
-                               true, &typesMutable);
+                               true, &typesMutable, includeKeywords);
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();
@@ -2129,7 +2269,19 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
         }
     }
     fillPlayerNumbers(board, players, controller);
-    return board;
+    if (canCache) {
+        cache->boardViews.insert(cacheKey, boardPtr);
+    }
+    return boardPtr;
+}
+
+rules::BoardView buildBoard(const QList<Server_Player *> &players,
+                            const rules::CardScriptLibrary &library,
+                            const Server_Player *controller,
+                            const Server_Card *source,
+                            bool typesMutable)
+{
+    return *buildBoardShared(players, library, controller, source, typesMutable);
 }
 
 rules::Match phaseGateHolds(Server_Game *game,
