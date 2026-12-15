@@ -94,6 +94,7 @@ set(MOVECARD_STANDARD_TESTS
   enter_premove_resolve_test
   empty_mana_pools_step_test
   enter_static_lookahead_test
+  evasion_block_test
   f1_7_pause_multi_test
   dig_defined_player_test
   facedown_selector_test
@@ -259,6 +260,7 @@ set(MOVECARD_STANDARD_TESTS
   manifest_players_test
   mayplay_anyspend_test
   movecounter_extra_test
+  multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
@@ -357,6 +359,7 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   payment_undo_test
+  peek_reveal_kinship_test
   player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
