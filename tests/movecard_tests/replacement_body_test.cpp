@@ -390,6 +390,144 @@ TEST_F(ReplacementBodyPlanTest, DigBodyMovesCardsAndUndoPutsThemBack)
     EXPECT_EQ(graveSize(players[0]), 0);
 }
 
+// C1-6: Dig bodies. The planner reads the real top of the library, so it must be the library the draw would take from.
+class DigBodyTest : public ReplacementBodyPlanTest
+{
+protected:
+    void SetUp() override
+    {
+        ReplacementBodyPlanTest::SetUp();
+        // The player answers every question with the first options offered (the order they are shown in).
+        outer.ask = [](const PromptSpec &spec, QStringList &keys) {
+            keys.clear();
+            const int take = spec.max > 0 ? qMin(spec.max, int(spec.options.size())) : int(spec.options.size());
+            for (int i = 0; i < take; ++i) {
+                keys.append(spec.options.at(i).key);
+            }
+            return true;
+        };
+    }
+    QList<int> libraryIds(Server_Player *p)
+    {
+        QList<int> ids;
+        for (const Server_Card *c : zone(p, ZoneNames::DECK)->getCards()) {
+            ids.append(c->getId());
+        }
+        return ids;
+    }
+    int handSize(Server_Player *p)
+    {
+        return zone(p, ZoneNames::HAND)->getCards().size();
+    }
+    void runAndUndo(const QList<std::shared_ptr<PlannedEffect>> &effects, const std::function<void()> &afterRun)
+    {
+        GameEventStorage ges;
+        QList<ResolveUndoStep> undoSteps;
+        for (const auto &effect : effects) {
+            effect->execute(ges, undoSteps);
+        }
+        afterRun();
+        for (int i = int(undoSteps.size()) - 1; i >= 0; --i) {
+            const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(undoSteps[i].handler);
+            ASSERT_NE(handler, nullptr);
+            ASSERT_EQ(handler->checkUndo(game, undoSteps[i]), QString());
+            handler->undo(game, undoSteps[i], ges);
+        }
+    }
+};
+
+TEST_F(DigBodyTest, CreaturesGoToHandAndTheRestToTheBottomUndoRestoresTheOrder)
+{
+    setBody("DB$ Dig | DigNum$ 3 | Reveal$ True | ChangeNum$ All | ChangeValid$ Creature");
+    const QList<int> before = libraryIds(players[0]);
+    QList<Server_Card *> top = zone(players[0], ZoneNames::DECK)->getCards().mid(0, 3);
+    int creatures = 0;
+    for (const Server_Card *c : top) {
+        creatures += c->getName() == QLatin1String("Test Bear") || c->getName() == QLatin1String("Test Empty Body");
+    }
+    const int hand = handSize(players[0]);
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(plan(effects), QString());
+    ASSERT_FALSE(effects.isEmpty());
+    EXPECT_EQ(libraryIds(players[0]), before); // planning changed nothing
+    runAndUndo(effects, [&]() {
+        EXPECT_EQ(handSize(players[0]), hand + creatures);
+        const QList<int> after = libraryIds(players[0]);
+        ASSERT_EQ(after.size(), before.size() - creatures);
+        // Nothing but the cards that did not match moved, and they are the last cards of the library.
+        QList<int> rest;
+        for (const Server_Card *c : top) {
+            if (c->getZone() == zone(players[0], ZoneNames::DECK)) {
+                rest.append(c->getId());
+            }
+        }
+        EXPECT_EQ(after.mid(after.size() - rest.size()), rest);
+    });
+    EXPECT_EQ(libraryIds(players[0]), before);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(DigBodyTest, FewerThanThreeCardsAndNothingMatching)
+{
+    // Nothing matches: the three cards go to the bottom in order and nobody gets a card.
+    setBody("DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Land");
+    const QList<int> before = libraryIds(players[0]);
+    const int hand = handSize(players[0]);
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(plan(effects), QString());
+    runAndUndo(effects, [&]() { EXPECT_EQ(handSize(players[0]), hand); });
+    EXPECT_EQ(libraryIds(players[0]), before);
+
+    // Two cards left: the Dig looks at both, and the library never goes negative.
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->drawCards(ges, librarySize(players[0]) - 2), Response::RespOk);
+    setBody("DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Creature | DestinationZone2$ Graveyard");
+    const int handNow = handSize(players[0]);
+    effects.clear();
+    ASSERT_EQ(plan(effects), QString());
+    runAndUndo(effects, [&]() {
+        EXPECT_EQ(librarySize(players[0]), 0);
+        EXPECT_EQ(handSize(players[0]) + graveSize(players[0]), handNow + 2);
+    });
+    EXPECT_EQ(librarySize(players[0]), 2);
+}
+
+TEST_F(DigBodyTest, ARestToTheGraveyardLeavesTheLibraryShorter)
+{
+    setBody("DB$ Dig | DigNum$ 3 | ChangeNum$ 0 | ChangeValid$ Card | DestinationZone2$ Graveyard | NoReveal$ True");
+    const int lib = librarySize(players[0]);
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    ASSERT_EQ(plan(effects), QString());
+    runAndUndo(effects, [&]() {
+        EXPECT_EQ(librarySize(players[0]), lib - 3);
+        EXPECT_EQ(graveSize(players[0]), 3);
+    });
+    EXPECT_EQ(librarySize(players[0]), lib);
+    EXPECT_EQ(graveSize(players[0]), 0);
+}
+
+TEST_F(DigBodyTest, ADigAfterAnotherLibraryChangeOrBeforeALaterOneIsRefused)
+{
+    setBody("DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Creature");
+    const QList<int> before = libraryIds(players[0]);
+    for (const bool changed : {true, false}) {
+        effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec, false};
+        request.libraryChangedBefore = changed;
+        request.libraryTouchedLater = !changed;
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        EXPECT_NE(effecthandlers::planReplacementBody(request, effects), QString()) << changed;
+        EXPECT_TRUE(effects.isEmpty());
+        EXPECT_EQ(libraryIds(players[0]), before);
+    }
+    // A body that is not a Dig does not care.
+    setBody("DB$ BodyProbe");
+    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec, false};
+    request.libraryChangedBefore = true;
+    request.libraryTouchedLater = true;
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_EQ(effecthandlers::planReplacementBody(request, effects), QString());
+}
+
 TEST_F(ReplacementBodyPlanTest, ReplacementSVarsComeFromTheReplacingFaceNotTheOuterSpell)
 {
     face.svars.insert("X", "Number$1");

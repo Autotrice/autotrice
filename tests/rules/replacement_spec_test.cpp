@@ -842,3 +842,33 @@ TEST(ReplacementPreventChosen, EmblemWithExtraPropertiesIsRefused)
     EXPECT_FALSE(narrowed.prevention.reasons.isEmpty());
     EXPECT_FALSE(narrowed.prevention.supported());
 }
+
+// C1-6: Dig bodies on a draw line.
+TEST(ReplacementRunChain, DigBodiesAreSupportedAndNotVetoed)
+{
+    for (const char *body :
+         {"DB$ Dig | DigNum$ 3 | Reveal$ True | ChangeNum$ All | ChangeValid$ Creature", "DB$ Dig | DigNum$ 3",
+          "DB$ Dig | DigNum$ 3 | ChangeNum$ 1 | ChangeValid$ Card | DestinationZone2$ Graveyard | "
+          "NoReveal$ True"}) {
+        CardFace f = drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body", body);
+        const ReplacementSpec s = parse(f);
+        ASSERT_TRUE(s.runChain.has_value()) << body;
+        EXPECT_TRUE(s.bodySupported(f)) << body;
+        const FaceSupport support = checkSupport(f);
+        EXPECT_FALSE(support.vetoed) << body;
+        EXPECT_TRUE(support.anythingAutomated(f)) << body;
+    }
+}
+
+TEST(ReplacementRunChain, UnreadableDigBodiesStayRefused)
+{
+    for (const char *body :
+         {"DB$ Dig | ChangeNum$ All", "DB$ Dig | DigNum$ 3 | DestinationZone2$ Exile",
+          "DB$ Dig | DigNum$ 3 | ChangeNum$ Any", "DB$ Dig | DigNum$ 3 | Optional$ True",
+          "DB$ Dig | DigNum$ 3 | DestinationZone$ Battlefield", "DB$ Dig | DigNum$ 3 | SubAbility$ Next",
+          "DB$ Dig | DigNum$ 3 | ValidTgts$ Player", "DB$ Dig | DigNum$ 3 | RememberChanged$ True"}) {
+        CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", body);
+        const ReplacementSpec s = parse(f);
+        EXPECT_FALSE(s.bodySupported(f)) << body;
+    }
+}

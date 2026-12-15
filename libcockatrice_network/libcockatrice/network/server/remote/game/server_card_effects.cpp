@@ -4743,6 +4743,7 @@ QString runResolveSegment(SegmentContext &seg,
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    QSet<const Server_Player *> libraryBodyRan; // C1-6: players whose draw an earlier body replaced (see Dig)
     handlerContext.plannedDrawn = &plannedDrawn;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
@@ -5402,8 +5403,25 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     const rules::ReplacementSpec bodySpec =
                         rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
-                    const effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
-                                                                         *bodyFace,      bodySpec};
+                    effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
+                                                                   *bodyFace,      bodySpec};
+                    // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
+                    request.libraryChangedBefore = milledSoFar.value(p) > 0 || libraryBodyRan.contains(p);
+                    for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
+                        const rules::ScriptAbility &next = supportedLinks.at(later);
+                        static const QSet<QString> libraryApis = {
+                            "Draw",          "Mill",          "Dig",
+                            "DigUntil",      "DigMultiple",   "Scry",
+                            "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
+                            "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
+                        const QString origin = next.param(QStringLiteral("Origin"));
+                        const QString destination = next.param(QStringLiteral("Destination"));
+                        if (libraryApis.contains(next.api) || origin.contains(QLatin1String("Library")) ||
+                            destination.contains(QLatin1String("Library"))) {
+                            request.libraryTouchedLater = true;
+                        }
+                    }
+                    libraryBodyRan.insert(p);
                     QList<std::shared_ptr<PlannedEffect>> bodyEffects;
                     if (const QString reason = effecthandlers::planReplacementBody(request, bodyEffects);
                         !reason.isEmpty()) {
