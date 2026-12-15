@@ -46,6 +46,10 @@ inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards 
         facts.sourceChosenKnown = true;
         facts.sourceChosenType = *remembered->spellChosenType;
     }
+    if (remembered && remembered->spellChosenColor) {
+        facts.sourceChosenKnown = true;
+        facts.sourceChosenColor = *remembered->spellChosenColor;
+    }
 }
 
 /// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.

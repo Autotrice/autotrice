@@ -82,6 +82,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   choices_namecard_test
+  choose_color_spell_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test

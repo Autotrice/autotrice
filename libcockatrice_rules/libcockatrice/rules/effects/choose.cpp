@@ -167,14 +167,23 @@ namespace
 
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
 {
-    // CHOOSE-TYPE-SPELLS: the type a spell chooses lasts for its resolve and is read by the links planned after it.
-    // Only the mass move, the mass pump and the amounts of the life and card links are handed it.
-    static const QSet<QString> readers = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw"};
+    // CHOOSE-TYPE-SPELLS: the type or colour a spell chooses lasts for its resolve and is read by the links planned
+    // after it. A type goes to the mass move, the mass pump and the amounts of the life and card links; a colour
+    // also to ProtectionAll (`Gains$ ChosenColor`). DestroyAll is not handed it yet (its resolver is not
+    // given the spell's choice), so it stays manual.
+    static const QSet<QString> typeReaders = {"ChangeZoneAll", "PumpAll", "GainLife", "LoseLife", "Draw"};
+    static const QSet<QString> colorReaders = {"ChangeZoneAll", "PumpAll", "GainLife",
+                                               "LoseLife",      "Draw",    "ProtectionAll"};
     QStringList reasons;
-    if (choose.api != QLatin1String("ChooseType") || !svars) {
+    const bool color = choose.api == QLatin1String("ChooseColor");
+    if ((!color && choose.api != QLatin1String("ChooseType")) || !svars) {
         return reasons;
     }
-    const auto reads = [&](const QString &text) { return text.contains(QLatin1String("ChosenType")); };
+    const QSet<QString> &readers = color ? colorReaders : typeReaders;
+    const QLatin1String token(color ? "ChosenColor" : "ChosenType");
+    // `Count$Devotion.Chosen` counts from a stored colour the spell has nowhere to keep: never handed over.
+    const auto reads = [&](const QString &text) { return text.contains(token); };
+    const auto devotion = [&](const QString &text) { return color && text.contains(QLatin1String("Devotion.Chosen")); };
     QSet<QString> seen;
     ScriptAbility link = choose;
     for (int depth = 0; depth < 24; ++depth) {
@@ -188,11 +197,14 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
             break;
         }
         bool reading = false;
+        bool unreadable = false;
         for (const auto &param : link.params) {
             const QString value = param.second.trimmed();
-            reading = reading || reads(value) || (svars->contains(value) && reads(svars->value(value)));
+            const QString resolved = svars->value(value);
+            reading = reading || reads(value) || (svars->contains(value) && reads(resolved));
+            unreadable = unreadable || devotion(value) || (svars->contains(value) && devotion(resolved));
         }
-        if (reading && !readers.contains(link.api)) {
+        if ((reading && !readers.contains(link.api)) || unreadable) {
             reasons.append(QStringLiteral("choose:spell-reader"));
         }
     }
@@ -369,13 +381,22 @@ namespace
 
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> keys = {
-        "Defined",          "ChoiceZone",           "Choices",    "Amount",         "MinAmount",
-        "Mandatory",        "ChoiceTitle",          "ChooseEach", "RememberChosen", "ImprintChosen",
-        "Reveal",           // every zone read here is public
-        "ChoiceController", // written by RepeatEachPlan
-        "ChoiceGreatest",   // written by RepeatEachPlan
-        "AILogic",          "ForgetOtherRemembered", "ControlledByPlayer"};
+    static const QSet<QString> keys = {"Defined",
+                                       "ChoiceZone",
+                                       "Choices",
+                                       "Amount",
+                                       "MinAmount",
+                                       "Mandatory",
+                                       "ChoiceTitle",
+                                       "ChooseEach",
+                                       "RememberChosen",
+                                       "ImprintChosen",
+                                       "Reveal",           // every zone read here is public
+                                       "ChoiceController", // written by RepeatEachPlan
+                                       "ChoiceGreatest",   // written by RepeatEachPlan
+                                       "AILogic",
+                                       "ForgetOtherRemembered",
+                                       "ControlledByPlayer"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability);
     reasons.append(spec.reasons);
@@ -400,8 +421,7 @@ ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
 namespace
 {
 
-QStringList
-checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> keys = {"Defined"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
@@ -409,9 +429,9 @@ checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap
     // The direction is only kept for the rest of this resolve, so the next link must be one that reads it. A choice
     // something else reads later (an attack restriction, another resolve) stays manual.
     const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
-    const bool read =
-        !sub.isEmpty() && (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
-                                         QLatin1String("NextPlayerInChosenDirection"));
+    const bool read = !sub.isEmpty() &&
+                      (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
+                                     QLatin1String("NextPlayerInChosenDirection"));
     if (!read) {
         reasons.append(QStringLiteral("choosedirection:unused"));
     }
