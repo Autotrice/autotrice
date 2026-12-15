@@ -71,6 +71,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_facts.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/paused_pick.h>
@@ -2061,6 +2062,40 @@ QString runResolveSegment(SegmentContext &seg,
                           QString *warningOut,
                           PromptCursor &prompts);
 
+/// F3-4: the offered trigger or ability @p card was refused. When it is a chain that remembers on a permanent that
+/// keeps its memory for another ability, a player resolves it by hand and the server cannot know what was remembered:
+/// the permanent's memory is unknown from now on. Changes no visible state.
+void noteRefusedRemember(const rules::CardScriptLibrary &library, Server_Card *card, const QString &faceName)
+{
+    Server_Card *source = card->getOfferedTriggerSource();
+    if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+        !(card->isOfferedTrigger() || card->isOfferedAbility())) {
+        return;
+    }
+    const FaceChoice choice = chooseFace(library, card, faceName);
+    if (!choice) {
+        return;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    rules::ScriptAbility root;
+    if (card->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
+        const int index = card->getOfferedAbility();
+        if (index >= 0 && index < face.abilities.size()) {
+            root = face.abilities[index];
+        }
+    } else {
+        const int index = card->getOfferedTrigger();
+        if (rules::isSagaOffer(index)) {
+            rules::sagaOfferLink(face, index, &root);
+        } else if (index >= 0 && index < face.triggers.size()) {
+            root = face.triggers[index];
+        }
+    }
+    if (root.isValid() && rules::chainRemembers(face, root) && rules::memoryUseOf(face).persistsRemembered) {
+        source->markRememberedMissed();
+    }
+}
+
 } // namespace
 
 QString CardEffectResolver::resolve(Server_Card *card,
@@ -2080,6 +2115,9 @@ QString CardEffectResolver::resolve(Server_Card *card,
     const int actorBefore = game->setCounterActor(resolving ? resolving->getPlayerId() : -1);
     const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
     game->setCounterActor(actorBefore);
+    if (!refusal.isEmpty()) {
+        noteRefusedRemember(library, card, faceName);
+    }
     if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
                           QStringLiteral("resolve"));
@@ -4289,6 +4327,11 @@ QString runResolveSegment(SegmentContext &seg,
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true,
                              const QString &damageApi = {}) {
         QStringList sourceKeywords = face.keywords;
+        if (!source) {
+            // STACK-LIFELINK: an `AffectedZone$ Stack` static can give the spell Lifelink (or another banned keyword)
+            // the printed face doesn't have; read it the same way, live.
+            sourceKeywords.append(grantedStackKeywordsOf(game, library, card).keywords);
+        }
         if (source) {
             const rules::CardFacts facts = serverrules::factsOf(library, source, sourceMine, false);
             if (!facts.keywordsKnown) {
@@ -4798,6 +4841,11 @@ QString runResolveSegment(SegmentContext &seg,
                     targetedOwner = savedOwn;
                 }
             }
+            if (api == QLatin1String("WinsGame") && hasGate) {
+                // C1-5: "draw seven, then if your library has no cards in it, you win": the gate is read after the
+                // earlier steps ran, so the concede question is only planned (and asked) when the game really ends.
+                shouldPause = true;
+            }
             if (shouldPause) {
                 pausedAtLink = linkIndex;
                 pauseApiName = api;
@@ -4864,6 +4912,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+                remembered.cleared = true;
                 remembered.cards.clear();
                 remembered.amount.reset();
                 remembered.produced = false;
@@ -6313,6 +6362,41 @@ QString runResolveSegment(SegmentContext &seg,
     }
     flushDeferredTokens();
     flushGuard();                                   // F1-5: the last link's steps get their guard
+    // F3-4: a permanent whose other ability reads what this chain remembered keeps it. The write is the last planned
+    // step, so the cards are recorded where this resolve left them. Refused chains never get here (see
+    // noteRefusedRemember).
+    if (!seg.planOnly && pausedAtLink < 0 && !syntheticInitiativeOffer && sourcePermanent &&
+        sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+        !conditionLapsed && !fizzled && !choiceResolvedToNoOp) {
+        const rules::MemoryUse use = rules::memoryUseOf(face);
+        if (use.persistsRemembered && rules::chainRemembers(face, firstLink)) {
+            if (sourcePermanent->isRememberedMissed() || use.writerUnsupported) {
+                // already unknown for good: nothing to write
+            } else if (!remembered.pendingTokenGroups.isEmpty()) {
+                sourcePermanent->markRememberedMissed(); // tokens not made yet cannot be recorded here
+            } else {
+                const auto addStep = [&steps](const std::shared_ptr<PlannedEffect> &effect) {
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effect;
+                    steps.append(step);
+                };
+                if (remembered.cleared) {
+                    addStep(effecthandlers::makeRememberEffect(sourcePermanent, {}, {},
+                                                               effecthandlers::RememberMode::Clear));
+                }
+                if (remembered.produced) {
+                    QList<int> playerIds;
+                    for (const Server_Player *each : remembered.players) {
+                        playerIds.append(each->getPlayerId());
+                    }
+                    const bool known = sourcePermanent->isRememberedKnown() || remembered.cleared;
+                    addStep(effecthandlers::makeRememberEffect(sourcePermanent, remembered.cards, playerIds,
+                                                               known ? effecthandlers::RememberMode::Append
+                                                                     : effecthandlers::RememberMode::Replace));
+                }
+            }
+        }
+    }
     const int plannedLinkSteps = int(steps.size()); // the lethal pass and what follows it come after these
     const bool pausing = pausedAtLink >= 0;
     seg.pausedOut = pausing;
@@ -7315,6 +7399,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->remembered.amount = remembered.amount;
         resume->remembered.produced = remembered.produced;
         resume->remembered.highestDiscarded = remembered.highestDiscarded;
+        resume->remembered.cleared = remembered.cleared;
         resume->remembered.revealed = remembered.revealed;
         resume->remembered.chosenProduced = remembered.chosenProduced;
         resume->remembered.pendingTokenGroups = remembered.pendingTokenGroups;
@@ -7515,6 +7600,7 @@ QString resumeSegment(Server_Game *game,
     seg.remembered.amount = st.remembered.amount;
     seg.remembered.produced = st.remembered.produced;
     seg.remembered.highestDiscarded = st.remembered.highestDiscarded;
+    seg.remembered.cleared = st.remembered.cleared;
     seg.remembered.revealed = st.remembered.revealed;
     seg.remembered.chosenProduced = st.remembered.chosenProduced;
     seg.remembered.pendingTokenGroups = st.remembered.pendingTokenGroups;

@@ -265,6 +265,9 @@ struct CardRulesState
     QList<RememberedObject> rememberedCards;
     QList<int> rememberedPlayers;
     bool rememberedKnown = false;
+    /// F3-4: a chain that remembers was refused (a player resolved it by hand) since this permanent entered, so what it
+    /// remembers can never be known again. Z: any reset; R: no; U: yes (whole struct).
+    bool rememberedMissed = false;
     /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
     /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
     /// Z: any reset; R: no; U: yes.
@@ -1154,6 +1157,17 @@ public:
         return rules.rememberedKnown;
     }
     void setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known);
+    /// F3-4: true once a chain that remembers was refused since this permanent entered.
+    bool isRememberedMissed() const
+    {
+        return rules.rememberedMissed;
+    }
+    /// F3-4: a chain that remembers was refused: the memory is unknown from now on. Changes no visible state.
+    void markRememberedMissed()
+    {
+        rules.rememberedMissed = true;
+        rules.rememberedKnown = false;
+    }
     /// NOTED-CARD: {name, providerId, ...}.
     QStringList getNotedCards() const
     {

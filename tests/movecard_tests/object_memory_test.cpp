@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -89,13 +90,37 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // TODO(slice): add made-up card scripts here and in makeDeck().
+    // F3-4: ability 0 remembers the card it draws, ability 1 reads it.
+    {"keeper", "Name:Test Keeper\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
+               "SVar:X:Remembered$Amount\n"},
+    // F3-4: remembers and clears it within one chain; a second ability reads it.
+    {"sweeper", "Name:Test Sweeper\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBClean\n"
+                "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
+                "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | Defined$ Remembered\n"},
+    // F3-4: ability 0 draws and remembers; ability 1 remembers too but a discard it cannot choose refuses it.
+    {"refuser", "Name:Test Refuser\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+                "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
+                "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
+                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
+                "SVar:X:Remembered$Amount\n"},
+    // F3-4: remembers, but nothing else reads it: the permanent keeps nothing.
+    {"loner", "Name:Test Loner\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+              "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBRead\n"
+              "SVar:DBRead:DB$ GainLife | LifeAmount$ X\n"
+              "SVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (int i = 0; i < 30; ++i) {
+    for (const char *name : {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -207,6 +232,21 @@ protected:
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Activates ability @p index of @p source and resolves the token; returns the resolve's code.
+    Response::ResponseCode activateAndResolve(Server_Card *source, int index, GameEventStorage &ges)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(index);
+        ResponseContainer rc(0);
+        const Response::ResponseCode activated = players[0]->cmdActivateAbility(cmd, rc, ges);
+        if (activated != Response::RespOk) {
+            return activated;
+        }
+        Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+        return resolve(players[0], token, ges);
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -489,6 +529,90 @@ TEST_F(ObjectMemoryTest, SnapshotRestoreCoversTheRememberedMemory)
     source->restoreRules(snap);
     EXPECT_TRUE(source->getRememberedCards().isEmpty());
     EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, ChainThatRemembersIsWrittenOntoThePermanentThatReadsItElsewhere)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Keeper");
+    ASSERT_NE(source, nullptr);
+    EXPECT_FALSE(source->isRememberedKnown());
+    GameEventStorage ges;
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_TRUE(source->isRememberedKnown());
+    EXPECT_EQ(source->getRememberedCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().contains(source->getRememberedCards().first()));
+    // a second run grows the set until something clears it (Forge keeps remembering)
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 0, ges2), Response::RespOk);
+    EXPECT_EQ(source->getRememberedCards().size(), 2);
+}
+
+TEST_F(ObjectMemoryTest, UndoingTheResolveForgetsWhatItWrote)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Keeper");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_TRUE(source->isRememberedKnown());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, ClearRememberedInTheChainClearsTheStoredSetToo)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Sweeper");
+    ASSERT_NE(source, nullptr);
+    Server_Card *old = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(old, nullptr);
+    source->setRemembered({old}, {}, true);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_TRUE(source->isRememberedKnown()); // "nothing remembered" is an answer
+}
+
+TEST_F(ObjectMemoryTest, PermanentWhoseMemoryNoOtherAbilityReadsKeepsNothing)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Loner");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, FaceWithARememberingAbilityTheServerCannotRunNeverClaimsToKnow)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Refuser");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    // ability 0 itself resolves, but a sibling remembering ability is manual, so the server writes nothing
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    EXPECT_FALSE(source->isRememberedKnown());
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+}
+
+TEST_F(ObjectMemoryTest, LeavingAndReturningClearsTheMissedFlag)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    source->markRememberedMissed();
+    ASSERT_TRUE(source->isRememberedMissed());
+    const int id = source->getId();
+    sendTo(players[0], source, ZoneNames::HAND);
+    Server_Card *back = zone(players[0], ZoneNames::HAND)->getCard(id);
+    ASSERT_NE(back, nullptr);
+    sendTo(players[0], back, ZoneNames::TABLE);
+    EXPECT_FALSE(back->isRememberedMissed());
 }
 
 } // namespace

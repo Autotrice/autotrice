@@ -99,6 +99,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     rememberedCards.clear(); // F3-3
     rememberedPlayers.clear();
     rememberedKnown = false;
+    rememberedMissed = false; // F3-4
     notedCards.clear(); // NOTED-CARD
     summoningSick = false;
     hasteReported = false;

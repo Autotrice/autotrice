@@ -435,9 +435,9 @@ bool isCounterApi(const QString &api)
 /// resolver, so only a link (`DB$`/`SP$`) counts for those two.
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
-    static const QSet<QString> apis = {"Mana",          "MultiplyCounter", "MakeCard", "Investigate",
-                                       "UntapAll",      "TapAll",          "DigUntil", "CopySpellAbility",
-                                       "CopyPermanent", "ChangeZone",      "StoreSVar"};
+    static const QSet<QString> apis = {"Mana",          "MultiplyCounter", "MakeCard",  "Investigate",
+                                       "UntapAll",      "TapAll",          "DigUntil",  "CopySpellAbility",
+                                       "CopyPermanent", "ChangeZone",      "StoreSVar", "WinsGame"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));

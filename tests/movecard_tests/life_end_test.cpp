@@ -16,18 +16,18 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <gtest/gtest.h>
 #include <QCoreApplication>
+#include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -36,7 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// This test is built into a grouped binary; its `RNG_Abstract *rng = nullptr;` lives in card_effects_test.cpp.
 namespace
 {
 
@@ -93,13 +93,20 @@ const char *kScripts[][2] = {
     {"win", "Name:Test Win\nManaCost:2 U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ You\n"},
     {"setlife", "Name:Test SetLife\nManaCost:2 U\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 7\n"},
     {"poison", "Name:Test Poison\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 3\n"},
+    // C1-5: "draw cards, then if your library has no cards in it, you win" (the gate is read after the draw).
+    {"ultall", "Name:Test UltAll\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
+               "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn\n"},
+    {"ultleave", "Name:Test UltLeave\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
+                 "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
+                 "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn/Minus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lose", "Test Win", "Test SetLife", "Test Poison"}) {
+    for (const char *name : {"Test Lose", "Test Win", "Test SetLife", "Test Poison", "Test UltAll", "Test UltLeave"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -215,8 +222,8 @@ protected:
         return player->getCounters().last();
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -256,8 +263,6 @@ protected:
     }
 };
 
-
-
 TEST_F(LifeEndTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -271,7 +276,8 @@ TEST_F(LifeEndTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Poison | Defined$ You")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Poison | Defined$ You | Num$ Z")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ LosesGame | Bogus$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetLife | PlayerChoices$ Player | ChoiceAmount$ Any")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ SetLife | PlayerChoices$ Player | ChoiceAmount$ Any")).isEmpty());
     for (const char *api : {"LosesGame", "WinsGame", "SetLife", "Poison"}) {
         EXPECT_NE(EffectHandlerRegistry::instance().find(QString::fromLatin1(api)), nullptr) << api;
     }
@@ -294,9 +300,9 @@ TEST_F(LifeEndTest, LosesGameOffersConcedeAndDecliningChangesNothing)
     bool noticed = false;
     for (const auto *item : done.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
-        noticed = noticed || (event.HasExtension(Event_GameLogNotice::ext) &&
-                              event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
-                                  Event_GameLogNotice::GAME_END_EFFECT);
+        noticed = noticed ||
+                  (event.HasExtension(Event_GameLogNotice::ext) &&
+                   event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::GAME_END_EFFECT);
     }
     EXPECT_TRUE(noticed);
 }
@@ -337,6 +343,55 @@ TEST_F(LifeEndTest, WinsGameOffersOpponentsAConcede)
         EXPECT_FALSE(p->getConceded());
     }
     EXPECT_TRUE(game->getGameStarted());
+}
+
+// C1-5: the resolve pauses before the gated win, reads the gate after the draw, and only then asks the concede
+// question.
+TEST_F(LifeEndTest, GatedWinAfterDrawingTheWholeLibraryOffersTheConcede)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test UltAll", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
+    // The pause is not a question: the concede question for the other players is what waits on the game.
+    const PendingResolve *first = game->getPendingResolve();
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->responderId, players[1]->getPlayerId());
+    bool partial = false;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        partial = partial || (event.HasExtension(Event_GameLogNotice::ext) &&
+                              event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                                  Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    }
+    EXPECT_FALSE(partial);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[1], first->promptId, {1}, second), Response::RespOk); // B keeps playing
+    const PendingResolve *next = game->getPendingResolve();
+    ASSERT_NE(next, nullptr);
+    EXPECT_EQ(next->responderId, players[2]->getPlayerId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[2], next->promptId, {1}, done), Response::RespOk); // C keeps playing
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (auto *p : players) {
+        EXPECT_FALSE(p->getConceded());
+    }
+    EXPECT_TRUE(game->getGameStarted());
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
+    const int handAfter = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_GT(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
+    EXPECT_LT(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handAfter);
+}
+
+TEST_F(LifeEndTest, GatedWinWithACardLeftInTheLibraryDoesNothing)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test UltLeave", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 1);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 TEST_F(LifeEndTest, SetLifeChangesTheTotalAndUndoes)
