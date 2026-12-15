@@ -805,9 +805,8 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
 /// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to ..., prevent that damage":
 /// `PreventionEffect$ True | ReplaceWith$ <DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile>` (the
 /// Effect retires itself after one use) with `ValidSource$ Card.ChosenCardStrict[+props],Emblem.ChosenCard`. The
-/// filters are read here; the line stays an Effect's line the server can't apply until a ChooseSource handler supplies
-/// the chosen source, so
-/// @c reasons keeps `prevent:ValidSource`.
+/// filters are read here. The server applies a plain line (target You, no narrowing) as a once-only shield tied to the
+/// source a ChooseSource link of the same resolve picked; a narrowed source or any other filter keeps a reason.
 static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace &face, const ScriptAbility &r)
 {
     if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
@@ -862,7 +861,15 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
             out.reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
-    out.reasons.append(QStringLiteral("prevent:ValidSource")); // no server handler picks the source yet
+    // The server keeps this as a shield on the line's controller (once-only, tied to the chosen source). It reads only
+    // damage to "You" with no further filter: any other shape stays manual.
+    if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
+        out.hellbent || out.playerTurn || !out.targetYou || out.hasTargetCard || !out.tokenScript.isEmpty()) {
+        out.reasons.append(QStringLiteral("prevent:ValidTarget"));
+    }
+    if (!narrowing.isEmpty()) {
+        out.reasons.append(QStringLiteral("prevent:ValidSource")); // a narrowing is judged at damage time: not read
+    }
     out.reasons.removeDuplicates();
     return out;
 }

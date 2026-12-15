@@ -1295,13 +1295,19 @@ public:
                           (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
         }
         const bool picking = !ctx.targeted || playerPick;
+        // ZONE-EXILE-PICK: an untargeted hidden pick from the caster's exile reads ForgetChanged$ itself (planChosen).
+        const bool exilePick = !ctx.targeted && spec.defined.isEmpty() && spec.hidden && spec.origins.size() == 1 &&
+                               spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
+        if (exilePick) {
+            unsupported.removeAll(QStringLiteral("zone-param:ForgetChanged"));
+        }
         // `Origin$ Graveyard,Exile`: one untargeted pick across both zones (planChosen).
         const bool graveOrExile = !ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 2 &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Graveyard) &&
                                   spec.origins.contains(rules::ZoneMoveSpec::Zone::Exile);
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
         if (picking && spec.defined.isEmpty() && (spec.origins.size() == 1 || graveOrExile) &&
-            (graveOrExile || spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
+            (graveOrExile || exilePick || spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Library)) {
@@ -1629,6 +1635,10 @@ public:
             return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
                 return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
             });
+        }
+        if (!useDefined && picking && !ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && spec.hidden &&
+            spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+            return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibrarySearch(link, spec, ctx, out);
@@ -2387,6 +2397,13 @@ private:
         if (graveOrExile && (!rememberedPick || destination == QLatin1String(ZoneNames::EXILE))) {
             return manual;
         }
+        const bool exileOnly = origin == QLatin1String(ZoneNames::EXILE) && !graveOrExile;
+        if (exileOnly &&
+            (!rememberedPick || anyGrave || spec.gainControl || spec.atRandom || spec.reorder || spec.shuffle ||
+             spec.imprint || !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
+             destination == QLatin1String(ZoneNames::DECK))) {
+            return manual;
+        }
         QList<Server_Card *> candidates;
         QList<Server_Card *> pool;
         QHash<Server_Card *, Server_Player *> holders; // only the cards of another player's graveyard
@@ -2652,6 +2669,10 @@ private:
             --depth;
             if (spec.rememberChanged && ctx.remembered) {
                 ctx.remembered->cards.append(card);
+            }
+            if (exileOnly && ctx.remembered &&
+                link.param(QStringLiteral("ForgetChanged")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->cards.removeAll(card);
             }
             if (moved) {
                 moved->append(card);

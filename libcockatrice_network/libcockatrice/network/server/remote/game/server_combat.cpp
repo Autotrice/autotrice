@@ -2261,7 +2261,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             const int shield =
                 removal.applies && !removal.useShield
                     ? 0
-                    : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1);
+                    : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
             amount = effectsupport::replacedDamageAmount(
                 game, library, source, controller->getPlayerId(), victim, victimCard, a.amount(), true, &stoppedByLines,
                 &linesBy, removal.applies ? nullptr : &countersOwed, &counterKind, shield, &shieldUsed);
@@ -2274,7 +2274,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             if (shieldUsed > 0) {
                 preventedTotal += effectsupport::usePreventShields(game, victim, victimCard, shieldUsed, record, ges,
-                                                                   game->getActivePlayer());
+                                                                   game->getActivePlayer(), source);
             }
             if (countersOwed > 0 && victimCard) {
                 // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.

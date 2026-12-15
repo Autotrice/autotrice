@@ -96,11 +96,13 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   choices_namecard_test
   choose_color_spell_test
+  choosesource_prevention_test
   combat_static_forms_test
   clone_target_test
   class_forms_test
   combat_toxic_test
   commander_ninjutsu_test
+  condition_remembered_test
   connive_n_test
   clone_gain_ability_test
   continuous_checksvar_test
@@ -569,6 +571,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
+  targets_none_core_test
   targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test
