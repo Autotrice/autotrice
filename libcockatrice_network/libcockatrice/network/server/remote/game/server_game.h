@@ -737,7 +737,11 @@ public:
     /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
     int regenShieldsOf(int playerId, int cardId) const;
     /// REPL-S4: the damage the card's prevention shields (EndOfTurnBuff::preventAmount) would still prevent.
-    int preventShieldOf(int playerId, int cardId) const;
+    /// CHOOSESOURCE-PREVENT: a shield tied to a chosen source counts when @p source is that source; with no @p source
+    /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still does.
+    int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr) const;
+    /// Whether @p buff stops damage dealt by @p source (a shield without a chosen source stops any).
+    static bool preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source);
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();

@@ -684,6 +684,112 @@ public:
     }
 };
 
+/// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ Card[.props],Emblem`. The caster picks one card that
+/// can deal damage (a permanent, or a spell on the stack) among those the selector accepts. Like ChooseCard it keeps the
+/// pick only for the rest of this resolve (RememberedCards::chosen), where the Effect that builds the once-only shield
+/// reads it. Nothing is stored on the board, so there is nothing to undo.
+class ChooseSourceHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("ChooseSource");
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ChooseSource")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        QStringList cardAlternatives;
+        for (const QString &raw : link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (raw.trimmed() != QLatin1String("Emblem")) {
+                cardAlternatives.append(raw.trimmed());
+            }
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(cardAlternatives.join(QLatin1Char(',')));
+        if (cardAlternatives.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered ||
+            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            return QStringLiteral("this ChooseSource can't be done by the server; choose by hand");
+        }
+        const Server_Card *host = ctx.sourcePermanent;
+        QList<Server_Card *> candidates;
+        for (Server_Player *player : ctx.players) {
+            for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::STACK}) {
+                Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                        continue;
+                    }
+                    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
+                                                                        card == host, false, host);
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is a legal source; choose by hand")
+                            .arg(nameOf(card));
+                    }
+                    if (m == rules::Match::Yes) {
+                        candidates.append(card);
+                    }
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            return QStringLiteral("there is no source to choose; choose by hand");
+        }
+        QList<Server_Card *> chosen;
+        if (candidates.size() == 1) {
+            chosen = candidates;
+        } else {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.min = 1;
+            prompt.max = 1;
+            const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+            prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a source of damage");
+            const auto keyOf = [](const Server_Card *card) {
+                return QStringLiteral("%1:%2").arg(card->getZone()->getPlayer()->getPlayerId()).arg(card->getId());
+            };
+            for (const Server_Card *card : candidates) {
+                PromptOption o;
+                o.key = keyOf(card);
+                o.label = card->getName();
+                o.playerId = card->getZone()->getPlayer()->getPlayerId();
+                o.zoneName = card->getZone()->getName();
+                o.cardId = card->getId();
+                prompt.options.append(o);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            for (Server_Card *card : candidates) {
+                if (keys.size() == 1 && keys.first() == keyOf(card)) {
+                    chosen = {card};
+                }
+            }
+            if (chosen.isEmpty()) {
+                return QStringLiteral("the chosen source is no longer there");
+            }
+        }
+        ctx.remembered->chosen = chosen;
+        ctx.remembered->chosenProduced = true;
+        out.counts = false; // a choice alone changes nothing on the board
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 } // namespace
 
 void effecthandlers::applyChoice(Server_Card *card,
@@ -718,6 +824,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseCardHandler()
 {
     return std::make_shared<ChooseCardHandler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeChooseSourceHandler()
+{
+    return std::make_shared<ChooseSourceHandler>();
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler()

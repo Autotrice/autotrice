@@ -96,6 +96,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   choices_namecard_test
   choose_color_spell_test
+  choosesource_prevention_test
   combat_static_forms_test
   clone_target_test
   class_forms_test
