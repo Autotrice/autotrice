@@ -1,5 +1,6 @@
 /** @file becomes_target_spell_test.cpp
- *  @brief BecomesTarget ValidSource Spell: BecomesTarget ValidSource Spell
+ *  @brief ValidSource$ Spell / Spell.YouCtrl / Spell.OppCtrl on BecomesTarget are offered for a targeting spell
+ *         (not an ability on the stack); Spell.Aura stays manual.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -305,6 +306,18 @@ TEST_F(BecomesTargetSpellTest, SpellAuraStaysManual)
     Server_Card *own = put(players[0], "Test Bolt", ZoneNames::STACK);
     ASSERT_EQ(arrow(game, players[0], own, players[0], mouse), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 0);
+}
+
+TEST_F(BecomesTargetSpellTest, ActivatedAbilityOnStackIsNotASpell)
+{
+    startGame();
+    Server_Card *mouse = put(players[0], "Test Any");
+    Server_Card *ability = put(players[1], "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(ability, nullptr);
+    ability->setOfferedAbility(0, mouse); // an activated-ability token, not a spell
+    const int before = offerCount(players[0]);
+    ASSERT_EQ(arrow(game, players[1], ability, players[0], mouse), Response::RespOk);
+    EXPECT_EQ(offerCount(players[0]), before) << "an ability does not match ValidSource$ Spell";
 }
 
 TEST_F(BecomesTargetSpellTest, AutomationOffMakesNoOffer)

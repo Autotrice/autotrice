@@ -1,4 +1,4 @@
-// BecomesTarget ValidSource Spell: BecomesTarget ValidSource Spell
+// BecomesTarget ValidSource$ Spell[.YouCtrl|.OppCtrl]: parsed as spell-only; Spell.Aura / Spell.Self stay manual.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

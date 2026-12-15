@@ -35,7 +35,7 @@ struct TriggerContext
     int drawNumber = -1;                    ///< Drawn events: this card is the Nth its drawer drew this turn; -1 unknown
     bool sourceKnown = false;               ///< BecomesTarget events: the targeting spell or ability's controller is known
     bool sourceIsController = false;        ///< BecomesTarget events: the watcher's controller controls that source
-    bool sourceIsSpell = false; ///< BecomesTarget events: that source is a spell on the stack, not an ability
+    bool sourceIsSpell = false;             ///< BecomesTarget events: that source is a spell on the stack, not an ability
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
     QString originZone;                     ///< zone name the batch left ("table", "grave", ...)
     QString destinationZone;                ///< zone name it arrived in
