@@ -81,6 +81,9 @@ struct DelayedTriggerSpec
     TriggeredObject triggeredObject = TriggeredObject::None;
     bool thisTurn = false; ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false; ///< `NextTurn$ True`: does not fire before the next turn
+    /// `RememberNumber$ True`: the number the chain remembered so far (`Count$RememberedNumber`) travels with the
+    /// trigger. Only a Phase trigger carries it.
+    bool rememberNumber = false;
     bool onlyIfRemembered =
         false;           ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
     QStringList reasons; ///< why the link can't be run; empty when it can
