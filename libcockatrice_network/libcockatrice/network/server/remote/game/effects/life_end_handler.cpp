@@ -76,7 +76,8 @@ const Server_Card *lifeReplacer(const EffectPlanContext &ctx, const Server_Playe
     for (Server_Player *holder : ctx.players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, permanent);
+            const rules::CardFace *face =
+                permanent->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, permanent);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 if (unreadable(*face, line) && lineCouldNameLifePlayer(line, holder, player)) {
                     return permanent;
@@ -106,7 +107,8 @@ QString lifeChangeRefusal(const EffectPlanContext &ctx, const Server_Player *pla
     }
     if (const Server_Card *replacer = lifeReplacer(ctx, player, delta > 0)) {
         return QStringLiteral("%1 changes how %2 %3 life; resolve it by hand")
-            .arg(nameOf(replacer), player->getPlayerName(), delta > 0 ? QStringLiteral("gains") : QStringLiteral("loses"));
+            .arg(nameOf(replacer), player->getPlayerName(),
+                 delta > 0 ? QStringLiteral("gains") : QStringLiteral("loses"));
     }
     return {};
 }
@@ -160,6 +162,37 @@ private:
     QString reason;
     QList<int> affected;
     QList<int> concede;
+};
+
+/// SetLife Redistribute$: each player's life total becomes the one planned for them.
+class RedistributeLifeEffect : public PlannedEffect
+{
+public:
+    RedistributeLifeEffect(QList<Server_Player *> _players, QList<int> _totals)
+        : players(std::move(_players)), totals(std::move(_totals))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (int i = 0; i < players.size(); ++i) {
+            Server_Player *p = players.at(i);
+            const int before = p->getLifeTotal();
+            mutators::changeLife(p, ges, totals.at(i) - before);
+            const int delta = p->getLifeTotal() - before;
+            if (delta != 0) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Life;
+                step.playerId = p->getPlayerId();
+                step.lifeDelta = delta;
+                undoSteps.append(step);
+            }
+        }
+    }
+
+private:
+    QList<Server_Player *> players;
+    QList<int> totals;
 };
 
 /// SetLife: puts each player's life total at the amount. Undone by the resolver's own life step.
@@ -232,7 +265,8 @@ private:
     Server_Player *second;
 };
 
-/// Poison: adds (or with a negative amount removes) poison counters. Undo needs the counter to be as the effect left it.
+/// Poison: adds (or with a negative amount removes) poison counters. Undo needs the counter to be as the effect left
+/// it.
 class PoisonEffect : public PlannedEffect
 {
 public:
@@ -359,6 +393,9 @@ public:
         if (link.api == QLatin1String("ExchangeLife")) {
             return planExchange(link, ctx, out);
         }
+        if (link.api == QLatin1String("SetLife") && link.has(QStringLiteral("Redistribute"))) {
+            return planRedistribute(link, ctx, out);
+        }
         if (ctx.targets.size() > 1) {
             return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
                 .arg(link.api)
@@ -399,7 +436,8 @@ public:
         }
         const bool setLife = api == QLatin1String("SetLife");
         int amount = 0;
-        if (!effectsupport::amountOf(link, setLife ? QStringLiteral("LifeAmount") : QStringLiteral("Num"), ctx, &amount)) {
+        if (!effectsupport::amountOf(link, setLife ? QStringLiteral("LifeAmount") : QStringLiteral("Num"), ctx,
+                                     &amount)) {
             return QStringLiteral("%1 has an amount the server can't work out; resolve it by hand").arg(api);
         }
         for (const Server_Player *p : affected) {
@@ -448,8 +486,8 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        const Server_Counter *counter = p ? p->getCounters().value(step.data.value(QStringLiteral("counterId")).toInt(), nullptr)
-                                          : nullptr;
+        const Server_Counter *counter =
+            p ? p->getCounters().value(step.data.value(QStringLiteral("counterId")).toInt(), nullptr) : nullptr;
         if (!counter) {
             return QStringLiteral("the poison counter is gone");
         }
@@ -471,6 +509,80 @@ private:
     static bool drawsAbstainers(const rules::ScriptAbility &link)
     {
         return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
+    }
+
+    /// "Redistribute any number of players' life totals": the caster picks the players, then who gets which total.
+    static QString planRedistribute(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        auto refuse = [&](const QString &why) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                              QStringLiteral("resolve"));
+            return why;
+        };
+        if (ctx.targeted || link.has(QStringLiteral("Defined")) || !ctx.ask) {
+            return refuse(QStringLiteral("SetLife Redistribute$ needs no targets; resolve it by hand"));
+        }
+        for (const Server_Player *p : ctx.players) {
+            if (!p->hasLifeCounter()) {
+                return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
+            }
+        }
+        const QString text = link.param(QStringLiteral("ChoicePrompt")).trimmed();
+        PromptSpec pick;
+        pick.kind = PromptSpec::PickPlayer;
+        pick.min = 0;
+        pick.max = ctx.players.size();
+        pick.text = text.isEmpty() ? QStringLiteral("Choose any number of players") : text;
+        for (const Server_Player *p : ctx.players) {
+            pick.options.append({QStringLiteral("p%1").arg(p->getPlayerId()), p->getPlayerName(), p->getPlayerId()});
+        }
+        QStringList keys;
+        if (!ctx.ask(pick, keys)) {
+            return {};
+        }
+        QList<Server_Player *> chosen;
+        for (Server_Player *p : ctx.players) {
+            if (keys.contains(QStringLiteral("p%1").arg(p->getPlayerId()))) {
+                chosen.append(p);
+            }
+        }
+        if (chosen.size() < 2) {
+            return {}; // one total dealt back to one player changes nothing
+        }
+        // Each chosen player, in turn, names whose total they take; the last one gets the one left.
+        QList<Server_Player *> remaining = chosen;
+        QList<int> totals;
+        for (int i = 0; i < chosen.size(); ++i) {
+            Server_Player *from = remaining.first();
+            if (remaining.size() > 1) {
+                PromptSpec give;
+                give.kind = PromptSpec::PickPlayer;
+                give.text = QStringLiteral("Whose life total does %1 take?").arg(chosen.at(i)->getPlayerName());
+                for (const Server_Player *p : remaining) {
+                    give.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                         QStringLiteral("%1 (%2)").arg(p->getPlayerName()).arg(p->getLifeTotal()),
+                                         p->getPlayerId()});
+                }
+                QStringList answer;
+                if (!ctx.ask(give, answer)) {
+                    return {};
+                }
+                for (Server_Player *p : remaining) {
+                    if (answer.value(0) == QStringLiteral("p%1").arg(p->getPlayerId())) {
+                        from = p;
+                    }
+                }
+            }
+            remaining.removeAll(from);
+            totals.append(from->getLifeTotal());
+        }
+        for (int i = 0; i < chosen.size(); ++i) {
+            if (const QString why = lifeChangeRefusal(ctx, chosen.at(i), totals.at(i)); !why.isEmpty()) {
+                return refuse(why);
+            }
+        }
+        out.effects.append(std::make_shared<RedistributeLifeEffect>(chosen, totals));
+        return {};
     }
 
     /// You and one target player, or two target players (TargetMin$ 2, TargetMax$ 2).
@@ -503,7 +615,8 @@ private:
                 return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
             }
         }
-        // Both halves are tested before anything changes: one replaceable half leaves the whole exchange to the players.
+        // Both halves are tested before anything changes: one replaceable half leaves the whole exchange to the
+        // players.
         const int a = players[0]->getLifeTotal();
         const int b = players[1]->getLifeTotal();
         if (a != b && players[0] != players[1]) {
