@@ -100,8 +100,9 @@ TEST(ContinuousChecksvarSpecTest, GateFollowsTheDevotionCount)
     EXPECT_TRUE(lt7.unmeasurable(svars).isEmpty());
 
     BoardView board;
-    board.battlefield = {permanent(QStringLiteral("2 G W")), permanent(QStringLiteral("1 G G"))}; // devotion 4 (coloured pips only)
-    EXPECT_EQ(holdsWith(lt7, board, svars), Match::Yes); // below 7: the static applies (it is no creature)
+    board.battlefield = {permanent(QStringLiteral("2 G W")),
+                         permanent(QStringLiteral("1 G G"))}; // devotion 4 (coloured pips only)
+    EXPECT_EQ(holdsWith(lt7, board, svars), Match::Yes);      // below 7: the static applies (it is no creature)
 
     board.battlefield.append(permanent(QStringLiteral("G G W W"))); // devotion 8
     EXPECT_EQ(holdsWith(lt7, board, svars), Match::No); // devotion reached: the static drops, it is a creature
