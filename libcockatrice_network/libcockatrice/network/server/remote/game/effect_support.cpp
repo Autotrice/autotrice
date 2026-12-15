@@ -1051,6 +1051,10 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                 bool appliesPrevention = false,
                                 bool appliesDamageAmount = false)
 {
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
     // UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line puts them on damage that can't be
     // prevented, but the spell path's lethal-damage pass reads the displayed toughness without those counters, so a
     // creature that should live would die: that form stays manual here while some noncombat damage can't be
@@ -1085,7 +1089,14 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+            if (permanent->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (appliesDamageAmount && (spec.events & events) && preventsIntoCounters(spec, r) &&
@@ -1292,7 +1303,14 @@ void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Ser
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = holder->getFaceDown() ? nullptr : faceOf(library, holder);
+            if (holder->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (spec.kind == rules::ReplacementSpec::CounterAmountLine) {
@@ -1395,6 +1413,10 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &destination,
                         DiscardCause cause)
 {
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
+    }
     MoveVerdict verdict;
     verdict.blocker =
         firstBlocker(library, players, rules::ReplacementSpec::MoveEvent, affected, origin, destination, false);
@@ -1504,7 +1526,14 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : faceOf(library, permanent);
+            if (permanent->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 if (consider(p, permanent, *face, r, false)) {
                     return verdict;
@@ -2262,13 +2291,20 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
     if (!activeTable) {
         return out;
     }
+    serverrules::BoardEvalScope evalScope(game, library);
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face =
-                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+            if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::UntapPrevention) {

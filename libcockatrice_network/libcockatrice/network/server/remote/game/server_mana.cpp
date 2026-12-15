@@ -842,11 +842,25 @@ void payMillCost(Server_Game *game,
         return;
     }
     const rules::CardFace &face = chosen.script->faces[chosen.face];
-    const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
-    if (checked.abilityIndex >= abilities.size()) {
+    bool faceHasMillCost = false;
+    for (const rules::ScriptAbility &ab : face.abilities) {
+        if (ab.param(QStringLiteral("Cost")).contains(QLatin1String("Mill<"))) {
+            faceHasMillCost = true;
+            break;
+        }
+    }
+    if (!faceHasMillCost) {
         return;
     }
-    const int amount = nonManaCostOf(face, abilities[checked.abilityIndex]).mill;
+    int amount = 0;
+    {
+        serverrules::BoardEvalScope evalScope(game, library);
+        const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+        if (checked.abilityIndex >= abilities.size()) {
+            return;
+        }
+        amount = nonManaCostOf(face, abilities[checked.abilityIndex]).mill;
+    }
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK, nullptr);
     Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr);
     if (amount <= 0 || !deck || !grave) {

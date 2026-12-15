@@ -43,6 +43,9 @@ struct CachedKeywordGrantEntry
     QStringList selectorReads;
     QStringList gateReads;
     bool reader = false;
+    bool onlySelf = false;
+    bool onlyAttached = false;
+    bool allLiteral = false;
 };
 
 struct CachedKeywordGrants
@@ -501,6 +504,19 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         entry.selectorReads = grant.affected.keywordsRead();
                         entry.gateReads = gateKeywordsRead(grant.condition);
                         entry.reader = !entry.selectorReads.isEmpty() || !entry.gateReads.isEmpty();
+                        const QString affectedDef = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+                        entry.onlySelf = affectedDef == QLatin1String("Self");
+                        entry.onlyAttached =
+                            affectedDef == QLatin1String("Enchanted") || affectedDef == QLatin1String("Equipped");
+                        entry.allLiteral = !grant.keywords.isEmpty();
+                        for (const QString &kw : grant.keywords) {
+                            if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
+                                rules::isChosenTypeLandwalk(kw) || rules::isYourBasicLandwalk(kw) ||
+                                rules::isVariableWard(kw, face->svars)) {
+                                entry.allLiteral = false;
+                                break;
+                            }
+                        }
                         built->allNamed.append(grant.keywords);
                         built->anyReader = built->anyReader || entry.reader;
                     }
@@ -697,6 +713,25 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         sawReader = cachedGrants->anyReader;
         auto runCached = [&](bool secondPass) {
             for (const CachedKeywordGrantEntry &entry : cachedGrants->entries) {
+                if (entry.onlySelf && entry.source != card) {
+                    continue;
+                }
+                if (entry.onlyAttached && (!entry.source || entry.source->getParentCard() != card)) {
+                    continue;
+                }
+                if (!secondPass && !entry.reader && entry.grant.supported() && entry.allLiteral && !entry.uncertain &&
+                    grantedSurvives(loss, entry.timestamp) == GrantedSurvival::Survives) {
+                    bool allPresent = true;
+                    for (const QString &kw : entry.grant.keywords) {
+                        if (!result.keywords.contains(kw)) {
+                            allPresent = false;
+                            break;
+                        }
+                    }
+                    if (allPresent) {
+                        continue;
+                    }
+                }
                 const ContinuousStatic line{
                     entry.player,
                     entry.source,

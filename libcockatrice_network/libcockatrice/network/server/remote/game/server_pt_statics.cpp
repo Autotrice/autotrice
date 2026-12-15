@@ -292,22 +292,38 @@ void recomputePtStatics(Server_Game *game,
                 const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
                                       resolved.ptStatic.kind == rules::PtStatic::Set;
                 const bool gated = onOthers && resolved.ptStatic.condition.conditional;
-                if (gated || (onOthers && usesSourceCount(resolved.ptStatic))) {
-                    if (!board) {
-                        board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                        populateSourceBoard(*board, players, library, player, card, true);
-                    }
-                }
-                if (gated) {
-                    // The gate is read from the board every call. No: the static does nothing. Unknown: the
-                    // cards it might touch stay manual.
+                const bool needsSourceCount = onOthers && usesSourceCount(resolved.ptStatic);
+                if (gated && !needsSourceCount &&
+                    !serverrules::conditionNeedsSource(resolved.ptStatic.condition, face->svars)) {
                     const rules::StaticCondition &condition = resolved.ptStatic.condition;
-                    const rules::Match gate = condition.evaluate(condition.measure(*board, face->svars));
+                    const std::shared_ptr<const rules::BoardView> sharedBoard =
+                        serverrules::buildBoardShared(players, library, player, nullptr, typesMutable,
+                                                      serverrules::conditionReadsKeywords(condition, face->svars));
+                    const rules::Match gate = condition.evaluate(condition.measure(*sharedBoard, face->svars));
                     if (gate == rules::Match::No) {
                         continue;
                     }
                     if (gate == rules::Match::Unknown) {
                         resolved.known = false;
+                    }
+                } else {
+                    if (gated || needsSourceCount) {
+                        if (!board) {
+                            board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                            populateSourceBoard(*board, players, library, player, card, true);
+                        }
+                    }
+                    if (gated) {
+                        // The gate is read from the board every call. No: the static does nothing. Unknown: the
+                        // cards it might touch stay manual.
+                        const rules::StaticCondition &condition = resolved.ptStatic.condition;
+                        const rules::Match gate = condition.evaluate(condition.measure(*board, face->svars));
+                        if (gate == rules::Match::No) {
+                            continue;
+                        }
+                        if (gate == rules::Match::Unknown) {
+                            resolved.known = false;
+                        }
                     }
                 }
                 if (onOthers && usesSourceCount(resolved.ptStatic)) {

@@ -23,6 +23,7 @@ namespace rules
 class CardScriptLibrary;
 struct CardFace;
 struct CardScript;
+struct StaticCondition;
 } // namespace rules
 
 /**
@@ -158,6 +159,22 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const Server_Player *controller,
                             const Server_Card *source,
                             bool typesMutable);
+
+/// Same as buildBoard(), returning a shared pointer reused from the active BoardEvalCache when available.
+/// When @p includeKeywords is false, battlefield facts carry printed keywords only (useful for gates that never
+/// inspect keywords).
+std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
+                                                         const rules::CardScriptLibrary &library,
+                                                         const Server_Player *controller,
+                                                         const Server_Card *source,
+                                                         bool typesMutable,
+                                                         bool includeKeywords = true);
+
+/// Whether measuring @p condition can depend on the specific source permanent (vs only its controller and the board).
+bool conditionNeedsSource(const rules::StaticCondition &condition, const QMap<QString, QString> &svars);
+
+/// Whether measuring @p condition can read keyword facts on battlefield permanents.
+bool conditionReadsKeywords(const rules::StaticCondition &condition, const QMap<QString, QString> &svars);
 
 /// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's
 /// side of the table now. Yes when the trigger has no gate. Unknown when something it reads can't be known; the caller

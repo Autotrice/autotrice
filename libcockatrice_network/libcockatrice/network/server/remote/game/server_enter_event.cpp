@@ -285,7 +285,7 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
     QList<TypeSrc> sources;
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(library, target)) {
         serverrules::ensureStaticIndex(*cache);
-        for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+        for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->typeGrantCards) {
             if (excluded.contains(ref.card) || !ref.printedFace) {
                 continue;
             }
@@ -621,13 +621,25 @@ bool entersTappedByLine(Server_Game *game,
                 holder->isOfferedTrigger()) {
                 continue;
             }
+            const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
+            if (!holderFace || holderFace->replacements.isEmpty()) {
+                continue;
+            }
+            bool hasEntersTappedLine = false;
+            for (const rules::ScriptAbility &r : holderFace->replacements) {
+                if (rules::cachedReplacementSpec(*holderFace, r).kind == rules::ReplacementSpec::EntersTappedLine) {
+                    hasEntersTappedLine = true;
+                    break;
+                }
+            }
+            if (!hasEntersTappedLine) {
+                continue;
+            }
             const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, entering);
             if (holderLoss.kind == AbilityLossKind::Lost || holderLoss.losesIntrinsic) {
                 continue;
             }
-            const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
-            for (const rules::ScriptAbility &r :
-                 holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
+            for (const rules::ScriptAbility &r : holderFace->replacements) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
                 if (spec.kind != rules::ReplacementSpec::EntersTappedLine) {
                     continue;
@@ -672,13 +684,28 @@ bool entersUntappedByLine(
                 holder->isOfferedTrigger()) {
                 continue;
             }
+            const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
+            if (!holderFace || holderFace->replacements.isEmpty()) {
+                continue;
+            }
+            bool hasEntersUntappedLine = false;
+            for (const rules::ScriptAbility &r : holderFace->replacements) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                if (spec.kind == rules::ReplacementSpec::EntersUntappedLine ||
+                    (spec.kind == rules::ReplacementSpec::Unsupported &&
+                     rules::ReplacementSpec::isEntersUntappedShape(*holderFace, r))) {
+                    hasEntersUntappedLine = true;
+                    break;
+                }
+            }
+            if (!hasEntersUntappedLine) {
+                continue;
+            }
             const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, entering);
             if (holderLoss.kind == AbilityLossKind::Lost || holderLoss.losesIntrinsic) {
                 continue;
             }
-            const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
-            for (const rules::ScriptAbility &r :
-                 holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
+            for (const rules::ScriptAbility &r : holderFace->replacements) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
                 if (spec.kind != rules::ReplacementSpec::EntersUntappedLine) {
                     if (spec.kind == rules::ReplacementSpec::Unsupported &&
@@ -3252,6 +3279,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
         return true;
     }
 
+    serverrules::BoardEvalScope evalScope(game, library);
+
     // CR 616.1: Ask starting with the active player and proceeding in turn order, and within one player in item order.
     const QList<int> seats =
         game->getSeatOrder().contains(game->getActivePlayer()) ? game->getSeatOrder() : game->getSeatHistory();
@@ -3781,6 +3810,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
     };
 
     QList<PendingItem> batch;
+    QList<const Server_Card *> tokensToRefresh;
     for (int i = 0; i < game->pendingTriggerEvents.size(); ++i) {
         TriggerEvent &event = game->pendingTriggerEvents[i];
         if (event.kind != rules::TriggerSpec::Event::Entered || event.enterReplaced) {
@@ -3790,7 +3820,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
         Server_CardZone *table = card ? card->getZone() : nullptr;
         auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
         if (event.token && card && !card->getFaceDown()) {
-            refreshTokenMove(game->editTurnHistory(), *library, card);
+            tokensToRefresh.append(card);
         }
         if (!controller || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE) ||
             card->getFaceDown() || card->isOfferedTrigger()) {
@@ -3805,6 +3835,13 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
         item.controller = controller;
         item.plan = EnterPlan::fromEvent(game, event);
         batch.append(item);
+    }
+
+    if (!tokensToRefresh.isEmpty()) {
+        serverrules::BoardEvalScope evalScope(game, *library);
+        for (const Server_Card *token : tokensToRefresh) {
+            refreshTokenMove(game->editTurnHistory(), *library, token);
+        }
     }
 
     if (batch.isEmpty()) {
@@ -3869,8 +3906,10 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
         }
     }
 
+    const bool promptsStayFresh = ready.isEmpty();
     for (const PendingItem *item : toHold) {
-        game->getEnterPrompts().holdPlan(game, item->card, item->plan, item->prompt);
+        game->getEnterPrompts().holdPlan(game, item->card, item->plan, item->prompt,
+                                         promptsStayFresh && item->prompt.has_value());
     }
 
     for (PendingItem *item : ready) {

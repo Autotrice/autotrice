@@ -134,10 +134,10 @@ bool gateHolds(Server_Game *game, const rules::CardScriptLibrary &library, const
     const QList<Server_Player *> players = livePlayers(game);
     for (const Server_Player *player : players) {
         if (player->getPlayerId() == grant.playerId) {
-            const rules::BoardView board =
-                buildBoard(players, library, player, nullptr, anyTypeChangingStatic(players, library));
+            const std::shared_ptr<const rules::BoardView> board =
+                buildBoardShared(players, library, player, nullptr, anyTypeChangingStatic(players, library));
             const rules::StaticCondition &condition = *grant.gate->condition;
-            return condition.evaluate(condition.measure(board, grant.gate->svars)) == rules::Match::Yes;
+            return condition.evaluate(condition.measure(*board, grant.gate->svars)) == rules::Match::Yes;
         }
     }
     return false;
@@ -202,15 +202,19 @@ void addStaticPermissions(Server_Game *game,
             if (!face) {
                 continue;
             }
-            std::optional<rules::BoardView> board; // built only for a gated or X-using static, once per host
+            std::shared_ptr<const rules::BoardView> board; // built only for a gated or X-using static, once per host
             auto ensureBoard = [&]() -> const rules::BoardView & {
                 if (!board) {
-                    board = buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                    board = buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
                 }
                 return *board;
             };
             for (int si = 0; si < face->statics.size(); ++si) {
                 const rules::ScriptAbility &ability = face->statics[si];
+                if (ability.api != QLatin1String("Continuous") ||
+                    (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
+                    continue;
+                }
                 rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
                 if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName)) {
                     continue;
@@ -686,29 +690,40 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             if (hostZoneName == ZoneNames::TABLE && !exists(source)) {
                 continue;
             }
-            const rules::CardFace *face = source->getFaceDown() ? nullptr : faceOf(library, source);
+            if (source->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = printedFaceOf(library, source);
+            if (!printed || printed->statics.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, source);
             if (!face) {
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("Continuous") ||
+                    (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
+                    continue;
+                }
                 rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
                 if (!spec.isSupported() || (!spec.withoutManaCost && spec.altCost.isEmpty()) || spec.costOnly ||
                     spec.limit > 0 ||
                     !hostZoneMatches(spec.effectZone, hostZoneName) || zoneNameFor(spec.zone) != from) {
                     continue;
                 }
-                const rules::BoardView board =
-                    buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                const std::shared_ptr<const rules::BoardView> board =
+                    buildBoardShared(players, library, host, source, anyTypeChangingStatic(players, library));
                 if (spec.affected.usesX()) {
                     const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
-                    const std::optional<int> x = expr.isSupported() ? expr.evaluate(board) : std::nullopt;
+                    const std::optional<int> x = expr.isSupported() ? expr.evaluate(*board) : std::nullopt;
                     if (!x) {
                         continue;
                     }
                     spec.affected.bindX(*x);
                 }
                 if (spec.condition.conditional &&
-                    spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                    spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
                     continue;
                 }
                 rules::CardFacts facts = factsOf(library, spell, true, spell == source, false, source);

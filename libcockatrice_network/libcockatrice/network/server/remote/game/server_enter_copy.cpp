@@ -12,6 +12,7 @@
 #include "server_cardzone.h"
 #include "server_enter_event.h"
 #include "server_etb_counters.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
@@ -514,7 +515,8 @@ Server_Card *EnterPromptQueue::cardOf(const Server_Game *game, const PendingReso
 void EnterPromptQueue::holdPlan(Server_Game *game,
                                 Server_Card *card,
                                 const EnterPlan &plan,
-                                const std::optional<PendingResolve> &tapQuestion)
+                                const std::optional<PendingResolve> &tapQuestion,
+                                bool promptFresh)
 {
     const QSet<const Server_Card *> together = enteringWith(game, card);
     const std::optional<TriggerEvent> event = game->takeEnteredEvent(card);
@@ -526,6 +528,7 @@ void EnterPromptQueue::holdPlan(Server_Game *game,
     entry.event.enterHeld = true;
     entry.plan = plan;
     entry.tapQuestion = tapQuestion;
+    entry.promptFresh = promptFresh && tapQuestion.has_value();
     entry.originRecord = game->getCommandResolveDepth();
     entry.batch = finishingBatch;
     for (const Entry &other : entries) {
@@ -713,6 +716,8 @@ bool EnterPromptQueue::reEvaluateNextPrompt(Server_Game *game, Entry &entry, Gam
         entry.promptFresh = false;
         return false;
     }
+
+    serverrules::BoardEvalScope evalScope(game, *library);
 
     if (std::optional<PendingResolve> q =
             EnterBatch::evaluateCopyOrChoiceOrDevour(game, *library, controller, card, entry.plan, ges)) {

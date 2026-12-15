@@ -10,6 +10,7 @@
 #include <QList>
 #include <QPair>
 #include <QStringList>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
 #include <optional>
@@ -79,6 +80,16 @@ struct BoardEvalCache
         bool unknown = false;
     };
 
+    struct BoardViewKey
+    {
+        const Server_Player *controller = nullptr;
+        const Server_Card *source = nullptr;
+        bool typesMutable = false;
+        int walkFlags = 0;
+
+        bool operator==(const BoardViewKey &other) const = default;
+    };
+
     Server_Game *game = nullptr;
     const rules::CardScriptLibrary *library = nullptr;
 
@@ -104,6 +115,8 @@ struct BoardEvalCache
 
     QHash<const Server_Card *, AbilityLoss> abilityLosses;
     QHash<const Server_Card *, QList<TypeGrantStep>> typeGrants;
+    QHash<const Server_Card *, QList<TypeGrantStep>> typeGrantsPrintedKw;
+    QHash<BoardViewKey, std::shared_ptr<const rules::BoardView>> boardViews;
     QHash<const Server_Card *, GrantedKeywords> grantedKeywords;
     QHash<const Server_Card *, CachedCombatKeywords> combatKeywords;
     QHash<const Server_Card *, rules::CardFacts> sourceFactsNoHost;
@@ -121,6 +134,11 @@ struct BoardEvalCache
     rules::CardFacts::NameRef nonTokenNames;
     QHash<const Server_Player *, PlayerNameCache> playerNames;
 };
+
+inline size_t qHash(const BoardEvalCache::BoardViewKey &key, size_t seed = 0) noexcept
+{
+    return qHashMulti(seed, key.controller, key.source, key.typesMutable, key.walkFlags);
+}
 
 class BoardEvalScope
 {

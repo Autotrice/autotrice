@@ -38,7 +38,8 @@ public:
     void holdPlan(Server_Game *game,
                   Server_Card *card,
                   const EnterPlan &plan,
-                  const std::optional<PendingResolve> &tapQuestion = std::nullopt);
+                  const std::optional<PendingResolve> &tapQuestion = std::nullopt,
+                  bool promptFresh = false);
     /// Takes the Entered event of @p card out of the running command and waits to ask about it. @p tapQuestion is the
     /// pay-life or reveal question; without one, what the card's script asks as it enters is asked. Does nothing for a
     /// card that did not enter in this command.

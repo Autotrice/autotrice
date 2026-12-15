@@ -482,6 +482,13 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     if (!withOptions) {
         return;
     }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (automateCardEffects && !pending.spec.options.isEmpty()) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            evalScope.emplace(const_cast<Server_Game *>(this), *library);
+        }
+    }
     for (const PromptOption &o : pending.spec.options) {
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
@@ -716,6 +723,13 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
                                                                 bool omniscient,
                                                                 bool withUserInfo) const
 {
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (automateCardEffects && gameStarted) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            evalScope.emplace(const_cast<Server_Game *>(this), *library);
+        }
+    }
     Event_GameStateChanged event;
 
     event.set_seconds_elapsed(secondsElapsed);
@@ -745,6 +759,13 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
 
 void Server_Game::sendGameStateToPlayers()
 {
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (automateCardEffects && gameStarted) {
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            evalScope.emplace(this, *library);
+        }
+    }
     // game state information for replay and omniscient spectators
     Event_GameStateChanged omniscientEvent = createGameStateChangedEvent(nullptr, true, true);
 
@@ -3142,45 +3163,52 @@ void Server_Game::untapForOtherPlayerStatics()
     const QList<Server_Player *> players = serverrules::livePlayers(this);
     // Collect first, then untap: an untap can raise triggers that change the board.
     QList<std::pair<Server_Player *, Server_Card *>> toUntap;
-    for (Server_Player *source : players) {
-        if (source->getPlayerId() == activePlayer) {
-            continue; // "each other player's untap step": not the source controller's own
-        }
-        const Server_CardZone *sourceTable = source->getZones().value(ZoneNames::TABLE);
-        if (!sourceTable) {
-            continue;
-        }
-        for (const Server_Card *holder : sourceTable->getCards()) {
-            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+    {
+        serverrules::BoardEvalScope evalScope(this, *library);
+        for (Server_Player *source : players) {
+            if (source->getPlayerId() == activePlayer) {
+                continue; // "each other player's untap step": not the source controller's own
+            }
+            const Server_CardZone *sourceTable = source->getZones().value(ZoneNames::TABLE);
+            if (!sourceTable) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(*library, holder);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &ability : face->statics) {
-                const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
-                if (!spec.isSupported()) {
+            for (const Server_Card *holder : sourceTable->getCards()) {
+                if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                     continue;
                 }
-                for (Server_Player *owner : players) {
-                    const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
-                    if (!table) {
+                const rules::CardFace *printed = serverrules::printedFaceOf(*library, holder);
+                if (!printed || printed->statics.isEmpty()) {
+                    continue;
+                }
+                const rules::CardFace *face = serverrules::faceOf(*library, holder);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &ability : face->statics) {
+                    const rules::UntapOtherStatic spec = rules::UntapOtherStatic::parse(ability);
+                    if (!spec.isSupported()) {
                         continue;
                     }
-                    for (Server_Card *card : table->getCards()) {
-                        if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
-                            !serverrules::exists(card)) {
+                    for (Server_Player *owner : players) {
+                        const Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
+                        if (!table) {
                             continue;
                         }
-                        const rules::CardFacts facts =
-                            serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
-                        if (spec.valid.matches(facts) != rules::Match::Yes) {
-                            continue;
-                        }
-                        const std::pair<Server_Player *, Server_Card *> entry{owner, card};
-                        if (!toUntap.contains(entry)) {
-                            toUntap.append(entry);
+                        for (Server_Card *card : table->getCards()) {
+                            if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                                !serverrules::exists(card)) {
+                                continue;
+                            }
+                            const rules::CardFacts facts =
+                                serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
+                            if (spec.valid.matches(facts) != rules::Match::Yes) {
+                                continue;
+                            }
+                            const std::pair<Server_Player *, Server_Card *> entry{owner, card};
+                            if (!toUntap.contains(entry)) {
+                                toUntap.append(entry);
+                            }
                         }
                     }
                 }
@@ -3260,11 +3288,19 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
         }
         return false;
     };
+    serverrules::BoardEvalScope evalScope(game, library);
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = permanent->getFaceDown() ? nullptr : serverrules::faceOf(library, permanent);
+            if (permanent->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
+            if (!printed || printed->replacements.isEmpty()) {
+                continue;
+            }
+            const rules::CardFace *face = serverrules::faceOf(library, permanent);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if ((spec.events & rules::ReplacementSpec::BeginPhaseEvent) && !spec.selfOnly &&

@@ -81,8 +81,12 @@ rules::Match ContinuousWalk::gate(const ContinuousStatic &line, const rules::Sta
     if (!typesMutable) {
         typesMutable = serverrules::anyTypeChangingStatic(players, library);
     }
-    const rules::BoardView board = serverrules::buildBoard(players, library, line.player, line.source, *typesMutable);
-    return condition.evaluate(condition.measure(board, line.face->svars));
+    const Server_Card *boardSource =
+        serverrules::conditionNeedsSource(condition, line.face->svars) ? line.source : nullptr;
+    const bool boardKeywords = serverrules::conditionReadsKeywords(condition, line.face->svars);
+    const std::shared_ptr<const rules::BoardView> board =
+        serverrules::buildBoardShared(players, library, line.player, boardSource, *typesMutable, boardKeywords);
+    return condition.evaluate(condition.measure(*board, line.face->svars));
 }
 
 rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
@@ -115,28 +119,42 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
 StaticGrants::StaticGrants(Server_Game *_game, const rules::CardScriptLibrary &_library)
     : game(_game), library(_library)
 {
+    auto scanSource = [&](const Server_Player *player, const Server_Card *source) {
+        const rules::CardFace *face =
+            (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
+        if (!face) {
+            return;
+        }
+        for (const rules::ScriptAbility &line : face->statics) {
+            if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
+                continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
+            }
+            rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
+            if (grant.otherStatics) {
+                const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
+                grantors.append({player, source, face, &line, std::move(grant), uncertain});
+            }
+        }
+    };
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureStaticIndex(*cache);
+        if (!cache->anyStaticGrantor) {
+            return;
+        }
+        for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            if (ref.hasStaticGrantor) {
+                scanSource(ref.player, ref.card);
+            }
+        }
+        return;
+    }
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
             continue;
         }
         for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
-                                              ? nullptr
-                                              : serverrules::faceOf(library, source);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &line : face->statics) {
-                if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
-                    continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
-                }
-                rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
-                if (grant.otherStatics) {
-                    const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
-                    grantors.append({player, source, face, &line, std::move(grant), uncertain});
-                }
-            }
+            scanSource(player, source);
         }
     }
 }
@@ -290,6 +308,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    serverrules::BoardEvalScope evalScope(game, library);
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
@@ -308,6 +327,10 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         if (survival == GrantedSurvival::Lost) {
             return;
         }
+        const rules::Match match = walk.affects(line, grant.affected);
+        if (match == rules::Match::No) {
+            return;
+        }
         if (grant.condition.conditional) {
             const rules::Match gate = walk.gate(line, grant.condition);
             if (gate == rules::Match::Unknown) {
@@ -317,12 +340,8 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
                 return;
             }
         }
-        const rules::Match match = walk.affects(line, grant.affected);
         if (match == rules::Match::Unknown) {
             result.unknown = true;
-            return;
-        }
-        if (match != rules::Match::Yes) {
             return;
         }
         if (survival == GrantedSurvival::Unknown || line.uncertain) {

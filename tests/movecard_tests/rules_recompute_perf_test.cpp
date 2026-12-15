@@ -12,6 +12,7 @@
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -30,12 +31,15 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
@@ -143,6 +147,21 @@ const char *kScripts[][2] = {
      "SVar:A:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"test_token_flood", "Name:Test Token Flood\nManaCost:6 W\nTypes:Sorcery\n"
                          "A:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 50\n"},
+    {"test_devotion_god",
+     "Name:Test Devotion God\nManaCost:3 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
+     "SVar:X:Count$DevotionDual.Green.White\n"},
+    {"test_keyword_lord", "Name:Test Keyword Lord\nManaCost:2 W W\nTypes:Creature Angel\nPT:3/4\nK:Flying\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddKeyword$ Hexproof\n"},
+    {"test_starfield", "Name:Test Starfield\nManaCost:4 W\nTypes:Enchantment\n"
+                       "S:Mode$ Continuous | IsPresent$ Enchantment.YouCtrl | PresentCompare$ GE5 | "
+                       "Affected$ Enchantment.YouCtrl+nonAura+Other | SetPower$ AffectedX | SetToughness$ AffectedX | "
+                       "AddType$ Creature\n"
+                       "SVar:AffectedX:Count$CardManaCost\n"},
+    {"test_shockland", "Name:Test Shockland\nManaCost:no cost\nTypes:Land Island Swamp\n"
+                       "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
+                       "ReplacementResult$ Updated\n"
+                       "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
 };
 
 std::string makeDeck()
@@ -173,6 +192,12 @@ std::string makeDeck()
     deck.addCard("Test Elf Tapped Watcher", "main");
     deck.addCard("Test Grave Trigger Grant", "main");
     deck.addCard("Test Token Flood", "main");
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Devotion God", "main");
+        deck.addCard("Test Keyword Lord", "main");
+    }
+    deck.addCard("Test Starfield", "main");
+    deck.addCard("Test Shockland", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -898,6 +923,199 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     EXPECT_LT(floodMs, 2000.0);
     EXPECT_LT(tapMs, 200.0);
     EXPECT_LT(targetsMs, 200.0);
+}
+
+TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+
+    // 2 copies of Test Devotion God (devotion to G/W = 4 < 7 -> NOT creatures) + 3 copies of Test Keyword Lord
+    // (adds 6 W devotion? No, place Keyword Lords on player 1 first, then add devotion for player 0).
+    Server_Card *god1 = putQuiet(players[0], QStringLiteral("Test Devotion God"));
+    Server_Card *god2 = putQuiet(players[0], QStringLiteral("Test Devotion God"));
+    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *starfield = putQuiet(players[0], QStringLiteral("Test Starfield"));
+    Server_Card *anthem = putQuiet(players[0], QStringLiteral("Test Anthem"));
+    ASSERT_NE(god1, nullptr);
+    ASSERT_NE(god2, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(starfield, nullptr);
+    ASSERT_NE(anthem, nullptr);
+    // Player 0 has 4 enchantments (god1, god2, starfield, anthem) and G/W devotion = 2 + 2 + 1 + 1 + 1 = 7?
+    // Test Bear is 1G (+1 G), Test Starfield is 4W (+1 W), Test Anthem is 1W (+1 W) -> 2+2+1+1+1 = 7!
+    // Check both below threshold (before adding extra devotion) and above threshold.
+    Server_Card *lord1 = putQuiet(players[1], QStringLiteral("Test Keyword Lord"));
+    Server_Card *lord2 = putQuiet(players[1], QStringLiteral("Test Keyword Lord"));
+    Server_Card *p1Bear = putQuiet(players[1], QStringLiteral("Test Bear"));
+    ASSERT_NE(lord1, nullptr);
+    ASSERT_NE(lord2, nullptr);
+    ASSERT_NE(p1Bear, nullptr);
+
+    // Move bear to grave so P0 devotion to G/W is 6 (< 7) and enchantments = 4 (< 5).
+    {
+        GameEventStorage ges;
+        serverrules::BoardEvalScope evalScope(game, server.library);
+        game->recomputeStatics(ges);
+    }
+
+    auto snapshotFacts = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        std::optional<serverrules::BoardEvalScope> scope;
+        if (cacheEnabled) {
+            scope.emplace(game, server.library);
+        }
+        QList<QPair<QStringList, QStringList>> out;
+        for (const Server_Card *c : {god1, god2, bear, starfield, anthem, lord1, lord2, p1Bear}) {
+            const rules::CardFacts f = serverrules::factsOf(server.library, c, true);
+            const GrantedKeywords gk = grantedKeywordsOf(game, server.library, c);
+            QStringList types = f.types;
+            QStringList kws = gk.keywords;
+            types.sort();
+            kws.sort();
+            out.append({types, kws});
+        }
+        return out;
+    };
+
+    // High devotion (7 >= 7): gods stay creatures; Starfield + Swamp Maker cached vs uncached parity holds.
+    Server_Card *forest = putQuiet(players[0], QStringLiteral("Test Forest"));
+    Server_Card *swampMaker = putQuiet(players[0], QStringLiteral("Test Swamp Maker"));
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(swampMaker, nullptr);
+    const auto highCached = snapshotFacts(true);
+    const auto highUncached = snapshotFacts(false);
+    EXPECT_EQ(highCached, highUncached);
+    EXPECT_TRUE(highCached[0].first.contains(QStringLiteral("Creature")));
+    EXPECT_TRUE(highCached[1].first.contains(QStringLiteral("Creature")));
+    EXPECT_TRUE(highCached[7].second.contains(QStringLiteral("Hexproof")));
+
+    // Verify Swamp Maker adds Swamp to Test Forest identically with and without cache.
+    {
+        serverrules::setEvalCacheEnabledForTest(false);
+        const rules::CardFacts forestUncached = serverrules::factsOf(server.library, forest, true);
+        serverrules::setEvalCacheEnabledForTest(true);
+        serverrules::BoardEvalScope scope(game, server.library);
+        const rules::CardFacts forestCached = serverrules::factsOf(server.library, forest, true);
+        EXPECT_EQ(forestCached.types, forestUncached.types);
+        EXPECT_TRUE(forestCached.types.contains(QStringLiteral("Swamp")));
+    }
+
+    // Add a 5th enchantment (Watcher = 1G) on player 0 and verify Starfield parity (cached == uncached).
+    Server_Card *watcher = putQuiet(players[0], QStringLiteral("Test Watcher"));
+    ASSERT_NE(watcher, nullptr);
+    const auto starCached = snapshotFacts(true);
+    const auto starUncached = snapshotFacts(false);
+    EXPECT_EQ(starCached, starUncached);
+
+    // Verify low devotion (< 7) on player 2: 2 copies of Test Devotion God alone = 4 G/W devotion (< 7 -> NOT
+    // creatures).
+    Server_Card *p2God1 = putQuiet(players[2], QStringLiteral("Test Devotion God"));
+    Server_Card *p2God2 = putQuiet(players[2], QStringLiteral("Test Devotion God"));
+    ASSERT_NE(p2God1, nullptr);
+    ASSERT_NE(p2God2, nullptr);
+    serverrules::setEvalCacheEnabledForTest(false);
+    const rules::CardFacts p2God1Uncached = serverrules::factsOf(server.library, p2God1, true);
+    const rules::CardFacts p2God2Uncached = serverrules::factsOf(server.library, p2God2, true);
+    serverrules::setEvalCacheEnabledForTest(true);
+    {
+        serverrules::BoardEvalScope scope(game, server.library);
+        const rules::CardFacts p2God1Cached = serverrules::factsOf(server.library, p2God1, true);
+        const rules::CardFacts p2God2Cached = serverrules::factsOf(server.library, p2God2, true);
+        EXPECT_EQ(p2God1Cached.types, p2God1Uncached.types);
+        EXPECT_EQ(p2God2Cached.types, p2God2Uncached.types);
+        EXPECT_FALSE(p2God1Cached.types.contains(QStringLiteral("Creature")));
+        EXPECT_FALSE(p2God2Cached.types.contains(QStringLiteral("Creature")));
+    }
+}
+
+TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+    ASSERT_FALSE(lands.isEmpty());
+
+    // Add multiple conditional type-changers + keyword grantors (mimicking late-game Zur/Miku/Thassa boards).
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Devotion God")), nullptr);
+        ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Keyword Lord")), nullptr);
+    }
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Starfield")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+
+    Server_Card *shock = putQuiet(players[0], QStringLiteral("Test Shockland"), ZoneNames::HAND);
+    ASSERT_NE(shock, nullptr);
+
+    // 1. Play shockland from hand -> deferred EnterPromptQueue prompt + answer "pay".
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::HAND);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(shock->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::TABLE);
+        mv->set_x(-1);
+        mv->set_y(0);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int promptId = game->getPendingResolve()->promptId;
+    {
+        GameCommand cmd;
+        auto *pr = cmd.MutableExtension(Command_PromptResponse::ext);
+        pr->set_prompt_id(promptId);
+        pr->add_option(0); // "pay" (Pay 2 life)
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t2 = std::chrono::steady_clock::now();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38);
+
+    // 2. Tap a land for mana (exercises payMillCost + grantedManaOf + BoardEvalScope).
+    {
+        GameCommand cmd;
+        auto *tap = cmd.MutableExtension(Command_TapForMana::ext);
+        tap->set_card_id(lands.first()->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t3 = std::chrono::steady_clock::now();
+
+    // 3. Full game-state snapshot to all players (exercises sendGameStateToPlayers + createGameStateChangedEvent).
+    game->sendGameStateToPlayers();
+    const auto t4 = std::chrono::steady_clock::now();
+
+    // 4. Advance turn (exercises beginPhaseAllowed, untapRestrictedCards, untapForOtherPlayerStatics).
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_NextTurn::ext);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t5 = std::chrono::steady_clock::now();
+
+    const double shockPlayMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    const double shockAnswerMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    const double tapManaMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
+    const double snapshotMs = std::chrono::duration<double, std::milli>(t4 - t3).count();
+    const double nextTurnMs = std::chrono::duration<double, std::milli>(t5 - t4).count();
+    std::cerr << "[PERF] ShocklandPromptSnapshotAndTurnLatency: shockPlay=" << shockPlayMs
+              << " ms, shockAnswer=" << shockAnswerMs << " ms, tapMana=" << tapManaMs << " ms, snapshot=" << snapshotMs
+              << " ms, nextTurn=" << nextTurnMs << " ms\n";
+
+    EXPECT_LT(shockPlayMs, 500.0);
+    EXPECT_LT(shockAnswerMs, 500.0);
+    EXPECT_LT(tapManaMs, 500.0);
+    EXPECT_LT(snapshotMs, 500.0);
+    EXPECT_LT(nextTurnMs, 500.0);
 }
 
 } // namespace

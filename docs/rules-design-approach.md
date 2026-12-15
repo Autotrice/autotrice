@@ -124,6 +124,46 @@ A phase or step makes an offer or prompt only when something relevant applies to
 turned a stop on for it so they can respond. An empty phase prompts no one, and stops never stop the active
 player from moving on.
 
+### 11. Large-board performance and safe evaluation caching
+
+Four-player Commander games routinely reach 150–800+ permanents and tokens with multiple overlapping
+type-, keyword-, P/T-, and replacement-effect statics. Because continuous state is recomputed from the
+live board rather than shadowed (principle 3), unscoped per-card walks compound into O(N³)–O(N⁴) stalls.
+Every new server rule path must scale cleanly without introducing stale-cache bugs:
+
+- **Scope multi-permanent reads:** Open a `serverrules::BoardEvalScope` before any entry point or loop
+  that evaluates battlefield permanents (`faceOf`, `factsOf`, `typeGrantsOf`, `grantedKeywordsOf`,
+  `combatKeywordsOf`, `abilityLossOf`, `buildBoardShared`, or `Server_Card::getInfo` over multiple
+  cards) — including prompt construction, reconnect snapshots, turn/phase/untap hooks, ETB/token
+  batches, replacement/restriction scans, and mana/target queries.
+- **Pre-filter before full evaluation:** Check `printedFaceOf()` (e.g., `statics.isEmpty()`,
+  `replacements.isEmpty()`, `AffectedDefined$ Self`/`Enchanted`/`Equipped`, or relevant ability keys)
+  and iterate `BoardEvalCache` indexes (`cardsWithStatics`, `typeGrantCards`, `colorStaticCards`,
+  `cantTargetCards`, `offBoardStaticCards`) before calling `faceOf()`, `factsOf()`, or
+  `existingCardLoss()`. Use `rules::cached*` spec parsers inside loops and zero-copy
+  `serverrules::buildBoardShared()` instead of copying `rules::BoardView` by value (passing
+  `source = nullptr` / `includeKeywords = false` via `conditionNeedsSource()` /
+  `conditionReadsKeywords()` when provably safe).
+- **Never cache across mutations:** `BoardEvalScope` lives strictly within a single command's read
+  phase. Never hold a scope open across board mutations (zone moves, counter/attribute changes, copy or
+  chosen-type/color changes, EOT buffs, effect statics, life/controller changes) without calling
+  `serverrules::invalidateActiveEvalCache(game)` immediately after mutating (or resetting the scope
+  before mutating and reopening after). Never persist `BoardEvalCache` pointers or entries past the
+  scope.
+- **Separate incompatible walk contexts:** Re-entrant walks (`abilityLossWalkActive()`,
+  `keywordWalkActive()`, `isGrantingTypes()`) intentionally restrict what `factsOf`/`faceOf`/`typeGrantsOf`
+  observe. Key any new cache by walk state (like `BoardViewKey::walkFlags` or distinct maps such as
+  `typeGrants` vs. `typeGrantsPrintedKw` and `baseFactsFullKw` vs. `baseFactsPrintedKw`), or bypass
+  caching during incompatible walks.
+- **Keep indexes complete and short-circuits conservative:** Any new static, replacement, or off-board
+  (`Graveyard`/`Exile`) category gated by `BoardEvalCache` fast-path flags must be populated in
+  `ensureStaticIndex()`. Any fast-skip or deduplication must preserve `Match::Unknown`,
+  `AbilityLossKind::Unknown`, `GrantedSurvival::Unknown`, and layer/timestamp ordering (principle 4).
+- **Prove cached/uncached parity:** Whenever adding a cache map, static index, or short-circuit, add a
+  regression test in `tests/movecard_tests/rules_recompute_perf_test.cpp` comparing
+  `serverrules::setEvalCacheEnabledForTest(true)` against `false` with layered type-changers, keyword
+  grants, and ability removal on the board.
+
 ## Client (webatrice) choices
 
 - Highlight legal targets only while a player is aiming and while they hover a spell on the shared
@@ -165,3 +205,7 @@ player from moving on.
 6. Can it reveal hidden information or produce unbounded output?
 7. Which protocol numbers does it need, and are they reserved?
 8. Does any code check a card's name? If so, what general layer should carry it instead?
+9. Does it stay fast on 150–800+ permanent boards (`BoardEvalScope`, `printedFaceOf()` /
+   `BoardEvalCache` pre-filtering, `rules::cached*` parsers, `buildBoardShared()`), and is every new
+   cache or short-circuit mutation-invalidated, walk-flag safe, `Unknown`-preserving, and parity-tested
+   with `setEvalCacheEnabledForTest(false)`?
