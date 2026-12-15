@@ -256,9 +256,9 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
 /// itself.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",          "Tapped",
-                                          "ConditionDefined", "ConditionPresent", "ConditionCompare", "ForgetChanged",
-                                          "Shuffle"};
+    static const QSet<QString> allowed = {"Origin",           "Destination",      "Defined",
+                                          "Tapped",           "ConditionDefined", "ConditionPresent",
+                                          "ConditionCompare", "ForgetChanged",    "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
