@@ -5193,7 +5193,11 @@ QString runResolveSegment(SegmentContext &seg,
                     const rules::CardFace *bodyFace = faceOf(library, bodyCard);
                     if (!bodyController || !bodyFace || outcome.lineIndex < 0 ||
                         outcome.lineIndex >= bodyFace->replacements.size()) {
-                        return QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
+                        const QString reason =
+                            QStringLiteral("%1 may change this draw; draw by hand").arg(nameOf(bodyCard));
+                        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
+                                          QStringLiteral("resolve"));
+                        return reason;
                     }
                     const rules::ReplacementSpec bodySpec =
                         rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
@@ -5202,7 +5206,7 @@ QString runResolveSegment(SegmentContext &seg,
                     QList<std::shared_ptr<PlannedEffect>> bodyEffects;
                     if (const QString reason = effecthandlers::planReplacementBody(request, bodyEffects);
                         !reason.isEmpty()) {
-                        return reason;
+                        return reason; // planReplacementBody recorded the gap itself (refuse())
                     }
                     for (const std::shared_ptr<PlannedEffect> &effect : bodyEffects) {
                         Step step{Step::Handler, {}, 0};
