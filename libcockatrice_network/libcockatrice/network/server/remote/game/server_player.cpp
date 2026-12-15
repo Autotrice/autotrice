@@ -3570,39 +3570,6 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
         ges.enqueueGameEvent(alt, playerId);
     }
 }
-class ScopedPreviewCastInfo
-{
-public:
-    ScopedPreviewCastInfo(Server_Card *card, const QString &previewZone, int taxOwed, const QString &previewActiveFace)
-        : card(card), active(card && !previewZone.isEmpty()), savedZone(card ? card->getCastFromZone() : QString()),
-          savedTax(card ? card->getCastTaxOwed() : 0), savedFace(card ? card->getActiveFace() : QString())
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(previewZone, taxOwed);
-        if (!previewActiveFace.isEmpty()) {
-            card->setActiveFace(previewActiveFace);
-        }
-    }
-
-    ~ScopedPreviewCastInfo()
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(savedZone, savedTax);
-        card->setActiveFace(savedFace);
-    }
-
-private:
-    Server_Card *card;
-    bool active;
-    QString savedZone;
-    int savedTax;
-    QString savedFace;
-};
-} // namespace
 
 Response::ResponseCode
 Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
