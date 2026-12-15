@@ -1,8 +1,9 @@
 // Discover N: the support side. The resolve side is game/effects/discover_handler.cpp in the network library.
 // The caster exiles cards from the top of their own library until they exile a nonland card with mana value N or
 // less, then casts it without paying its mana cost or puts it into their hand; the other exiled cards go to the bottom
-// of the library in a random order. N is an integer or a computed amount (`X`, `TriggeredCard$CardToughness`; trigger values
-// are checked in script_support.cpp against the trigger's event); any other player's library stays manual.
+// of the library in a random order. RememberDiscovered$ True remembers that card for the links after it. N is an
+// integer or a computed amount (`X`, `TriggeredCard$CardToughness`; trigger values are checked in script_support.cpp
+// against the trigger's event); any other player's library stays manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -17,14 +18,20 @@ namespace
 
 QStringList checkDiscover(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Num", "Defined"};
+    static const QSet<QString> allowed = {"Num", "Defined", "RememberDiscovered"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     bool ok = false;
     const QString num = ability.param(QStringLiteral("Num"), QStringLiteral("1")).trimmed();
     const int n = num.toInt(&ok);
-    if (ok ? n < 0 : !(svars && CountExpr::parseAmount(num, *svars).isSupported() &&
-                       !CountExpr::parseAmount(num, *svars).usesTarget())) {
+    if (ok ? n < 0
+           : !(svars && CountExpr::parseAmount(num, *svars).isSupported() &&
+               !CountExpr::parseAmount(num, *svars).usesTarget())) {
         reasons.append(QStringLiteral("expr:Discover.Num"));
+    }
+    // RememberDiscovered$ True: the exiled card that is cast or put into the hand is remembered for the later links.
+    if (ability.has(QStringLiteral("RememberDiscovered")) &&
+        ability.param(QStringLiteral("RememberDiscovered")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Discover.RememberDiscovered"));
     }
     if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
         reasons.append(QStringLiteral("discover:player"));
