@@ -187,12 +187,14 @@ QString planPumpArm(PlanArmContext &arm,
         const QString zone = name.trimmed();
         if (zone == QLatin1String("Battlefield")) {
             pumpZones.append(QLatin1String(ZoneNames::TABLE));
-        } else if (perpetual && zone == QLatin1String("Hand")) {
+        } else if (zone == QLatin1String("Hand")) {
             pumpZones.append(QLatin1String(ZoneNames::HAND));
-        } else if (perpetual && zone == QLatin1String("Graveyard")) {
+        } else if (zone == QLatin1String("Graveyard")) {
             pumpZones.append(QLatin1String(ZoneNames::GRAVE));
-        } else if (perpetual && zone == QLatin1String("Exile")) {
+        } else if (zone == QLatin1String("Exile")) {
             pumpZones.append(QLatin1String(ZoneNames::EXILE));
+        } else if (zone == QLatin1String("Library")) {
+            pumpZones.append(QLatin1String(ZoneNames::DECK));
         } else {
             return QStringLiteral("this pump works in a zone the server does not pump; apply it by hand");
         }
@@ -200,17 +202,29 @@ QString planPumpArm(PlanArmContext &arm,
     if (pumpZones.isEmpty()) {
         pumpZones.append(QLatin1String(ZoneNames::TABLE));
     }
+    // PUMP-ZONE-FORMS: only a perpetual pump follows a card in a hand, graveyard, library or exile. Any other duration
+    // (including Permanent) ends as the card changes zone (CR 400.7), and the server reads no pump off the battlefield,
+    // so there is nothing to record for it.
+    bool skippedOffBattlefield = false;
+    bool offBattlefieldSubject = false;
     // Points the buff at @p subject, held by @p holder.
     auto aim = [&](Server_Card *subject, Server_Player *holder) {
         proto.targetPlayerId = holder->getPlayerId();
         const Server_CardZone *zone = subject->getZone();
-        const bool offTable = perpetual && zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
-        proto.targetCardId = offTable ? EndOfTurnBuff::kOffBattlefield : subject->getId();
+        // A card the earlier link is putting onto the battlefield is still in its old zone while this plans.
+        const bool offTable = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
+                              !arm.remembered.enteringBattlefield.contains(subject);
+        offBattlefieldSubject = offTable && !perpetual;
+        proto.targetCardId = offTable && perpetual ? EndOfTurnBuff::kOffBattlefield : subject->getId();
         proto.duration.card = perpetual ? subject : nullptr;
     };
     Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
+        if (offBattlefieldSubject) {
+            skippedOffBattlefield = true;
+            return;
+        }
         if (doubleAtt || doubleDef) {
             // The subject's power and toughness now, plus what earlier links of this resolve already planned for it.
             Server_Card *subject = nullptr;
@@ -415,7 +429,9 @@ QString planPumpArm(PlanArmContext &arm,
                     if (m == rules::Match::Unknown) {
                         // A card in a hand is hidden information: the message doesn't name it.
                         const QString who =
-                            zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("a card") : nameOf(each);
+                            zoneName == QLatin1String(ZoneNames::HAND) || zoneName == QLatin1String(ZoneNames::DECK)
+                                ? QStringLiteral("a card")
+                                : nameOf(each);
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(who, valid);
                     }
                     if (m == rules::Match::Yes) {
@@ -428,6 +444,11 @@ QString planPumpArm(PlanArmContext &arm,
     }
     if (!doubleFailure.isEmpty()) {
         return failOrSkipPump(doubleFailure);
+    }
+    if (skippedOffBattlefield) {
+        arm.skippedWarnings.append(
+            QStringLiteral("Pump: a non-perpetual pump on a card outside the battlefield ends when it changes zone; "
+                           "nothing is recorded"));
     }
     // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
     if (hasBuff || noUntap || !step.buffs.isEmpty() || doubleAtt || doubleDef) {

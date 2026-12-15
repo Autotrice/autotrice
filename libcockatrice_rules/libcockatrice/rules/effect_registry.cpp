@@ -156,6 +156,7 @@ EffectRegistry::EffectRegistry()
     registerDiceChecks(*this);
     registerAmassChecks(*this);
     registerManifestChecks(*this);
+    registerTimeTravelChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
@@ -185,6 +186,7 @@ EffectRegistry::EffectRegistry()
     registerCopyPermanentChecks(*this);
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
+    registerChangeTextChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
     registerPlayChecks(*this);
@@ -224,11 +226,13 @@ EffectRegistry &EffectRegistry::instance()
 void EffectRegistry::add(const QString &api, EffectCheck check)
 {
     checks.insert(api, std::move(check));
+    generationCount.fetch_add(1, std::memory_order_release);
 }
 
 void EffectRegistry::remove(const QString &api)
 {
     checks.remove(api);
+    generationCount.fetch_add(1, std::memory_order_release);
 }
 
 const EffectCheck *EffectRegistry::find(const QString &api) const

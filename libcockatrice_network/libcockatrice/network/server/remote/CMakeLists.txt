@@ -66,6 +66,7 @@ add_library(
   game/effects/copy_permanent_handler.cpp
   game/effects/copy_spell_handler.cpp
   game/effects/change_targets_handler.cpp
+  game/effects/change_text_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
@@ -121,6 +122,7 @@ add_library(
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp
+  game/effects/time_travel_handler.cpp
   game/effects/dice_handler.cpp
   game/effects/peek_reveal_handler.cpp
   game/effects/reveal_look_handler.cpp

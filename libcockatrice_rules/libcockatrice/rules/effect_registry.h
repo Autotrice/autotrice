@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 #include <functional>
 
 namespace rules
@@ -51,10 +52,19 @@ public:
     void remove(const QString &api);
     [[nodiscard]] const EffectCheck *find(const QString &api) const;
     [[nodiscard]] QStringList apis() const;
+    /// Bumped by every add() and remove(), so a cached support verdict can tell the checks it used have changed.
+    [[nodiscard]] quint64 generation() const
+    {
+        return generationCount.load(std::memory_order_acquire);
+    }
 
 private:
     EffectRegistry();
+    EffectRegistry(const EffectRegistry &) =
+        delete; // a singleton (instance()); the atomic counter forbids copies anyway
+    EffectRegistry &operator=(const EffectRegistry &) = delete;
     QHash<QString, EffectCheck> checks;
+    std::atomic<quint64> generationCount{0};
 };
 
 /// The parameter checks every built-in API gets: unknown parameters (`param:<api>.<key>`), non-numeric
@@ -108,6 +118,7 @@ void registerProliferateChecks(EffectRegistry &registry);
 void registerDiceChecks(EffectRegistry &registry);
 void registerAmassChecks(EffectRegistry &registry);
 void registerManifestChecks(EffectRegistry &registry);
+void registerTimeTravelChecks(EffectRegistry &registry);
 void registerProtectionChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);
 void registerChooseChecks(EffectRegistry &registry);
@@ -133,6 +144,7 @@ void registerCounterPickChecks(EffectRegistry &registry);
 void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);
 void registerChangeTargetsChecks(EffectRegistry &registry);
+void registerChangeTextChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);

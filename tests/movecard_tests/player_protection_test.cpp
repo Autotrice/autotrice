@@ -58,6 +58,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// `RNG_Abstract *rng` is defined by the linked server library; tests only assign it.
 
 namespace
 {
@@ -122,6 +123,12 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"aegis", "Name:Test Aegis\nManaCost:1 W\nTypes:Instant\n"
               "A:SP$ Pump | Defined$ You | Duration$ UntilYourNextTurn | KW$ Protection from everything\n"},
+    {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\n"
+             "A:SP$ ProtectionAll | ValidPlayers$ Opponent | Gains$ Everything\n"},
+    {"mine", "Name:Test Mine\nManaCost:1 W\nTypes:Instant\n"
+             "A:SP$ ProtectionAll | ValidPlayers$ You | Gains$ red\n"},
+    {"ward", "Name:Test Ward\nManaCost:1 W\nTypes:Instant\n"
+             "A:SP$ ProtectionAll | ValidPlayers$ Player | Gains$ red\n"},
     {"quake", "Name:Test Quake\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ DamageAll | ValidPlayers$ Player | NumDmg$ 2\n"},
 };
@@ -139,7 +146,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Shock", "Shock", "Test Aegis", "Test Aegis", "Test Bear", "Test Quake"}) {
+    for (const char *name : {"Shock", "Shock", "Test Aegis", "Test Aegis", "Test Bear", "Test Quake", "Test Hush",
+                             "Test Ward", "Test Mine"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -425,17 +433,94 @@ TEST_F(PlayerProtectionTest, UntargetedDamageToAProtectedPlayerIsPrevented)
     EXPECT_EQ(players[2]->getCounters().value(0)->getCount(), other - 2);
 }
 
-TEST_F(PlayerProtectionTest, UndoRemovesTheProtection)
+TEST_F(PlayerProtectionTest, ProtectionAllEverythingForOpponentsSparesTheCaster)
 {
     startGame();
-    Server_Card *aegis = place(players[0], "Test Aegis", ZoneNames::STACK);
-    ASSERT_NE(aegis, nullptr);
-    ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
+    Server_Card *hush = place(players[0], "Test Hush", ZoneNames::STACK);
+    ASSERT_NE(hush, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], hush), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_NE(buff.targetPlayerId, players[0]->getPlayerId());
+        EXPECT_EQ(buff.targetCardId, -1);
+        EXPECT_EQ(buff.addKeywords, QStringList{QString::fromLatin1(rules::kPlayerProtectionKeyword)});
+    }
+    const int own = players[0]->getCounters().value(0)->getCount();
+    const int other = players[1]->getCounters().value(0)->getCount();
+    Server_Card *quake = place(players[0], "Test Quake", ZoneNames::STACK);
+    ASSERT_NE(quake, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], quake), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), own - 2);
+    EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), other) << "protected opponents take no damage";
+}
+
+TEST_F(PlayerProtectionTest, ProtectionAllColourForYouIsOnlyTheCaster)
+{
+    startGame();
+    Server_Card *mine = place(players[0], "Test Mine", ZoneNames::STACK);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], mine), Response::RespOk);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getEotBuffs()[0].targetCardId, -1);
+    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Red"});
+}
+
+TEST_F(PlayerProtectionTest, ProtectionAllEverythingRefusesAnOpposingSpellAsATarget)
+{
+    startGame();
+    Server_Card *hush = place(players[0], "Test Hush", ZoneNames::STACK);
+    ASSERT_NE(hush, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], hush), Response::RespOk);
+    const int life = players[1]->getCounters().value(0)->getCount();
+    Server_Card *shock = place(players[0], "Shock", ZoneNames::STACK);
+    ASSERT_NE(shock, nullptr);
+    ASSERT_EQ(arrowAtPlayer(players[0], shock, players[1]), Response::RespOk);
+    // CR 702.16b: a player with protection from everything is not a legal target.
+    EXPECT_EQ(resolveCmd(players[0], shock), Response::RespContextError);
+    EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), life) << "a refused spell changes nothing";
+}
+
+TEST_F(PlayerProtectionTest, ProtectionAllColourForEveryPlayerProtects)
+{
+    startGame();
+    Server_Card *ward = place(players[0], "Test Ward", ZoneNames::STACK);
+    ASSERT_NE(ward, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], ward), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 3);
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_EQ(buff.targetCardId, -1);
+        EXPECT_EQ(buff.addKeywords, QStringList{"Protection:Card.Red"}) << "a colour, not everything";
+    }
+    const int life = players[1]->getCounters().value(0)->getCount();
+    // The colour is red: a red source (Shock) cannot target a protected player, and its damage is prevented.
+    Server_Card *shock = place(players[2], "Shock", ZoneNames::STACK);
+    ASSERT_NE(shock, nullptr);
+    ASSERT_EQ(arrowAtPlayer(players[2], shock, players[1]), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[2], shock), Response::RespContextError);
+    Server_Card *quake = place(players[2], "Test Quake", ZoneNames::STACK);
+    ASSERT_NE(quake, nullptr);
+    ASSERT_EQ(resolveCmd(players[2], quake), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), life) << "damage from a red source is prevented";
+}
+
+TEST_F(PlayerProtectionTest, ProtectionAllColourForEveryPlayerUndoRemovesAllBuffs)
+{
+    startGame();
+    Server_Card *ward = place(players[0], "Test Ward", ZoneNames::STACK);
+    ASSERT_NE(ward, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], ward), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 3);
     GameCommand undoCommand;
     undoCommand.MutableExtension(Command_UndoResolve::ext);
-    EXPECT_EQ(send(players[0], undoCommand), Response::RespOk);
+    ASSERT_EQ(send(players[0], undoCommand), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    const int life = players[1]->getCounters().value(0)->getCount();
+    Server_Card *shock = place(players[2], "Shock", ZoneNames::STACK);
+    ASSERT_NE(shock, nullptr);
+    ASSERT_EQ(arrowAtPlayer(players[2], shock, players[1]), Response::RespOk);
+    EXPECT_EQ(resolveCmd(players[2], shock), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), life - 2);
 }
 
 TEST_F(PlayerProtectionTest, ProtectionLapsesWhenItsControllersNextTurnBegins)

@@ -12,6 +12,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
+#include "server_keyword_statics.h"
 #include "server_life_statics.h"
 #include "server_lost_abilities.h"
 #include "server_mutators.h"
@@ -3840,6 +3841,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
         for (const QString &line : spellFace->keywords) {
             hasConvoke = hasConvoke || line.trimmed() == QLatin1String("Convoke");
+        }
+        // STACK-CONVOKE: a battlefield static may give the spell Convoke while it is on the stack.
+        if (!hasConvoke && library && !spell->getFaceDown()) {
+            hasConvoke = grantedStackKeywordsOf(game, *library, spell).keywords.contains(QStringLiteral("Convoke"));
         }
     }
     // F4-S2: what the payment is for, so restricted sources are judged against it. A keyword cost (`hasCost`) says

@@ -58,13 +58,28 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
         return result;
     }
     // Anything after the count is `CONDITION:DESCRIPTION`; "no Condition" means always.
-    const QString condition = parts.value(3).trimmed();
+    // A fourth part with no `Key$ Value` pair in it is the reminder text of an unconditional line
+    // (`K:etbCounter:P1P1:X:Elite Troops - CARDNAME enters with ...`), not a condition.
+    QString condition = parts.value(3).trimmed();
+    // Only a sentence (it has whitespace) or the literal `no Condition` counts as reminder text; a lone bare word with
+    // no `$` is an unknown condition token and is refused below rather than silently ignored.
+    if (!condition.contains(QLatin1Char('$'))) {
+        const bool reminder = condition.isEmpty() ||
+                              condition.compare(QLatin1String("no Condition"), Qt::CaseInsensitive) == 0 ||
+                              condition.contains(QRegularExpression(QStringLiteral("\\s")));
+        if (reminder) {
+            condition.clear();
+        } else {
+            result.unsupported.append(QStringLiteral("keyword:etbCounter.condition"));
+            return result;
+        }
+    }
     QString checkSvar;
     QStringList selfProps;
     QString adamant;
     QString op = QStringLiteral("GE");
     int value = 1;
-    if (!condition.isEmpty() && condition.compare(QLatin1String("no Condition"), Qt::CaseInsensitive) != 0) {
+    if (!condition.isEmpty()) {
         bool understood = true;
         for (const QString &piece : condition.split(QLatin1Char('|'))) {
             const QString part = piece.trimmed();

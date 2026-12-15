@@ -58,6 +58,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
+    add(effecthandlers::makeTimeTravelHandler());
     add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeStoreSvarHandler());
     add(effecthandlers::makeAmassHandler());
@@ -98,6 +99,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopyHandler());
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
+    add(effecthandlers::makeChangeTextHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makePlayHandler());

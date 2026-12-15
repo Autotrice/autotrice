@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -140,6 +141,8 @@ const char *kScripts[][2] = {
      "S:Mode$ Continuous | EffectZone$ Graveyard | Affected$ Creature.YouCtrl | AddTrigger$ T | AddSVar$ A\n"
      "SVar:T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ A\n"
      "SVar:A:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"test_token_flood", "Name:Test Token Flood\nManaCost:6 W\nTypes:Sorcery\n"
+                         "A:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ 50\n"},
 };
 
 std::string makeDeck()
@@ -169,6 +172,7 @@ std::string makeDeck()
     deck.addCard("Test Single Choice Lord", "main");
     deck.addCard("Test Elf Tapped Watcher", "main");
     deck.addCard("Test Grave Trigger Grant", "main");
+    deck.addCard("Test Token Flood", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -190,6 +194,9 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript(
+            "w_1_1_test",
+            "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nK:Vigilance\nOracle:\n");
         for (int i = 0; i < 4; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -810,6 +817,87 @@ TEST_F(RulesRecomputePerfTest, OffBoardStaticIndexesTriggerGrantUnderEvalScope)
 
     EXPECT_EQ(uncached.lines.size(), 1);
     EXPECT_EQ(cached.lines.size(), uncached.lines.size());
+}
+
+TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+    ASSERT_FALSE(lands.isEmpty());
+    ASSERT_FALSE(flyers.isEmpty());
+
+    // Add 2 Layer-4 type-changers + RemoveAllAbilities aura + cost reducer, matching a heavy late-game 4p board.
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Ooze Banner")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Cost Reducer")), nullptr);
+    Server_Card *suppressor = putQuiet(players[1], QStringLiteral("Test Suppressor"));
+    ASSERT_NE(suppressor, nullptr);
+    {
+        GameCommand cmd;
+        auto *att = cmd.MutableExtension(Command_AttachCard::ext);
+        att->set_start_zone(ZoneNames::TABLE);
+        att->set_card_id(suppressor->getId());
+        att->set_target_player_id(players[0]->getPlayerId());
+        att->set_target_zone(ZoneNames::TABLE);
+        att->set_target_card_id(flyers[0]->getId());
+        ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+    }
+
+    Server_Card *flood = putQuiet(players[0], QStringLiteral("Test Token Flood"), ZoneNames::STACK);
+    ASSERT_NE(flood, nullptr);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(flood->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+
+    // Follow-up tap & valid-targets commands with 50 tokens (+ ~135 total permanents & 200 stack triggers) on board.
+    {
+        GameCommand cmd;
+        auto *attr = cmd.MutableExtension(Command_SetCardAttr::ext);
+        attr->set_zone(ZoneNames::TABLE);
+        attr->set_card_id(lands[0]->getId());
+        attr->set_attribute(AttrTapped);
+        attr->set_attr_value("1");
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t2 = std::chrono::steady_clock::now();
+    {
+        GameCommand cmd;
+        auto *q = cmd.MutableExtension(Command_QueryValidTargets::ext);
+        q->set_card_id(bolt->getId());
+        q->set_zone(ZoneNames::STACK);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const auto t3 = std::chrono::steady_clock::now();
+
+    int totalPerms = 0;
+    int totalTriggers = 0;
+    for (int p = 0; p < 4; ++p) {
+        totalPerms += int(zone(players[p], ZoneNames::TABLE)->getCards().size());
+        for (const Server_Card *c : zone(players[p], ZoneNames::STACK)->getCards()) {
+            if (c->isOfferedTrigger()) {
+                ++totalTriggers;
+            }
+        }
+    }
+
+    const double floodMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    const double tapMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    const double targetsMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
+    std::cerr << "[PERF] MassTokenCreationLatency (50 tokens on " << totalPerms << " perms + " << totalTriggers
+              << " stack triggers): resolve50=" << floodMs << " ms, postTap=" << tapMs
+              << " ms, validTargets=" << targetsMs << " ms\n";
+    EXPECT_GE(totalPerms, 130);
+    EXPECT_GE(totalTriggers, 25); // capped by default triggerOfferCapPerCommand (25)
+    EXPECT_LT(floodMs, 2000.0);
+    EXPECT_LT(tapMs, 200.0);
+    EXPECT_LT(targetsMs, 200.0);
 }
 
 } // namespace

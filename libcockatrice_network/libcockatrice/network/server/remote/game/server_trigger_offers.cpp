@@ -214,6 +214,9 @@ void offerTriggers(Server_Game *game,
         return;
     }
 
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    evalScope.emplace(game, *library);
+
     QList<TriggerEvent> expandedEvents;
     const QList<TriggerEvent> *eventsPtr = &rawEvents;
     const bool hasCreatedToken = std::any_of(rawEvents.cbegin(), rawEvents.cend(), [](const TriggerEvent &e) {
@@ -307,9 +310,6 @@ void offerTriggers(Server_Game *game,
         }
         return int((seat - active + seats.size()) % seats.size());
     };
-
-    std::optional<serverrules::BoardEvalScope> evalScope;
-    evalScope.emplace(game, *library);
 
     QHash<QString, Prepared> prepared;
     auto prepare = [&](const QString &name, const QString &activeFace) -> const Prepared & {
@@ -1641,6 +1641,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::TapsForMana, Event::LifeLost,
         Event::Drawn, // a Draw effect's cards
         Event::Taps, Event::Untaps, Event::BecomeMonstrous,
+        Event::TurnFaceUp, // a SetState effect turned a face-down permanent up (the flip hook notes the same event)
         // counters an effect or an ability put on or took off (costs too)
         Event::CounterAddedOnce, Event::CounterAdded, Event::CounterRemovedOnce, Event::CounterRemoved,
         Event::Transformed, Event::Scry, Event::Surveil, Event::RingTempts, Event::RingTemptsPlayer,

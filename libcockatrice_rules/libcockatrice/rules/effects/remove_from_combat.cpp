@@ -1,10 +1,17 @@
-// RemoveFromCombat: the support side. The resolve side is game/effects/remove_from_combat_handler.cpp in the network
-// library.
+// RemoveFromCombat and ChangeCombatants: the support side. The resolve side is
+// game/effects/remove_from_combat_handler.cpp in the network library.
 //
 // The creatures are the ability's own permanent (no Defined$ or `Self`), the link's target (`ValidTgts$`, usually
 // `Creature.attacking,Creature.blocking`) or a card-valued `Defined$` (Targeted, Enchanted, TriggeredAttackerLKICopy,
 // `Valid ...`). `UnblockCreaturesBlockedOnlyBy$` (attackers that only the removed creature blocked become unblocked)
 // reads Self, Targeted or a card-valued form of the same creatures. RememberRemovedFromCombat$ stays manual.
+//
+// ChangeCombatants (rule 508.4-style reselect of what an attacker attacks): the attacker is the ability's own permanent
+// (`Defined$ Self`) or the link's target (`ValidTgts$ Creature.attacking`). `Attacking$ True` lets the controller pick
+// any other player or planeswalker; `Attacking$ Player.OpponentOf CardController` is the same pick, since every other
+// player is an opponent (no teams). Battles are not offered.
+// Reassigning blockers (`Blockers$`), a card made earlier in the chain (`Defined$ Remembered`) and every other value
+// stay manual.
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -51,10 +58,40 @@ QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChose
     return reasons;
 }
 
+QStringList checkChangeCombatants(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Attacking"};
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    const QString api = QStringLiteral("ChangeCombatants");
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
+        if (ability.has(QStringLiteral("Defined")) && defined != QLatin1String("Targeted")) {
+            reasons.append(QStringLiteral("targets:ChangeCombatants.defined"));
+        }
+    } else if (defined != QLatin1String("Self")) {
+        reasons.append(QStringLiteral("defined:%1.%2").arg(api, defined.isEmpty() ? QStringLiteral("none") : defined));
+    }
+    const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
+    if (attacking != QLatin1String("True") && attacking != QLatin1String("Player.OpponentOf CardController")) {
+        reasons.append(QStringLiteral("param:%1.Attacking").arg(api));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 } // namespace
 
 void registerRemoveFromCombatChecks(EffectRegistry &registry)
 {
+    EffectCheck change;
+    change.check = checkChangeCombatants;
+    change.changesBoard = true;
+    registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
     check.check = checkRemoveFromCombat;
     check.changesBoard = true;

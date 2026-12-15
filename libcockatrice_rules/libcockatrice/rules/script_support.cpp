@@ -170,7 +170,7 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("PutCounter") || api == QLatin1String("MultiplyCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("MoveCounter") ||
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
-           api == QLatin1String("Goad") || api == QLatin1String("Protection");
+           api == QLatin1String("Goad") || api == QLatin1String("Protection") || api == QLatin1String("ChangeZoneAll");
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -756,6 +756,14 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
         }
+        if (key == QLatin1String("Activator") && ability.api == QLatin1String("Pump") &&
+            ability.kind == QLatin1String("AB") &&
+            value.trimmed() == QLatin1String("Player")) {
+            // PUMP-ACTIVATOR: "any player may activate this ability". Command_ActivateAbility.player_id names the
+            // controller, and activateAbility lets another player run only a Pump that says `Activator$ Player`; the
+            // pump lands on the source as usual. Other Activator$ values stay manual.
+            continue;
+        }
         if (isIgnoredParam(key)) {
             continue;
         }
@@ -1024,10 +1032,12 @@ void checkParams(const ScriptAbility &ability,
             // card-valued Defined$ subject (deal_damage_arm.cpp / definedresolver::resolveCards); ValidTgts is
             // the targeted path instead, so the two never combine.
             const DefinedSpec defined = DefinedSpec::parse(value.trimmed());
-            const bool cardForm = defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
-                                  defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
-                                  (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
-                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker);
+            const bool cardForm =
+                defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
+                defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
+                (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker) ||
+                (defined.kind == DefinedSpec::TriggeredBlocker && triggerScope.hasTriggeredBlocker);
             if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
                 reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
             } else if (!cardForm && !playerSupported(value.trimmed())) {
@@ -1093,13 +1103,15 @@ void checkParams(const ScriptAbility &ability,
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default. PUMP-PERPETUAL: a perpetual pump
             // also reaches cards in hands, graveyards and exile (not through targets); other pumps there stay manual.
-            const bool perpetual = ability.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Perpetual") &&
-                                   !ability.has(QStringLiteral("ValidTgts"));
+            // PUMP-ZONE-FORMS: a Hand, Graveyard, Library or Exile pump without targets is accepted for every duration
+            // (only a Perpetual one follows the card; any other ends as the card changes zone, CR 400.7, so the
+            // server records nothing for it). Stack stays manual.
+            const bool offBattlefield = !ability.has(QStringLiteral("ValidTgts"));
             for (const QString &zone : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const QString name = zone.trimmed();
                 if (name != QLatin1String("Battlefield") &&
-                    !(perpetual && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
-                                    name == QLatin1String("Exile")))) {
+                    !(offBattlefield && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
+                                         name == QLatin1String("Exile") || name == QLatin1String("Library")))) {
                     reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
                     break;
                 }
@@ -2706,7 +2718,8 @@ QString hiddenPumpKeyword(const QString &keyword)
 
 /// PUMP-COMBAT-KW: Infect and Wither, `Landwalk:<basic type>` and `Toxic:N`. Combat reads a granted keyword like a
 /// printed one (combatKeywordsOf): Infect/Wither damage to creatures is refused for the players, Infect poisons a
-/// player, Toxic is sent by hand, and a landwalk is an advisory issue; the parameter stays in the string.
+/// player, Toxic:N adds N poison counters when the creature's combat damage to a player is dealt, and a landwalk is an
+/// advisory issue; the parameter stays in the string.
 static bool combatParamKeyword(const QString &keyword)
 {
     if (keyword == QLatin1String("Infect") || keyword == QLatin1String("Wither")) {
@@ -2982,14 +2995,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Suspend")) {
             // KW-SUSPEND: CardScript::parse expands `Suspend:<N>:<cost>` (integer N >= 1, plain cost) into a hand
-            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` and odd
-            // costs stay manual.
+            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` needs
+            // `SVar:X:Count$xPaid` and an X in the cost; odd costs stay manual.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool isInt = false;
             const int time = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
             const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
-            if (!isInt || time < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+            // SUSPEND-X: `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid` is expanded like the integer form.
+            const bool xTime = parts.size() == 3 && parts[1].trimmed() == QLatin1String("X") &&
+                               cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
+                               face.svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+            if (((!isInt || time < 1) && !xTime) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
                 cost.contains(QLatin1Char('$'))) {
                 entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
             }
@@ -3144,10 +3161,13 @@ struct CachedFaceSupport
     qsizetype staticsCount = 0;
     qsizetype replacementsCount = 0;
     bool prepareSpell = false;
+    /// EffectRegistry::generation() when the verdict was made: a check registered or removed since makes it stale.
+    quint64 registryGeneration = 0;
 
     [[nodiscard]] bool matches(const CardFace &face) const
     {
-        return abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
+        return registryGeneration == EffectRegistry::instance().generation() &&
+               abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
                staticsCount == face.statics.size() && replacementsCount == face.replacements.size() &&
                prepareSpell == face.prepareSpell && name == face.name && manaCost == face.manaCost &&
                types == face.types && pt == face.pt && colors == face.colors && copyFaceFrom == face.copyFaceFrom &&
@@ -3173,6 +3193,8 @@ FaceSupport checkSupport(const CardFace &face)
         }
     }
 
+    // Read before the checks run, so a registration made meanwhile leaves this verdict stale rather than current.
+    const quint64 registryGeneration = EffectRegistry::instance().generation();
     FaceSupport result;
 
     bool cdaPower = false;
@@ -3299,6 +3321,7 @@ FaceSupport checkSupport(const CardFace &face)
         face.statics.size(),
         face.replacements.size(),
         face.prepareSpell,
+        registryGeneration,
     });
     {
         QWriteLocker locker(&supportCacheLock());
