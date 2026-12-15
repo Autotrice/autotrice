@@ -60,6 +60,9 @@ public:
 
 private:
     EffectRegistry();
+    EffectRegistry(const EffectRegistry &) =
+        delete; // a singleton (instance()); the atomic counter forbids copies anyway
+    EffectRegistry &operator=(const EffectRegistry &) = delete;
     QHash<QString, EffectCheck> checks;
     std::atomic<quint64> generationCount{0};
 };
