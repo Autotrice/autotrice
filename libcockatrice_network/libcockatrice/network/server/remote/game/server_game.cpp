@@ -129,6 +129,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/begin_phase_skip.h>
 #include <libcockatrice/rules/card_script.h>
@@ -5109,6 +5110,18 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
     }
     if (event.damageToPlayer) {
         notePlayerDamage(event.damagedPlayerId, event.eventAmount, event.combatDamage);
+        if (event.combatDamage && event.eventAmount > 0) {
+            // KW-PROWL: remember which creature types dealt combat damage to this player.
+            QSet<QString> &types = history.combatDamageTypesTaken[event.damagedPlayerId];
+            if (!event.facts.typesKnown || event.facts.typesMutable) {
+                types.insert(rules::kProwlUnknownType);
+            } else if (event.facts.types.contains(QStringLiteral("Creature"))) {
+                if (event.facts.changeling) {
+                    types.insert(rules::kProwlAnyType);
+                }
+                types.unite(rules::creatureTypeWords(event.facts));
+            }
+        }
     } else if (const QObject *victim = event.damagedCard.data()) {
         history.damageReceived[{quintptr(victim), event.damagedZoneChanges}] += event.eventAmount;
     }

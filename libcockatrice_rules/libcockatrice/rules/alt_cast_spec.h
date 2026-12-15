@@ -4,8 +4,10 @@
 #include "card_script.h"
 #include "cost.h"
 #include "static_condition.h"
+#include "turn_history.h"
 #include "valid_selector.h"
 
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -49,6 +51,7 @@ struct AltCastSpec
         Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
         Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
         Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
+        Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat damage
     };
 
     Kind kind = None;
@@ -158,6 +161,9 @@ struct AlternativeCostStatic
     bool evoke = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
+    /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
+    /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
+    bool prowl = false;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     StaticCondition condition;  ///< the gate; not conditional when the static has none
     QStringList reasons;        ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
@@ -173,6 +179,18 @@ struct AlternativeCostStatic
     /// The AlternativeCost statics of @p face that are for casting a spell (not an ability), in script order.
     static QList<AlternativeCostStatic> forSpell(const CardFace &face);
 };
+
+/// The creature types of @p facts: its type-line words without card types and supertypes.
+QSet<QString> creatureTypeWords(const CardFacts &facts);
+
+/// Marker in TurnHistory::combatDamageTypesTaken for a source whose creature types are every type (Changeling).
+inline const QString kProwlAnyType = QStringLiteral("*");
+/// Marker for a source whose types could not be read (types not known, or a static may change them).
+inline const QString kProwlUnknownType = QStringLiteral("?");
+
+/// PROWL: whether @p history shows a player dealt combat damage this turn by a creature sharing a type with a
+/// spell whose facts are @p spell. Unknown when a damaging source's types could not be read and none matched.
+Match prowlHolds(const TurnHistory &history, const CardFacts &spell);
 
 } // namespace rules
 
