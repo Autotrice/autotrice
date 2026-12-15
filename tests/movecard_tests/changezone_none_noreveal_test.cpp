@@ -113,13 +113,16 @@ const char *kScripts[][2] = {
                   "Destination$ Exile | ChangeType$ Creature | ChangeNum$ 2 | Hidden$ True | RememberChanged$ True | "
                   "SubAbility$ DBPick\nSVar:DBPick:DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | "
                   "ChangeType$ Creature.IsRemembered | ChangeNum$ 1 | Mandatory$ True | ForgetChanged$ True\n"},
+    // B1: an exile pick that is not among remembered cards: "return a creature card you own from exile to your hand".
+    {"exileback", "Name:Test Exile Back\nManaCost:1 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Exile | "
+                  "Destination$ Hand | ChangeType$ Creature.YouOwn | ChangeNum$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Raise", "Test Retreat", "Test Quiet Alt", "Test Loud Alt", "Test Tax", "Test Exile Pick"}) {
+    for (const char *name : {"Test Raise", "Test Retreat", "Test Quiet Alt", "Test Loud Alt", "Test Tax",
+                             "Test Exile Pick", "Test Exile Back"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -414,6 +417,40 @@ TEST_F(ChangezoneNoneNorevealTest, ExilePickOfRememberedCardsForgetsThePickedOne
     }
     EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 1); // the other exiled card stays there
+}
+
+TEST_F(ChangezoneNoneNorevealTest, ExilePickNotAmongRememberedCardsIsPrivateAndUndoable)
+{
+    startGame();
+    Server_Card *exiled = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *spell = put(players[0], "Test Exile Back", ZoneNames::STACK);
+    ASSERT_NE(exiled, nullptr);
+    ASSERT_NE(spell, nullptr);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest full = requestOf(ges);
+    ASSERT_EQ(full.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(full.prompt().options_size(), 1);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // the others are not shown the options
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], full.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 0);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::EXILE), 1);
+}
+
+TEST_F(ChangezoneNoneNorevealTest, ExilePickWithNothingMatchingChangesNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Exile Back", ZoneNames::STACK);
+    const int hand = sizeOf(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(sizeOf(players[0], ZoneNames::HAND), hand);
 }
 
 } // namespace
