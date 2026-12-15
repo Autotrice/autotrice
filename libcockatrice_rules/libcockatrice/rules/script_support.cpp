@@ -110,9 +110,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
-        // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
+        // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
+        // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
         // manual.
-        {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
+        {"Vote", {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -948,8 +949,17 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
-            if (value.trimmed() != QLatin1String("Player")) {
-                reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // only "each player votes"
+            const PlayerSpec::Kind voters = PlayerSpec::parse(value.trimmed()).kind;
+            if (voters != PlayerSpec::Kind::Each && voters != PlayerSpec::Kind::Opponents &&
+                voters != PlayerSpec::Kind::You) {
+                reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // who votes: every player, the
+                                                                                   // opponents or you
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("StoreVoteNum")) {
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Vote.StoreVoteNum"));
             }
             continue;
         }
@@ -1748,7 +1758,17 @@ void checkChain(const CardFace &face,
         // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives.
         const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility"));
         const ChainFlow before = flow;
+        // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
+        // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
+        const bool storesVotes = ability.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+        CardFace votedFace = face;
+        if (storesVotes && !votedFace.svars.contains(QStringLiteral("VoteNum"))) {
+            votedFace.svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
+        }
+        const int tiedIndex = ability.has(QStringLiteral("VoteTiedAbility")) ? choices.size() - 1 : -1;
+        int choiceIndex = -1;
         for (const QString &choice : choices) {
+            ++choiceIndex;
             const QString name = choice.trimmed();
             if (!face.svars.contains(name)) {
                 reasons.append(QStringLiteral("svar-missing:") + name);
@@ -1761,7 +1781,8 @@ void checkChain(const CardFace &face,
             int choiceTargeted = 0;
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = oneChoice ? before : flow;
-            checkChain(face, choiceLink, reasons, choiceTargeted, choiceChosen, choiceFlow, depth + 1, triggerScope);
+            checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
+                       choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
             }
