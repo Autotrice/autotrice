@@ -58,6 +58,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeExtraTurnHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
+    add(effecthandlers::makeTimeTravelHandler());
     add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeStoreSvarHandler());
     add(effecthandlers::makeAmassHandler());

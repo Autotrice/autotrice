@@ -122,6 +122,7 @@ add_library(
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp
+  game/effects/time_travel_handler.cpp
   game/effects/dice_handler.cpp
   game/effects/peek_reveal_handler.cpp
   game/effects/reveal_look_handler.cpp

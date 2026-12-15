@@ -1361,6 +1361,7 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
         spell->getDestroyOnZoneChange() || spell->isOfferedTrigger()) {
         return;
     }
+    serverrules::BoardEvalScope evalScope(this, *library);
     auto record = [&](Server_ArrowTarget *item, SpellTargetRecord &out) {
         if (auto *player = qobject_cast<Server_AbstractPlayer *>(item)) {
             out.isPlayer = true;
@@ -1426,6 +1427,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
     event.ownerId = playerId;
     event.turnPlayerId = activePlayer;
     if (library) {
+        serverrules::BoardEvalScope evalScope(this, *library);
         event.facts = serverrules::factsOf(*library, c, false, false);
     }
     noteTriggerEvent(event);
@@ -1471,7 +1473,10 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     event.controllerId = controllerId; // the sacrificer, who controls it
     event.ownerId = -1;
     event.turnPlayerId = activePlayer;
-    event.facts = serverrules::factsOf(*library, c, true, true);
+    {
+        serverrules::BoardEvalScope evalScope(this, *library);
+        event.facts = serverrules::factsOf(*library, c, true, true);
+    }
     noteTriggerEvent(event);
 }
 
@@ -1561,6 +1566,7 @@ void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneN
     move.controllerId = playerId;
     move.ownerId = playerId;
     if (library && !card->getFaceDown()) {
+        serverrules::BoardEvalScope evalScope(this, *library);
         move.facts = serverrules::factsOf(*library, card, true);
     }
     move.facts.tokenKnown = true;
@@ -1703,6 +1709,10 @@ void Server_Game::refreshEnteredFacts(GameEventStorage &ges)
     // CR 603.6: enters triggers look at the battlefield with everything that entered on it, so the statics come
     // before the offers, and the facts noted when each card arrived are read again.
     recomputeStatics(ges);
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
+        evalScope.emplace(this, *library);
+    }
     for (TriggerEvent &event : pendingTriggerEvents) {
         const auto *card = event.kind == rules::TriggerSpec::Event::Entered
                                ? qobject_cast<const Server_Card *>(event.subject.data())
