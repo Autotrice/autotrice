@@ -3,6 +3,7 @@
 #include "count_expr.h"
 #include "effects/seek_make_card.h"
 #include "script_support.h"
+#include "static_condition.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -23,8 +24,43 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     QStringList reasons;
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
+        if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
+            continue; // judged below; the resolver's generic gate runs it when the link is planned
+        }
         if (!allowed.contains(pair.first) && !isIgnoredParam(pair.first)) {
             reasons.append(QStringLiteral("param:StoreSVar.%1").arg(pair.first));
+        }
+    }
+    // ConditionCheckSVar$ / ConditionSVarCompare$: the store happens only when the amount tests true. The compare
+    // needs the check, and a right-hand SVar must be an amount the server can work out.
+    const auto conditionOk = [&](const QString &amountText) {
+        bool isInt = false;
+        amountText.toInt(&isInt);
+        if (isInt) {
+            return true;
+        }
+        if (amountText.isEmpty()) {
+            return false;
+        }
+        if (!svars) {
+            return true;
+        }
+        const CountExpr e = CountExpr::parseAmount(amountText, *svars);
+        return e.isSupported() && !e.usesTarget();
+    };
+    if (ability.has(QStringLiteral("ConditionCheckSVar")) &&
+        !conditionOk(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed())) {
+        reasons.append(QStringLiteral("param:StoreSVar.ConditionCheckSVar"));
+    }
+    if (ability.has(QStringLiteral("ConditionSVarCompare"))) {
+        ConditionCompare cmp;
+        bool cmpOk = ability.has(QStringLiteral("ConditionCheckSVar")) &&
+                     ConditionCompare::parse(ability.param(QStringLiteral("ConditionSVarCompare")), cmp);
+        if (cmpOk && !cmp.operandSVar.isEmpty()) {
+            cmpOk = conditionOk(cmp.operandSVar);
+        }
+        if (!cmpOk) {
+            reasons.append(QStringLiteral("param:StoreSVar.ConditionSVarCompare"));
         }
     }
     const QString name = ability.param(QStringLiteral("SVar")).trimmed();

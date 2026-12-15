@@ -324,7 +324,9 @@ public:
         } else if (step == QLatin1String("Unchosen")) {
             ctx.remembered->cards = it->unchosen;
         } else {
-            ctx.remembered->cards = it->all;
+            // TWOPILES-ZONES: RememberChosen$ True keeps just the chosen pile for the links after the piles.
+            ctx.remembered->cards =
+                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ? it->chosen : it->all;
             states.remove(ctx.remembered);
         }
         ctx.remembered->produced = true;
@@ -342,7 +344,22 @@ public:
 private:
     QString planSplit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        if (!ctx.remembered->produced) {
+        const bool fromTargets = link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Targeted");
+        if (fromTargets) {
+            // TWOPILES-ZONES: the cards an earlier targeted link chose, still in the zone Zone$ names.
+            const QString zoneName = link.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Graveyard")
+                                         ? QString::fromLatin1(ZoneNames::GRAVE)
+                                         : QString::fromLatin1(ZoneNames::TABLE);
+            QList<Server_Card *> cards;
+            for (const EffectTarget &t : ctx.parentTargets) {
+                if (t.card && t.card->getZone() && t.card->getZone()->getName() == zoneName &&
+                    !cards.contains(t.card)) {
+                    cards.append(t.card);
+                }
+            }
+            ctx.remembered->cards = cards;
+            ctx.remembered->produced = true;
+        } else if (!ctx.remembered->produced) {
             return QStringLiteral("the cards to separate are not known here; resolve it by hand");
         }
         Server_Player *chooserDefault = nullptr;

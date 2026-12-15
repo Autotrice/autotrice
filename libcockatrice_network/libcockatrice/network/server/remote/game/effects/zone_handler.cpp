@@ -52,6 +52,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
@@ -3188,6 +3189,7 @@ void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,
     if (reason.isEmpty()) {
         return;
     }
+    rules::reportGap(QStringLiteral("manual:enter-notice"), reason);
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
     notice.set_card_id(card ? card->getId() : -1);

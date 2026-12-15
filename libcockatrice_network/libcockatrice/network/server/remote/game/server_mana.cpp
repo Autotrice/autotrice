@@ -230,7 +230,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 // LOSE-ABILITIES: a supported RemoveAllAbilities$ True static is handled per-permanent in
                 // manaAbilitiesOf, so it does not blanket-veto all lands.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        serverrules::typeGrantOf(s, face->svars).supported() &&
+                                        serverrules::typeGrantOf(*face, s).supported() &&
                                         !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
                 const bool plainLoss =
@@ -3418,6 +3418,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         keywordAltApplied = true;
                         cost = madness.cost;
                         result.issues << QStringLiteral("priced with its madness cost");
+                    }
+                }
+                // KW-MIRACLE (CR 702.94): a card cast from hand through its miracle question is cast for its miracle
+                // cost; the keyword was read in hand, where a granted miracle exists.
+                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::HAND)) {
+                    const rules::AltCastSpec miracle = rules::AltCastSpec::parse(player->miracleKeywordOf(spell));
+                    if (miracle.kind == rules::AltCastSpec::Miracle && miracle.isSupported()) {
+                        keywordAltApplied = true;
+                        cost = miracle.cost;
+                        result.issues << QStringLiteral("priced with its miracle cost");
                     }
                 }
                 // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it

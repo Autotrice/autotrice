@@ -18,6 +18,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -139,47 +140,59 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &wanted, QStringLiteral("1")) || wanted < 0) {
             return manual;
         }
-        const rules::ValidSelector selector =
-            rules::ValidSelector::parse(link.param(QStringLiteral("Type"), QStringLiteral("Card")), true);
-        if (!selector.isSupported()) {
-            return manual;
-        }
-        std::optional<int> selectorX;
-        if (selector.usesX()) {
-            int xv = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+        // `Types$ A,B`: Num cards for each selector in turn, each card taken once. `Type$` is the one-selector case.
+        QStringList selectorTexts;
+        if (link.has(QStringLiteral("Types"))) {
+            if (link.has(QStringLiteral("Type"))) {
                 return manual;
             }
-            selectorX = xv;
+            selectorTexts = rules::seekTypesList(link.param(QStringLiteral("Types")));
+        } else {
+            selectorTexts.append(link.param(QStringLiteral("Type"), QStringLiteral("Card")));
         }
         const bool remember = link.param(QStringLiteral("RememberFound")).trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
             return manual;
         }
-        QList<Server_Card *> candidates;
-        for (Server_Card *card : deck->getCards()) {
-            if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
-                continue; // an earlier link of this plan already takes it
-            }
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
-            facts.xValue = selectorX;
-            facts.ownerKnown = true; // a library is its owner's
-            facts.youOwn = true;
-            const rules::Match m = selector.matches(facts);
-            if (m == rules::Match::Unknown) {
-                return QStringLiteral("a card in the library can't be checked against %1; seek by hand")
-                    .arg(link.param(QStringLiteral("Type"), QStringLiteral("Card")));
-            }
-            if (m == rules::Match::Yes) {
-                candidates.append(card);
-            }
-        }
         QList<Server_Card *> picked;
-        const int count = qMin(wanted, int(candidates.size()));
-        for (int i = 0; i < count; ++i) {
-            const int j = int(rng->rand(i, int(candidates.size()) - 1));
-            candidates.swapItemsAt(i, j);
-            picked.append(candidates.at(i));
+        QSet<const Server_Card *> taken;
+        for (const QString &text : selectorTexts) {
+            const rules::ValidSelector selector = rules::ValidSelector::parse(text, true);
+            if (!selector.isSupported()) {
+                return manual;
+            }
+            std::optional<int> selectorX;
+            if (selector.usesX()) {
+                int xv = 0;
+                if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                    return manual;
+                }
+                selectorX = xv;
+            }
+            QList<Server_Card *> candidates;
+            for (Server_Card *card : deck->getCards()) {
+                if ((ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) || taken.contains(card)) {
+                    continue; // an earlier link of this plan, or an earlier selector of this link, already takes it
+                }
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+                facts.xValue = selectorX;
+                facts.ownerKnown = true; // a library is its owner's
+                facts.youOwn = true;
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("a card in the library can't be checked against %1; seek by hand").arg(text);
+                }
+                if (m == rules::Match::Yes) {
+                    candidates.append(card);
+                }
+            }
+            const int count = qMin(wanted, int(candidates.size()));
+            for (int i = 0; i < count; ++i) {
+                const int j = int(rng->rand(i, int(candidates.size()) - 1));
+                candidates.swapItemsAt(i, j);
+                picked.append(candidates.at(i));
+                taken.insert(candidates.at(i));
+            }
         }
         for (const Server_Card *card : picked) {
             if (const Server_Card *replacer =
