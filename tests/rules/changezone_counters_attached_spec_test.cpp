@@ -73,3 +73,22 @@ TEST(ChangezoneCountersAttachedSpecTest, LibrarySearchOtherAttachedShapesStayMan
     EXPECT_FALSE(supported("Origin$ Library | OriginAlternative$ Graveyard | Destination$ Battlefield | "
                            "ChangeType$ Aura.YouOwn | AttachedTo$ Self"));
 }
+
+TEST(ChangezoneCountersAttachedSpecTest, HandPickAttachedToSelfOrParentTargetIsSupported)
+{
+    const char *pick = "Origin$ Hand | Destination$ Battlefield | ChangeType$ Aura | ChangeNum$ 1 | Hidden$ True | ";
+    EXPECT_TRUE(supported(QByteArray(pick).append("AttachedTo$ Self").constData()));
+    EXPECT_TRUE(supported(QByteArray(pick).append("AttachedTo$ ParentTarget").constData()));
+    EXPECT_TRUE(supported(QByteArray(pick).constData())); // positive control
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, HandPickOtherAttachedShapesStayManual)
+{
+    const char *pick = "Origin$ Hand | Destination$ Battlefield | ChangeType$ Aura | ChangeNum$ 1 | Hidden$ True | ";
+    EXPECT_FALSE(supported(QByteArray(pick).append("AttachedTo$ ChosenCard").constData()));
+    EXPECT_FALSE(supported(QByteArray(pick).append("AttachedTo$ Self | Tapped$ True").constData()));
+    EXPECT_FALSE(supported(QByteArray(pick).append("AttachedToPlayer$ Targeted").constData()));
+    EXPECT_FALSE(supported("Origin$ Hand | Destination$ Library | ChangeType$ Aura | Hidden$ True | AttachedTo$ Self"));
+    EXPECT_FALSE(
+        supported("Origin$ Hand | Destination$ Battlefield | ChangeType$ Aura | ChangeNum$ 2 | AttachedTo$ Self"));
+}

@@ -111,14 +111,20 @@ const char *kSeeker = "Name:Test Seeker\nManaCost:G\nTypes:Creature Elf\nPT:1/1\
                       "TriggerZones$ Battlefield | Execute$ TrigSearch\n"
                       "SVar:TrigSearch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
                       "ChangeType$ Aura.YouOwn | ChangeNum$ 1 | AttachedTo$ Self\n";
+// B3: when a creature enters, put an Aura from your hand onto the battlefield attached to this card.
+const char *kHandler = "Name:Test Handler\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                       "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                       "TriggerZones$ Battlefield | Execute$ TrigPut\n"
+                       "SVar:TrigPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
+                       "ChangeType$ Aura | ChangeNum$ 1 | AttachedTo$ Self | Hidden$ True\n";
 const char *kPlainAura = "Name:Test Plain Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n";
 const char *kPlainLandAura = "Name:Test Plain Land Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n";
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Ghoul", "Test Seeker", "Test Plain Aura",
-                             "Test Plain Land Aura"}) {
+    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Ghoul", "Test Seeker", "Test Handler",
+                             "Test Plain Aura", "Test Plain Land Aura"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -145,6 +151,7 @@ protected:
         server.library.addScript("landaura", kLandAura);
         server.library.addScript("ghoul", kCounterSelf);
         server.library.addScript("seeker", kSeeker);
+        server.library.addScript("handler", kHandler);
         server.library.addScript("plainaura", kPlainAura);
         server.library.addScript("plainlandaura", kPlainLandAura);
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
@@ -230,6 +237,21 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    /// Moves every Aura in @p player's hand except @p keep to the graveyard, so a hand pick sees one candidate.
+    static void clearOtherAurasFromHand(Server_Player *player, Server_Card *keep)
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE);
+        for (Server_Card *card : hand->getCards()) {
+            if (card != keep && card->getName().contains(QStringLiteral("Aura"))) {
+                CardToMove move;
+                move.set_card_id(card->getId());
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, hand, {&move}, grave, 0, 0), Response::RespOk);
+            }
+        }
     }
 
     /// Puts @p auraName in the graveyard, a Bear onto the battlefield (a command, so triggers are offered) and returns
@@ -446,4 +468,55 @@ TEST_F(ChangezoneCountersAttachedTest, SearchThatCouldFindAnAuraThatCannotAttach
         EXPECT_FALSE(card->getName().contains(QStringLiteral("Aura")));
     }
     EXPECT_TRUE(seeker->getAttachedCards().isEmpty());
+}
+
+TEST_F(ChangezoneCountersAttachedTest, HandPickPutsTheAuraOntoTheBattlefieldAttachedToTheSource)
+{
+    startGame();
+    Server_Card *handler = put(players[0], QStringLiteral("Test Handler"), ZoneNames::TABLE);
+    ASSERT_NE(handler, nullptr);
+    Server_Card *handAura = put(players[0], QStringLiteral("Test Plain Aura"), ZoneNames::HAND);
+    ASSERT_NE(handAura, nullptr);
+    clearOtherAurasFromHand(players[0], handAura);
+    Server_Card *bear = nullptr;
+    Server_Card *offer = enterBear(QString(), bear);
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolveCmd, rc, ges), Response::RespOk);
+    const Event_PromptRequest prompt = promptOf(ges);
+    if (prompt.prompt().options_size() > 0) {
+        Command_PromptResponse answerCmd;
+        answerCmd.set_prompt_id(prompt.prompt().prompt_id());
+        answerCmd.add_option(0);
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(answerCmd, rc, done), Response::RespOk);
+    }
+    EXPECT_EQ(handAura->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(handAura->getParentCard(), handler);
+    // one undo restores the hand and the attachment
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handAura->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_TRUE(handler->getAttachedCards().isEmpty());
+}
+
+TEST_F(ChangezoneCountersAttachedTest, HandPickThatCouldTakeAnAuraThatCannotAttachChangesNothing)
+{
+    startGame();
+    Server_Card *handler = put(players[0], QStringLiteral("Test Handler"), ZoneNames::TABLE);
+    ASSERT_NE(handler, nullptr);
+    Server_Card *landAura = put(players[0], QStringLiteral("Test Plain Land Aura"), ZoneNames::HAND);
+    ASSERT_NE(landAura, nullptr);
+    Server_Card *bear = nullptr;
+    Server_Card *offer = enterBear(QString(), bear);
+    ASSERT_NE(offer, nullptr);
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(offer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(resolveCmd, rc, ges);
+    EXPECT_EQ(landAura->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_TRUE(handler->getAttachedCards().isEmpty());
 }
