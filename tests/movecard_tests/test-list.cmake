@@ -312,6 +312,7 @@ set(MOVECARD_STANDARD_TESTS
   noted_play_test
   object_identity_rest_test
   object_identity_test
+  object_memory_test
   overload_test
   exploit_test
   explore_test

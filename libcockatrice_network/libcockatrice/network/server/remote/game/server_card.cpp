@@ -313,26 +313,60 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
 
 namespace
 {
-QList<Server_Card *> liveCards(const QList<QPointer<Server_ArrowTarget>> &list)
+QList<Server_Card *> liveCards(const QList<RememberedObject> &list)
 {
     QList<Server_Card *> out;
-    for (const QPointer<Server_ArrowTarget> &each : list) {
-        if (auto *card = qobject_cast<Server_Card *>(each.data())) {
+    for (const RememberedObject &each : list) {
+        if (auto *card = qobject_cast<Server_Card *>(each.object.data())) {
             out.append(card);
         }
     }
     return out;
 }
 
-QList<QPointer<Server_ArrowTarget>> pointers(const QList<Server_Card *> &cards)
+QList<Server_Card *> sameCards(const QList<RememberedObject> &list)
 {
-    QList<QPointer<Server_ArrowTarget>> out;
+    QList<Server_Card *> out;
+    for (const RememberedObject &each : list) {
+        if (Server_Card *card = sameObject(each)) {
+            out.append(card);
+        }
+    }
+    return out;
+}
+
+QList<RememberedObject> records(const QList<Server_Card *> &cards)
+{
+    QList<RememberedObject> out;
     for (Server_Card *card : cards) {
-        out.append(QPointer<Server_ArrowTarget>(card));
+        out.append(recordObject(card));
     }
     return out;
 }
 } // namespace
+
+Server_Card *sameObject(const RememberedObject &object)
+{
+    auto *card = object.recorded ? qobject_cast<Server_Card *>(object.object.data()) : nullptr;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != object.zone ||
+        (object.zoneChanges >= 0 && card->getZoneChanges() != object.zoneChanges)) {
+        return nullptr;
+    }
+    return card;
+}
+
+RememberedObject recordObject(Server_Card *card)
+{
+    RememberedObject out;
+    out.card = card;
+    out.cardId = card->getId();
+    out.zone = card->getZone() ? card->getZone()->getName() : QString();
+    out.zoneChanges = card->getZoneChanges();
+    out.object = card;
+    out.recorded = true;
+    return out;
+}
 
 QList<Server_Card *> Server_Card::getChosenCards() const
 {
@@ -341,17 +375,17 @@ QList<Server_Card *> Server_Card::getChosenCards() const
 
 QList<Server_Card *> Server_Card::getImprintedCards() const
 {
-    return liveCards(rules.imprintedCards);
+    return sameCards(rules.imprintedCards); // F3-1: a card that moved since is a new object
 }
 
 void Server_Card::setChosenCards(const QList<Server_Card *> &cards)
 {
-    rules.chosenCards = pointers(cards);
+    rules.chosenCards = records(cards);
 }
 
 void Server_Card::setImprintedCards(const QList<Server_Card *> &cards)
 {
-    rules.imprintedCards = pointers(cards);
+    rules.imprintedCards = records(cards);
 }
 
 void Server_Card::setDamage(int _damage)

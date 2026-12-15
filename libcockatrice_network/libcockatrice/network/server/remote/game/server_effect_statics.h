@@ -2,6 +2,7 @@
 #define SERVER_EFFECT_STATICS_H
 
 #include "effect_duration.h"
+#include "remembered_object.h"
 
 #include <QList>
 #include <QPointer>
@@ -18,21 +19,6 @@ namespace rules
 {
 class CardScriptLibrary;
 }
-
-/// FX-S4: a card an Effect remembers. Held as the card's identity (object and id) and the zone it was in when the
-/// Effect resolved, never dereferenced unless it is found there: the card has moved when no live player's zone of
-/// that name holds this object any more.
-struct RememberedObject
-{
-    const Server_Card *card = nullptr;
-    int cardId = -1;
-    QString zone;         ///< ZoneNames of the zone it is watched in
-    int zoneChanges = -1; ///< DELAYED-TRIGGER: the card's zone-change count when remembered (-1: not recorded)
-    /// S5-1: the same card, set by recordObjects. Null once the card is deleted, so that another card
-    /// made at its address is not taken for it. @ref recorded: whether it was set at all.
-    QPointer<QObject> object = {};
-    bool recorded = false;
-};
 
 /**
  * One resolved `Effect` whose static ability lasts until end of turn (FX-S1). Kept by Server_Game as ids and the

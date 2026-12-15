@@ -20,6 +20,7 @@
 #ifndef SERVER_CARD_H
 #define SERVER_CARD_H
 
+#include "remembered_object.h"
 #include "server_arrowtarget.h"
 
 #include <QList>
@@ -248,8 +249,10 @@ struct CardRulesState
     QList<CharmPick> charmPicks;
     /// CHOSEN-STATE: the cards a ChooseCard of this permanent chose and the cards imprinted on it. Objects, not ids.
     /// Z: any reset; R: no; U: yes.
-    QList<QPointer<Server_ArrowTarget>> chosenCards;
-    QList<QPointer<Server_ArrowTarget>> imprintedCards;
+    /// F3-1: identity records (RememberedObject), taken when the card was chosen / imprinted. An imprinted card that
+    /// changed zone since is a new object and no longer imprinted; a chosen one is still read after its own move.
+    QList<RememberedObject> chosenCards;
+    QList<RememberedObject> imprintedCards;
     /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
     /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
     /// Z: any reset; R: no; U: yes.
