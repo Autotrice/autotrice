@@ -571,6 +571,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_manifest_test
   targets_many_test
   targets_many_zone_all_test
+  targets_none_attach_test
   targets_none_core_test
   targets_peek_rest_test
   tgtzone_stack_test

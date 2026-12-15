@@ -550,8 +550,27 @@ public:
                                       Server_Player *&hostController,
                                       bool &none)
     {
-        const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
         QList<Server_Card *> hosts;
+        // ATTACH-UNTARGETED: no `Defined$` (and no target): the host is the source permanent.
+        if (!link.has(QStringLiteral("Defined"))) {
+            if (link.has(QStringLiteral("ValidTgts")) || ctx.targeted) {
+                return QStringLiteral(
+                    "this attach names no host; attach by hand"); // a targeted step's host is its target
+            }
+            Server_Card *source = ctx.sourcePermanent;
+            Server_CardZone *sourceZone = source ? source->getZone() : nullptr;
+            if (!sourceZone || sourceZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return QStringLiteral("this attaches to the source permanent, which is not on the battlefield; "
+                                      "attach by hand");
+            }
+            host = source;
+            hostController = qobject_cast<Server_Player *>(sourceZone->getPlayer());
+            if (ctx.isLeaving && ctx.isLeaving(host)) {
+                return QStringLiteral("%1 is leaving the battlefield; attach by hand").arg(nameOf(host));
+            }
+            return {};
+        }
+        const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
         if (spec.kind == rules::DefinedSpec::Remembered && ctx.remembered && ctx.remembered->produced &&
             ctx.remembered->pendingTokenGroups.isEmpty()) {
             hosts = ctx.remembered->cards; // possibly still on their way to the battlefield
@@ -902,7 +921,10 @@ public:
         if (link.api == QLatin1String("Unattach")) {
             return planUnattach(ctx, out);
         }
-        if (link.kind == QLatin1String("DB") || link.has(QStringLiteral("Choices"))) {
+        // ATTACH-UNTARGETED: an `AB$ Attach` with only `Defined$` is a step too (mirrors attach.cpp checkAttach).
+        const bool untargetedAbility = link.kind == QLatin1String("AB") && !link.has(QStringLiteral("ValidTgts")) &&
+                                       link.has(QStringLiteral("Defined"));
+        if (link.kind == QLatin1String("DB") || link.has(QStringLiteral("Choices")) || untargetedAbility) {
             return planStep(link, ctx, out);
         }
         if (ctx.sourcePermanent) {
