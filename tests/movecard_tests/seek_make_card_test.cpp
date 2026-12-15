@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// The global `RNG_Abstract *rng` is defined by the movecard test group, not in this file.
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -318,7 +319,7 @@ TEST_F(SeekMakeCardTest, SupportChecks)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Num$ 2 | Type$ Land | RememberFound$ True")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Type$ Dragon")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Types$ Card.Land,Card.nonLand")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Types$ Card.Land,Card.nonLand")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Seek | DefinedCards$ Top_10_OfLibrary | Type$ Creature")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Seek | Num$ Y | Type$ Land")).isEmpty());
@@ -335,7 +336,7 @@ TEST_F(SeekMakeCardTest, SupportChecks)
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Battlefield"))
             .isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ MakeCard | Conjure$ True | Name$ Storm Crow | Zone$ Library"))
             .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Seek")), nullptr);

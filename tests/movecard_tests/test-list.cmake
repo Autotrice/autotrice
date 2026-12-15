@@ -253,6 +253,7 @@ set(MOVECARD_STANDARD_TESTS
   evoke_test
   filter_mana_test
   lose_abilities_server_test
+  make_card_seek_test
   mana_convert_validtgts_test
   mana_cost_loyalty_mill_test
   mana_riders_test
