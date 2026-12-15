@@ -103,6 +103,9 @@ struct EndOfTurnBuff
     /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
     /// the buff (end of turn, or the `duration`).
     QStringList removeKeywords;
+    /// `Animate | RemoveAllAbilities$ True`: the permanent has no abilities while the buff stands (abilityLossOf reads
+    /// it like a `RemoveAllAbilities$` static stamped with `timestamp`).
+    bool removeAllAbilities = false;
     /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`duration` ends with that player's turn).
@@ -201,13 +204,14 @@ struct EndOfTurnBuff
     bool operator==(const EndOfTurnBuff &o) const
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
-               addKeywords == o.addKeywords && removeKeywords == o.removeKeywords && goadedBy == o.goadedBy &&
-               detainedBy == o.detainedBy && sameAttackerAs(o) && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT &&
-               setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
-               setToughness == o.setToughness && addTypes == o.addTypes && duration == o.duration &&
-               addTriggers == o.addTriggers && addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
+               addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
+               removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
+               sameAttackerAs(o) && combatFog == o.combatFog && sourceName == o.sourceName &&
+               regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
+               preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower &&
+               setsToughness == o.setsToughness && setPower == o.setPower && setToughness == o.setToughness &&
+               addTypes == o.addTypes && duration == o.duration && addTriggers == o.addTriggers &&
+               addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
                allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&

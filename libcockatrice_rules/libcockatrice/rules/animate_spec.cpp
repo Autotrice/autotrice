@@ -382,6 +382,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else {
                 refuse(spec, QStringLiteral("param:") + key);
             }
+        } else if (key == QLatin1String("RemoveAllAbilities")) {
+            if (isTrue(value)) {
+                spec.removeAllAbilities = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
         } else if (key == QLatin1String("RemoveLandTypes") || key == QLatin1String("AddAllCreatureTypes")) {
             if (isTrue(value)) {
                 (key == QLatin1String("RemoveLandTypes") ? spec.removeLandTypes : spec.addAllCreatureTypes) = true;
@@ -453,9 +459,15 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
             }
         } else {
-            // Conditions, RemoveAllAbilities$, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
+            // Conditions, RemoveKeywords$, Planeswalker$, AtEOT$, Zone$, ...
             refuse(spec, QStringLiteral("param:") + key);
         }
+    }
+
+    // Abilities granted by the same line would have to outlast the removal (same timestamp); that stays manual.
+    if (spec.removeAllAbilities &&
+        (!spec.keywords.isEmpty() || !spec.triggers.isEmpty() || !spec.abilities.isEmpty() || spec.exileIfLeaves)) {
+        refuse(spec, QStringLiteral("param:RemoveAllAbilities+grants"));
     }
 
     if (spec.atEot != TokenEffect::EndStep::None && (spec.duration != Permanent || isAnimateAll)) {
