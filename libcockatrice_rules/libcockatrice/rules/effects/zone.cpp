@@ -9,6 +9,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../static_condition.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
@@ -958,7 +959,19 @@ QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
 QStringList
 checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    return isSelfExile(ability) ? checkSelfExile(ability, playerChosen) : checkChangeZone(ability, playerChosen, svars);
+    QStringList reasons =
+        isSelfExile(ability) ? checkSelfExile(ability, playerChosen) : checkChangeZone(ability, playerChosen, svars);
+    // CHANGEZONE-CHECKSVAR: an activated move's `CheckSVar$` / `SVarCompare$` pair is an activation gate the server
+    // measures and enforces (KW-CLASS, server_abilities.cpp). A link (SP$/DB$) or an unmeasurable SVar stays manual.
+    if (ability.kind == QLatin1String("AB") &&
+        (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare")))) {
+        const StaticCondition gate = StaticCondition::parseParams(ability);
+        if (svars && gate.conditional && gate.isSupported() && gate.unmeasurable(*svars).isEmpty()) {
+            reasons.removeAll(QStringLiteral("param:ChangeZone.CheckSVar"));
+            reasons.removeAll(QStringLiteral("param:ChangeZone.SVarCompare"));
+        }
+    }
+    return reasons;
 }
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
