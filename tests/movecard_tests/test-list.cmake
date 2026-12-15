@@ -106,6 +106,7 @@ set(MOVECARD_STANDARD_TESTS
   condition_remembered_test
   connive_n_test
   clone_gain_ability_test
+  continuous_addability_test
   continuous_addtrigger_condition_test
   continuous_checksvar_test
   control_change_preserve_test
