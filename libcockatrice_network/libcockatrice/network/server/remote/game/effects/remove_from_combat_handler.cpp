@@ -1,10 +1,16 @@
-// RemoveFromCombat: the resolve side. The support side is libcockatrice/rules/effects/remove_from_combat.cpp.
+// RemoveFromCombat and ChangeCombatants: the resolve side. The support side is
+// libcockatrice/rules/effects/remove_from_combat.cpp.
 //
 // "Remove target creature from combat" (rule 506.4). The creature stops attacking and blocking:
 // combat::removeFromCombat drops its attack and its blocker slots. What it blocked stays blocked (rule 509.1h) unless
 // the link says UnblockCreaturesBlockedOnlyBy$ and it was the only blocker. A creature that isn't in combat is left
 // alone. Undo puts the whole combat state back from the snapshot taken at resolve time and sets the attacking flag
 // again.
+//
+// ChangeCombatants: the attacker (the ability's own permanent or the link's target) stays attacking but now attacks the
+// player, planeswalker or battle its controller picks (a prompt; none is asked when there is nothing else to pick).
+// Blockers stay as they are. Undo puts the combat snapshot back. `Attacking$ Player.OpponentOf CardController` offers
+// opponents only.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -13,6 +19,7 @@
 #include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -27,6 +34,71 @@ namespace
 
 const QString kFamily = QStringLiteral("RemoveFromCombat");
 const QString kWasAttacking = QStringLiteral("wasAttacking");
+const QString kOldDefender = QStringLiteral("oldDefender");
+const QString kNewDefender = QStringLiteral("newDefender");
+
+/// The new defender: a player (cardId -1) or a planeswalker or battle of that player.
+struct DefenderRef
+{
+    int playerId = -1;
+    int cardId = -1;
+};
+
+QString keyOf(const DefenderRef &d)
+{
+    return d.cardId < 0 ? QStringLiteral("p%1").arg(d.playerId)
+                        : QStringLiteral("c%1:%2").arg(d.playerId).arg(d.cardId);
+}
+
+class ChangeEffect : public PlannedEffect
+{
+public:
+    ChangeEffect(Server_Game *_game, Server_Card *_card, int _playerId, DefenderRef _to)
+        : game(_game), card(_card), playerId(_playerId), to(_to)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        CombatState &state = game->getCombat();
+        const CombatAttack *found = state.findAttack(playerId, card->getId());
+        if (!found) {
+            return;
+        }
+        CombatAttack attack = *found;
+        const auto snapshot = std::make_shared<CombatState>(state);
+        const int oldPlayer = attack.defenderPlayerId;
+        const int oldCard = attack.defenderCardId;
+        if (oldPlayer == to.playerId && oldCard == to.cardId) {
+            return;
+        }
+        attack.defenderPlayerId = to.playerId;
+        attack.defenderCardId = to.cardId;
+        state.setAttack(attack);
+        const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
+        if (oldPlayer != to.playerId) {
+            game->noteAttackedPlayer(source, oldPlayer, false, playerId);
+            game->noteAttackedPlayer(source, to.playerId, true, playerId);
+        }
+        combat::sendChanged(game, ges);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = playerId;
+        undoStep.cardId = card->getId();
+        undoStep.combatBefore = snapshot;
+        undoStep.data.insert(kWasAttacking, false);
+        undoStep.data.insert(kOldDefender, oldPlayer);
+        undoStep.data.insert(kNewDefender, to.playerId);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    int playerId;
+    DefenderRef to;
+};
 
 class RemoveEffect : public PlannedEffect
 {
@@ -70,11 +142,128 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("RemoveFromCombat")};
+        return {QStringLiteral("RemoveFromCombat"), QStringLiteral("ChangeCombatants")};
+    }
+
+    QString planChange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        Server_Card *card = nullptr;
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            if (!ctx.targeted || !ctx.targetCard) {
+                if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    return {};
+                }
+                return QStringLiteral("this effect needs an attacking creature as its target");
+            }
+            if (ctx.targetZone != ZoneNames::TABLE) {
+                return QStringLiteral("this effect needs a creature on the battlefield as its target");
+            }
+            card = ctx.targetCard;
+        } else {
+            card = ctx.sourcePermanent;
+            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+                return QStringLiteral("the attacking creature is not on the battlefield; change its defender by hand");
+            }
+        }
+        auto *controller = card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+        if (!controller) {
+            return QStringLiteral("the attacking creature has no controller; change its defender by hand");
+        }
+        const CombatAttack *attack = ctx.game->getCombat().findAttack(controller->getPlayerId(), card->getId());
+        if (!attack) {
+            return {}; // not attacking: nothing to reselect
+        }
+        const bool opponentsOnly = link.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True");
+        QList<DefenderRef> candidates;
+        for (Server_Player *player : ctx.players) {
+            if (!player || player == controller) {
+                continue;
+            }
+            const DefenderRef whole{player->getPlayerId(), -1};
+            if (!(attack->defenderPlayerId == whole.playerId && attack->defenderCardId == -1)) {
+                candidates.append(whole);
+            }
+            Server_CardZone *table = opponentsOnly ? nullptr : player->getZones().value(ZoneNames::TABLE);
+            if (!table) {
+                continue;
+            }
+            if (!ctx.library) {
+                return QStringLiteral("no card scripts; change the defender by hand");
+            }
+            for (Server_Card *permanent : table->getCards()) {
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, false);
+                if (!facts.typesKnown) {
+                    continue;
+                }
+                if (!facts.types.contains(QStringLiteral("Planeswalker")) &&
+                    !facts.types.contains(QStringLiteral("Battle"))) {
+                    continue;
+                }
+                const DefenderRef ref{player->getPlayerId(), permanent->getId()};
+                if (!(attack->defenderPlayerId == ref.playerId && attack->defenderCardId == ref.cardId)) {
+                    candidates.append(ref);
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            return {}; // nothing else to attack: it keeps its defender
+        }
+        auto labelOf = [&](const DefenderRef &d) {
+            Server_Player *player = findLivePlayer(ctx.game, d.playerId);
+            if (!player) {
+                return QString();
+            }
+            if (d.cardId < 0) {
+                return QString::fromStdString(player->getUserInfo()->name());
+            }
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            Server_Card *permanent = table ? table->getCard(d.cardId) : nullptr;
+            return permanent ? nameOf(permanent) : QString();
+        };
+        bool anyCard = false;
+        bool anyPlayer = false;
+        for (const DefenderRef &c : candidates) {
+            (c.cardId < 0 ? anyPlayer : anyCard) = true;
+        }
+        PromptSpec prompt;
+        prompt.kind = anyCard && anyPlayer ? PromptSpec::PickMode
+                      : anyCard            ? PromptSpec::PickCards
+                                           : PromptSpec::PickPlayer;
+        prompt.min = 1; // "you may" (OptionalDecider$) was already asked by the resolver as a yes / no
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose what %1 attacks").arg(nameOf(card));
+        for (const DefenderRef &c : candidates) {
+            PromptOption o;
+            o.key = keyOf(c);
+            o.label = labelOf(c);
+            o.playerId = c.playerId;
+            if (c.cardId >= 0) {
+                o.zoneName = ZoneNames::TABLE;
+                o.cardId = c.cardId;
+            }
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask || !ctx.ask(prompt, keys)) {
+            return {};
+        }
+        if (keys.isEmpty()) {
+            return {};
+        }
+        for (const DefenderRef &c : candidates) {
+            if (keyOf(c) == keys.first()) {
+                out.effects.append(std::make_shared<ChangeEffect>(ctx.game, card, controller->getPlayerId(), c));
+                return {};
+            }
+        }
+        return QStringLiteral("the chosen defender is not offered; change it by hand");
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ChangeCombatants")) {
+            return planChange(link, ctx, out);
+        }
         QList<EffectTarget> subjects;
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (link.has(QStringLiteral("ValidTgts"))) {
@@ -128,6 +317,12 @@ public:
         const Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         if (step.combatBefore) {
             game->getCombat() = *step.combatBefore;
+        }
+        if (step.data.contains(kNewDefender) &&
+            step.data.value(kOldDefender).toInt() != step.data.value(kNewDefender).toInt()) {
+            const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
+            game->noteAttackedPlayer(source, step.data.value(kNewDefender).toInt(), false, step.playerId);
+            game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId);
         }
         if (step.data.value(kWasAttacking).toBool() && !card->getAttacking()) {
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAttacking, QStringLiteral("1"));
