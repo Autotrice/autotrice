@@ -5980,8 +5980,8 @@ QString runResolveSegment(SegmentContext &seg,
                 Step step{Step::CreateTokens, {}, 0};
                 step.controller = tokenOwner;
                 step.endStepAction = static_cast<int>(perOwnerPlan.atEot);
+                step.tokenGroup = nextTokenGroup++;
                 if (perOwnerPlan.rememberTokens) {
-                    step.tokenGroup = nextTokenGroup++;
                     remembered.pendingTokenGroups.append(step.tokenGroup);
                 }
                 step.tapped = perOwnerPlan.tapped;
@@ -6956,12 +6956,16 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::Pump:
                 if (step.tokenGroup >= 0) {
-                    // W16-REMEMBER-TOKENS: a later Pump of the tokens; each one still on the battlefield gets a copy.
+                    // W16-REMEMBER-TOKENS & PumpAll after CreateTokens: each matching token still on the battlefield
+                    // gets a copy of the template buff.
                     Step grant{Step::Pump, {}, 0};
                     for (Server_Card *token : tokenGroupCards.value(step.tokenGroup)) {
                         Server_CardZone *tokenZone = token->getZone();
                         auto *holder = tokenZone ? qobject_cast<Server_Player *>(tokenZone->getPlayer()) : nullptr;
                         if (!holder || tokenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                            continue;
+                        }
+                        if (!step.tokenScripts.isEmpty() && !step.tokenScripts.contains(token->getTokenScript())) {
                             continue;
                         }
                         EndOfTurnBuff buff = step.buffs.first();
@@ -8422,12 +8426,17 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CreateTokens: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                QList<Server_Card *> tokensToRemove;
+                tokensToRemove.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
                     game->removeEndStepDuty(step.playerId, step.createdTokenIds.at(k)); // TOKEN-ATEOT
                     if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
-                        // The token is destroyed on leaving the battlefield.
-                        moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
+                        tokensToRemove.append(token);
                     }
+                }
+                if (!tokensToRemove.isEmpty()) {
+                    // Destroy all created tokens in one batched move so LKI snapshot work shares one BoardEvalScope.
+                    moveCards(ges, p, table, tokensToRemove, p->getZones().value(ZoneNames::GRAVE), 0);
                 }
                 break;
             }

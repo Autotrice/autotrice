@@ -10,6 +10,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_counter.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
@@ -41,7 +42,10 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
@@ -173,6 +177,20 @@ const char *kScripts[][2] = {
      "Name:Test Avernus Chain\nManaCost:3 R\nTypes:Sorcery\n"
      "A:SP$ Token | TokenOwner$ Player | TokenAmount$ 10 | TokenScript$ w_1_1_test | SubAbility$ DBDmg\n"
      "SVar:DBDmg:DB$ DealDamage | Defined$ Player | NumDmg$ 3\n"},
+    {"test_crescendo",
+     "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
+     "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
+     "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
+     "SVar:X:Count$xPaid\n"},
+    {"test_token_doubler",
+     "Name:Test Token Doubler\nManaCost:3 W W\nTypes:Enchantment\n"
+     "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken\n"
+     "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
+    {"test_dies_watcher",
+     "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -212,6 +230,9 @@ std::string makeDeck()
     deck.addCard("Test Etb Other Counter", "main");
     deck.addCard("Test Remove Flying", "main");
     deck.addCard("Test Avernus Chain", "main");
+    deck.addCard("Test Crescendo", "main");
+    deck.addCard("Test Token Doubler", "main");
+    deck.addCard("Test Dies Watcher", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -1245,6 +1266,288 @@ TEST_F(RulesRecomputePerfTest, MultiPlayerTokenAndDamageLatency)
         EXPECT_EQ(tokens, 10);
     }
     EXPECT_LT(ms, 500.0);
+}
+
+TEST_F(RulesRecomputePerfTest, BulkTokenRemovalAndUndoLatency)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Token Doubler")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Dies Watcher")), nullptr);
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Keyword Lord")), nullptr);
+
+    Server_Card *crescendo = putQuiet(players[0], QStringLiteral("Test Crescendo"), ZoneNames::STACK);
+    ASSERT_NE(crescendo, nullptr);
+    crescendo->setXPaid(50);
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(crescendo->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+
+    // Cast #2 from graveyard -> stack with X=50 -> 200 Citizen/Soldier tokens on a ~285-permanent board.
+    {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::GRAVE);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(crescendo->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::STACK);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    Server_Card *crescendo2 = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->getName() == QLatin1String("Test Crescendo")) {
+            crescendo2 = c;
+            break;
+        }
+    }
+    ASSERT_NE(crescendo2, nullptr);
+    crescendo2->setXPaid(50);
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(crescendo2->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+
+    // 1. UndoResolve removes 100 tokens in a single batched move (previously ~5.7s O(M*N^2)).
+    const auto u0 = std::chrono::steady_clock::now();
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const double undoMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();
+
+    // Re-resolve Cast #2 back to 200 tokens.
+    crescendo2 = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->getName() == QLatin1String("Test Crescendo")) {
+            crescendo2 = c;
+            break;
+        }
+    }
+    ASSERT_NE(crescendo2, nullptr);
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(crescendo2->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+
+    // Clear existing ETB trigger offers on P0's stack so the 50-offer cap does not block Dies triggers below.
+    {
+        Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+        QList<Server_Card *> offers;
+        for (Server_Card *c : stack->getCards()) {
+            if (c->isOfferedTrigger()) {
+                offers.append(c);
+            }
+        }
+        if (!offers.isEmpty()) {
+            GameEventStorage ges;
+            QList<CardToMove> moves;
+            QList<const CardToMove *> ptrs;
+            moves.reserve(offers.size());
+            for (Server_Card *o : offers) {
+                CardToMove ctm;
+                ctm.set_card_id(o->getId());
+                moves.append(ctm);
+            }
+            for (const CardToMove &m : moves) {
+                ptrs.append(&m);
+            }
+            players[0]->moveCard(ges, stack, ptrs, zone(players[0], ZoneNames::GRAVE), 0, 0, false);
+        }
+    }
+
+    // 2. Bulk move 200 tokens TABLE -> GRAVE (previously ~11.7s+ O(M*N^2)) and verify Dies triggers still fire.
+    int stackBefore = int(zone(players[0], ZoneNames::STACK)->getCards().size());
+    const auto m0 = std::chrono::steady_clock::now();
+    {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::TABLE);
+        int added = 0;
+        for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (c->getDestroyOnZoneChange() && added < 200) {
+                mv->mutable_cards_to_move()->add_card()->set_card_id(c->getId());
+                ++added;
+            }
+        }
+        ASSERT_EQ(added, 200);
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::GRAVE);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const double wipeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m0).count();
+    std::cerr << "[PERF] BulkTokenRemovalAndUndoLatency (200 tokens on ~285 perms): undo100=" << undoMs
+              << " ms, wipe200=" << wipeMs << " ms\n";
+
+    // Dies watcher still triggered from pre-move LKI facts.
+    EXPECT_GT(int(zone(players[0], ZoneNames::STACK)->getCards().size()), stackBefore);
+    EXPECT_LT(undoMs, 1000.0);
+    EXPECT_LT(wipeMs, 1000.0);
+}
+
+TEST_F(RulesRecomputePerfTest, CrescendoPumpAllRecastAndCapMessages)
+{
+    auto setWhiteMana = [&](int amount) {
+        for (auto it = players[0]->getCounters().constBegin(); it != players[0]->getCounters().constEnd(); ++it) {
+            if (players[0]->manaTypeForCounter(it.key()) == 0) {
+                (void)it.value()->setCount(amount);
+                return;
+            }
+        }
+        FAIL() << "White mana counter not found";
+    };
+
+    // 1. Cast #1 with X=3 on an empty creature board: PumpAll must buff the 3 newly created tokens too.
+    Server_Card *spell = putQuiet(players[0], QStringLiteral("Test Crescendo"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setWhiteMana(5);
+    {
+        GameCommand cmd;
+        auto *pc = cmd.MutableExtension(Command_PayCost::ext);
+        pc->set_card_id(spell->getId());
+        pc->set_x(3);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+        const auto *re = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension());
+        ASSERT_NE(re, nullptr);
+        EXPECT_TRUE(re->paid());
+        EXPECT_EQ(re->issues_size(), 0);
+    }
+    // Paying a second time on the SAME stack instance must still warn "this spell was already paid for".
+    setWhiteMana(5);
+    {
+        GameCommand cmd;
+        auto *pc = cmd.MutableExtension(Command_PayCost::ext);
+        pc->set_card_id(spell->getId());
+        pc->set_preview(true);
+        pc->set_x(3);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+        const auto *re = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension());
+        ASSERT_NE(re, nullptr);
+        bool sawAlreadyPaid = false;
+        for (const std::string &iss : re->issues()) {
+            if (iss.find("already paid for") != std::string::npos) {
+                sawAlreadyPaid = true;
+            }
+        }
+        EXPECT_TRUE(sawAlreadyPaid);
+    }
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    int tokenCount = 0;
+    for (const Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (c->getTokenScript() == QLatin1String("w_1_1_test")) {
+            ++tokenCount;
+            EXPECT_TRUE(combatKeywordsOf(server.library, c).contains(QStringLiteral("Indestructible")));
+        }
+    }
+    EXPECT_EQ(tokenCount, 3);
+    EXPECT_EQ(game->getEotBuffs().size(), 3);
+
+    // 2. Return from graveyard -> hand -> stack and PayCost again: must NOT warn "already paid for".
+    {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::GRAVE);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::HAND);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    Server_Card *inHand = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::HAND)->getCards()) {
+        if (c->getName() == QLatin1String("Test Crescendo")) {
+            inHand = c;
+            break;
+        }
+    }
+    ASSERT_NE(inHand, nullptr);
+    {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[0]->getPlayerId());
+        mv->set_start_zone(ZoneNames::HAND);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+        mv->set_target_player_id(players[0]->getPlayerId());
+        mv->set_target_zone(ZoneNames::STACK);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    Server_Card *recast = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->getName() == QLatin1String("Test Crescendo")) {
+            recast = c;
+            break;
+        }
+    }
+    ASSERT_NE(recast, nullptr);
+
+    // 3. Resolving without PayCost (xPaid == -1) gives a clear Pay Cost refusal.
+    {
+        GameEventStorage ges;
+        ResponseContainer localRc(0);
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(recast->getId());
+        EXPECT_EQ(players[0]->processGameCommand(cmd, localRc, ges), Response::RespContextError);
+        bool sawMissingX = false;
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+                const auto &n = item->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+                if (n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED &&
+                    n.reason().find("Pay Cost") != std::string::npos) {
+                    sawMissingX = true;
+                }
+            }
+        }
+        EXPECT_TRUE(sawMissingX);
+    }
+
+    // 4. PayCost on the recast spell (X=51 with doubler -> 102 > 100 cap): no "already paid for", clear cap refusal.
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Token Doubler")), nullptr);
+    setWhiteMana(53);
+    {
+        GameCommand cmd;
+        auto *pc = cmd.MutableExtension(Command_PayCost::ext);
+        pc->set_card_id(recast->getId());
+        pc->set_x(51);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+        const auto *re = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension());
+        ASSERT_NE(re, nullptr);
+        EXPECT_TRUE(re->paid());
+        for (const std::string &iss : re->issues()) {
+            EXPECT_EQ(iss.find("already paid for"), std::string::npos);
+        }
+    }
+    {
+        GameEventStorage ges;
+        ResponseContainer localRc(0);
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(recast->getId());
+        EXPECT_EQ(players[0]->processGameCommand(cmd, localRc, ges), Response::RespContextError);
+        bool sawCapWarning = false;
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
+                const auto &n = item->getGameEvent().GetExtension(Event_GameLogNotice::ext);
+                if (n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED &&
+                    n.reason().find("100-token cap") != std::string::npos &&
+                    n.reason().find("manually") != std::string::npos) {
+                    sawCapWarning = true;
+                }
+            }
+        }
+        EXPECT_TRUE(sawCapWarning);
+    }
 }
 
 } // namespace

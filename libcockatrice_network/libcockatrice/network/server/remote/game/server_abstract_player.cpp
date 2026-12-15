@@ -23,6 +23,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
@@ -34,6 +35,7 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QHash>
 #include <QList>
 #include <QListIterator>
 #include <QMapIterator>
@@ -586,10 +588,22 @@ static bool violatesAttachmentRules(const Server_Card *card,
  * the battlefield) are not zone changes. A move that neither zone shows to everyone, or of a face-down card, keeps
  * only who moved it and where: what the cards are would show through an offer.
  */
+struct PreMoveLki
+{
+    bool hasDiesFacts = false;
+    rules::CardFacts diesFacts;
+    bool hasZoneFacts = false;
+    rules::CardFacts zoneFacts;
+    bool hasAbilityLoss = false;
+    bool abilitiesLost = false;
+    bool abilitiesLossUnknown = false;
+};
+
 static TriggerEvent zoneBatchBefore(Server_Game *game,
                                     const Server_CardZone *startzone,
                                     const Server_CardZone *targetzone,
-                                    const std::set<MoveCardStruct> &cardsToMove)
+                                    const std::set<MoveCardStruct> &cardsToMove,
+                                    QHash<const Server_Card *, PreMoveLki> *preMoveLkiOut = nullptr)
 {
     TriggerEvent event;
     const rules::CardScriptLibrary *library =
@@ -603,6 +617,9 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
                        targetzone->getType() == ServerInfo_Zone::PublicZone;
     const int startId = startzone->getPlayer()->getPlayerId();
     const int targetId = targetzone->getPlayer()->getPlayerId();
+    // Single BoardEvalScope for the entire pre-move LKI snapshot (before any card leaves startzone): avoids O(M * N^2)
+    // board rebuilds during bulk token wipes / UndoResolve and matches CR 603.10a simultaneous LKI semantics.
+    serverrules::BoardEvalScope evalScope(game, *library);
     for (const MoveCardStruct &entry : cardsToMove) {
         const Server_Card *card = entry.card;
         if (card->isOfferedTrigger()) {
@@ -615,13 +632,28 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         moved.activeFace = card->getActiveFace();
         moved.providerId = card->getProviderId();
         moved.leftBattlefield = fromTable && !card->getFaceDown();
+        PreMoveLki lki;
         if (shown && !card->getFaceDown()) {
             moved.facts = serverrules::factsOf(*library, card, false);
+            lki.hasZoneFacts = true;
+            lki.zoneFacts = moved.facts;
         }
-        if (moved.leftBattlefield) {
+        if (fromTable) {
             const AbilityLoss loss = abilityLossOf(game, *library, card);
-            moved.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
-            moved.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
+            lki.hasAbilityLoss = true;
+            lki.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
+            lki.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
+            if (moved.leftBattlefield) {
+                moved.abilitiesLost = lki.abilitiesLost;
+                moved.abilitiesLossUnknown = lki.abilitiesLossUnknown;
+            }
+            if (!toTable) {
+                lki.hasDiesFacts = true;
+                lki.diesFacts = serverrules::factsOf(*library, card, true, true);
+            }
+        }
+        if (preMoveLkiOut) {
+            preMoveLkiOut->insert(card, lki);
         }
         // A card goes to its owner's zone; the battlefield it stood on or reached says who controls it.
         moved.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
@@ -664,31 +696,45 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
 
     std::set<MoveCardStruct> cardsToMove;
     QSet<int> cardIdsToMove;
-    for (const CardToMove *cardToMove : _cards) {
-        // The same card being moved twice would lead to undefined behaviour.
-        if (cardIdsToMove.contains(cardToMove->card_id())) {
-            continue;
+    QHash<const Server_Card *, int> resolvedRows;
+    {
+        std::optional<serverrules::BoardEvalScope> rowScope;
+        if (targetzone->hasCoords() && yCoord == kAutoTableRow && _cards.size() > 1) {
+            if (const rules::CardScriptLibrary *library =
+                    game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr) {
+                rowScope.emplace(game, *library);
+            }
         }
-        cardIdsToMove.insert(cardToMove->card_id());
+        for (const CardToMove *cardToMove : _cards) {
+            // The same card being moved twice would lead to undefined behaviour.
+            if (cardIdsToMove.contains(cardToMove->card_id())) {
+                continue;
+            }
+            cardIdsToMove.insert(cardToMove->card_id());
 
-        // Consistency checks. In case the command contains illegal moves, try to resolve the legal ones still.
-        int position;
-        Server_Card *card = startzone->getCard(cardToMove->card_id(), &position);
-        if (!card) {
-            return Response::RespNameNotFound;
-        }
+            // Consistency checks. In case the command contains illegal moves, try to resolve the legal ones still.
+            int position;
+            Server_Card *card = startzone->getCard(cardToMove->card_id(), &position);
+            if (!card) {
+                return Response::RespNameNotFound;
+            }
 
-        if (violatesAttachmentRules(card, startzone, targetzone, xCoord,
-                                    resolveTableRow(game, card, targetzone, yCoord))) {
-            continue;
-        }
-        // An ability on the stack is never a permanent: it stays put (resolve it, or move it away to decline). A
-        // single ability played onto the battlefield is resolved instead (processGameCommand).
-        if (game->getAutomateCardEffects() && card->isOfferedTrigger() && targetzone->getName() == ZoneNames::TABLE) {
-            continue;
-        }
+            const int resolvedY = resolveTableRow(game, card, targetzone, yCoord);
+            if (violatesAttachmentRules(card, startzone, targetzone, xCoord, resolvedY)) {
+                continue;
+            }
+            // An ability on the stack is never a permanent: it stays put (resolve it, or move it away to decline). A
+            // single ability played onto the battlefield is resolved instead (processGameCommand).
+            if (game->getAutomateCardEffects() && card->isOfferedTrigger() &&
+                targetzone->getName() == ZoneNames::TABLE) {
+                continue;
+            }
 
-        cardsToMove.insert(MoveCardStruct{card, position, cardToMove});
+            if (targetzone->hasCoords() && yCoord == kAutoTableRow) {
+                resolvedRows.insert(card, resolvedY);
+            }
+            cardsToMove.insert(MoveCardStruct{card, position, cardToMove});
+        }
     }
     // In case all moves were filtered out, abort.
     if (cardsToMove.empty()) {
@@ -700,24 +746,90 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     bool revealTopTarget = false;
 
     // Automated card effects: the cards of this move are one batch for "whenever one or more cards ..." triggers.
-    const TriggerEvent zoneBatch = zoneBatchBefore(game, startzone, targetzone, cardsToMove);
+    // Pre-move LKI facts and ability-loss flags are captured once inside zoneBatchBefore's BoardEvalScope before any
+    // card leaves startzone, and reused for per-card Dies / ZoneChanged trigger events below.
+    QHash<const Server_Card *, PreMoveLki> preMoveLki;
+    const TriggerEvent zoneBatch = zoneBatchBefore(game, startzone, targetzone, cardsToMove, &preMoveLki);
 
     bool isFromBottom = shouldBeFromTheBottom(startzone, cardsToMove);
     QList<Server_Card *> movedCards;
     movedCards.reserve(static_cast<qsizetype>(cardsToMove.size()));
 
+    auto moveOne = [&](const MoveCardStruct &card) {
+        const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
+        auto it = preMoveLki.constFind(card.card);
+        const PreMoveLki *lki = (it != preMoveLki.constEnd()) ? &it.value() : nullptr;
+        // Record pre-move Dies / ZoneChanged trigger events using cached LKI facts before processMoveCard mutates zones.
+        if (game->getAutomateCardEffects() && !card.card->isOfferedTrigger()) {
+            const bool fromTable = startzone->getName() == ZoneNames::TABLE;
+            const bool toTable = targetzone->getName() == ZoneNames::TABLE;
+            if (fromTable && !toTable) {
+                TriggerEvent diesEv;
+                diesEv.kind = rules::TriggerSpec::Event::Dies;
+                diesEv.destinationZone = targetzone->getName();
+                diesEv.subject = card.card;
+                diesEv.subjectZoneChanges = card.card->getZoneChanges();
+                diesEv.name = card.card->getName();
+                diesEv.activeFace = card.card->getActiveFace();
+                diesEv.providerId = card.card->getProviderId();
+                diesEv.faceDown = card.card->getFaceDown();
+                diesEv.token = card.card->getDestroyOnZoneChange();
+                diesEv.controllerId = startzone->getPlayer()->getPlayerId();
+                diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
+                if (lki && lki->hasDiesFacts) {
+                    diesEv.facts = lki->diesFacts;
+                }
+                if (lki && lki->hasAbilityLoss) {
+                    diesEv.abilitiesLost = lki->abilitiesLost;
+                    diesEv.abilitiesLossUnknown = lki->abilitiesLossUnknown;
+                }
+                game->noteTriggerEvent(diesEv);
+            }
+            if (startzone->getName() != targetzone->getName()) {
+                const bool shown = startzone->getType() == ServerInfo_Zone::PublicZone ||
+                                   targetzone->getType() == ServerInfo_Zone::PublicZone;
+                const int startId = startzone->getPlayer()->getPlayerId();
+                const int targetId = targetzone->getPlayer()->getPlayerId();
+                TriggerEvent zcEv;
+                zcEv.kind = rules::TriggerSpec::Event::ZoneChanged;
+                zcEv.subject = card.card;
+                zcEv.subjectZoneChanges = card.card->getZoneChanges();
+                zcEv.name = card.card->getName();
+                zcEv.activeFace = card.card->getActiveFace();
+                zcEv.providerId = card.card->getProviderId();
+                zcEv.faceDown = card.card->getFaceDown() || card.cardToMove->face_down();
+                zcEv.token = card.card->getDestroyOnZoneChange();
+                zcEv.originZone = startzone->getName();
+                zcEv.destinationZone = targetzone->getName();
+                zcEv.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
+                zcEv.controllerId = fromTable ? startId : (toTable ? targetId : zcEv.ownerId);
+                zcEv.turnPlayerId = game->getActivePlayer();
+                if (shown && !zcEv.faceDown) {
+                    if (lki && lki->hasZoneFacts) {
+                        zcEv.facts = lki->zoneFacts;
+                    }
+                    if (fromTable && lki && lki->hasAbilityLoss) {
+                        zcEv.abilitiesLost = lki->abilitiesLost;
+                        zcEv.abilitiesLossUnknown = lki->abilitiesLossUnknown;
+                    }
+                }
+                game->noteTriggerEvent(zcEv);
+            }
+        }
+        return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart,
+                               revealTopTarget, isReversed, undoingDraw);
+    };
+
     if (isFromBottom) {
         std::ranges::reverse_view reversedCardsToMove{cardsToMove};
         for (auto card : reversedCardsToMove) {
-            if (Server_Card *moved = processMoveCard(ges, startzone, targetzone, card, xCoord, yCoord, xIndex,
-                                                     revealTopStart, revealTopTarget, isReversed, undoingDraw)) {
+            if (Server_Card *moved = moveOne(card)) {
                 movedCards.append(moved);
             }
         }
     } else {
         for (auto card : cardsToMove) {
-            if (Server_Card *moved = processMoveCard(ges, startzone, targetzone, card, xCoord, yCoord, xIndex,
-                                                     revealTopStart, revealTopTarget, isReversed, undoingDraw)) {
+            if (Server_Card *moved = moveOne(card)) {
                 movedCards.append(moved);
             }
         }
@@ -777,67 +889,6 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
     yCoord = resolveTableRow(game, card, targetzone, yCoord);
-
-    // Automated card effects: a permanent going from a battlefield to any other zone leaves it (to a graveyard it
-    // dies); the trigger's own Destination$ picks which. Noted before the card is removed, while it is still what it
-    // was (last-known information); a token is destroyed below and the later hooks never see it.
-    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::TABLE &&
-        targetzone->getName() != ZoneNames::TABLE && !card->isOfferedTrigger()) {
-        TriggerEvent event;
-        event.kind = rules::TriggerSpec::Event::Dies;
-        event.destinationZone = targetzone->getName();
-        event.subject = card;
-        event.subjectZoneChanges = card->getZoneChanges(); // LKI-TRIGGERED: before the move
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
-        event.providerId = card->getProviderId();
-        event.faceDown = card->getFaceDown();
-        event.token = card->getDestroyOnZoneChange();
-        event.controllerId = startzone->getPlayer()->getPlayerId();
-        event.ownerId = targetzone->getPlayer()->getPlayerId();
-        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-            event.facts = serverrules::factsOf(*library, card, true, true);
-            const AbilityLoss loss = abilityLossOf(game, *library, card);
-            event.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
-            event.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
-        }
-        game->noteTriggerEvent(event);
-    }
-    // Automated card effects: general ChangesZone triggers (other Origin$/Destination$ combinations, e.g. mill to
-    // graveyard, leaving graveyard, leaving battlefield). Same visibility and owner rules as zoneBatchBefore.
-    if (game->getAutomateCardEffects() && startzone->getName() != targetzone->getName() && !card->isOfferedTrigger()) {
-        const bool fromTable = startzone->getName() == ZoneNames::TABLE;
-        const bool toTable = targetzone->getName() == ZoneNames::TABLE;
-        const bool shown = startzone->getType() == ServerInfo_Zone::PublicZone ||
-                           targetzone->getType() == ServerInfo_Zone::PublicZone;
-        const int startId = startzone->getPlayer()->getPlayerId();
-        const int targetId = targetzone->getPlayer()->getPlayerId();
-        TriggerEvent event;
-        event.kind = rules::TriggerSpec::Event::ZoneChanged;
-        event.subject = card;
-        event.subjectZoneChanges = card->getZoneChanges(); // LKI-TRIGGERED: before the move
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
-        event.providerId = card->getProviderId();
-        event.faceDown = card->getFaceDown() || cardStruct.cardToMove->face_down();
-        event.token = card->getDestroyOnZoneChange();
-        event.originZone = startzone->getName();
-        event.destinationZone = targetzone->getName();
-        event.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
-        event.controllerId = fromTable ? startId : (toTable ? targetId : event.ownerId);
-        event.turnPlayerId = game->getActivePlayer();
-        if (shown && !event.faceDown) {
-            if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-                event.facts = serverrules::factsOf(*library, card, false);
-                if (fromTable) {
-                    const AbilityLoss loss = abilityLossOf(game, *library, card);
-                    event.abilitiesLost = (loss.kind == AbilityLossKind::Lost);
-                    event.abilitiesLossUnknown = (loss.kind == AbilityLossKind::Unknown);
-                }
-            }
-        }
-        game->noteTriggerEvent(event);
-    }
 
     bool sourceBeingLookedAt;
     int position = startzone->removeCard(card, sourceBeingLookedAt);
