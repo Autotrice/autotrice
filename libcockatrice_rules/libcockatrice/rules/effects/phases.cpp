@@ -1,4 +1,4 @@
-// Phases: the support side (PHASING). The resolve side is game/effects/phases_handler.cpp in the network library.
+// Phases: the support side (PHASING), and EndTurn (exile the stack, end the turn). The resolve side is game/effects/phases_handler.cpp in the network library.
 //
 // Supported: phasing out the targets (ValidTgts$, one or several), a Defined$ subject (Self, Targeted, Enchanted,
 // Equipped, Valid <selector>...), the creatures of the target player (`ValidTgts$ Player` with `AllValid$
@@ -63,6 +63,14 @@ QStringList checkPhases(const ScriptAbility &ability, bool playerChosen, const Q
     return reasons;
 }
 
+/// `DB$ EndTurn` (Day's Undoing, Discontinuity): exile the stack and end the turn. The bare form only; any parameter
+/// (Defined$, Time Stop's combat handling...) is refused with its own reason.
+QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed;
+    return checkLinkParams(ability, allowed, playerChosen, svars);
+}
+
 } // namespace
 
 void registerPhasesChecks(EffectRegistry &registry)
@@ -73,6 +81,13 @@ void registerPhasesChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkPhases;
     registry.add(QStringLiteral("Phases"), check);
+
+    EffectCheck endTurn;
+    endTurn.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkEndTurn(ability, playerChosen, nullptr);
+    };
+    endTurn.checkWithSvars = checkEndTurn;
+    registry.add(QStringLiteral("EndTurn"), endTurn);
 }
 
 } // namespace rules
