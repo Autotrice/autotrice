@@ -3,13 +3,17 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_player.h"
+#include "server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -249,6 +253,59 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 }
             }
         }
+    }
+}
+
+void ensureReplacementIndex(BoardEvalCache &cache)
+{
+    if (cache.replacementIndexBuilt) {
+        return;
+    }
+    cache.replacementIndexBuilt = true;
+
+    // Union of the events of the non-Inert lines of @p face. The two "can't be countered" kinds are read by kind
+    // (their spec may not carry the event), so they set CounterEvent here.
+    const auto eventsOf = [](const rules::CardFace &face, const QList<rules::ScriptAbility> &lines) {
+        int events = 0;
+        for (const rules::ScriptAbility &line : lines) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
+            if (spec.kind == rules::ReplacementSpec::Inert) {
+                continue;
+            }
+            events |= spec.events;
+            if (spec.kind == rules::ReplacementSpec::SelfCantBeCountered ||
+                spec.kind == rules::ReplacementSpec::GrantedCantBeCountered) {
+                events |= rules::ReplacementSpec::CounterEvent;
+            }
+        }
+        return events;
+    };
+    const auto add = [&cache](Server_Player *controller, const Server_Card *card, const QString &zone, int events) {
+        if (events == 0) {
+            return;
+        }
+        cache.cardsWithReplacements.append({controller, card, zone, events});
+        cache.replacementEventsMask |= events;
+    };
+
+    for (Server_Player *player : livePlayers(cache.game)) {
+        // Same pre-filter and face the readers use, so a card they would read is always indexed.
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
+            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+                if (!printed || printed->replacements.isEmpty()) {
+                    continue;
+                }
+                // A face-down card has no readable face; its printed lines stand in (too broad, never too narrow).
+                const rules::CardFace *face = card->getFaceDown() ? printed : faceOf(*cache.library, card);
+                add(player, card, QString::fromLatin1(zoneName),
+                    eventsOf(*printed, printed->replacements) | (face ? eventsOf(*face, face->replacements) : 0));
+            }
+        }
+    }
+    for (const EffectReplacementSource &source : effectReplacementSources(cache.game, *cache.library)) {
+        add(source.controller, source.card, QString(), source.face ? eventsOf(*source.face, source.lines) : 0);
     }
 }
 

@@ -6,6 +6,7 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -53,6 +54,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -177,20 +179,29 @@ const char *kScripts[][2] = {
      "Name:Test Avernus Chain\nManaCost:3 R\nTypes:Sorcery\n"
      "A:SP$ Token | TokenOwner$ Player | TokenAmount$ 10 | TokenScript$ w_1_1_test | SubAbility$ DBDmg\n"
      "SVar:DBDmg:DB$ DealDamage | Defined$ Player | NumDmg$ 3\n"},
-    {"test_crescendo",
-     "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
-     "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
-     "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
-     "SVar:X:Count$xPaid\n"},
+    {"test_crescendo", "Name:Test Crescendo\nManaCost:X W W\nTypes:Instant\n"
+                       "A:SP$ Token | TokenAmount$ X | TokenScript$ w_1_1_test | SubAbility$ DBPumpAll\n"
+                       "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Indestructible\n"
+                       "SVar:X:Count$xPaid\n"},
     {"test_token_doubler",
      "Name:Test Token Doubler\nManaCost:3 W W\nTypes:Enchantment\n"
      "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ DoubleToken\n"
      "SVar:DoubleToken:DB$ ReplaceToken | Type$ Amount\n"},
-    {"test_dies_watcher",
-     "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
-     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
-     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"test_dies_watcher", "Name:Test Dies Watcher\nManaCost:1 B\nTypes:Creature Vampire\nPT:1/1\n"
+                          "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+                          "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+                          "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    // C1-1: made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
+    {"test_draw_stopper", "Name:Test Draw Stopper\nManaCost:2 U\nTypes:Enchantment\n"
+                          "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Mystery\n"
+                          "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
+    {"test_move_stopper", "Name:Test Move Stopper\nManaCost:2 B\nTypes:Enchantment\n"
+                          "R:Event$ Moved | ValidCard$ Creature | Destination$ Graveyard | ReplaceWith$ Mystery\n"
+                          "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
+    {"test_move_effect", "Name:Test Move Effect\nManaCost:1 U\nTypes:Sorcery\n"
+                         "A:SP$ Effect | ReplacementEffects$ Odd | Duration$ EOT\n"
+                         "SVar:Odd:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Away\n"
+                         "SVar:Away:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -233,6 +244,11 @@ std::string makeDeck()
     deck.addCard("Test Crescendo", "main");
     deck.addCard("Test Token Doubler", "main");
     deck.addCard("Test Dies Watcher", "main");
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Draw Stopper", "main");
+        deck.addCard("Test Move Stopper", "main");
+    }
+    deck.addCard("Test Move Effect", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -1266,6 +1282,169 @@ TEST_F(RulesRecomputePerfTest, MultiPlayerTokenAndDamageLatency)
         EXPECT_EQ(tokens, 10);
     }
     EXPECT_LT(ms, 500.0);
+}
+
+namespace
+{
+/// What the two replacement readers say right now: the card blocking a move to the graveyard and the card refusing a
+/// draw by @p drawer. Run inside a BoardEvalScope so the index (when the cache is on) is the one in play.
+QStringList replacementReaders(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *drawer)
+{
+    serverrules::BoardEvalScope scope(game, library);
+    QList<Server_Player *> live;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (auto *p = qobject_cast<Server_Player *>(each)) {
+            live.append(p);
+        }
+    }
+    const Server_Card *move =
+        effectsupport::blockingReplacer(library, live, rules::ReplacementSpec::MoveEvent, nullptr,
+                                        QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    const effectsupport::DrawReplacementPlan plan =
+        effectsupport::planDrawReplacement(game, library, drawer, 1, effectsupport::DrawCheckContext{});
+    return {move ? move->getName() : QStringLiteral("-"),
+            plan.refusedBy ? plan.refusedBy->getName() : QStringLiteral("-"), QString::number(plan.draws)};
+}
+} // namespace
+
+// C1-1: the replacement index only skips scans that find nothing, so cached and uncached readers agree for a
+// replacement on the battlefield, in the command zone (which no reader looks at) and from an Effect.
+TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
+{
+    enum class Where
+    {
+        Battlefield,
+        Command,
+        Effect
+    };
+    const auto run = [&](bool cacheEnabled, Where where, bool draw) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        const QString card = draw ? QStringLiteral("Test Draw Stopper") : QStringLiteral("Test Move Stopper");
+        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Bear")), nullptr);
+        switch (where) {
+            case Where::Battlefield:
+                EXPECT_NE(putQuiet(players[0], card), nullptr);
+                break;
+            case Where::Command:
+                EXPECT_NE(putQuiet(players[0], card, ZoneNames::COMMAND), nullptr);
+                break;
+            case Where::Effect: {
+                Server_Card *spell = putQuiet(players[0], QStringLiteral("Test Move Effect"), ZoneNames::STACK);
+                EXPECT_NE(spell, nullptr);
+                GameCommand cmd;
+                cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+                EXPECT_EQ(send(players[0], cmd), Response::RespOk);
+                break;
+            }
+        }
+        return replacementReaders(game, server.library, players[0]);
+    };
+    QStringList refusing;
+    for (const Where where : {Where::Battlefield, Where::Command, Where::Effect}) {
+        for (const bool draw : {true, false}) {
+            const QStringList cached = run(true, where, draw);
+            const QStringList uncached = run(false, where, draw);
+            EXPECT_EQ(cached, uncached) << int(where) << " draw=" << draw;
+            if (cached.value(0) != QLatin1String("-") || cached.value(1) != QLatin1String("-")) {
+                refusing.append(cached.join(QLatin1Char('|')));
+            }
+        }
+    }
+    // The battlefield cards (draw and move) and the Effect (both rounds) really do refuse, so the parity above is not
+    // two empty answers.
+    EXPECT_EQ(refusing.size(), 4) << refusing.join(QLatin1Char(';')).toStdString();
+}
+
+// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the enter and the
+// leave drop the cache, as every board mutation does).
+TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
+{
+    const auto run = [&](bool cacheEnabled) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        QStringList seen;
+        serverrules::BoardEvalScope scope(game, server.library);
+        const auto read = [&]() {
+            QList<Server_Player *> live;
+            for (Server_AbstractPlayer *each : game->getPlayers()) {
+                live.append(qobject_cast<Server_Player *>(each));
+            }
+            const effectsupport::DrawReplacementPlan plan = effectsupport::planDrawReplacement(
+                game, server.library, players[0], 1, effectsupport::DrawCheckContext{});
+            seen.append(plan.refusedBy ? plan.refusedBy->getName() : QStringLiteral("-"));
+        };
+        read();
+        Server_Card *stopper = putQuiet(players[0], QStringLiteral("Test Draw Stopper"));
+        serverrules::invalidateActiveEvalCache(game);
+        read();
+        Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+        Server_CardZone *grave = zone(players[0], ZoneNames::GRAVE);
+        CardToMove move;
+        move.set_card_id(stopper->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
+        serverrules::invalidateActiveEvalCache(game);
+        read();
+        return seen;
+    };
+    const QStringList cached = run(true);
+    const QStringList uncached = run(false);
+    EXPECT_EQ(cached, uncached);
+    EXPECT_EQ(cached, (QStringList{QStringLiteral("-"), QStringLiteral("Test Draw Stopper"), QStringLiteral("-")}));
+}
+
+namespace
+{
+double readerLatencyMs(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *drawer, int reps)
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < reps; ++i) {
+        replacementReaders(game, library, drawer);
+    }
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+} // namespace
+
+// C1-1: on a large four-player board with no draw replacement the readers' scans are skipped; with a single
+// replacement they still find it.
+TEST_F(RulesRecomputePerfTest, ReplacementIndexLatency)
+{
+    QList<Server_Card *> lands;
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    populateLargeBoard(lands, flyers, bolt);
+    for (int p = 0; p < 4; ++p) {
+        for (int i = 0; i < 6; ++i) {
+            ASSERT_NE(putQuiet(players[p], QStringLiteral("Test Keyword Lord")), nullptr);
+        }
+    }
+
+    const double noneMs = readerLatencyMs(game, server.library, players[0], 20);
+    EXPECT_EQ(replacementReaders(game, server.library, players[0]).value(1), QLatin1String("-"));
+    ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Draw Stopper")), nullptr);
+    const double oneMs = readerLatencyMs(game, server.library, players[0], 20);
+    EXPECT_EQ(replacementReaders(game, server.library, players[0]).value(1), QLatin1String("Test Draw Stopper"));
+    std::cerr << "[PERF] ReplacementIndexLatency (20 reads, ~150 perms): none " << noneMs << " ms, one " << oneMs
+              << " ms\n";
+    EXPECT_LT(noneMs, 500.0);
+    EXPECT_LT(oneMs, 1000.0);
 }
 
 TEST_F(RulesRecomputePerfTest, BulkTokenRemovalAndUndoLatency)

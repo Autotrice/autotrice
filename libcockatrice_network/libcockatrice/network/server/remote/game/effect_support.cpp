@@ -1096,7 +1096,17 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             }
         }
     }
-    for (Server_Player *p : players) {
+    // C1-1: with a scope active, no replacement line anywhere in these events means neither scan below can block.
+    // The check on `affected` above reads a card that may be off the battlefield, so it stays in front; the finality
+    // check at the end stays behind.
+    bool noReplacementForEvents = false;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
+            serverrules::ensureReplacementIndex(*cache);
+            noReplacementForEvents = (events & cache->replacementEventsMask) == 0;
+        }
+    }
+    for (Server_Player *p : noReplacementForEvents ? QList<Server_Player *>() : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             if (permanent->getFaceDown()) {
@@ -1131,7 +1141,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             }
         }
     }
-    if (!players.isEmpty() && players.first()->getGame()) {
+    if (!noReplacementForEvents && !players.isEmpty() && players.first()->getGame()) {
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
@@ -2804,7 +2814,14 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    // C1-1: with a scope active, no DrawEvent line anywhere means neither scan below finds a candidate.
+    bool noDrawReplacement = false;
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureReplacementIndex(*cache);
+        noDrawReplacement = (cache->replacementEventsMask & rules::ReplacementSpec::DrawEvent) == 0;
+    }
+    const QList<Server_Player *> players =
+        noDrawReplacement ? QList<Server_Player *>() : serverrules::livePlayers(game);
     for (Server_Player *holder : players) {
         const Server_CardZone *table = holder->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -2835,7 +2852,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+    for (const serverrules::EffectReplacementSource &source :
+         noDrawReplacement ? QList<serverrules::EffectReplacementSource>()
+                           : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &r : source.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
             if ((spec.events & rules::ReplacementSpec::DrawEvent) && spec.kind != rules::ReplacementSpec::Inert) {
