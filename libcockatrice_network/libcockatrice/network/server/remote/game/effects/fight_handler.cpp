@@ -147,13 +147,14 @@ public:
                     "the earlier target is not one creature on the battlefield; resolve the fight by hand");
             }
             fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
-        } else if (link.has(QStringLiteral("Defined"))) {
-            if (ctx.targeted && rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).needsTarget()) {
+        } else if (link.has(QStringLiteral("Defined")) || !ctx.targeted) {
+            // A1: with neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(
+                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self"));
+            if (ctx.targeted && defined.needsTarget()) {
                 return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
             }
-            if (const QString reason = definedresolver::resolveCards(
-                    rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), ctx, ZoneNames::TABLE,
-                    fighterTargets);
+            if (const QString reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, fighterTargets);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -162,7 +163,10 @@ public:
             fighterTargets.append(ctx.targets);
         }
         if (fighterTargets.size() != 2 || !fighterTargets[0].card || !fighterTargets[1].card) {
-            return QStringLiteral("a fight needs exactly two creatures; resolve it by hand");
+            const QString reason = QStringLiteral("a fight needs exactly two creatures; resolve it by hand");
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
         }
         FightEffect::Fighter fighters[2];
         int powers[2] = {0, 0};
@@ -210,7 +214,8 @@ public:
         }
         for (const FightEffect::Fighter &fighter : fighters) {
             if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId()) > 0) {
-                return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(fighter.card));
+                return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand")
+                    .arg(nameOf(fighter.card));
             }
             if (damagecounters::lineActive(*ctx.library, fighter.card)) {
                 return QStringLiteral("%1 loses counters instead of taking damage; resolve the fight by hand")
@@ -221,10 +226,9 @@ public:
             const FightEffect::Fighter &attacker = fighters[1 - i];
             const FightEffect::Fighter &victim = fighters[i];
             QString byEffect;
-            if (powers[1 - i] > 0 &&
-                effectsupport::effectPreventsDamage(ctx.game, *ctx.library, attacker.card,
-                                                    attacker.controller->getPlayerId(), victim.controller, victim.card,
-                                                    powers[1 - i], false, &byEffect)) {
+            if (powers[1 - i] > 0 && effectsupport::effectPreventsDamage(
+                                         ctx.game, *ctx.library, attacker.card, attacker.controller->getPlayerId(),
+                                         victim.controller, victim.card, powers[1 - i], false, &byEffect)) {
                 return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(byEffect);
             }
         }
