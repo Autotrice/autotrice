@@ -113,6 +113,9 @@ struct CopySpec
     /// form is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
     bool gainThisAbility = false;
     QString grantedAbility;
+    /// ETB Clone `AddSVars$ A,B`: the cloner's SVars the copy keeps so abilities it is given resolve. Only the
+    /// ETBReplacement:Copy form fills it (EtbCopySpec::parse); a Clone ability line refuses AddSVars$.
+    QStringList addSVars;
 
     /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives, so
     /// "gains haste until end of turn" is the same as the token having haste (the other keywords are not).
