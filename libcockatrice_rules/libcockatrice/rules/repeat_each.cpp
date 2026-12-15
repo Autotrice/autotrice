@@ -82,6 +82,14 @@ bool parseCountAmount(const QString &text, RepeatEachPlan::Amount &out)
         QStringLiteral("Remember|Target|Trigger|Chosen|Imprint|Defend|Source|AttachedBy|EquippedBy|EnchantedBy"));
     // A graveyard is read from its owner's side, with no source card among its cards.
     static const QRegularExpression viewpoint(QStringLiteral("You|Opp|Self|Other"));
+    // REPEAT-HISTORY: the iteration player's own turn history ("loses life equal to the life they lost this turn").
+    static const QRegularExpression history(
+        QStringLiteral("^PlayerCountRemembered\\$(LifeLostThisTurn|CardsDrawn)((?:/(?:Twice|Thrice|HalfUp|HalfDown))*)$"));
+    if (const QRegularExpressionMatch h = history.match(text.trimmed()); h.hasMatch()) {
+        out.stat = QStringLiteral("TargetedPlayer$") + h.captured(1) + h.captured(2);
+        out.count = true;
+        return CountExpr::parse(out.stat, {}).isSupported();
+    }
     const QRegularExpressionMatch m = shape.match(text.trimmed());
     if (!m.hasMatch()) {
         return false;
@@ -111,13 +119,20 @@ bool takesCountAmount(const QString &api, const QString &key)
 {
     return (api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
            (api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg")) ||
-           (api == QLatin1String("Sacrifice") && key == QLatin1String("Amount"));
+           (api == QLatin1String("Sacrifice") && key == QLatin1String("Amount")) ||
+           (api == QLatin1String("Token") && key == QLatin1String("TokenAmount"));
 }
 
 /// The selector of a count parseCountAmount() wrote.
 QString countedSelector(const RepeatEachPlan::Amount &amount)
 {
     return amount.stat.section(QLatin1Char(' '), 1).section(QLatin1Char('/'), 0, 0);
+}
+
+/// A token enters the battlefield only: a count of graveyard cards doesn't read anything it writes.
+bool leavesGraveyardAlone(const RepeatEachPlan::Amount &amount, const ScriptAbility &sub)
+{
+    return sub.api == QLatin1String("Token") && amount.stat.startsWith(QLatin1String("TargetedPlayer$ValidGraveyard "));
 }
 
 linkfacts::Reads countReads(const RepeatEachPlan::Amount &amount)
@@ -449,7 +464,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         linkfacts::Writes iteration;
         for (const ScriptAbility &sub : plan.chain) {
             // `DamageMap$ True` deals all the damage at once, after the last iteration.
-            if (!damageTogether || sub.api != QLatin1String("DealDamage")) {
+            if ((!damageTogether || sub.api != QLatin1String("DealDamage")) && !leavesGraveyardAlone(amount, sub)) {
                 iteration.add(sub);
             }
         }
@@ -467,12 +482,14 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
 
 bool RepeatEachPlan::countsDisturbedBy(const QList<ScriptAbility> &earlier) const
 {
-    linkfacts::Writes writes;
-    for (const ScriptAbility &link : earlier) {
-        writes.add(link);
-    }
     for (const Amount &amount : amounts) {
-        if (amount.count && linkfacts::conflicts(countReads(amount), writes)) {
+        linkfacts::Writes mine;
+        for (const ScriptAbility &link : earlier) {
+            if (!leavesGraveyardAlone(amount, link)) {
+                mine.add(link);
+            }
+        }
+        if (amount.count && linkfacts::conflicts(countReads(amount), mine)) {
             return true;
         }
     }

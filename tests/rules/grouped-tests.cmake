@@ -135,6 +135,7 @@ set(RULES_GROUPED_TESTS
     count_player_stats_test
     repeat_each_card_amount_test
     repeat_each_player_counts_parse_test
+    repeat_each_history_amount_test
     repeat_each_token_owner_test
     repeat_each_choose_controlledby_test
     count_expr_card_trigger_test
