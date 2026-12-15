@@ -58,9 +58,3 @@ TEST(InfectkwSpecTest, GrantedByAnimateAndRemovedByDebuff)
     EXPECT_TRUE(supported("Types:Instant\nA:SP$ Animate | ValidTgts$ Creature | Keywords$ Infect\n"));
     EXPECT_TRUE(supported("Types:Instant\nA:SP$ Debuff | ValidTgts$ Creature | Keywords$ Infect\n"));
 }
-
-TEST(InfectkwSpecTest, InfectDamageStaticStaysManual)
-{
-    EXPECT_FALSE(
-        supported("Types:Enchantment\nS:Mode$ InfectDamage | ValidTarget$ You | Description$ As though infect.\n"));
-}

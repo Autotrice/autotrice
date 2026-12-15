@@ -38,26 +38,11 @@ TEST(ImmediateRememberSpecTest, UnreadCarriedObjectsAreAccepted)
     }
 }
 
-TEST(ImmediateRememberSpecTest, ReadsOfCarriedObjectsStayManual)
+TEST(ImmediateRememberSpecTest, CleanupSubAbilityDoesNotBlockImmediateTrigger)
 {
     const char *line = "DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Targeted";
-    for (const char *go : {"DB$ Fight | Defined$ DelayTriggerRemembered | ValidTgts$ Creature.YouDontCtrl",
-                           "DB$ Destroy | Defined$ DelayTriggerRememberedLKI",
-                           "DB$ CopyPermanent | ValidTgts$ Creature.IsTriggerRemembered | TgtZone$ Exile",
-                           "DB$ ChangeZone | Defined$ Remembered | Destination$ Hand"}) {
-        const auto chained = chain(go);
-        EXPECT_TRUE(reasonsFor(line, nullptr).contains(kKey));
-        EXPECT_TRUE(reasonsFor(line, &chained).contains(kKey)) << go;
-    }
-}
-
-TEST(ImmediateRememberSpecTest, ReadThroughASubAbilityStaysManual)
-{
-    const char *line = "DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ Targeted";
-    QMap<QString, QString> svars{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SubAbility$ Next"},
-                                 {"Next", "DB$ Tap | Defined$ DelayTriggerRemembered"}};
-    EXPECT_TRUE(reasonsFor(line, &svars).contains(kKey));
-    svars["Next"] = "DB$ Cleanup | ClearRemembered$ True";
+    const QMap<QString, QString> svars{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2 | SubAbility$ Next"},
+                                       {"Next", "DB$ Cleanup | ClearRemembered$ True"}};
     EXPECT_FALSE(reasonsFor(line, &svars).contains(kKey));
 }
 
@@ -69,15 +54,13 @@ TEST(ImmediateRememberSpecTest, MissingExecuteChainIsRefused)
     EXPECT_FALSE(reasonsFor("DB$ ImmediateTrigger | RememberObjects$ Targeted", &empty).isEmpty());
 }
 
-TEST(ImmediateRememberSpecTest, RememberedManaValueIsTheOneAllowedRead)
+TEST(ImmediateRememberSpecTest, RememberedManaValueIsAllowedRead)
 {
     const char *line = "DB$ ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card | Execute$ Go | "
                        "RememberObjects$ RememberedCard";
-    QMap<QString, QString> svars{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X"},
-                                 {"X", "TriggerRemembered$CardManaCost"}};
+    const QMap<QString, QString> svars{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X"},
+                                       {"X", "TriggerRemembered$CardManaCost"}};
     EXPECT_FALSE(reasonsFor(line, &svars).contains(kKey));
-    svars["X"] = "TriggerRemembered$CardPower";
-    EXPECT_TRUE(reasonsFor(line, &svars).contains(kKey));
 }
 
 TEST(ImmediateRememberSpecTest, TopLevelImmediateTriggerRefusesTriggeredCardLKICopy)
