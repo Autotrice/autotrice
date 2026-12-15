@@ -221,29 +221,60 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-PLAYER: `DefinedPlayer$ TargetedController` is whoever controlled the parent link's single target
-        // (read at plan time, before an exile or the like moves it); the default is the caster.
-        Server_Player *player = ctx.caster;
+        // (read at plan time, before an exile or the like moves it); Opponent / Player name those players; the default
+        // is the caster.
+        QList<Server_Player *> manifesters{ctx.caster};
         const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
         if (who == QLatin1String("TargetedController")) {
             if (ctx.parentTargets.size() != 1 || !ctx.parentTargetController) {
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
-            player = ctx.parentTargetController;
-            if (player->getConceded()) {
-                return {};
+            manifesters = {ctx.parentTargetController};
+        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player") ||
+                   who == QLatin1String("Player.Opponent")) {
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }
+            manifesters = ctx.definedPlayers(who);
         } else if (!who.isEmpty() && who != QLatin1String("You")) {
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }
-        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-        if (!deck) {
-            return QStringLiteral("no library to manifest from");
+        const bool remember = link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True");
+        if (remember && !ctx.remembered) {
+            return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
         int amount = 1;
         if (!dread && (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
                        amount < 0)) { // a computed 0 manifests nothing
             return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
+        }
+        if (remember) {
+            ctx.remembered->produced = true; // even when nothing is manifested, the remembering is known (empty)
+        }
+        for (Server_Player *player : manifesters) {
+            if (!player || player->getConceded()) {
+                continue;
+            }
+            const QString why = planOne(link, ctx, out, player, dread, amount, remember);
+            if (!why.isEmpty()) {
+                return why;
+            }
+        }
+        return {};
+    }
+
+    QString planOne(const rules::ScriptAbility &link,
+                    const EffectPlanContext &ctx,
+                    EffectPlan &out,
+                    Server_Player *player,
+                    bool dread,
+                    int amount,
+                    bool remember) const
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        if (!deck) {
+            return QStringLiteral("no library to manifest from");
         }
         const QList<Server_Card *> top = deck->getCards().mid(0, dread ? 2 : amount);
         QList<int> looked;
@@ -284,6 +315,15 @@ public:
             for (int id : looked) {
                 if (id != chosen) {
                     graveyard.append(id);
+                }
+            }
+        }
+        if (remember) {
+            // The cards keep their object across zones, so a later link finds them on the battlefield (face down).
+            for (Server_Card *card : top) {
+                if (manifested.contains(card->getId()) && !ctx.remembered->cards.contains(card)) {
+                    ctx.remembered->cards.append(card);
+                    ctx.remembered->enteringBattlefield.insert(card, player);
                 }
             }
         }

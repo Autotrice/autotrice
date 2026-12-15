@@ -65,6 +65,6 @@ TEST(ManifestDefinedPlayer, YouAllowedOtherFormsManual)
     EXPECT_TRUE(checkSupport(you).abilities[0].supported);
 
     CardFace other;
-    other.abilities.append(ScriptAbility::parse("SP$ Manifest | DefinedPlayer$ Opponent"));
+    other.abilities.append(ScriptAbility::parse("SP$ Manifest | DefinedPlayer$ ChosenPlayer"));
     EXPECT_FALSE(checkSupport(other).abilities[0].supported);
 }
