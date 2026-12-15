@@ -59,6 +59,7 @@ const QString kBeforeRemoveSubTypes = QStringLiteral("beforeRemoveSubTypes");
 const QString kBeforeSetsCreatureTypes = QStringLiteral("beforeSetsCreatureTypes");
 const QString kBeforeCreatureTypes = QStringLiteral("beforeCreatureTypes");
 const QString kBeforeNewName = QStringLiteral("beforeNewName");
+const QString kBeforeGrantedAbility = QStringLiteral("beforeGrantedAbility");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
@@ -69,6 +70,9 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     }
     if (mods.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
+    }
+    if (!mods.grantedAbility.isEmpty()) {
+        extras.append(QStringLiteral("has this ability"));
     }
     if (!mods.addTypes.isEmpty()) {
         extras.append(QStringLiteral("also ") + mods.addTypes.join(QStringLiteral(" ")));
@@ -110,6 +114,7 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforeSetsCreatureTypes, mods.setsCreatureTypes);
     step.data.insert(kBeforeCreatureTypes, mods.creatureTypes);
     step.data.insert(kBeforeNewName, mods.newName);
+    step.data.insert(kBeforeGrantedAbility, mods.grantedAbility);
 }
 
 CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
@@ -125,6 +130,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.setsCreatureTypes = step.data.value(kBeforeSetsCreatureTypes).toBool();
     mods.creatureTypes = step.data.value(kBeforeCreatureTypes).toStringList();
     mods.newName = step.data.value(kBeforeNewName).toString();
+    mods.grantedAbility = step.data.value(kBeforeGrantedAbility).toString();
     const QVariant power = step.data.value(kBeforePower);
     const QVariant toughness = step.data.value(kBeforeToughness);
     mods.setsPower = power.isValid() && !power.isNull();
@@ -163,6 +169,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
         }
     }
     mods.newName = spec.newName;
+    mods.grantedAbility = spec.grantedAbility;
     mods.nonLegendary = spec.nonLegendary;
     mods.setsColor = spec.setsColor;
     mods.colors = spec.setColors;
@@ -1101,7 +1108,10 @@ public:
             !source->getZone()->getPlayer()) {
             return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
         }
-        if (source->getFaceDown() || !source->getCopyOf().isEmpty() || !source->getTokenScript().isEmpty()) {
+        // A copy that kept the ability that made it (GainThisAbility$) may become a copy again.
+        if (source->getFaceDown() ||
+            (!source->getCopyOf().isEmpty() && source->getCopyMods().grantedAbility.isEmpty()) ||
+            !source->getTokenScript().isEmpty()) {
             return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(source));
         }
         auto *controller = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
