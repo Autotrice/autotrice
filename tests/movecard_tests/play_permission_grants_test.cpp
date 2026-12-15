@@ -434,7 +434,7 @@ TEST(PlayPermissionGrantsSupport, NearMissesStayManual)
     EXPECT_FALSE(pump((one + "Flashback:R").toLatin1()).isEmpty());
     EXPECT_FALSE(pump((one + "Escape").toLatin1()).isEmpty());
     EXPECT_FALSE(pump((one + "Flashback | Duration$ Permanent").toLatin1()).isEmpty());
-    EXPECT_FALSE(pump("SP$ Pump | Defined$ Remembered | PumpZone$ Graveyard | KW$ Flashback").isEmpty());
+    EXPECT_FALSE(pump("SP$ Pump | Defined$ Equipped | PumpZone$ Graveyard | KW$ Flashback").isEmpty());
     EXPECT_FALSE(pump("SP$ Pump | ValidTgts$ Sorcery.YouCtrl | PumpZone$ Graveyard | KW$ Flashback").isEmpty());
     EXPECT_TRUE(pump("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1").isEmpty()); // ordinary pumps as before
 

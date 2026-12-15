@@ -223,9 +223,7 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line)
             return false;
         }
     }
-    if (restriction.limit != 0) {
-        return false;
-    }
+    // D2: a whole-number `ActivationLimit$ N` is counted on the receiving permanent per grant (server_abilities.cpp).
     return grantedCostPayable(line.param(QStringLiteral("Cost")));
 }
 

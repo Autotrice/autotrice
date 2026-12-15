@@ -331,7 +331,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool fromRemembered = each.isEmpty() && valid.contains(QLatin1String("IsRemembered"));
     QList<Server_Card *> chosenCards;
     for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
-        const rules::ValidSelector selector = rules::ValidSelector::parse(want, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, false, false, true);
         if (!selector.isSupported()) {
             return manual;
         }
@@ -339,7 +339,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         std::optional<int> selectorX;
         if (selector.usesX()) {
             int xv = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+            if (!effectsupport::evalAmount(selector.xVar, ctx, &xv)) {
                 return manual;
             }
             selectorX = xv;
