@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -280,7 +281,7 @@ void recomputePtStatics(Server_Game *game,
             Source source{card, player, {}, holder.effect, holder.timestamp};
             std::optional<rules::BoardView> board;
             for (const rules::ScriptAbility &ability : holder.statics) {
-                Resolved resolved{rules::PtStatic::parse(ability, face->svars)};
+                Resolved resolved{rules::cachedPtStatic(*face, ability)};
                 resolved.known = !holder.uncertain;
                 if (resolved.ptStatic.kind == rules::PtStatic::None ||
                     resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
@@ -353,7 +354,7 @@ void recomputePtStatics(Server_Game *game,
             bool unknownCdaRemoval = false;
             if (loss.kind == AbilityLossKind::Unknown && printed) {
                 for (const rules::ScriptAbility &ability : printed->statics) {
-                    const rules::PtStatic ptStatic = rules::PtStatic::parse(ability, printed->svars);
+                    const rules::PtStatic ptStatic = rules::cachedPtStatic(*printed, ability);
                     if (ptStatic.defining || ptStatic.kind == rules::PtStatic::Cda) {
                         unknownCdaRemoval = true;
                         break;
@@ -376,7 +377,7 @@ void recomputePtStatics(Server_Game *game,
                 QList<rules::PtStatic> cdas;
                 bool manualCda = false;
                 for (const rules::ScriptAbility &ability : face->statics) {
-                    const rules::PtStatic ptStatic = rules::PtStatic::parse(ability, face->svars);
+                    const rules::PtStatic ptStatic = rules::cachedPtStatic(*face, ability);
                     if (ptStatic.kind == rules::PtStatic::Cda) {
                         cdas.append(ptStatic);
                     } else if (ptStatic.kind != rules::PtStatic::None && ptStatic.defining) {

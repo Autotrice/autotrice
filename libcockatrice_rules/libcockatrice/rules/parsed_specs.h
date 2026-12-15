@@ -2,6 +2,10 @@
 #define COCKATRICE_RULES_PARSED_SPECS_H
 
 #include "card_script.h"
+#include "keyword_grant.h"
+#include "lose_abilities.h"
+#include "mana_ability.h"
+#include "pt_static.h"
 #include "replacement_spec.h"
 #include "trigger_spec.h"
 
@@ -10,17 +14,22 @@
 namespace rules
 {
 
-/// The `T:` and `R:` lines of one CardFace in parsed form, in the order of CardFace::triggers and
-/// CardFace::replacements. Built the first time a face is asked for and kept on the face, so the per-command
-/// watcher and replacement scans do not parse the same strings again.
+/// The `T:`, `R:` and `S:` lines of one CardFace in parsed form, in the order of CardFace::triggers,
+/// CardFace::replacements and CardFace::statics. Built the first time a face is asked for and kept on the face, so
+/// per-command watcher, replacement and static scans do not parse the same strings again.
 ///
 /// Library scripts are never edited after loading, so the cache is not invalidated; if the number of lines on the
 /// face changes (a test edits one) it is rebuilt. A copy of a CardFace starts with an empty cache.
-/// ManaAbility parsing does not exist on commander-rules yet; its cache joins this struct with that slice.
 struct ParsedSpecs
 {
     QList<TriggerSpec> triggers;
     QList<ReplacementSpec> replacements;
+    QList<TypeGrant> typeGrants;
+    QList<PtStatic> ptStatics;
+    QList<ColorStatic> colorStatics;
+    QList<KeywordGrant> keywordGrantsPlain;
+    QList<KeywordGrant> keywordGrantsBattlefield;
+    QList<LoseAbilitiesStatic> loseAbilities;
 };
 
 /// The parsed lines of @p face. The reference stays valid while @p face does. Safe from several game threads.
@@ -31,6 +40,13 @@ const ParsedSpecs &parsedSpecs(const CardFace &face);
 TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line);
 /// ReplacementSpec::parse(@p face, @p line), likewise.
 ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility &line);
+/// Static parsers for a line matching an element of face.statics, served from the cache; any other ScriptAbility
+/// (e.g. a Station-granted or Effect static) is parsed directly.
+TypeGrant cachedTypeGrant(const CardFace &face, const ScriptAbility &line);
+PtStatic cachedPtStatic(const CardFace &face, const ScriptAbility &line);
+ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line);
+KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic = false);
+LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line);
 
 } // namespace rules
 

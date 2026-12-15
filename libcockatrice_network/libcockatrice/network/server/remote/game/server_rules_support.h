@@ -109,6 +109,8 @@ bool losesIntrinsicAbilities(const rules::CardScriptLibrary &library, const Serv
 /// key (RemoveAllAbilities ...) leaves the grant unsupported.
 rules::TypeGrant
 typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars, bool *removesLandTypes = nullptr);
+rules::TypeGrant
+typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bool *removesLandTypes = nullptr);
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour

@@ -8,6 +8,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -232,8 +233,8 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                                         serverrules::typeGrantOf(s, face->svars).supported() &&
                                         !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
-                const bool plainLoss = s.api == QLatin1String("Continuous") &&
-                                       rules::LoseAbilitiesStatic::parse(s, face->svars).supported();
+                const bool plainLoss =
+                    s.api == QLatin1String("Continuous") && rules::cachedLoseAbilitiesStatic(*face, s).supported();
                 if (!plainGrant && !plainLoss && s.api == QLatin1String("Continuous") &&
                     s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
                     for (const QString &key : typeChanging) {
@@ -1055,6 +1056,7 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
 ManaTapResult
 ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawChoice, const QString &abilityKey) const
 {
+    serverrules::BoardEvalScope evalScope(game, library);
     // BONUS-PICK: entries `bonus:X` answer the "one mana of a type it produced" TapsForMana bonuses; the rest are the
     // ability's own picks.
     QStringList choice;
@@ -1704,6 +1706,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
 
 ManaTapResult ManaTapper::checkConvoke(Server_Card *card, QChar letter, const QString &preferred) const
 {
+    serverrules::BoardEvalScope evalScope(game, library);
     if (!serverrules::exists(card)) {
         return refused(QStringLiteral("%1 is phased out").arg(card->getName()));
     }
@@ -1804,6 +1807,7 @@ QList<Server_Card *> ManaTapper::tapCandidates(const rules::ManaAbility &ability
 
 ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice) const
 {
+    serverrules::BoardEvalScope evalScope(game, library);
     if (card->getFaceDown()) {
         return refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
     }
@@ -1961,6 +1965,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
 
 QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
 {
+    serverrules::BoardEvalScope evalScope(game, library);
     QList<ManaSource> result;
     if (!manaChangingPermanent(game, library).isEmpty()) {
         return result;
@@ -3237,6 +3242,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     CostPayResult result;
     result.cardName = spell->getFaceDown() ? QString() : spell->getName();
 
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (library) {
+        evalScope.emplace(game, *library);
+    }
+
     // The cost, recomputed from the card on every call.
     rules::Cost cost;
     QStringList costProblems;
@@ -4369,6 +4379,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
 
     // Everything checked: tap the sources, spend the mana and life, and record it as one undo step.
+    evalScope.reset();
     ManaRecord record;
     record.kind = ManaRecord::PayCost;
     record.cardId = spell->getId();

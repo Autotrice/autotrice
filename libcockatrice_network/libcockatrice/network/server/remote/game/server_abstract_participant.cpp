@@ -733,8 +733,12 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
            type == GameCommand::CREATE_TOKEN;
 }
 
-bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type)
+bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameCommand &command)
 {
+    if (type == GameCommand::PAY_COST && command.HasExtension(Command_PayCost::ext) &&
+        command.GetExtension(Command_PayCost::ext).preview()) {
+        return true;
+    }
     return type == GameCommand::QUERY_CARD_SUPPORT || type == GameCommand::QUERY_VALID_TARGETS ||
            type == GameCommand::SET_PHASE_STOPS || type == GameCommand::SET_PLAYMAT ||
            type == GameCommand::SET_FREEFORM_BATTLEFIELD || type == GameCommand::SET_SIDEBOARD_PLAN ||
@@ -788,7 +792,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     }
     QElapsedTimer totalTimer;
     totalTimer.start();
-    if (isReadOnlyOrUiPrefCommand(type)) {
+    if (isReadOnlyOrUiPrefCommand(type, command)) {
         const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
         const double totalMs = static_cast<double>(totalTimer.nsecsElapsed()) / 1e6;
         if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
