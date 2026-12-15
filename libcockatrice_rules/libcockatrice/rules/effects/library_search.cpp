@@ -128,11 +128,17 @@ QStringList reorderReasons(const ScriptAbility &ability)
 QStringList
 checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> base = {
-        "Origin",       "Destination",    "ChangeType",           "ChangeNum",       "Tapped",
-        "Reveal",       "Shuffle",        "ShuffleNonMandatory",  "Hidden",          "Mandatory",
-        "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",        "RememberChanged", "LibraryPosition",
-        "NoLooking",    "Reorder",        "ForgetOtherRemembered", "DifferentNames", "NoShuffle"};
+    static const QSet<QString> base = {"Origin",          "Destination",
+                                       "ChangeType",      "ChangeNum",
+                                       "Tapped",          "Reveal",
+                                       "Shuffle",         "ShuffleNonMandatory",
+                                       "Hidden",          "Mandatory",
+                                       "SelectPrompt",    "ChangeTypeDesc",
+                                       "DefinedPlayer",   "RememberChanged",
+                                       "LibraryPosition", "NoLooking",
+                                       "Reorder",         "ForgetOtherRemembered",
+                                       "DifferentNames",  "NoShuffle",
+                                       "NoReveal"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -170,6 +176,13 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
           ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You")))) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetOtherRemembered"));
     }
+    // B1: `NoReveal$ True` keeps the found cards private (no implicit "reveal them"); it can't say so beside Reveal$
+    // True.
+    if (ability.has(QStringLiteral("NoReveal")) &&
+        (ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.NoReveal"));
+    }
     if (ability.has(QStringLiteral("NoLooking")) &&
         ability.param(QStringLiteral("NoLooking")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.NoLooking"));
@@ -189,8 +202,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("DifferentNames"))) {
         const QString val = ability.param(QStringLiteral("DifferentNames")).trimmed();
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
-            (val == QLatin1String("True") &&
-             !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty())) {
+            (val == QLatin1String("True") && !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty())) {
             reasons.append(QStringLiteral("param:ChangeZone.DifferentNames"));
         }
     }
