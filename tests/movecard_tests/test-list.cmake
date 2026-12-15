@@ -581,6 +581,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_none_core_test
   targets_none_fight_test
   targets_none_gain_control_test
+  targets_none_rearrange_test
   targets_peek_rest_test
   tgtzone_stack_test
   this_turn_entered_test

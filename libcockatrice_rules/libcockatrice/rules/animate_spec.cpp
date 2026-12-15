@@ -235,9 +235,10 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
         }
         const ScriptAbility line = ScriptAbility::parse(svars.value(name));
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
+        const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
                                 line.api == QLatin1String("Continuous") &&
-                                (line.has(QStringLiteral("AddKeyword")) || setsPt);
+                                (line.has(QStringLiteral("AddKeyword")) || setsPt || addsPt);
         bool namesSelf = false;
         for (const auto &param : line.params) {
             const QString &key = param.first;
@@ -245,8 +246,10 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             if (isIgnoredParam(key) || key == QLatin1String("AddKeyword")) {
                 continue;
             }
-            if (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness")) {
-                // D2: a base P/T the static sets on the permanent itself is what Power$ / Toughness$ say.
+            if (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness") ||
+                key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
+                // D2: a base P/T the static sets on the permanent itself is what Power$ / Toughness$ say; a plain
+                // bonus is the buff's addPower / addToughness (layer 7c).
                 continue;
             }
             const bool self = (key == QLatin1String("Affected") && val == QLatin1String("Card.Self")) ||
@@ -260,10 +263,25 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             refuse(spec, QStringLiteral("grants:staticAbilities"));
             continue;
         }
+        if (addsPt) {
+            // Only a plain number; a live count (CDA or an SVar amount) stays manual.
+            for (const QString &key : {QStringLiteral("AddPower"), QStringLiteral("AddToughness")}) {
+                if (!line.has(key)) {
+                    continue;
+                }
+                bool ok = false;
+                const int amount = line.param(key).trimmed().toInt(&ok);
+                if (!ok || line.has(QStringLiteral("CharacteristicDefining"))) {
+                    refuse(spec, QStringLiteral("grants:staticAbilities"));
+                    continue;
+                }
+                (key == QLatin1String("AddPower") ? spec.addPower : spec.addToughness) += amount;
+            }
+            spec.addsPtStatic = true;
+        }
         if (setsPt) {
-            if (line.has(QStringLiteral("CharacteristicDefining")) || line.has(QStringLiteral("AddPower")) ||
-                line.has(QStringLiteral("AddToughness"))) {
-                refuse(spec, QStringLiteral("grants:staticAbilities")); // a live count / additive bonus stays manual
+            if (line.has(QStringLiteral("CharacteristicDefining"))) {
+                refuse(spec, QStringLiteral("grants:staticAbilities")); // a live count stays manual
                 continue;
             }
             for (const bool power : {true, false}) {
@@ -577,6 +595,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     if (spec.removeAllAbilities &&
         (!spec.keywords.isEmpty() || !spec.triggers.isEmpty() || !spec.abilities.isEmpty() || spec.exileIfLeaves)) {
         refuse(spec, QStringLiteral("param:RemoveAllAbilities+grants"));
+    }
+
+    // A bonus needs a base to add to: the animation sets both sides (a land has none of its own).
+    if (spec.addsPtStatic && !(spec.hasPower && spec.hasToughness)) {
+        refuse(spec, QStringLiteral("grants:staticAbilities"));
     }
 
     if (spec.atEot != TokenEffect::EndStep::None && (spec.duration != Permanent || isAnimateAll)) {

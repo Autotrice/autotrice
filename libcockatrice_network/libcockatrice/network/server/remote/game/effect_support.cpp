@@ -145,9 +145,9 @@ QString planTokens(const rules::CardScriptLibrary &library,
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
-            const bool missingXPaid =
-                ctx && ctx->svars && ctx->svars->value(effect.amountExpr).contains(QLatin1String("Count$xPaid")) &&
-                (!ctx->spell || ctx->spell->getXPaid() < 0);
+            const bool missingXPaid = ctx && ctx->svars &&
+                                      ctx->svars->value(effect.amountExpr).contains(QLatin1String("Count$xPaid")) &&
+                                      (!ctx->spell || ctx->spell->getXPaid() < 0);
             if (missingXPaid) {
                 return QStringLiteral(
                     "X was not paid through Pay Cost; use Pay Cost on the stack to set X or resolve this manually");
@@ -339,8 +339,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
-    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() &&
-               ctx.sourcePermanent && ctx.sourcePermanent->getXPaid() >= 0) {
+    } else if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() && ctx.sourcePermanent &&
+               ctx.sourcePermanent->getXPaid() >= 0) {
         board.xPaid = ctx.sourcePermanent->getXPaid();
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
@@ -2061,7 +2061,8 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
         }
         const QString pt = victimCard->getPT();
         bool known = false;
-        const int toughness = pt.contains(QLatin1Char('/')) ? pt.section(QLatin1Char('/'), 1).trimmed().toInt(&known) : 0;
+        const int toughness =
+            pt.contains(QLatin1Char('/')) ? pt.section(QLatin1Char('/'), 1).trimmed().toInt(&known) : 0;
         if (!known || victimCard->getDamage() + amount >= toughness) {
             return victimCard;
         }
@@ -2761,13 +2762,21 @@ SingleStepState solveSingleDraw(const QList<DrawLine> &lines,
     return result.state;
 }
 
+bool g_drawBodiesTrusted = false;
+
 } // namespace
+
+void setDrawBodiesTrustedForTest(bool trusted)
+{
+    g_drawBodiesTrusted = trusted;
+}
 
 DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                         const rules::CardScriptLibrary &library,
                                         const Server_Player *drawer,
                                         int count,
-                                        const DrawCheckContext &ctx)
+                                        const DrawCheckContext &ctx,
+                                        DrawBodies bodies)
 {
     DrawReplacementPlan out;
     if (count <= 0 || !drawer) {
@@ -2811,6 +2820,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         const Server_Card *card = nullptr;
         const Server_Player *controller = nullptr;
         rules::ScriptAbility line;
+        int lineIndex = -1;
+        bool bodyOk = false; ///< C1-4: a permanent's own supported `ReplaceWith$ <DB$>` body (never an Effect's)
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -2829,9 +2840,15 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                 continue;
             }
             const rules::CardFace *face = faceOf(library, permanent);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+            const QList<rules::ScriptAbility> faceLines = face ? face->replacements : QList<rules::ScriptAbility>();
+            for (int lineIndex = 0; lineIndex < faceLines.size(); ++lineIndex) {
+                const rules::ScriptAbility &r = faceLines.at(lineIndex);
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
                 if (!(spec.events & rules::ReplacementSpec::DrawEvent) || spec.kind == rules::ReplacementSpec::Inert) {
+                    continue;
+                }
+                // CR 614.5: a line already applied to this event gets no second opportunity.
+                if (ctx.usedReplacements.contains({permanent, permanent->getZoneChanges(), lineIndex})) {
                     continue;
                 }
                 if (spec.kind == rules::ReplacementSpec::DrawAmountLine) {
@@ -2847,7 +2864,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                                       permanent});
                     }
                 } else {
-                    unsupported.append({permanent, holder, r});
+                    const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
+                                        (g_drawBodiesTrusted || spec.bodySupported(*face));
+                    unsupported.append({permanent, holder, r, lineIndex, bodyOk});
                 }
             }
         }
@@ -2864,10 +2883,15 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
 
     QList<Candidate> deferredEmptyLibrary;
+    QList<Candidate> bodyLines; // C1-4: body lines that apply to every draw
     for (const Candidate &c : unsupported) {
         bool deferred = false;
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
                              initialLibrarySize, deferred)) {
+            if (c.bodyOk) {
+                bodyLines.append(c);
+                continue;
+            }
             out.refusedBy = c.card;
             out.gapApi = c.line.api;
             out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
@@ -2876,6 +2900,25 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (deferred) {
             deferredEmptyLibrary.append(c);
         }
+    }
+
+    // C1-4: a second body line, or a body beside a DrawAmountLine, leaves the order to the drawing player.
+    const auto refuseBody = [&](const Candidate &c) {
+        out.refusedBy = c.card;
+        out.gapApi = c.line.api;
+        out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
+    };
+    if (bodyLines.size() > 1 || (!bodyLines.isEmpty() && (!lines.isEmpty() || !deferredEmptyLibrary.isEmpty()))) {
+        refuseBody(bodyLines.first());
+        return out;
+    }
+    if (!bodyLines.isEmpty()) {
+        const Candidate &c = bodyLines.first();
+        for (int i = 0; i < count; ++i) {
+            out.outcomes.append({0, c.card, c.controller, c.lineIndex});
+        }
+        out.draws = 0;
+        return out;
     }
 
     int totalDraws = count;
@@ -2942,6 +2985,15 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     // 3. Empty-library draw replacements (Laboratory Maniac) apply if the library runs out before the last draw.
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
+        // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.
+        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && totalLoseLife == 0) {
+            if (initialLibrarySize > 0) {
+                out.outcomes.append({initialLibrarySize, nullptr, nullptr, -1});
+            }
+            out.outcomes.append({0, c.card, c.controller, c.lineIndex});
+            out.draws = initialLibrarySize;
+            return out;
+        }
         out.refusedBy = c.card;
         out.gapApi = c.line.api;
         out.refusalReason = QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());

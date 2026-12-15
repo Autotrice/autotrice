@@ -13,6 +13,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -95,19 +96,25 @@ void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &
 /// The players a link names: its target when it has `ValidTgts$`, else its `Defined$` players (default You).
 QString namedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &players)
 {
+    QString reason;
     if (link.has(QStringLiteral("ValidTgts"))) {
-        if (!ctx.targetPlayer) {
-            return QStringLiteral("%1 needs a player target, and there is none; resolve it by hand").arg(link.api);
+        if (ctx.targetPlayer) {
+            players.append(ctx.targetPlayer);
+            return {};
         }
-        players.append(ctx.targetPlayer);
-        return {};
+        reason = QStringLiteral("%1 needs a player target, and there is none; resolve it by hand").arg(link.api);
+    } else {
+        players = ctx.definedPlayers
+                      ? ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed())
+                      : QList<Server_Player *>();
+        if (!players.isEmpty()) {
+            return {};
+        }
+        reason = QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
     }
-    players = ctx.definedPlayers
-                  ? ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed())
-                  : QList<Server_Player *>();
-    return players.isEmpty()
-               ? QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api)
-               : QString();
+    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                      QStringLiteral("resolve"));
+    return reason;
 }
 
 class RearrangeEffect : public PlannedEffect
