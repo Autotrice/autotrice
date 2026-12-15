@@ -195,7 +195,7 @@ struct Parser
     void cloneTarget(const QString &value)
     {
         spec.cloneTarget = value;
-        static const QSet<QString> known = {"Self", "ParentTarget", "ReplacedCard"};
+        static const QSet<QString> known = {"Self", "ParentTarget", "ReplacedCard", "Targeted"};
         if (!known.contains(value)) {
             refuse(QStringLiteral("clonetarget:") + value.section(QLatin1Char(' '), 0, 0));
         }
