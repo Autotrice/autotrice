@@ -23,7 +23,8 @@ rules::RepeatEachPlan planFor(const QString &sub, const QString &x, const QStrin
 
 TEST(RepeatEachHistoryAmount, LifeLostThisTurnBecomesTheTargetedPlayersHistory)
 {
-    const auto plan = planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$LifeLostThisTurn");
+    const auto plan =
+        planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$LifeLostThisTurn");
     ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
     ASSERT_EQ(plan.amounts.size(), 1);
     EXPECT_EQ(plan.amounts.first().stat, "TargetedPlayer$LifeLostThisTurn");
@@ -43,5 +44,6 @@ TEST(RepeatEachHistoryAmount, TokenAmountCountsTheIterationPlayersCards)
 
 TEST(RepeatEachHistoryAmount, OtherPlayerCountsStayManual)
 {
-    EXPECT_FALSE(planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$Bogus").isSupported());
+    EXPECT_FALSE(
+        planFor("DB$ LoseLife | Defined$ Remembered | LifeAmount$ X", "PlayerCountRemembered$Bogus").isSupported());
 }

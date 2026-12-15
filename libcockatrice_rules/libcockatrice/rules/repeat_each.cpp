@@ -83,8 +83,8 @@ bool parseCountAmount(const QString &text, RepeatEachPlan::Amount &out)
     // A graveyard is read from its owner's side, with no source card among its cards.
     static const QRegularExpression viewpoint(QStringLiteral("You|Opp|Self|Other"));
     // REPEAT-HISTORY: the iteration player's own turn history ("loses life equal to the life they lost this turn").
-    static const QRegularExpression history(
-        QStringLiteral("^PlayerCountRemembered\\$(LifeLostThisTurn|CardsDrawn)((?:/(?:Twice|Thrice|HalfUp|HalfDown))*)$"));
+    static const QRegularExpression history(QStringLiteral(
+        "^PlayerCountRemembered\\$(LifeLostThisTurn|CardsDrawn)((?:/(?:Twice|Thrice|HalfUp|HalfDown))*)$"));
     if (const QRegularExpressionMatch h = history.match(text.trimmed()); h.hasMatch()) {
         out.stat = QStringLiteral("TargetedPlayer$") + h.captured(1) + h.captured(2);
         out.count = true;
