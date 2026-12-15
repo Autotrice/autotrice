@@ -291,6 +291,50 @@ KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &
     return result;
 }
 
+KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
+{
+    KeywordRemoval result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("RemoveKeyword"))) {
+        return result;
+    }
+    result.present = true;
+    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "RemoveKeyword", "AffectedZone", "EffectZone"};
+    for (const auto &param : ability.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    for (const QString &zoneKey : {QStringLiteral("AffectedZone"), QStringLiteral("EffectZone")}) {
+        if (ability.has(zoneKey) && ability.param(zoneKey).trimmed() != QLatin1String("Battlefield")) {
+            result.unsupported.append(QStringLiteral("param:") + zoneKey);
+        }
+    }
+    const QString selector = continuousAffectedSelector(ability, result.unsupported);
+    if (!selector.isEmpty()) {
+        result.affected = ValidSelector::parse(selector);
+        for (const QString &part : result.affected.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+        if (!result.affected.keywordsRead().isEmpty()) {
+            result.unsupported.append(QStringLiteral("affected:keyword-selector"));
+        }
+    }
+    for (const QString &raw : ability.param(QStringLiteral("RemoveKeyword")).split(QLatin1Char('&'))) {
+        const QString keyword = raw.trimmed();
+        if (keyword.isEmpty()) {
+            continue;
+        }
+        if (keyword.contains(QLatin1Char(':')) || keyword.contains(QLatin1Char('.')) ||
+            keyword.startsWith(QLatin1String("Protection"))) {
+            result.unsupported.append(QStringLiteral("keyword:") + keyword);
+        }
+        result.keywords.append(keyword);
+    }
+    result.unsupported.removeDuplicates();
+    return result;
+}
+
 ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
 {
     ZoneKeywordGrant result;
