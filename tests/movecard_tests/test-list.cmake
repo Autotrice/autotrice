@@ -78,6 +78,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
+  changezone_changenum_expr_test
   changezone_checksvar_test
   changezone_chooser_test
   changezone_diff_cmc_test
