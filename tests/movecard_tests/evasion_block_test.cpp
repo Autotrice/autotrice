@@ -1,7 +1,7 @@
-/** @file illegal_blocks_test.cpp
- *  @brief Tests for ILLEGAL-BLOCKS: declareBlocker refuses a block the server is certain is illegal (static can't
- *         block / can't be blocked by, shadow, landwalk); force still declares it and it is listed; uncertain cases
- * only advise. Scripts are made-up cards in Forge syntax.
+/** @file evasion_block_test.cpp
+ *  @brief Tests for fear, intimidate, skulk and horsemanship on blocks (on top of ILLEGAL-BLOCKS): declareBlocker
+ *         refuses a block the server is certain is illegal; force still declares it and it is listed; uncertain
+ *         cases only advise. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -104,12 +104,13 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
     {"fearful", "Name:Test Fearful\nManaCost:1 B\nColors:black\nTypes:Creature Wraith\nPT:2/2\nK:Fear\n"},
-    {"blackguard", "Name:Test Blackguard\nManaCost:1 B\nTypes:Creature Knight\nPT:2/2\n"},
+    {"blackguard", "Name:Test Blackguard\nManaCost:1 B\nColors:black\nTypes:Creature Knight\nPT:2/2\n"},
+    {"flyer", "Name:Test Flyer\nManaCost:1 B\nColors:black\nTypes:Creature Bird\nPT:2/2\nK:Flying\n"},
     {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:2/2\n"},
-    {"intimid", "Name:Test Intimid\nManaCost:1 R\nTypes:Creature Imp\nPT:2/2\nK:Intimidate\n"},
-    {"redguard", "Name:Test Redguard\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\n"},
+    {"intimid", "Name:Test Intimid\nManaCost:1 R\nColors:red\nTypes:Creature Imp\nPT:2/2\nK:Intimidate\n"},
+    {"redguard", "Name:Test Redguard\nManaCost:1 R\nColors:red\nTypes:Creature Goblin\nPT:2/2\n"},
     {"skulker", "Name:Test Skulker\nManaCost:1 B\nTypes:Creature Rogue\nPT:2/2\nK:Skulk\n"},
     {"bigguy", "Name:Test Bigguy\nManaCost:4 G\nTypes:Creature Giant\nPT:3/3\n"},
     {"rider", "Name:Test Rider\nManaCost:2 W\nTypes:Creature Knight\nPT:2/2\nK:Horsemanship\n"},
@@ -122,8 +123,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Bear", "Test Fearful", "Test Blackguard", "Test Golem", "Test Intimid", "Test Redguard",
-          "Test Skulker", "Test Bigguy", "Test Rider", "Test Mount", "Test Lure Bear"}) {
+         {"Test Bear", "Test Bear", "Test Fearful", "Test Flyer", "Test Blackguard", "Test Golem", "Test Intimid",
+          "Test Redguard", "Test Skulker", "Test Bigguy", "Test Rider", "Test Mount", "Test Lure Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 18; ++i) {
@@ -462,4 +463,27 @@ TEST_F(CombatTest, MustBlockIsExcusedWhenEvasionBarsIt)
     };
     EXPECT_TRUE(issuesOf(bear).contains("must block")) << "control: the lure could block the bear";
     EXPECT_FALSE(issuesOf(fearful).contains("must block")) << "fear: the lure is neither black nor an artifact";
+}
+
+TEST_F(CombatTest, ForcedIllegalBlockIsListedOnlyForJudgedKeywords)
+{
+    startGame();
+    Server_Card *fearful = put(players[0], "Test Fearful");
+    Server_Card *flyer = put(players[0], "Test Flyer");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *bear2 = put(players[1], "Test Bear");
+    attackAndAdvance({fearful, flyer});
+    GameEventStorage g1, g2;
+    EXPECT_EQ(block(players[1], bear, 0, fearful->getId(), g1, true), Response::RespOk);
+    EXPECT_EQ(block(players[1], bear2, 0, flyer->getId(), g2, true), Response::RespOk);
+    QString fearIssue, flyerIssue;
+    for (const CombatIssue &issue : game->getCombat().getIssues()) {
+        if (issue.cardId == fearful->getId()) {
+            fearIssue += issue.reason;
+        } else if (issue.cardId == flyer->getId()) {
+            flyerIssue += issue.reason;
+        }
+    }
+    EXPECT_TRUE(fearIssue.contains("can't be made was forced")) << fearIssue.toStdString();
+    EXPECT_FALSE(flyerIssue.contains("can't be made was forced")) << flyerIssue.toStdString();
 }
