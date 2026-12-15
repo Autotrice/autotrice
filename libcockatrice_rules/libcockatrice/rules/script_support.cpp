@@ -756,6 +756,14 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
         }
+        if (key == QLatin1String("Activator") && ability.api == QLatin1String("Pump") &&
+            ability.kind == QLatin1String("AB") &&
+            value.trimmed() == QLatin1String("Player")) {
+            // PUMP-ACTIVATOR: "any player may activate this ability". Command_ActivateAbility.player_id names the
+            // controller, and activateAbility lets another player run only a Pump that says `Activator$ Player`; the
+            // pump lands on the source as usual. Other Activator$ values stay manual.
+            continue;
+        }
         if (isIgnoredParam(key)) {
             continue;
         }
@@ -2985,14 +2993,18 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             }
         } else if (entry.family == QLatin1String("Suspend")) {
             // KW-SUSPEND: CardScript::parse expands `Suspend:<N>:<cost>` (integer N >= 1, plain cost) into a hand
-            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` and odd
-            // costs stay manual.
+            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` needs
+            // `SVar:X:Count$xPaid` and an X in the cost; odd costs stay manual.
             entry.recognised = true;
             const QStringList parts = line.split(QLatin1Char(':'));
             bool isInt = false;
             const int time = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
             const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
-            if (!isInt || time < 1 || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+            // SUSPEND-X: `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid` is expanded like the integer form.
+            const bool xTime = parts.size() == 3 && parts[1].trimmed() == QLatin1String("X") &&
+                               cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
+                               face.svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+            if (((!isInt || time < 1) && !xTime) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
                 cost.contains(QLatin1Char('$'))) {
                 entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
             }
