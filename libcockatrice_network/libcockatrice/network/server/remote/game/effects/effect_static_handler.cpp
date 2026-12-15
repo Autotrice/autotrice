@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -264,6 +265,46 @@ private:
     bool stackable = true;
 };
 
+/// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to you this turn, prevent it": an
+/// end-of-turn prevention shield on the caster, tied to the source a ChooseSource link of this resolve picked, that
+/// ends after one damage event. Undone by the PreventDamage handler's grant step.
+class ChosenSourceShieldEffect : public PlannedEffect
+{
+public:
+    ChosenSourceShieldEffect(Server_Game *_game, Server_Player *_player, Server_Card *_source, const QString &_name)
+        : game(_game), player(_player), source(_source), name(_name)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        EndOfTurnBuff shield;
+        shield.targetPlayerId = player->getPlayerId();
+        shield.targetCardId = -1; // a shield on the player himself
+        shield.sourceName = name;
+        shield.preventAmount = EndOfTurnBuff::kPreventAll;
+        shield.preventOnce = true;
+        shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
+        shield.preventSourceCardId = source->getId();
+        shield.preventSourceZoneChanges = source->getZoneChanges();
+        game->addEotBuffs({shield});
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = QStringLiteral("PreventDamage");
+        undoStep.playerId = shield.targetPlayerId;
+        undoStep.cardId = shield.targetCardId;
+        undoStep.addedBuffs = {shield};
+        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *player;
+    Server_Card *source;
+    QString name;
+};
+
 class EffectStaticHandler : public EffectHandler
 {
 public:
@@ -296,6 +337,25 @@ public:
         const rules::EffectStaticSpec spec = rules::EffectStaticSpec::parse(link, *svars);
         if (!spec.supported()) {
             return QStringLiteral("this effect's static ability is applied by hand");
+        }
+        // CHOOSESOURCE-PREVENT: the one replacement line names the chosen source: it is kept as a shield.
+        if (spec.replacements.size() == 1) {
+            rules::CardFace scratch;
+            scratch.svars = *svars;
+            const rules::ReplacementSpec line = rules::ReplacementSpec::parse(
+                scratch, rules::effectReplacementLine(svars->value(spec.replacements.first())).line);
+            if (line.prevention.present && line.prevention.chosenSource) {
+                if (!ctx.remembered || !ctx.remembered->chosenProduced || ctx.remembered->chosen.size() != 1 ||
+                    !ctx.remembered->chosen.first()->getZone() || !ctx.caster) {
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                      {}, link.api, QStringLiteral("chosen-source:none"), QStringLiteral("resolve"));
+                    return QStringLiteral("no source was chosen for this effect; apply it by hand");
+                }
+                const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                out.effects.append(std::make_shared<ChosenSourceShieldEffect>(ctx.game, ctx.caster,
+                                                                              ctx.remembered->chosen.first(), by));
+                return {};
+            }
         }
         // A host-bound effect of an ability whose source already left would end at once: it does nothing (CR 611.2b). A
         // resolving instant or sorcery has no host to leave, so there it is a plain end-of-turn effect.

@@ -57,6 +57,8 @@ struct Step
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
     int counterId = 0;
+    /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
+    const Server_Card *source = nullptr;
     /// Discard: the chosen cards in players.first()'s hand
     QList<Server_Card *> discarded = {};
     /// Discard: F2-5: the owner's answer for a card two replacement lines treat differently, by card id

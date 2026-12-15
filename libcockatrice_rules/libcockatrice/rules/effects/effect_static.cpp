@@ -643,6 +643,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         CardFace scratch;
         scratch.svars = svars;
+        bool chosenShield = false;
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
         }
@@ -686,6 +687,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             spec.replacements.append(name);
+            chosenShield = chosenShield || parsed.prevention.chosenSource;
+        }
+        // CHOOSESOURCE-PREVENT: such a line becomes a shield, not a stored replacement: it can't share the link with
+        // anything else, and it lasts the turn (the shield is an end-of-turn buff).
+        if (chosenShield && (spec.replacements.size() != 1 || link.has(QStringLiteral("StaticAbilities")) ||
+                             link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("RememberObjects")) ||
+                             link.has(QStringLiteral("Duration")))) {
+            spec.reasons.append(QStringLiteral("replacement:chosen-source-shape"));
         }
     }
 
