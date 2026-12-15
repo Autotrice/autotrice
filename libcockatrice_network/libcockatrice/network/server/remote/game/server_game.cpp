@@ -3860,6 +3860,18 @@ bool Server_Game::passTurn()
     return false;
 }
 
+void Server_Game::endTurnToCleanup()
+{
+    QMutexLocker locker(&gameMutex);
+
+    // Every phase up to the end step is past: nothing is offered or stopped at for it, and the end-step hooks are done.
+    constexpr int passed = (1 << (END_PHASE + 1)) - 1;
+    rules->endStepHandled = true;
+    rules->offeredPhasesThisTurn |= passed;
+    rules->stopsNotifiedThisTurn |= passed;
+    nextTurn();
+}
+
 void Server_Game::nextTurn()
 {
     QMutexLocker locker(&gameMutex);

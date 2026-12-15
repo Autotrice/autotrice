@@ -1334,7 +1334,28 @@ StepInfo stepOf(Server_Game *game, const rules::CardScriptLibrary &library)
     return info;
 }
 
-void fillTotals(Plan &plan)
+/// TOXIC (CR 702.164): the poison counters the damaged player also gets, summed over every Toxic instance. False when
+/// an instance has no plain number (a bare `Toxic`), which leaves the damage manual.
+bool toxicOf(const QStringList &keywords, int &total)
+{
+    total = 0;
+    for (const QString &keyword : keywords) {
+        if (keyword == QLatin1String("Toxic") || keyword.startsWith(QLatin1String("Toxic "))) {
+            return false;
+        }
+        if (keyword.startsWith(QLatin1String("Toxic:"))) {
+            bool ok = false;
+            const int n = keyword.mid(6).toInt(&ok);
+            if (!ok || n <= 0) {
+                return false;
+            }
+            total += n;
+        }
+    }
+    return true;
+}
+
+void fillTotals(Plan &plan, const QMap<int, int> &toxicOwed = {})
 {
     struct Total
     {
@@ -1363,6 +1384,9 @@ void fillTotals(Plan &plan)
             damage.set_amount(a.amount());
             victim.commander.append(damage);
         }
+    }
+    for (auto it = toxicOwed.cbegin(); it != toxicOwed.cend(); ++it) {
+        totals[it.key()].poison += it.value();
     }
     for (auto it = totals.cbegin(); it != totals.cend(); ++it) {
         Plan::PlayerTotal *out = plan.add_total();
@@ -1424,6 +1448,7 @@ bool inCombat(const CombatState &state, int playerId, int cardId)
 void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDamagePlan &out) const
 {
     const CombatState &state = game->getCombat();
+    QMap<int, int> toxicOwed; // victim player id -> poison counters from Toxic, shown in the totals
     auto refuse = [&](const QString &reason, int pid = -1, int cid = -1) {
         addIssue(out, Plan::Issue::REFUSED, pid, cid, reason);
     };
@@ -1450,7 +1475,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             refused |= issue.severity() == Plan::Issue::REFUSED;
         }
         out.set_can_deal(!refused);
-        fillTotals(out);
+        fillTotals(out, toxicOwed);
     };
 
     if (state.getDamageStep() >= 2) {
@@ -1774,15 +1799,18 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         if (!victim) {
             continue;
         }
-        bool toxic = false;
-        for (const QString &keyword : keywords) {
-            toxic |= keyword == QLatin1String("Toxic") || keyword.startsWith(QLatin1String("Toxic:")) ||
-                     keyword.startsWith(QLatin1String("Toxic "));
+        int toxic = 0;
+        if (!toxicOf(keywords, toxic)) {
+            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
+                              QStringLiteral("toxic amount is not a plain number"), QStringLiteral("combat"));
+            refuse(QStringLiteral("%1 has toxic with an amount the server can't read; send the damage by hand")
+                       .arg(nameOf(card)),
+                   pid, cid);
+            continue;
         }
         const bool infect = keywords.contains(QStringLiteral("Infect"));
-        if (toxic) {
-            refuse(QStringLiteral("%1 has toxic, which isn't applied; send the damage by hand").arg(nameOf(card)), pid,
-                   cid);
+        if (toxic > 0 && victim->getPoisonCounterId() == -1) {
+            refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
             continue;
         }
         if (infect && commanderRules && card->isCommander()) {
@@ -1800,6 +1828,13 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         CombatAssignment *a = describeDamage(card, victim, toDefender, infect, lifelink);
         a->set_source_player_id(pid);
         a->set_trample_over(attack.blocked && !asUnblocked);
+        if (toxic > 0) {
+            toxicOwed[victim->getPlayerId()] += toxic;
+            addIssue(out, Plan::Issue::INFO, pid, cid,
+                     QStringLiteral("%1 has toxic: %2 gets %3 poison counter(s) if it takes the damage")
+                         .arg(nameOf(card), victim->getPlayerName())
+                         .arg(toxic));
+        }
         if (commanderRules && card->isCommander() && !infect && !a->commander()) {
             addIssue(out, Plan::Issue::INFO, pid, cid,
                      QStringLiteral("%1 has no commander damage counter against %2; the damage is plain life loss")
@@ -2258,6 +2293,23 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr, dealtAmount);
+            // TOXIC (CR 702.164): the damaged player also gets poison counters; only the computed deal does this,
+            // explicit assignments leave the poison to the players.
+            int toxic = 0;
+            if (cmd.assignments_size() == 0 && toxicOf(combatKeywordsOf(library, source), toxic) && toxic > 0 &&
+                victim->getPoisonCounterId() != -1) {
+                ResolveUndoStep poisonStep;
+                poisonStep.playerId = victim->getPlayerId();
+                poisonStep.kind = ResolveUndoStep::Counter;
+                poisonStep.counterId = victim->getPoisonCounterId();
+                poisonStep.delta = toxic;
+                if (victim->changeCounter(poisonStep.counterId, toxic, ges)) {
+                    record.steps.append(poisonStep);
+                    summary += QStringLiteral("; %1 gets %2 poison counter(s) from toxic")
+                                   .arg(victim->getPlayerName())
+                                   .arg(toxic);
+                }
+            }
             if (game->getCommanderRules() &&
                 game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == victim->getPlayerId() &&
                 controller->getPlayerId() != victim->getPlayerId()) {

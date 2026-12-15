@@ -891,8 +891,16 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const int amount = ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&amountOk);
     if (origin == QLatin1String("Hand")) {
         // ZONE-COUNTERS: Defined$ Self leaving the hand reads any destination that shape allows (Exile for suspend).
-        if (hasType != ability.has(QStringLiteral("WithCountersAmount")) || (hasType && (!amountOk || amount < 1)) ||
-            (hasType && ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty())) {
+        // SUSPEND-X: a suspend whose X is paid in the cost carries `WithCountersAmount$ X` (`SVar:X:Count$xPaid`);
+        // counterShapeReasons judges that expression for the move to exile.
+        const bool xAmount = hasType && !amountOk && svars && destination == QLatin1String("Exile") &&
+                             ability.param(QStringLiteral("WithCountersAmount")).trimmed() == QLatin1String("X") &&
+                             svars->value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+        if (xAmount) {
+            reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, QStringLiteral("Exile"), svars));
+        } else if (hasType != ability.has(QStringLiteral("WithCountersAmount")) ||
+                   (hasType && (!amountOk || amount < 1)) ||
+                   (hasType && ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty())) {
             reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
         }
     } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew) &&
