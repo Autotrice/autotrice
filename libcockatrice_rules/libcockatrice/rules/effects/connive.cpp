@@ -2,8 +2,10 @@
 //
 // "Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature." The
 // conniving creature is the ability's own permanent, Defined$, or one chosen target (ValidTgts$, up to one when
-// TargetMin$ is 0). Connive N (ConniveNum$) stays manual.
+// TargetMin$ is 0). ConniveNum$ N draws N, discards N and puts one counter per nonland card discarded; N is a number
+// of at least 1 or an amount the server works out when it resolves (`X`, `Count$...`).
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -13,10 +15,30 @@ namespace rules
 namespace
 {
 
-QStringList checkConnive(const ScriptAbility &ability, bool playerChosen)
+/// True when ConniveNum$ is not a plain number but an amount that reads nothing the effect context lacks.
+bool isComputedNum(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    bool isInteger = false;
+    ability.param(QStringLiteral("ConniveNum")).trimmed().toInt(&isInteger);
+    if (isInteger || !svars) {
+        return false;
+    }
+    const CountExpr num = CountExpr::parseAmount(ability.param(QStringLiteral("ConniveNum")), *svars);
+    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
+           !num.usesTriggerAmount() && !num.usesTriggeredCard();
+}
+
+QStringList checkConnive(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "ConniveNum"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("ConniveNum")) && !isComputedNum(ability, svars)) {
+        bool ok = false;
+        const int amount = ability.param(QStringLiteral("ConniveNum")).trimmed().toInt(&ok);
+        if (!ok || amount < 1) {
+            reasons.append(QStringLiteral("param:Connive.ConniveNum"));
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts")) &&
         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
@@ -36,7 +58,10 @@ QStringList checkRecruit(const ScriptAbility &ability, bool playerChosen)
 void registerConniveChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkConnive;
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkConnive(ability, playerChosen, nullptr);
+    };
+    check.checkWithSvars = checkConnive;
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Connive"), check);

@@ -48,6 +48,7 @@ struct AltCastSpec
         Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH)
         Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
         Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
+        Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
     };
 
     Kind kind = None;

@@ -9,6 +9,7 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -58,6 +59,9 @@ void store(Server_Player *player, GameEventStorage &ges, Server_Card *card, cons
     card->setChosenColor(color);
     player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                               annotationWith(card->getAnnotation(), card->chosenSummary()));
+    if (player) {
+        serverrules::invalidateActiveEvalCache(player->getGame());
+    }
 }
 
 class ChooseEffect : public PlannedEffect
@@ -375,6 +379,7 @@ public:
         } else {
             source->setChosenCards(after);
         }
+        serverrules::invalidateActiveEvalCache(controller->getGame());
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kStateFamily;
@@ -674,6 +679,7 @@ public:
         } else {
             source->setChosenCards(before);
         }
+        serverrules::invalidateActiveEvalCache(game);
     }
 };
 

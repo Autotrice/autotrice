@@ -324,7 +324,8 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
         }
         result.keywords.append(keyword);
         const AltCastSpec spec = AltCastSpec::parse(keyword);
-        if (spec.kind != AltCastSpec::Cycling || !spec.isSupported()) {
+        // Plain Cycling is read when the card is cycled; Miracle when the card is drawn (KW-MIRACLE).
+        if ((spec.kind != AltCastSpec::Cycling && spec.kind != AltCastSpec::Miracle) || !spec.isSupported()) {
             result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
         }
     }
