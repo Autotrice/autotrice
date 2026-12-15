@@ -1,9 +1,10 @@
 #ifndef COCKATRICE_SERVER_KEYWORD_STATICS_H
 #define COCKATRICE_SERVER_KEYWORD_STATICS_H
 
+#include <QList>
 #include <QString>
-#include <libcockatrice/rules/valid_selector.h>
 #include <QStringList>
+#include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
 class Server_Player;
@@ -22,6 +23,8 @@ struct GrantedKeywords
     bool unknown = false;          ///< a grant or selector could not be evaluated; the list may be incomplete
     QStringList uncertainKeywords; ///< keywords that may still apply when `unknown` is true
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
+    /// STACK-CASCADE: the permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
+    QList<const Server_Card *> cascadeGrantors;
 };
 
 /**

@@ -855,6 +855,9 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
             result.unknown = true;
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
+                if (keyword == QLatin1String("Cascade") && !line.effect && line.source) {
+                    result.cascadeGrantors.append(line.source); // each grantor is its own trigger (CR 702.85)
+                }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
                 } else if (keyword.startsWith(QLatin1String("Affinity"))) {

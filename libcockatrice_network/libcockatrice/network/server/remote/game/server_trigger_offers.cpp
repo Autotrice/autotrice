@@ -1350,6 +1350,33 @@ void offerTriggers(Server_Game *game,
             caster->getConceded() || !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
             continue;
         }
+        // STACK-CASCADE: an `AffectedZone$ Stack | AddKeyword$ Cascade` static gives the spell the cast trigger. One
+        // granted watcher per grantor, offered in the grantor's name (its face holds the trigger and `DB$ Cascade`).
+        if (auto *spellCard = qobject_cast<Server_Card *>(event.subject.data());
+            spellCard && !event.faceDown && spellCard->getZone() &&
+            spellCard->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+            for (const Server_Card *grantor : grantedStackKeywordsOf(game, *library, spellCard).cascadeGrantors) {
+                const Prepared &granter = prepare(grantor->getName(), grantor->getActiveFace());
+                if (!granter.face || !granter.face->svars.contains(QString::fromLatin1(rules::kStackCascadeTrigger))) {
+                    continue;
+                }
+                Watcher watcher{nullptr, -1, event.name, event.providerId, event.activeFace, caster};
+                watcher.granted = true;
+                watcher.grantSvars = {QString::fromLatin1(rules::kStackCascadeTrigger)};
+                watcher.grantName = grantor->getName();
+                watcher.grantProviderId = grantor->getProviderId();
+                watcher.effectPrep.face = granter.face;
+                const rules::ScriptAbility trigger =
+                    rules::effectTriggerLine(granter.face->svars.value(watcher.grantSvars.first()));
+                rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
+                if (!rules::checkTriggerLine(*granter.face, trigger).isEmpty()) {
+                    spec.unsupported.append(QStringLiteral("chain")); // never matches
+                }
+                watcher.effectPrep.specs.append(spec);
+                watchers.append(watcher);
+                candidates.append({e, int(watchers.size()) - 1, 0, rankOf(caster->getPlayerId())});
+            }
+        }
         const Prepared &prep = prepare(event.name, event.activeFace);
         if (!prep.face) {
             continue;
