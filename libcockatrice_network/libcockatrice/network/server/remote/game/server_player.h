@@ -88,6 +88,9 @@ protected:
 public:
     static constexpr int LIFE_COUNTER_ID = 0;
     static constexpr int COMMANDER_TAX_PER_CAST = 2;
+    /// Set while an ability (commander ninjutsu) moves this player's commander out of the command zone: the move is
+    /// not a cast, so it adds no commander tax.
+    bool commanderMoveIsNotACast = false;
     static constexpr int COMMANDER_DAMAGE_LETHAL = 21;
     static constexpr int POISON_LETHAL = 10;
 

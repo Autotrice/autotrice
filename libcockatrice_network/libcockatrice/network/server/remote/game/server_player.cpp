@@ -1000,7 +1000,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     if (game->getCommanderRules()) {
         // Casting a commander from the command zone increases its tax. Only displayed, not enforced.
-        if (card->isCommander() && startzone->getName() == ZoneNames::COMMAND &&
+        if (card->isCommander() && startzone->getName() == ZoneNames::COMMAND && !commanderMoveIsNotACast &&
             (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) {
             auto *owner = qobject_cast<Server_Player *>(startzone->getPlayer());
             int taxId = owner ? owner->getCommanderTaxCounterId(card) : -1;
@@ -2796,7 +2796,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     // ACTIVATION-ZONE: abilities that say ActivationZone$ run from hand, graveyard or exile too; activateAbility
     // refuses any zone the script does not name.
     if (cmd.zone() != ZoneNames::TABLE && cmd.zone() != ZoneNames::HAND && cmd.zone() != ZoneNames::GRAVE &&
-        cmd.zone() != ZoneNames::EXILE) {
+        cmd.zone() != ZoneNames::EXILE && cmd.zone() != ZoneNames::COMMAND) {
         return Response::RespFunctionNotAllowed;
     }
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
