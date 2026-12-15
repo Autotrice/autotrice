@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -67,9 +68,14 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
 
     QHash<int, Wanted> wanted; // by library owner
     if (active) {
+        BoardEvalScope evalScope(game, *library);
         for (Server_Player *controller : players) {
             for (const Server_Card *host : permanentsOf(controller)) {
                 if (host->getFaceDown() || host->isOfferedTrigger()) {
+                    continue;
+                }
+                const rules::CardFace *printed = printedFaceOf(*library, host);
+                if (!printed || printed->statics.isEmpty()) {
                     continue;
                 }
                 const rules::CardFace *face = faceOf(*library, host);

@@ -28,6 +28,7 @@ class CardScriptLibrary;
 void recomputePtStatics(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        QSet<const Server_Card *> *uncertain = nullptr);
+                        QSet<const Server_Card *> *uncertain = nullptr,
+                        bool controlSynced = false);
 
 #endif

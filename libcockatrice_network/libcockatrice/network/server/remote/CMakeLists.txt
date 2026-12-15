@@ -159,6 +159,7 @@ add_library(
   game/server_player.cpp
   game/server_life_statics.cpp
   game/server_pt_statics.cpp
+  game/server_eval_cache.cpp
   game/server_rules_support.cpp
   game/server_sba.cpp
   game/server_rules_capabilities.cpp

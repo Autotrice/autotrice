@@ -165,6 +165,9 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source);
 
+/// True while a Layer 4/5 type or colour walk is judging a selector (printed types/keywords only).
+bool isGrantingTypes();
+
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);

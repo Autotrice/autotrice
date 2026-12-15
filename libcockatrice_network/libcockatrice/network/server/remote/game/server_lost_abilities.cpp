@@ -4,6 +4,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -16,6 +17,7 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <memory>
 
 namespace
 {
@@ -46,6 +48,14 @@ struct Remover
     quint64 timestamp = 0;
     rules::LoseAbilitiesStatic spec;
     bool removerUncertain = false;
+};
+
+struct CachedRemovers
+{
+    QList<serverrules::EffectStaticSource> effectSources;
+    QList<Remover> removers;
+    bool typesMutable = false;
+    bool keywordModifiersPresent = false;
 };
 
 bool conditionReadsKeywords(const rules::StaticCondition &condition)
@@ -184,19 +194,27 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
         return result;
     }
 
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+    if (cache) {
+        serverrules::ensureStaticIndex(*cache);
+        if (!cache->anyRemoveAllAbilities) {
+            return result;
+        }
+        if (const auto it = cache->abilityLosses.constFind(card); it != cache->abilityLosses.cend()) {
+            return *it;
+        }
+    }
+
     const AbilityLossWalkGuard guard;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    QList<Remover> removers;
+    std::shared_ptr<const CachedRemovers> cachedRemovers =
+        cache ? std::static_pointer_cast<const CachedRemovers>(cache->parsedRemovers) : nullptr;
+    std::shared_ptr<CachedRemovers> builtRemovers;
+    if (!cachedRemovers) {
+        builtRemovers = std::make_shared<CachedRemovers>();
+        QList<Remover> &removers = builtRemovers->removers;
 
-    for (const Server_Player *player : players) {
-        for (const Server_Card *source : serverrules::permanentsOf(player)) {
-            if (source->getFaceDown()) {
-                continue;
-            }
-            const rules::CardFace *face = serverrules::printedFaceOf(library, source);
-            if (!face) {
-                continue;
-            }
+        auto collectRemovers = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
             for (const rules::ScriptAbility &ability : face->statics) {
                 if (!ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     continue;
@@ -207,52 +225,85 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
                         {player, source, face, &ability, nullptr, source->getTimestamp(), std::move(spec), false});
                 }
             }
+        };
+        if (cache) {
+            for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                if (ref.hasRemoveAllAbilities) {
+                    collectRemovers(ref.player, ref.card, ref.printedFace);
+                }
+            }
+        } else {
+            for (const Server_Player *player : players) {
+                for (const Server_Card *source : serverrules::permanentsOf(player)) {
+                    if (source->getFaceDown()) {
+                        continue;
+                    }
+                    const rules::CardFace *face = serverrules::printedFaceOf(library, source);
+                    if (face) {
+                        collectRemovers(player, source, face);
+                    }
+                }
+            }
         }
-    }
-    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
-    for (const serverrules::EffectStaticSource &effect : effectSources) {
-        if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
-            continue;
+        builtRemovers->effectSources = serverrules::effectStaticSources(game, library);
+        for (const serverrules::EffectStaticSource &effect : builtRemovers->effectSources) {
+            if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                continue;
+            }
+            rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
+            if (spec.present) {
+                removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect, effect.timestamp,
+                                 std::move(spec), false});
+            }
         }
-        rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
-        if (spec.present) {
-            removers.append({effect.controller, effect.card, effect.face, &effect.ability, &effect, effect.timestamp,
-                             std::move(spec), false});
-        }
-    }
 
-    if (removers.isEmpty()) {
-        return result;
-    }
-
-    const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
-    bool anyKeywordReader = false;
-    for (const Remover &r : removers) {
-        if (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec.condition)) {
-            anyKeywordReader = true;
-            break;
+        if (removers.isEmpty()) {
+            if (cache) {
+                cache->parsedRemovers = builtRemovers;
+            }
+            return result;
         }
-    }
-    const bool keywordModifiersPresent = anyKeywordReader && anyKeywordModifiersOnBoard(game, players, library);
 
-    // Check if any permanent remover could itself lose its abilities.
-    for (Remover &r : removers) {
-        if (r.effect || !r.source) {
-            continue;
-        }
-        for (const Remover &other : removers) {
-            if (evalRemoverOn(other, players, library, r.source, typesMutable, keywordModifiersPresent) !=
-                rules::Match::No) {
-                r.removerUncertain = true;
+        builtRemovers->typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        bool anyKeywordReader = false;
+        for (const Remover &r : removers) {
+            if (!r.spec.affected.keywordsRead().isEmpty() || conditionReadsKeywords(r.spec.condition)) {
+                anyKeywordReader = true;
                 break;
             }
         }
+        builtRemovers->keywordModifiersPresent =
+            anyKeywordReader && anyKeywordModifiersOnBoard(game, players, library);
+
+        // Check if any permanent remover could itself lose its abilities.
+        for (Remover &r : removers) {
+            if (r.effect || !r.source) {
+                continue;
+            }
+            for (const Remover &other : removers) {
+                if (evalRemoverOn(other, players, library, r.source, builtRemovers->typesMutable,
+                                  builtRemovers->keywordModifiersPresent) != rules::Match::No) {
+                    r.removerUncertain = true;
+                    break;
+                }
+            }
+        }
+
+        if (cache) {
+            cache->parsedRemovers = builtRemovers;
+        }
+        cachedRemovers = builtRemovers;
+    }
+
+    if (cachedRemovers->removers.isEmpty()) {
+        return result;
     }
 
     bool anyDefinite = false;
     bool anyUnknown = false;
-    for (const Remover &r : removers) {
-        const rules::Match m = evalRemoverOn(r, players, library, card, typesMutable, keywordModifiersPresent);
+    for (const Remover &r : cachedRemovers->removers) {
+        const rules::Match m = evalRemoverOn(r, players, library, card, cachedRemovers->typesMutable,
+                                             cachedRemovers->keywordModifiersPresent);
         if (m == rules::Match::No) {
             continue;
         }
@@ -277,6 +328,9 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
         result.kind = AbilityLossKind::Lost;
     } else if (anyUnknown) {
         result.kind = AbilityLossKind::Unknown;
+    }
+    if (cache) {
+        cache->abilityLosses.insert(card, result);
     }
     return result;
 }

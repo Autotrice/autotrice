@@ -112,6 +112,10 @@ bool isSaga(const rules::CardScriptLibrary &library, const Server_Card *card, ru
     if (card->getFaceDown() || card->isOfferedTrigger()) {
         return false;
     }
+    const rules::CardFace *printed = serverrules::printedFaceOf(library, card);
+    if (!printed || !printed->types.contains(QLatin1String("Saga"))) {
+        return false;
+    }
     const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face) {
         return false;

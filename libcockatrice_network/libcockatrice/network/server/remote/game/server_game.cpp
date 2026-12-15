@@ -33,6 +33,7 @@
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_effect_statics.h"
 #include "game/server_enter_event.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
@@ -1237,6 +1238,7 @@ void Server_Game::captureEventCardFacts(TriggerEvent &event) const
     const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     if (card && library && !card->getFaceDown()) {
+        serverrules::BoardEvalScope evalScope(const_cast<Server_Game *>(this), *library);
         event.facts = serverrules::factsOf(*library, card, true);
     }
 }
@@ -2212,8 +2214,9 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     }
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        serverrules::BoardEvalScope evalScope(this, *library);
         serverrules::checkPermanentAscend(this, *library, ges);
-        recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain);
+        recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain, true);
         syncHasteStatics(this, *library, ges);
     }
 }

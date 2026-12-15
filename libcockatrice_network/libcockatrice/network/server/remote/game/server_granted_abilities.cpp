@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
@@ -178,23 +179,42 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 
 void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visit)
 {
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
     // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
-    for (const Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
-                                              ? nullptr
-                                              : serverrules::faceOf(library, source);
+    if (cache) {
+        serverrules::ensureStaticIndex(*cache);
+        for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            const AbilityLoss loss = abilityLossOf(game, library, ref.card);
+            const rules::CardFace *face =
+                loss.kind == AbilityLossKind::Lost ? serverrules::faceOf(library, ref.card) : ref.printedFace;
             if (!face) {
                 continue;
             }
-            const bool lossUncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
-            for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
+            const bool lossUncertain = loss.kind == AbilityLossKind::Unknown;
+            for (const rules::ScriptAbility &ability : liveStaticsOf(ref.card, *face)) {
                 if (rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
-                    visit({player, source, face, &ability, nullptr, lossUncertain, source->getTimestamp()});
+                    visit({ref.player, ref.card, face, &ability, nullptr, lossUncertain, ref.card->getTimestamp()});
+                }
+            }
+        }
+    } else {
+        for (const Server_Player *player : players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (!table) {
+                continue;
+            }
+            for (const Server_Card *source : table->getCards()) {
+                const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
+                                                  ? nullptr
+                                                  : serverrules::faceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                const bool lossUncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
+                for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
+                    if (rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
+                        visit({player, source, face, &ability, nullptr, lossUncertain, source->getTimestamp()});
+                    }
                 }
             }
         }
@@ -202,7 +222,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // GRANT-STATIC: the statics other permanents grant. A granted line is its receiver's own: its source is the
     // receiver and its controller the receiver's, while its names and SVars come from the grantor's face. It may
     // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
-    if (const Server_CardZone *own = card->getZone(); own && own->getName() == ZoneNames::TABLE) {
+    if (const Server_CardZone *own = card->getZone();
+        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor)) {
         const StaticGrants grants(game, library);
         if (!grants.empty()) {
             for (const Server_Player *player : players) {
@@ -224,23 +245,33 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // AffectedZone$, so it changes permanents only.
     const Server_CardZone *cardZone = card->getZone();
     if (cardZone && cardZone->getName() == ZoneNames::TABLE) {
-        const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                             {ZoneNames::EXILE, QStringLiteral("Exile")}};
-        for (const Server_Player *player : players) {
-            for (const auto &[zoneName, zoneWord] : offBoard) {
-                const Server_CardZone *zone = player->getZones().value(zoneName);
-                if (!zone) {
-                    continue;
+        if (cache) {
+            for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+                for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
+                    if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, ref.zoneWord)) {
+                        visit({ref.player, ref.card, ref.printedFace, &ability, nullptr});
+                    }
                 }
-                for (const Server_Card *source : zone->getCards()) {
-                    const rules::CardFace *face =
-                        source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
-                    if (!face) {
+            }
+        } else {
+            const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
+                                                                 {ZoneNames::EXILE, QStringLiteral("Exile")}};
+            for (const Server_Player *player : players) {
+                for (const auto &[zoneName, zoneWord] : offBoard) {
+                    const Server_CardZone *zone = player->getZones().value(zoneName);
+                    if (!zone) {
                         continue;
                     }
-                    for (const rules::ScriptAbility &ability : face->statics) {
-                        if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
-                            visit({player, source, face, &ability, nullptr});
+                    for (const Server_Card *source : zone->getCards()) {
+                        const rules::CardFace *face =
+                            source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
+                        if (!face) {
+                            continue;
+                        }
+                        for (const rules::ScriptAbility &ability : face->statics) {
+                            if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                                visit({player, source, face, &ability, nullptr});
+                            }
                         }
                     }
                 }

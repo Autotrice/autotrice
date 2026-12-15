@@ -5,6 +5,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
@@ -56,6 +57,19 @@ QList<Server_Card *> tableCardsOf(const Server_Player *player)
 
 QList<Server_Player *> livePlayers(Server_Game *game)
 {
+    if (BoardEvalCache *cache = activeEvalCache(game)) {
+        if (!cache->players) {
+            QList<Server_Player *> players;
+            for (Server_AbstractPlayer *p : game->getPlayers()) {
+                auto *player = dynamic_cast<Server_Player *>(p);
+                if (player && !player->getConceded()) {
+                    players.append(player);
+                }
+            }
+            cache->players = std::move(players);
+        }
+        return *cache->players;
+    }
     QList<Server_Player *> players;
     for (Server_AbstractPlayer *p : game->getPlayers()) {
         auto *player = dynamic_cast<Server_Player *>(p);
@@ -68,16 +82,29 @@ QList<Server_Player *> livePlayers(Server_Game *game)
 
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
+    BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
+    if (cache) {
+        if (const auto it = cache->defaultFaceChoices.constFind(card); it != cache->defaultFaceChoices.cend()) {
+            return *it;
+        }
+    }
+    auto store = [cache, card](FaceChoice choice) {
+        if (cache) {
+            cache->defaultFaceChoices.insert(card, choice);
+        }
+        return choice;
+    };
+
     // RING-VENTURE: a dungeon room's trigger is named after the dungeon, a token script, not a card.
     if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
         !card->getTokenScript().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
-            return {script, 0};
+            return store({script, 0});
         }
     }
     const auto lookup = library.find(card->getName());
     if (!lookup) {
-        return {};
+        return store({});
     }
     // The names are client-supplied: only one that is a face of this very script counts.
     for (const QString &name : {faceName, card->getActiveFace()}) {
@@ -90,11 +117,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
                     lookup.script->faces[index].types.split(' ').contains("Land") && lookup.script->faces.size() > 1) {
                     continue;
                 }
-                return {lookup.script, index};
+                return store({lookup.script, index});
             }
         }
     }
-    return {lookup.script, lookup.face};
+    return store({lookup.script, lookup.face});
 }
 
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -102,21 +129,34 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     if (!card || card->isOfferedTrigger()) {
         return nullptr; // an offer is a prompt, not a permanent: statics and selectors never count it
     }
+    BoardEvalCache *cache = activeEvalCache(library, card);
+    if (cache) {
+        if (const auto it = cache->printedFaces.constFind(card); it != cache->printedFaces.cend()) {
+            return *it;
+        }
+    }
+    auto store = [cache, card](const rules::CardFace *face) {
+        if (cache) {
+            cache->printedFaces.insert(card, face);
+        }
+        return face;
+    };
+
     if (!card->getTokenScript().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
-        return token ? &token->faces[0] : nullptr;
+        return store(token ? &token->faces[0] : nullptr);
     }
     if (!card->getCopyOf().isEmpty()) {
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
         // printed face of a Clone is never read in its place.
         const auto lookup = library.find(card->getCopyOf());
-        return lookup ? &lookup.script->faces[lookup.face] : nullptr;
+        return store(lookup ? &lookup.script->faces[lookup.face] : nullptr);
     }
     if (!card->getManualTypes().isEmpty()) {
-        return nullptr; // manual token with explicit/agreed types, never falls through to a cardsfolder card
+        return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
     }
     const FaceChoice choice = chooseFace(library, card);
-    return choice ? &choice.script->faces[choice.face] : nullptr;
+    return store(choice ? &choice.script->faces[choice.face] : nullptr);
 }
 
 namespace
@@ -148,6 +188,7 @@ const rules::CardFace *strippedFaceFor(const rules::CardFace *printed)
             cached.statics.clear();
             cached.replacements.clear();
             cached.specCache.parsed.reset();
+            cached.specCache.support.reset();
         }
     }
     return &it->second;
@@ -311,62 +352,78 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         !zone->getPlayer()->getGame()) {
         return granted;
     }
-    grantingTypes = true;
-    for (const Server_Player *player : livePlayers(zone->getPlayer()->getGame())) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
+    Server_Game *game = zone->getPlayer()->getGame();
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache) {
+        ensureStaticIndex(*cache);
+        if (cache->typeGrantCards.isEmpty()) {
+            return granted;
         }
-        for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face =
-                (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
-            if (!face) {
+    }
+    grantingTypes = true;
+    auto visitSource = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face) {
+        for (const rules::ScriptAbility &ability : face->statics) {
+            if (ability.api != QLatin1String("Continuous") ||
+                !(ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
-                if (ability.api != QLatin1String("Continuous") ||
-                    !(ability.has(QStringLiteral("AddType")) || rules::TypeRemoval::isOn(ability))) {
+            bool removesLand = false;
+            const rules::TypeGrant grant = typeGrantOf(ability, face->svars, &removesLand);
+            if (!grant.supported()) {
+                continue;
+            }
+            // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
+            if (grant.station > 0 &&
+                source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
+                continue;
+            }
+            rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
+                                             source->getParentCard() == card, source);
+            // A selector sees the types the grants before this one gave (Conversion's `Affected$ Mountain` meets
+            // a land an earlier grant made a Mountain). Later grants stay hidden, so the read cannot cycle.
+            applyTypeGrantsTo(facts, granted);
+            if (grant.affected.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
+            // Read on every call, after the selector so only affected cards pay for a board. A gate that fails or
+            // can't be decided grants nothing. It sees printed types only (grantingTypes is set).
+            if (grant.condition.conditional) {
+                const QList<Server_Player *> players = livePlayers(game);
+                const rules::BoardView board =
+                    buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
+                if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) != rules::Match::Yes) {
                     continue;
                 }
-                bool removesLand = false;
-                const rules::TypeGrant grant = typeGrantOf(ability, face->svars, &removesLand);
-                if (!grant.supported()) {
-                    continue;
+            }
+            QStringList types = grant.types;
+            // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
+            static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                  "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+            if (grant.chosenType && !source->getChosenType().isEmpty() &&
+                !cardTypes.contains(source->getChosenType())) {
+                types.append(source->getChosenType());
+            } else if (grant.chosenType && grant.removal.any()) {
+                continue; // nothing chosen to become yet: it keeps its types
+            }
+            granted.append({types, removesLand, grant.removal});
+        }
+    };
+    if (cache) {
+        for (const BoardEvalCache::StaticCardRef &ref : cache->typeGrantCards) {
+            visitSource(ref.player, ref.card, ref.printedFace);
+        }
+    } else {
+        for (const Server_Player *player : livePlayers(game)) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
+                continue;
+            }
+            for (const Server_Card *source : table->getCards()) {
+                const rules::CardFace *face =
+                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                if (face) {
+                    visitSource(player, source, face);
                 }
-                // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
-                if (grant.station > 0 &&
-                    source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) < grant.station) {
-                    continue;
-                }
-                rules::CardFacts facts = factsOf(library, card, zone->getPlayer() == player, source == card,
-                                                 source->getParentCard() == card, source);
-                // A selector sees the types the grants before this one gave (Conversion's `Affected$ Mountain` meets
-                // a land an earlier grant made a Mountain). Later grants stay hidden, so the read cannot cycle.
-                applyTypeGrantsTo(facts, granted);
-                if (grant.affected.matches(facts) != rules::Match::Yes) {
-                    continue;
-                }
-                // Read on every call, after the selector so only affected cards pay for a board. A gate that fails or
-                // can't be decided grants nothing. It sees printed types only (grantingTypes is set).
-                if (grant.condition.conditional) {
-                    const QList<Server_Player *> players = livePlayers(zone->getPlayer()->getGame());
-                    const rules::BoardView board =
-                        buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
-                    if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) != rules::Match::Yes) {
-                        continue;
-                    }
-                }
-                QStringList types = grant.types;
-                // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
-                static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
-                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
-                if (grant.chosenType && !source->getChosenType().isEmpty() &&
-                    !cardTypes.contains(source->getChosenType())) {
-                    types.append(source->getChosenType());
-                } else if (grant.chosenType && grant.removal.any()) {
-                    continue; // nothing chosen to become yet: it keeps its types
-                }
-                granted.append({types, removesLand, grant.removal});
             }
         }
     }
@@ -536,6 +593,10 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
     }
     Server_Game *game = zone->getPlayer()->getGame();
     const int playerId = zone->getPlayer()->getPlayerId();
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache) {
+        ensureStaticIndex(*cache);
+    }
     grantingTypes = true;
     const QList<Server_Player *> players = livePlayers(game);
     std::optional<bool> typesMutable;
@@ -595,6 +656,10 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
 
     // Layer 5b (CR 613.7): non-CDA SetColor$ / AddColor$ statics (permanents and EffectStatics) and EOT Animate color
     // changes ordered by timestamp.
+    if (cache && cache->colorStaticCards.isEmpty() && !cache->anyColorEffectOrBuff) {
+        grantingTypes = false;
+        return;
+    }
     struct Layer5Effect
     {
         quint64 timestamp = 0;
@@ -676,20 +741,29 @@ void applyBattlefieldColors(const rules::CardScriptLibrary &library, const Serve
         }
     };
 
-    for (const Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
+    if (cache) {
+        for (const BoardEvalCache::StaticCardRef &ref : cache->colorStaticCards) {
+            std::optional<rules::BoardView> board;
+            for (const rules::ScriptAbility &ability : liveStaticsOf(ref.card, *ref.printedFace)) {
+                evalLine(ref.player, ref.card, ref.printedFace, ability, nullptr, ref.card->getTimestamp(), board);
+            }
         }
-        for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face =
-                (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
-            if (!face) {
+    } else {
+        for (const Server_Player *player : players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
                 continue;
             }
-            std::optional<rules::BoardView> board;
-            for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
-                evalLine(player, source, face, ability, nullptr, source->getTimestamp(), board);
+            for (const Server_Card *source : table->getCards()) {
+                const rules::CardFace *face =
+                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                if (!face) {
+                    continue;
+                }
+                std::optional<rules::BoardView> board;
+                for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
+                    evalLine(player, source, face, ability, nullptr, source->getTimestamp(), board);
+                }
             }
         }
     }
@@ -1070,13 +1144,23 @@ void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::
 
 bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->hasKeywordGrant) {
+        return *cache->hasKeywordGrant;
+    }
+    auto finish = [cache](bool found) {
+        if (cache) {
+            cache->hasKeywordGrant = found;
+        }
+        return found;
+    };
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
         if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
-            return true;
+            return finish(true);
         }
     }
     if (!effectStaticSources(game, library).isEmpty()) {
-        return true;
+        return finish(true);
     }
     for (const Server_Player *player : livePlayers(game)) {
         for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE}) {
@@ -1089,13 +1173,13 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
                 }
                 for (const rules::ScriptAbility &line : face->statics) {
                     if (line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"))) {
-                        return true;
+                        return finish(true);
                     }
                 }
             }
         }
     }
-    return false;
+    return finish(false);
 }
 
 bool cardMayHaveCounterKeywords(const Server_Card *card)
@@ -1127,20 +1211,32 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             const bool *knownTypesMutable = nullptr)
 {
     rules::CardFacts facts;
-    if (source) {
-        facts.sourceChosenKnown = true;
-        facts.sourceChosenType = source->getChosenType();
-        facts.sourceChosenColor = source->getChosenColor();
-        facts.imprintedKnown = true;
-        const QList<Server_Card *> imprinted = source->getImprintedCards();
-        facts.isImprinted =
-            std::any_of(imprinted.cbegin(), imprinted.cend(), [card](const Server_Card *c) { return c == card; });
+    BoardEvalCache *noHostCache =
+        (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !keywordWalkActive() &&
+         !abilityLossWalkActive())
+            ? activeEvalCache(library, card)
+            : nullptr;
+    if (noHostCache) {
+        if (const auto it = noHostCache->sourceFactsNoHost.constFind(card); it != noHostCache->sourceFactsNoHost.cend()) {
+            rules::CardFacts copy = *it;
+            copy.isSource = isSource;
+            return copy;
+        }
     }
-    facts.tapped = card->getTapped();
-    facts.youControl = youControl;
-    facts.isSource = isSource;
-    facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
-    facts.sourceAttachedTo = sourceAttachedTo;
+    BoardEvalCache *baseCache =
+        (readHost && !grantingTypes && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
+    QHash<const Server_Card *, rules::CardFacts> *baseMap =
+        baseCache ? (keywordWalkActive() ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw) : nullptr;
+    bool baseHit = false;
+    if (baseMap) {
+        if (const auto it = baseMap->constFind(card); it != baseMap->cend()) {
+            facts = *it;
+            baseHit = true;
+        }
+    }
+    if (!baseHit) {
+        facts.tapped = card->getTapped();
+        facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
     for (const Server_Card *attached : card->getAttachedCards()) {
         facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
     }
@@ -1457,11 +1553,98 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.keywords.append(rules::TriggerSelfState::castMarker());
         }
     }
+    } // end if (!baseHit)
+    if (source) {
+        facts.sourceChosenKnown = true;
+        facts.sourceChosenType = source->getChosenType();
+        facts.sourceChosenColor = source->getChosenColor();
+        facts.imprintedKnown = true;
+        const QList<Server_Card *> imprinted = source->getImprintedCards();
+        facts.isImprinted =
+            std::any_of(imprinted.cbegin(), imprinted.cend(), [card](const Server_Card *c) { return c == card; });
+    }
+    facts.youControl = youControl;
+    facts.isSource = isSource;
+    facts.sourceAttachedTo = sourceAttachedTo;
     if (readHost) {
         auto *cardPlayer = card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
         auto *sourcePlayer =
             (source && source->getZone()) ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
         Server_Game *game = cardPlayer ? cardPlayer->getGame() : (sourcePlayer ? sourcePlayer->getGame() : nullptr);
+        BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
+        if (!baseHit && game) {
+            if (cache) {
+                if (!cache->globalNamesBuilt) {
+                    cache->globalNamesBuilt = true;
+                    bool allGyKnown = true;
+                    bool bfKnown = true;
+                    bool nonTokenKnown = true;
+                    for (const Server_Player *p : livePlayers(game)) {
+                        if (const Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                            for (const Server_Card *c : grave->getCards()) {
+                                appendCardName(library, c, cache->graveyardNames, allGyKnown);
+                            }
+                        }
+                        for (const Server_Card *perm : permanentsOf(p)) {
+                            if (perm->isOfferedTrigger()) {
+                                continue;
+                            }
+                            appendCardName(library, perm, cache->battlefieldNames, bfKnown);
+                            bool tokenKnown = false;
+                            if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                                appendCardName(library, perm, cache->nonTokenNames, nonTokenKnown);
+                            } else if (!tokenKnown) {
+                                nonTokenKnown = false;
+                            }
+                        }
+                    }
+                    cache->graveyardNames.known = allGyKnown;
+                    cache->battlefieldNames.known = bfKnown;
+                    cache->nonTokenNames.known = nonTokenKnown;
+                }
+                facts.graveyardNames = cache->graveyardNames;
+                facts.battlefieldNames = cache->battlefieldNames;
+                facts.nonTokenNames = cache->nonTokenNames;
+            } else {
+                bool allGyKnown = true;
+                bool bfKnown = true;
+                bool nonTokenKnown = true;
+                for (const Server_Player *p : livePlayers(game)) {
+                    if (const Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                        for (const Server_Card *c : grave->getCards()) {
+                            appendCardName(library, c, facts.graveyardNames, allGyKnown);
+                        }
+                    }
+                    for (const Server_Card *perm : permanentsOf(p)) {
+                        if (perm->isOfferedTrigger()) {
+                            continue;
+                        }
+                        appendCardName(library, perm, facts.battlefieldNames, bfKnown);
+                        bool tokenKnown = false;
+                        if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                            appendCardName(library, perm, facts.nonTokenNames, nonTokenKnown);
+                        } else if (!tokenKnown) {
+                            nonTokenKnown = false;
+                        }
+                    }
+                }
+                facts.graveyardNames.known = allGyKnown;
+                facts.battlefieldNames.known = bfKnown;
+                facts.nonTokenNames.known = nonTokenKnown;
+            }
+        }
+        if (baseMap && !baseHit) {
+            rules::CardFacts cachedBase = facts;
+            cachedBase.youControl = false;
+            cachedBase.isSource = false;
+            cachedBase.sourceAttachedTo = false;
+            cachedBase.sourceChosenKnown = false;
+            cachedBase.sourceChosenType.clear();
+            cachedBase.sourceChosenColor.clear();
+            cachedBase.imprintedKnown = false;
+            cachedBase.isImprinted = false;
+            baseMap->insert(card, std::move(cachedBase));
+        }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
         std::optional<bool> tableMutable;
         auto isTableMutable = [&]() {
@@ -1498,67 +1681,118 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
         }
+        BoardEvalCache *cache_unused = cache;
+        Q_UNUSED(cache_unused);
         const Server_Player *youPlayer = sourcePlayer ? sourcePlayer : (youControl ? cardPlayer : nullptr);
         if (youPlayer) {
-            bool gyKnown = true;
-            if (const Server_CardZone *grave = youPlayer->getZones().value(ZoneNames::GRAVE, nullptr)) {
-                for (const Server_Card *c : grave->getCards()) {
-                    appendCardName(library, c, facts.yourGraveyardNames, gyKnown);
-                }
-            }
-            facts.yourGraveyardNames.known = gyKnown;
+            if (cache) {
+                BoardEvalCache::PlayerNameCache &pCache = cache->playerNames[youPlayer];
+                if (!pCache.built) {
+                    pCache.built = true;
+                    bool gyKnown = true;
+                    if (const Server_CardZone *grave = youPlayer->getZones().value(ZoneNames::GRAVE, nullptr)) {
+                        for (const Server_Card *c : grave->getCards()) {
+                            appendCardName(library, c, pCache.yourGraveyardNames, gyKnown);
+                        }
+                    }
+                    pCache.yourGraveyardNames.known = gyKnown;
 
-            bool otherKnown = true;
-            bool roomKnown = true;
-            for (const Server_Card *perm : permanentsOf(youPlayer)) {
-                if (perm->isOfferedTrigger()) {
-                    continue;
+                    bool roomKnown = true;
+                    for (const Server_Card *perm : permanentsOf(youPlayer)) {
+                        if (perm->isOfferedTrigger()) {
+                            continue;
+                        }
+                        rules::CardFacts::NameRef single;
+                        bool permKnown = true;
+                        appendCardName(library, perm, single, permKnown);
+                        if (!permKnown) {
+                            ++pCache.unknownNameCards;
+                        }
+                        for (const QString &n : single.names) {
+                            if (++pCache.nameCounts[n] == 1) {
+                                pCache.allBattlefieldNames.append(n);
+                            }
+                        }
+                        pCache.byCard.insert(perm, {perm, permKnown, std::move(single.names)});
+
+                        if (isRoomPermanent(library, perm)) {
+                            if (!perm->getCopyOf().isEmpty()) {
+                                roomKnown = false;
+                            } else {
+                                for (const QString &door : perm->getUnlockedDoors()) {
+                                    if (!pCache.roomYouCtrlNames.names.contains(door)) {
+                                        pCache.roomYouCtrlNames.names.append(door);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    pCache.roomYouCtrlNames.known = roomKnown;
                 }
-                if (perm != card) {
-                    appendCardName(library, perm, facts.otherYourBattlefieldNames, otherKnown);
-                }
-                if (isRoomPermanent(library, perm)) {
-                    if (!perm->getCopyOf().isEmpty()) {
-                        roomKnown = false;
+                facts.yourGraveyardNames = pCache.yourGraveyardNames;
+                facts.roomYouCtrlNames = pCache.roomYouCtrlNames;
+                const auto selfIt = pCache.byCard.constFind(card);
+                if (selfIt == pCache.byCard.cend()) {
+                    facts.otherYourBattlefieldNames.known = (pCache.unknownNameCards == 0);
+                    facts.otherYourBattlefieldNames.names = pCache.allBattlefieldNames;
+                } else {
+                    const int selfUnknown = selfIt->known ? 0 : 1;
+                    facts.otherYourBattlefieldNames.known = (pCache.unknownNameCards - selfUnknown == 0);
+                    bool anyUnique = false;
+                    for (const QString &n : selfIt->names) {
+                        if (pCache.nameCounts.value(n) <= 1) {
+                            anyUnique = true;
+                            break;
+                        }
+                    }
+                    if (!anyUnique) {
+                        facts.otherYourBattlefieldNames.names = pCache.allBattlefieldNames;
                     } else {
-                        for (const QString &door : perm->getUnlockedDoors()) {
-                            if (!facts.roomYouCtrlNames.names.contains(door)) {
-                                facts.roomYouCtrlNames.names.append(door);
+                        facts.otherYourBattlefieldNames.names = pCache.allBattlefieldNames;
+                        for (const QString &n : selfIt->names) {
+                            if (pCache.nameCounts.value(n) <= 1) {
+                                facts.otherYourBattlefieldNames.names.removeOne(n);
                             }
                         }
                     }
                 }
-            }
-            facts.otherYourBattlefieldNames.known = otherKnown;
-            facts.roomYouCtrlNames.known = roomKnown;
-        }
-        if (game) {
-            bool allGyKnown = true;
-            bool bfKnown = true;
-            bool nonTokenKnown = true;
-            for (const Server_Player *p : livePlayers(game)) {
-                if (const Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE, nullptr)) {
+            } else {
+                bool gyKnown = true;
+                if (const Server_CardZone *grave = youPlayer->getZones().value(ZoneNames::GRAVE, nullptr)) {
                     for (const Server_Card *c : grave->getCards()) {
-                        appendCardName(library, c, facts.graveyardNames, allGyKnown);
+                        appendCardName(library, c, facts.yourGraveyardNames, gyKnown);
                     }
                 }
-                for (const Server_Card *perm : permanentsOf(p)) {
+                facts.yourGraveyardNames.known = gyKnown;
+
+                bool otherKnown = true;
+                bool roomKnown = true;
+                for (const Server_Card *perm : permanentsOf(youPlayer)) {
                     if (perm->isOfferedTrigger()) {
                         continue;
                     }
-                    appendCardName(library, perm, facts.battlefieldNames, bfKnown);
-                    bool tokenKnown = false;
-                    if (isNonTokenPermanent(library, perm, tokenKnown)) {
-                        appendCardName(library, perm, facts.nonTokenNames, nonTokenKnown);
-                    } else if (!tokenKnown) {
-                        nonTokenKnown = false;
+                    if (perm != card) {
+                        appendCardName(library, perm, facts.otherYourBattlefieldNames, otherKnown);
+                    }
+                    if (isRoomPermanent(library, perm)) {
+                        if (!perm->getCopyOf().isEmpty()) {
+                            roomKnown = false;
+                        } else {
+                            for (const QString &door : perm->getUnlockedDoors()) {
+                                if (!facts.roomYouCtrlNames.names.contains(door)) {
+                                    facts.roomYouCtrlNames.names.append(door);
+                                }
+                            }
+                        }
                     }
                 }
+                facts.otherYourBattlefieldNames.known = otherKnown;
+                facts.roomYouCtrlNames.known = roomKnown;
             }
-            facts.graveyardNames.known = allGyKnown;
-            facts.battlefieldNames.known = bfKnown;
-            facts.nonTokenNames.known = nonTokenKnown;
         }
+    }
+    if (noHostCache) {
+        noHostCache->sourceFactsNoHost.insert(card, facts);
     }
     return facts;
 }
@@ -1882,8 +2116,56 @@ rules::Match phaseGateHolds(Server_Game *game,
 
 /// True when any face-up permanent has a that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted, and what relies on one is left manual.
+bool isGrantingTypes()
+{
+    return grantingTypes;
+}
+
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
 {
+    BoardEvalCache *cache = !players.isEmpty() && players.first()->getGame()
+                                ? activeEvalCache(players.first()->getGame(), library)
+                                : nullptr;
+    if (cache && cache->typesMutable) {
+        return *cache->typesMutable;
+    }
+    auto finish = [cache](bool found) {
+        if (cache) {
+            cache->typesMutable = found;
+        }
+        return found;
+    };
+    auto checkFace = [&library](const rules::CardFace *face) {
+        for (const rules::ScriptAbility &ability : face->statics) {
+            // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
+            // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
+            // does not. A removal never does either: whether it applies now can be unknown (its gate).
+            if (rules::changesTypes(ability)) {
+                const rules::TypeGrant grant = typeGrantOf(ability, face->svars);
+                static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
+                                                      "Instant",  "Kindred", "Land",     "Planeswalker",
+                                                      "Sorcery",  "Tribal"};
+                bool subtypesOnly = grant.supported() && !grant.removal.any();
+                for (const QString &type : grant.types) {
+                    subtypesOnly = subtypesOnly && !cardTypes.contains(type);
+                }
+                if (subtypesOnly) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        return false;
+    };
+    if (cache) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            if (checkFace(ref.printedFace)) {
+                return finish(true);
+            }
+        }
+        return finish(false);
+    }
     for (const Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
@@ -1896,28 +2178,12 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             if (!face) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
-                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
-                // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
-                // does not. A removal never does either: whether it applies now can be unknown (its gate).
-                if (rules::changesTypes(ability)) {
-                    const rules::TypeGrant grant = typeGrantOf(ability, face->svars);
-                    static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
-                                                          "Instant",  "Kindred", "Land",     "Planeswalker",
-                                                          "Sorcery",  "Tribal"};
-                    bool subtypesOnly = grant.supported() && !grant.removal.any();
-                    for (const QString &type : grant.types) {
-                        subtypesOnly = subtypesOnly && !cardTypes.contains(type);
-                    }
-                    if (subtypesOnly) {
-                        continue;
-                    }
-                    return true;
-                }
+            if (checkFace(face)) {
+                return finish(true);
             }
         }
     }
-    return false;
+    return finish(false);
 }
 
 int countControlledPermanents(const Server_Player *player)
@@ -1936,22 +2202,36 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
     if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
         return;
     }
-    for (const Server_Player *player : livePlayers(game)) {
-        const int pid = player->getPlayerId();
-        if (game->hasCitysBlessing(pid) || countControlledPermanents(player) < 10) {
-            continue;
-        }
-        for (const Server_Card *card : permanentsOf(player)) {
-            if (card->getFaceDown() || card->isOfferedTrigger()) {
+    QList<int> toBless;
+    {
+        BoardEvalScope evalScope(game, library);
+        for (const Server_Player *player : livePlayers(game)) {
+            const int pid = player->getPlayerId();
+            if (game->hasCitysBlessing(pid) || countControlledPermanents(player) < 10) {
                 continue;
             }
-            const rules::CardFace *face = faceOf(library, card);
-            if (face && face->keywords.contains(QStringLiteral("Ascend")) &&
-                abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
-                game->setCitysBlessing(pid, true, ges);
-                break;
+            for (const Server_Card *card : permanentsOf(player)) {
+                if (card->getFaceDown() || card->isOfferedTrigger()) {
+                    continue;
+                }
+                const rules::CardFace *printed = printedFaceOf(library, card);
+                if (!printed || !printed->keywords.contains(QStringLiteral("Ascend"))) {
+                    continue;
+                }
+                const rules::CardFace *face = faceOf(library, card);
+                if (face && face->keywords.contains(QStringLiteral("Ascend")) &&
+                    abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+                    toBless.append(pid);
+                    break;
+                }
             }
         }
+    }
+    if (!toBless.isEmpty()) {
+        for (int pid : toBless) {
+            game->setCitysBlessing(pid, true, ges);
+        }
+        invalidateActiveEvalCache(game);
     }
 }
 

@@ -5,6 +5,7 @@
 #include "server_control_statics.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
@@ -44,6 +45,8 @@ struct Source
     QList<Resolved> statics;
     const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: set for an Effect's static
     quint64 timestamp = 0;
+    bool hasSet = false;
+    bool hasNonSet = false;
 };
 
 struct Update
@@ -137,61 +140,82 @@ void populateSourceBoard(rules::BoardView &board,
 void recomputePtStatics(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        QSet<const Server_Card *> *uncertain)
+                        QSet<const Server_Card *> *uncertain,
+                        bool controlSynced)
 {
     if (uncertain) {
         uncertain->clear();
     }
-    syncControlStatics(game, library, ges); // layer 2 (control) before layer 7 (P/T)
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
-    const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
+    if (!controlSynced) {
+        syncControlStatics(game, library, ges); // layer 2 (control) before layer 7 (P/T)
+    }
 
-    // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
-    struct Holder
+    QList<Update> updates;
     {
-        Server_Player *player;
-        const Server_Card *card;
-        const rules::CardFace *face;
-        QList<rules::ScriptAbility> statics;
-        const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
-        bool uncertain = false; ///< GRANT-STATIC: the grantor's gate or selector can't be decided
-        quint64 timestamp = 0;  ///< CR 613.7: permanent, max(receiver, grantor) for granted, or effect stamp
-    };
-    struct Grantor
-    {
-        const Server_Player *player;
-        const Server_Card *source;
-        const rules::CardFace *face;
-        const rules::ScriptAbility *line;
-        rules::AbilityGrant grant;
-        bool uncertain = false;
-    };
-    QList<Holder> holders;
-    QList<Grantor> grantors;
-    for (Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
-            const rules::CardFace *face =
-                (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
-            if (face) {
-                const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
-                holders.append(
-                    {player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp()});
-                for (const rules::ScriptAbility &line : face->statics) {
-                    if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
-                        continue;
-                    }
-                    rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
-                    if (grant.otherStatics) {
-                        grantors.append({player, card, face, &line, std::move(grant), lossUnknown});
+        serverrules::BoardEvalScope evalScope(game, library);
+        serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
+
+        // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+        struct Holder
+        {
+            Server_Player *player;
+            const Server_Card *card;
+            const rules::CardFace *face;
+            QList<rules::ScriptAbility> statics;
+            const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
+            bool uncertain = false; ///< GRANT-STATIC: the grantor's gate or selector can't be decided
+            quint64 timestamp = 0;  ///< CR 613.7: permanent, max(receiver, grantor) for granted, or effect stamp
+        };
+        struct Grantor
+        {
+            const Server_Player *player;
+            const Server_Card *source;
+            const rules::CardFace *face;
+            const rules::ScriptAbility *line;
+            rules::AbilityGrant grant;
+            bool uncertain = false;
+        };
+        QList<Holder> holders;
+        QList<Grantor> grantors;
+        auto visitStaticCard = [&](Server_Player *player, const Server_Card *card, const rules::CardFace *face) {
+            const bool lossUnknown = abilityLossOf(game, library, card).kind == AbilityLossKind::Unknown;
+            holders.append(
+                {player, card, face, liveStaticsOf(card, *face), nullptr, lossUnknown, card->getTimestamp()});
+            for (const rules::ScriptAbility &line : face->statics) {
+                if (!line.has(QStringLiteral("AddStaticAbility")) || line.has(QStringLiteral("Station"))) {
+                    continue;
+                }
+                rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
+                if (grant.otherStatics) {
+                    grantors.append({player, card, face, &line, std::move(grant), lossUnknown});
+                }
+            }
+        };
+        if (cache) {
+            serverrules::ensureStaticIndex(*cache);
+            for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                const rules::CardFace *face = serverrules::faceOf(library, ref.card);
+                if (face && !face->statics.isEmpty()) {
+                    visitStaticCard(ref.player, const_cast<Server_Card *>(ref.card), face);
+                }
+            }
+        } else {
+            for (Server_Player *player : players) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (!table) {
+                    continue;
+                }
+                for (const Server_Card *card : table->getCards()) {
+                    const rules::CardFace *face =
+                        (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
+                    if (face) {
+                        visitStaticCard(player, card, face);
                     }
                 }
             }
         }
-    }
     // GRANT-STATIC: a static another permanent grants is the receiver's own (its "Self" and "You" are the receiver's);
     // the grantor's face holds the SVars the line names, and its timestamp is max(receiver, grantor) (CR 613.7a).
     if (!grantors.isEmpty()) {
@@ -298,6 +322,8 @@ void recomputePtStatics(Server_Game *game,
                     resolved.power = resolved.ptStatic.power.constant;
                     resolved.toughness = resolved.ptStatic.toughness.constant;
                 }
+                source.hasSet = source.hasSet || (resolved.ptStatic.kind == rules::PtStatic::Set);
+                source.hasNonSet = source.hasNonSet || (resolved.ptStatic.kind != rules::PtStatic::Set);
                 source.statics.append(resolved);
             }
             if (!source.statics.isEmpty()) {
@@ -307,7 +333,6 @@ void recomputePtStatics(Server_Game *game,
     }
 
     // Work everything out before sending anything, so the events can't change what is being read.
-    QList<Update> updates;
     for (Server_Player *player : players) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (!table) {
@@ -466,6 +491,9 @@ void recomputePtStatics(Server_Game *game,
             QList<Layer7bSetter> setters;
             bool setManual = false;
             for (const Source &source : sources) {
+                if (!source.hasSet) {
+                    continue;
+                }
                 const rules::CardFacts facts = factsFor(source);
                 for (const Resolved &resolved : source.statics) {
                     if (resolved.ptStatic.kind != rules::PtStatic::Set) {
@@ -555,6 +583,9 @@ void recomputePtStatics(Server_Game *game,
             // from it, while "You" / "YouCtrl" / "OppCtrl" still mean the static holder's controller (CR 109.5).
             QHash<const Server_Player *, rules::BoardView> affectedBoards;
             for (const Source &source : sources) {
+                if (!source.hasNonSet) {
+                    continue;
+                }
                 const rules::CardFacts facts = factsFor(source);
                 for (const Resolved &resolved : source.statics) {
                     if (resolved.ptStatic.kind == rules::PtStatic::Set) {
@@ -653,9 +684,13 @@ void recomputePtStatics(Server_Game *game,
             }
         }
     }
+    } // end read-only BoardEvalScope before applying updates
 
-    for (const Update &update : updates) {
-        update.controller->setCardAttrHelper(ges, update.controller->getPlayerId(), ZoneNames::TABLE,
-                                             update.card->getId(), AttrPT, update.value);
+    if (!updates.isEmpty()) {
+        for (const Update &update : updates) {
+            update.controller->setCardAttrHelper(ges, update.controller->getPlayerId(), ZoneNames::TABLE,
+                                                 update.card->getId(), AttrPT, update.value);
+        }
+        serverrules::invalidateActiveEvalCache(game);
     }
 }

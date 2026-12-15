@@ -6,6 +6,7 @@
 #include "server_exile_links.h"
 #include "server_cardzone.h"
 #include "server_card_effects.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_mutators.h"
@@ -48,6 +49,24 @@ bool anyStatic(const QList<Server_Player *> &players,
                const QString &mode,
                bool typeChanging)
 {
+    if (!players.isEmpty()) {
+        if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
+            serverrules::ensureStaticIndex(*cache);
+            for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                const rules::CardFace *face =
+                    typeChanging ? ref.printedFace : serverrules::faceOf(library, ref.card);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &ability : face->statics) {
+                    if (typeChanging ? rules::changesTypes(ability) : ability.api == mode) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
     for (const Server_Player *player : players) {
         for (const Server_Card *card : faceUpPermanents(player)) {
             const rules::CardFace *face =
@@ -197,45 +216,61 @@ int cancelCounters(Server_Game *game,
                    GameEventStorage &ges,
                    bool afterUndo)
 {
+    Q_UNUSED(library);
     SbaState &state = game->getSbaState();
     int firstController = -1;
     QSet<QString> stillDeclined;
     for (int pass = 0; pass < 8; ++pass) {
         bool changed = false;
-        for (const SbaFinding &finding : computeAdvisorySbas(game, library)) {
-            if (finding.kind != SbaFinding::CounterCancel) {
+        for (Server_Player *player : serverrules::livePlayers(game)) {
+            const int playerId = player->getPlayerId();
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+            if (!table) {
                 continue;
             }
-            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
-            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
-            if (!card) {
-                continue;
-            }
-            const QString key = cancelKey(finding.playerId, card);
-            if (afterUndo || state.declinedCancels.contains(key)) {
-                state.declinedCancels.insert(key);
-                stillDeclined.insert(key);
-                continue;
-            }
-            for (const QString &type : {QStringLiteral("+1/+1"), QStringLiteral("-1/-1")}) {
-                int left = finding.amount;
-                const QMap<int, int> counters = countersOfType(card, type);
-                for (auto it = counters.cbegin(); it != counters.cend() && left > 0; ++it) {
-                    const int take = qMin(left, it.value());
-                    ResolveUndoStep step;
-                    step.kind = ResolveUndoStep::CardCounter;
-                    step.playerId = finding.playerId;
-                    if (mutators::setCardCounter(ges, finding.playerId, table, card, it.key(), type, it.value() - take,
-                                                 &step, false)) {
-                        record.steps.append(step);
-                        left -= take;
-                        changed = true;
+            for (Server_Card *card : table->getCards()) {
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    continue;
+                }
+                int plus = 0;
+                int minus = 0;
+                for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+                    const QString type = card->getCounterType(it.key());
+                    if (type == QLatin1String("+1/+1")) {
+                        plus += it.value();
+                    } else if (type == QLatin1String("-1/-1")) {
+                        minus += it.value();
                     }
                 }
-            }
-            if (firstController < 0 && changed) {
-                firstController = finding.playerId;
+                const int cancel = std::min(plus, minus);
+                if (cancel <= 0) {
+                    continue;
+                }
+                const QString key = cancelKey(playerId, card);
+                if (afterUndo || state.declinedCancels.contains(key)) {
+                    state.declinedCancels.insert(key);
+                    stillDeclined.insert(key);
+                    continue;
+                }
+                for (const QString &type : {QStringLiteral("+1/+1"), QStringLiteral("-1/-1")}) {
+                    int left = cancel;
+                    const QMap<int, int> counters = countersOfType(card, type);
+                    for (auto it = counters.cbegin(); it != counters.cend() && left > 0; ++it) {
+                        const int take = qMin(left, it.value());
+                        ResolveUndoStep step;
+                        step.kind = ResolveUndoStep::CardCounter;
+                        step.playerId = playerId;
+                        if (mutators::setCardCounter(ges, playerId, table, card, it.key(), type, it.value() - take,
+                                                     &step, false)) {
+                            record.steps.append(step);
+                            left -= take;
+                            changed = true;
+                        }
+                    }
+                }
+                if (firstController < 0 && changed) {
+                    firstController = playerId;
+                }
             }
         }
         if (!changed) {
@@ -328,19 +363,23 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
             }
 
             // Unattached Aura.
-            if (!typesMutable && !card->getParentCard()) {
+            if (!typesMutable && !card->getParentCard() && facts.types.contains(QStringLiteral("Aura"))) {
                 const rules::CardFace *face = serverrules::faceOf(library, card);
-                if (face && facts.types.contains(QStringLiteral("Aura")) && !enchantsPlayer(*face)) {
+                if (face && !enchantsPlayer(*face)) {
                     add({SbaFinding::UnattachedAura, playerId, {card->getId()}, 0,
                          QStringLiteral("%1 is not attached to anything").arg(cardLabel(card))});
                 }
             }
 
             // A Saga that has reached its last chapter is sacrificed once nothing of it is on the stack.
-            if (const rules::CardFace *sagaFace = serverrules::faceOf(library, card)) {
-                if (const int chapters = sagaChaptersAwaitingSacrifice(card, *sagaFace, const_cast<Server_Player *>(player))) {
-                    add({SbaFinding::SagaFinished, playerId, {card->getId()}, chapters,
-                         QStringLiteral("%1 has reached its last chapter; sacrifice it").arg(cardLabel(card))});
+            if (const rules::CardFace *printedSaga = serverrules::printedFaceOf(library, card);
+                printedSaga && printedSaga->types.contains(QLatin1String("Saga"))) {
+                if (const rules::CardFace *sagaFace = serverrules::faceOf(library, card)) {
+                    if (const int chapters =
+                            sagaChaptersAwaitingSacrifice(card, *sagaFace, const_cast<Server_Player *>(player))) {
+                        add({SbaFinding::SagaFinished, playerId, {card->getId()}, chapters,
+                             QStringLiteral("%1 has reached its last chapter; sacrifice it").arg(cardLabel(card))});
+                    }
                 }
             }
 
@@ -533,48 +572,65 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
     int lethalController = -1;
     const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
+    QList<SbaFinding> lastPassFindings;
+    bool needFinalFindings = true;
+    std::optional<serverrules::BoardEvalScope> evalScope;
     for (int pass = 0; pass < 8; ++pass) {
+        QList<SbaFinding> passFindings;
         QList<QPair<Server_Player *, Server_Card *>> candidates;
         QMap<QString, int> toughnessOfCandidate;
-        for (const SbaFinding &finding : computeAdvisorySbas(game, library)) {
-            if (finding.kind != SbaFinding::ZeroToughness) {
-                continue;
+        {
+            if (!evalScope) {
+                evalScope.emplace(game, library);
             }
-            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
-            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
-            if (!card) {
-                continue;
+            passFindings = computeAdvisorySbas(game, library);
+            lastPassFindings = passFindings;
+            needFinalFindings = cancelController >= 0;
+            for (const SbaFinding &finding : passFindings) {
+                if (finding.kind != SbaFinding::ZeroToughness) {
+                    continue;
+                }
+                auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
+                Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+                if (!card) {
+                    continue;
+                }
+                const QString key = cardKey(finding.playerId, card);
+                const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId());
+                if (afterUndo) {
+                    state.declined.insert(key); // the player took this move back: leave it alone until its P/T changes
+                    continue;
+                }
+                if (state.declined.contains(key) || leftReasons.contains(local)) {
+                    continue;
+                }
+                const QString untrusted = ptUntrustedReason(library, card, state);
+                if (!untrusted.isEmpty()) {
+                    leftReasons.insert(local, untrusted);
+                    continue;
+                }
+                int power = 0;
+                int toughness = 0;
+                rules::parsePT(card->getPT(), power, toughness);
+                toughnessOfCandidate.insert(local, toughness);
+                candidates.append({player, card});
             }
-            const QString key = cardKey(finding.playerId, card);
-            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(card->getId());
-            if (afterUndo) {
-                state.declined.insert(key); // the player took this move back: leave it alone until its P/T changes
-                continue;
-            }
-            if (state.declined.contains(key) || leftReasons.contains(local)) {
-                continue;
-            }
-            const QString untrusted = ptUntrustedReason(library, card, state);
-            if (!untrusted.isEmpty()) {
-                leftReasons.insert(local, untrusted);
-                continue;
-            }
-            int power = 0;
-            int toughness = 0;
-            rules::parsePT(card->getPT(), power, toughness);
-            toughnessOfCandidate.insert(local, toughness);
-            candidates.append({player, card});
         }
         bool movedAny = false;
-        const QList<creaturedamage::ZeroToughnessMove> zeroResults =
-            candidates.isEmpty() ? QList<creaturedamage::ZeroToughnessMove>()
-                                 : creaturedamage::moveZeroToughness(game, library, candidates, record, ges);
+        bool zeroMoved = false;
+        QList<creaturedamage::ZeroToughnessMove> zeroResults;
+        if (!candidates.isEmpty()) {
+            evalScope.reset();
+            zeroResults = creaturedamage::moveZeroToughness(game, library, candidates, record, ges);
+        }
         for (const creaturedamage::ZeroToughnessMove &result : zeroResults) {
             const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
             if (result.moved) {
                 moved.append({result.controllerId, result.cardId, result.name, toughnessOfCandidate.value(local)});
                 movedAny = true;
+                zeroMoved = true;
+                needFinalFindings = true;
             } else {
                 leftReasons.insert(local, result.reason);
             }
@@ -583,35 +639,32 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         // the battlefield by hand and hasn't attached yet keeps the notice: the server can't tell it from one that
         // is about to be attached.
         QList<QPair<Server_Player *, Server_Card *>> auras;
-        for (const SbaFinding &finding : afterUndo ? QList<SbaFinding>() : computeAdvisorySbas(game, library)) {
-            if (finding.kind != SbaFinding::UnattachedAura) {
-                continue;
-            }
-            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
-            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
-            const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
-            const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
-            if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) || leftReasons.contains(local)) {
-                continue;
-            }
-            auras.append({player, card});
-        }
-        if (!auras.isEmpty()) {
-            for (const creaturedamage::ZeroToughnessMove &result :
-                 creaturedamage::moveZeroToughness(game, library, auras, record, ges)) {
-                const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
-                if (result.moved) {
-                    movedAuras.append({result.controllerId, result.cardId, result.name, 0});
-                    movedAny = true;
-                } else {
-                    leftReasons.insert(local, result.reason);
-                }
-            }
-        }
-        // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
         QList<creaturedamage::Damaged> lethal;
         if (!afterUndo) {
+            if (!evalScope) {
+                evalScope.emplace(game, library);
+            }
+            const QList<SbaFinding> &auraFindings =
+                zeroMoved ? (lastPassFindings = computeAdvisorySbas(game, library)) : passFindings;
+            if (zeroMoved) {
+                needFinalFindings = true;
+            }
+            for (const SbaFinding &finding : auraFindings) {
+                if (finding.kind != SbaFinding::UnattachedAura) {
+                    continue;
+                }
+                auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
+                Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+                const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
+                const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
+                if (!card || !face || !card->getHostLeftBattlefield() || hasBestow(*face) ||
+                    leftReasons.contains(local)) {
+                    continue;
+                }
+                auras.append({player, card});
+            }
+            // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card);
                 if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) || d.damage < d.toughness ||
@@ -626,37 +679,62 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 lethal.append({d.card, d.controller, 0, false});
             }
         }
+        if (!auras.isEmpty()) {
+            evalScope.reset();
+            for (const creaturedamage::ZeroToughnessMove &result :
+                 creaturedamage::moveZeroToughness(game, library, auras, record, ges)) {
+                const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
+                if (result.moved) {
+                    movedAuras.append({result.controllerId, result.cardId, result.name, 0});
+                    movedAny = true;
+                    needFinalFindings = true;
+                } else {
+                    leftReasons.insert(local, result.reason);
+                }
+            }
+        }
         if (!lethal.isEmpty()) {
+            evalScope.reset();
             const QList<QPair<int, int>> died =
                 creaturedamage::applyLethal(game, library, lethal, record, ges, game->getActivePlayer());
             if (!died.isEmpty()) {
                 lethalController = died.first().first;
                 movedAny = true;
+                needFinalFindings = true;
             }
         }
         if (!movedAny) {
             break;
         }
+        evalScope.reset();
+        needFinalFindings = true;
         game->recomputeStatics(ges);
     }
     if (!record.steps.isEmpty()) {
+        evalScope.reset();
         record.casterPlayerId = !moved.isEmpty()        ? moved.first().controllerId
                                 : !movedAuras.isEmpty() ? movedAuras.first().controllerId
                                 : lethalController >= 0 ? lethalController
                                                         : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
+        needFinalFindings = true;
     }
 
     // What the lethal-damage check will compare against next time: damage and toughness as they stand now.
-    state.damageSeen.clear();
-    for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
-        state.damageSeen.insert(d.card, {d.damage, d.toughness});
+    QList<SbaFinding> findings;
+    {
+        if (!evalScope) {
+            evalScope.emplace(game, library);
+        }
+        state.damageSeen.clear();
+        for (const DamagedCreature &d : damagedCreatures(game, library, state, true)) {
+            state.damageSeen.insert(d.card, {d.damage, d.toughness});
+        }
+        state.recordSeen = recordPrint(game);
+        findings = needFinalFindings ? computeAdvisorySbas(game, library) : lastPassFindings;
     }
-    state.recordSeen = recordPrint(game);
-
-    // Notices: what the server just moved, then findings not announced before.
-    const QList<SbaFinding> findings = computeAdvisorySbas(game, library);
+    evalScope.reset();
     QList<PendingNotice> notices;
     for (const Moved &m : moved) {
         PendingNotice pending;

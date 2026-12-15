@@ -3,6 +3,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_response_containers.h"
@@ -141,6 +142,10 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
 
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->effectStatics) {
+        return *cache->effectStatics;
+    }
     QList<EffectStaticSource> sources;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
@@ -184,6 +189,9 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             }
             sources.append(source);
         }
+    }
+    if (cache) {
+        cache->effectStatics = sources;
     }
     return sources;
 }

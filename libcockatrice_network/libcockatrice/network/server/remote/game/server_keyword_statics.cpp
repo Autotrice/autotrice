@@ -5,6 +5,7 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
@@ -308,6 +309,16 @@ bool anyProtection(const QStringList &keywords)
 
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+    if (cache && cache->hasKeywordLine) {
+        return *cache->hasKeywordLine;
+    }
+    auto finish = [cache](bool found) {
+        if (cache) {
+            cache->hasKeywordLine = found;
+        }
+        return found;
+    };
     const auto isKeywordLine = [](const rules::ScriptAbility &line) {
         return line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility")) ||
                line.has(QStringLiteral("RemoveAllAbilities"));
@@ -324,13 +335,13 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
                 }
                 for (const rules::ScriptAbility &line : face->statics) {
                     if (isKeywordLine(line)) {
-                        return true;
+                        return finish(true);
                     }
                 }
             }
         }
     }
-    return !serverrules::effectStaticSources(game, library).isEmpty();
+    return finish(!serverrules::effectStaticSources(game, library).isEmpty());
 }
 } // namespace
 
@@ -345,6 +356,19 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    const bool canCache = !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
+    if (cache) {
+        if (const auto it = cache->grantedKeywords.constFind(card); it != cache->grantedKeywords.cend()) {
+            return *it;
+        }
+    }
+    auto storeAndReturn = [cache, card](GrantedKeywords out) {
+        if (cache) {
+            cache->grantedKeywords.insert(card, out);
+        }
+        return out;
+    };
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
     const QString mayBeLostProtection = QString::fromLatin1(kProtectionMayBeLostKeyword);
@@ -419,7 +443,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     if (!anyKeywordLine(game, library)) {
-        return result; // nothing on the board can grant a keyword: skip the walk
+        return storeAndReturn(std::move(result)); // nothing on the board can grant a keyword: skip the walk
     }
     const KeywordWalkGuard guard; // factsOf answers printed keywords until we leave
     ContinuousWalk walk(game, library, card);
@@ -596,7 +620,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             markUncertainProtection();
         }
     }
-    return result;
+    return storeAndReturn(std::move(result));
 }
 
 GrantedKeywords
@@ -638,26 +662,42 @@ grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library
 
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
-    for (Server_Player *player : serverrules::livePlayers(game)) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (Server_Card *card : table->getCards()) {
-            bool haste = false;
-            if (!card->getFaceDown() && serverrules::exists(card)) {
-                for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
-                    if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
-                        haste = true;
-                        break;
+    struct HasteUpdate
+    {
+        Server_Player *player;
+        Server_Card *card;
+        bool haste;
+    };
+    QList<HasteUpdate> updates;
+    {
+        serverrules::BoardEvalScope evalScope(game, library);
+        for (Server_Player *player : serverrules::livePlayers(game)) {
+            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (!table) {
+                continue;
+            }
+            for (Server_Card *card : table->getCards()) {
+                bool haste = false;
+                if (!card->getFaceDown() && serverrules::exists(card)) {
+                    for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
+                        if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
+                            haste = true;
+                            break;
+                        }
                     }
                 }
-            }
-            if (haste != card->getHasteReported()) {
-                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrHasHaste,
-                                          haste ? QStringLiteral("1") : QStringLiteral("0"));
+                if (haste != card->getHasteReported()) {
+                    updates.append({player, card, haste});
+                }
             }
         }
+    }
+    if (!updates.isEmpty()) {
+        for (const HasteUpdate &u : updates) {
+            u.player->setCardAttrHelper(ges, u.player->getPlayerId(), ZoneNames::TABLE, u.card->getId(), AttrHasHaste,
+                                        u.haste ? QStringLiteral("1") : QStringLiteral("0"));
+        }
+        serverrules::invalidateActiveEvalCache(game);
     }
 }
 

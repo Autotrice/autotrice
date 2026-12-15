@@ -12,6 +12,7 @@
 #include "server_cardzone.h"
 #include "server_combat_restrictions.h"
 #include "server_counter.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -53,27 +54,48 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    const bool canCache = !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    serverrules::BoardEvalCache *cache =
+        (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
+    if (cache) {
+        if (const auto it = cache->combatKeywords.constFind(card); it != cache->combatKeywords.cend()) {
+            if (unknown) {
+                *unknown = it->unknown;
+            }
+            return it->keywords;
+        }
+    }
+    bool isUnknown = false;
+    auto storeAndReturn = [&](QStringList out) {
+        if (cache) {
+            cache->combatKeywords.insert(card, {out, isUnknown});
+        }
+        if (unknown) {
+            *unknown = isUnknown;
+        }
+        return out;
+    };
     const AbilityLoss loss = (game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE)
                                  ? abilityLossOf(game, library, card)
                                  : AbilityLoss{};
-    if (unknown && loss.kind == AbilityLossKind::Unknown) {
-        *unknown = true;
+    if (loss.kind == AbilityLossKind::Unknown) {
+        isUnknown = true;
     }
     if (card->getFaceDown()) {
         if (loss.kind != AbilityLossKind::None) {
-            return {};
+            return storeAndReturn({});
         }
         // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; nothing else of the face shows through.
         if (zone && zone->getName() == ZoneNames::TABLE) {
             if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
                 for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
                     if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
-                        return {QStringLiteral("Ward:2")};
+                        return storeAndReturn({QStringLiteral("Ward:2")});
                     }
                 }
             }
         }
-        return {};
+        return storeAndReturn({});
     }
     QStringList keywords;
     // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).
@@ -104,8 +126,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                             keywords.append(granted);
                         }
                     }
-                } else if (survival == GrantedSurvival::Unknown && unknown) {
-                    *unknown = true;
+                } else if (survival == GrantedSurvival::Unknown) {
+                    isUnknown = true;
                 }
             }
         }
@@ -117,8 +139,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     keywords.append(keyword);
                 }
             }
-            if (unknown && granted.unknown) {
-                *unknown = true;
+            if (granted.unknown) {
+                isUnknown = true;
             }
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
@@ -136,14 +158,12 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     // it is unknown rather than confident.
     if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE) {
         if (loss.kind != AbilityLossKind::None) {
-            if (unknown) {
-                *unknown = true;
-            }
+            isUnknown = true;
         } else if (!keywords.contains(QStringLiteral("Menace"))) {
             keywords.append(QStringLiteral("Menace"));
         }
     }
-    return keywords;
+    return storeAndReturn(std::move(keywords));
 }
 
 const CombatAttack *CombatState::findAttack(int attackerPlayerId, int attackerCardId) const
