@@ -123,11 +123,11 @@ void eraseArrow(Server_Player *owner, int arrowId, GameEventStorage &ges)
 
 QString stackKindOf(const Server_Card *card)
 {
-    if (card->isOfferedTrigger()) {
-        return QStringLiteral("Triggered");
-    }
     if (card->isOfferedAbility()) {
         return QStringLiteral("Activated");
+    }
+    if (card->isOfferedTrigger()) {
+        return QStringLiteral("Triggered");
     }
     return QStringLiteral("Spell");
 }
@@ -251,9 +251,6 @@ public:
         }
         if (spell->getFaceDown()) {
             return QStringLiteral("a face-down spell's target is changed by hand");
-        }
-        if (spell->isOfferedAbility() || (spell->isOfferedTrigger() && spell->getOfferedTrigger() != rules::kImmediateTriggerOffer)) {
-            return QStringLiteral("the target of an ability on the stack is changed by hand");
         }
         // The spell's arrows, by whoever drew them.
         Server_Arrow *arrow = nullptr;

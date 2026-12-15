@@ -1522,6 +1522,12 @@ void offerTriggers(Server_Game *game,
         if (granted) {
             offer->setOfferedTriggerSvar(grantSvar);
         }
+        if ((event.kind == rules::TriggerSpec::Event::Entered ||
+             event.kind == rules::TriggerSpec::Event::SpellCast) &&
+            !fromEffect && watcher.card && watcher.card.data() == event.subject.data() &&
+            watcher.card->getXPaid() >= 0) {
+            offer->setXPaid(watcher.card->getXPaid());
+        }
         offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch, c.opponentsAttacked));
         if (limit > 0) {
             if (watcher.card) {

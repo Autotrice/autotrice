@@ -7431,19 +7431,89 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("split card: resolve the half you cast by hand"));
         return;
     }
-    const rules::CardFace &face = lookup.script->faces[lookup.face];
+    const rules::CardFace *svarsFace = &lookup.script->faces[lookup.face];
+    const rules::CardFace &face = *svarsFace;
     rules::ScriptAbility link;
     Response_ValidTargets::Status status = Response_ValidTargets::OK;
     QString reason;
     bool hasTargetLink = false;
-    if (spell->isOfferedTrigger() && spell->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
-        const QString execute = spell->getOfferedTriggerSvar().trimmed();
-        if (execute.isEmpty() || !face.svars.contains(execute)) {
-            refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
+    if (spell->isOfferedAbility()) {
+        const int index = spell->getOfferedAbility();
+        if (index == rules::kGrantedAbilityOffer) {
+            const GrantedAbilityLine granted = grantedAbilityLineOf(library, spell);
+            if (!granted.face || granted.line.kind != QLatin1String("AB")) {
+                refuse(Response_ValidTargets::UNSUPPORTED,
+                       QStringLiteral("the ability this came from is no longer on its card"));
+                return;
+            }
+            svarsFace = granted.face;
+            hasTargetLink = targetedLinkInChain(*svarsFace, granted.line, link, status, reason);
+        } else {
+            rules::ScriptAbility offered;
+            if (!rules::AttachSpec::activatedAbility(face, index, offered) || offered.kind != QLatin1String("AB")) {
+                refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("this ability is no longer on the card"));
+                return;
+            }
+            hasTargetLink = targetedLinkInChain(face, offered, link, status, reason);
+        }
+    } else if (spell->isOfferedTrigger()) {
+        const int index = spell->getOfferedTrigger();
+        auto checkExecute = [&](const QString &execute) {
+            if (execute.isEmpty() || !face.svars.contains(execute)) {
+                refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
+                return false;
+            }
+            hasTargetLink =
+                targetedLinkInChain(face, rules::ScriptAbility::parse(face.svars.value(execute)), link, status, reason);
+            return true;
+        };
+        if (index == rules::kImmediateTriggerOffer) {
+            if (!checkExecute(spell->getOfferedTriggerSvar().trimmed())) {
+                return;
+            }
+        } else if (index == rules::kGrantedTriggerOffer) {
+            const QString triggerSvar = spell->getOfferedTriggerSvar().trimmed();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
+                return;
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
+                return;
+            }
+        } else if (rules::isEffectTriggerOffer(index)) {
+            const EffectStatic *entry = nullptr;
+            for (const EffectStatic &candidate : game->getEffectStatics()) {
+                if (candidate.id == rules::effectIdOfOffer(index)) {
+                    entry = &candidate;
+                }
+            }
+            const QString triggerSvar = entry ? entry->triggers.value(rules::effectOrdinalOfOffer(index)) : QString();
+            if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
+                refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
+                return;
+            }
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
+                return;
+            }
+        } else if (rules::isSagaOffer(index)) {
+            rules::ScriptAbility sagaLink;
+            const QString why = rules::sagaOfferLink(face, index, &sagaLink);
+            if (!why.isEmpty()) {
+                refuse(Response_ValidTargets::UNSUPPORTED, why);
+                return;
+            }
+            hasTargetLink = targetedLinkInChain(face, sagaLink, link, status, reason);
+        } else if (index >= 0 && index < face.triggers.size()) {
+            if (!checkExecute(face.triggers[index].param(QStringLiteral("Execute")).trimmed())) {
+                return;
+            }
+        } else {
+            refuse(Response_ValidTargets::UNSUPPORTED,
+                   QStringLiteral("the target of this trigger is chosen by hand"));
             return;
         }
-        hasTargetLink =
-            targetedLinkInChain(face, rules::ScriptAbility::parse(face.svars.value(execute)), link, status, reason);
     } else {
         hasTargetLink = targetedLink(face, link, status, reason);
     }
@@ -7456,11 +7526,12 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.caster = caster;
     queryContext.library = &library;
     queryContext.spell = const_cast<Server_Card *>(spell);
-    queryContext.svars = &face.svars;
+    queryContext.svars = &svarsFace->svars;
     queryContext.sourcePermanent = spell->getOfferedTriggerSource();
     queryContext.players = livePlayers(game);
     queryContext.targeted = true;
-    queryContext.plannedAscend = !spell->isOfferedTrigger() && face.keywords.contains(QStringLiteral("Ascend")) &&
+    queryContext.plannedAscend = !spell->isOfferedTrigger() && !spell->isOfferedAbility() &&
+                                 face.keywords.contains(QStringLiteral("Ascend")) &&
                                  !game->hasCitysBlessing(caster->getPlayerId()) &&
                                  serverrules::countControlledPermanents(caster) >= 10;
     // A registered family can answer the query itself, or widen it to other zones.
@@ -7471,7 +7542,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         }
         otherZones = handler->targetZonesFor(link);
     }
-    const bool allowX = hasComputableX(face.svars);
+    const bool allowX = hasComputableX(svarsFace->svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
     if (!spec.isSupported()) {
