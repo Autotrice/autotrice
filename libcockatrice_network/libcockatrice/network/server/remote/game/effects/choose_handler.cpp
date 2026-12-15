@@ -311,8 +311,10 @@ public:
 };
 
 const QString kStateFamily = QStringLiteral("ChosenState");
-const QString kImprint = QStringLiteral("imprint");
+const QString kKind = QStringLiteral("kind"); // F3-3: a CardStateEffect::Kind
 const QString kBefore = QStringLiteral("before");
+const QString kBeforePlayers = QStringLiteral("beforePlayers");
+const QString kBeforeKnown = QStringLiteral("beforeKnown");
 
 /// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
 QStringList refsOf(const QList<Server_Card *> &cards)
@@ -342,13 +344,27 @@ QList<Server_Card *> cardsOf(Server_Game *game, const QStringList &refs)
     return cards;
 }
 
-/// CHOSEN-STATE: records the chosen (replacing the old ones) or imprinted (added) cards on @p source, a permanent still
-/// on the battlefield when the plan runs. Undo puts the previous cards back.
+/// CHOSEN-STATE: records the chosen (replacing the old ones), imprinted (added) or remembered (F3-3: per
+/// RememberMode) cards on @p source, a permanent still on the battlefield when the plan runs. Undo puts the previous
+/// cards (and, for remembered, players and the known flag) back.
 class CardStateEffect : public PlannedEffect
 {
 public:
-    CardStateEffect(Server_Card *_source, bool _imprint, QList<Server_Card *> _cards, bool _skipUnmoved = false)
-        : source(_source), imprint(_imprint), cards(std::move(_cards)), skipUnmoved(_skipUnmoved)
+    enum Kind
+    {
+        Chosen,
+        Imprinted,
+        Remembered
+    };
+
+    CardStateEffect(Server_Card *_source,
+                    Kind _kind,
+                    QList<Server_Card *> _cards,
+                    bool _skipUnmoved = false,
+                    QList<int> _players = {},
+                    effecthandlers::RememberMode _mode = effecthandlers::RememberMode::Append)
+        : source(_source), kind(_kind), cards(std::move(_cards)), skipUnmoved(_skipUnmoved),
+          players(std::move(_players)), mode(_mode)
     {
     }
 
@@ -359,10 +375,19 @@ public:
         if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
             return; // the source left the battlefield: a new object keeps nothing
         }
-        const QList<Server_Card *> before = imprint ? source->getImprintedCards() : source->getChosenCards();
-        QList<Server_Card *> after = imprint ? before : QList<Server_Card *>();
+        const QList<Server_Card *> before = kind == Imprinted    ? source->getImprintedCards()
+                                            : kind == Remembered ? source->getRememberedCards()
+                                                                 : source->getChosenCards();
+        const QList<int> beforePlayers = source->getRememberedPlayers();
+        const bool beforeKnown = source->isRememberedKnown();
+        const bool keepsBefore =
+            kind == Imprinted || (kind == Remembered && mode == effecthandlers::RememberMode::Append);
+        QList<Server_Card *> after = keepsBefore ? before : QList<Server_Card *>();
         bool added = false;
         for (Server_Card *card : cards) {
+            if (kind == Remembered && mode == effecthandlers::RememberMode::Clear) {
+                break;
+            }
             // a card still in a library did not move (the look that was to move it was skipped): imprint nothing
             if (skipUnmoved && (!card->getZone() || card->getZone()->getName() == QLatin1String(ZoneNames::DECK))) {
                 continue;
@@ -375,8 +400,19 @@ public:
         if (skipUnmoved && !added) {
             return;
         }
-        if (imprint) {
+        if (kind == Imprinted) {
             source->setImprintedCards(after);
+        } else if (kind == Remembered) {
+            QList<int> afterPlayers = mode == effecthandlers::RememberMode::Append ? beforePlayers : QList<int>();
+            if (mode != effecthandlers::RememberMode::Clear) {
+                for (int id : players) {
+                    if (!afterPlayers.contains(id)) {
+                        afterPlayers.append(id);
+                    }
+                }
+            }
+            source->setRemembered(after, afterPlayers,
+                                  mode == effecthandlers::RememberMode::Append ? beforeKnown : true);
         } else {
             source->setChosenCards(after);
         }
@@ -386,23 +422,31 @@ public:
         step.handler = kStateFamily;
         step.playerId = controller->getPlayerId();
         step.cardId = source->getId();
-        step.data.insert(kImprint, imprint);
+        step.data.insert(kKind, static_cast<int>(kind));
         step.data.insert(kBefore, refsOf(before));
+        QStringList playerIds;
+        for (int id : beforePlayers) {
+            playerIds.append(QString::number(id));
+        }
+        step.data.insert(kBeforePlayers, playerIds);
+        step.data.insert(kBeforeKnown, beforeKnown);
         undoSteps.append(step);
     }
 
     void finish() override
     {
-        if (imprint && source->getZone()) {
+        if (kind == Imprinted && source->getZone()) {
             source->rerecordImprintedCards(cards);
         }
     }
 
 private:
     Server_Card *source;
-    bool imprint;
+    Kind kind;
     QList<Server_Card *> cards;
     bool skipUnmoved = false;
+    QList<int> players;
+    effecthandlers::RememberMode mode;
 };
 
 /// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
@@ -657,11 +701,11 @@ public:
             ctx.remembered->produced = true;
         }
         if (sourceOnTable) {
-            out.effects.append(std::make_shared<CardStateEffect>(source, false, chosen));
+            out.effects.append(std::make_shared<CardStateEffect>(source, CardStateEffect::Chosen, chosen));
         }
         if (spec.imprintChosen) {
             ctx.remembered->imprinted.append(chosen);
-            out.effects.append(std::make_shared<CardStateEffect>(source, true, chosen));
+            out.effects.append(std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, chosen));
         }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
@@ -682,10 +726,21 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Card *source = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
         const QList<Server_Card *> before = cardsOf(game, step.data.value(kBefore).toStringList());
-        if (step.data.value(kImprint).toBool()) {
-            source->setImprintedCards(before);
-        } else {
-            source->setChosenCards(before);
+        switch (step.data.value(kKind).toInt()) {
+            case CardStateEffect::Imprinted:
+                source->setImprintedCards(before);
+                break;
+            case CardStateEffect::Remembered: {
+                QList<int> players;
+                for (const QString &id : step.data.value(kBeforePlayers).toStringList()) {
+                    players.append(id.toInt());
+                }
+                source->setRemembered(before, players, step.data.value(kBeforeKnown).toBool());
+                break;
+            }
+            default:
+                source->setChosenCards(before);
+                break;
         }
         serverrules::invalidateActiveEvalCache(game);
     }
@@ -846,5 +901,13 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
 std::shared_ptr<PlannedEffect>
 effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved)
 {
-    return std::make_shared<CardStateEffect>(source, true, cards, skipUnmoved);
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, cards, skipUnmoved);
+}
+
+std::shared_ptr<PlannedEffect> effecthandlers::makeRememberEffect(Server_Card *source,
+                                                                  const QList<Server_Card *> &cards,
+                                                                  const QList<int> &players,
+                                                                  RememberMode mode)
+{
+    return std::make_shared<CardStateEffect>(source, CardStateEffect::Remembered, cards, false, players, mode);
 }

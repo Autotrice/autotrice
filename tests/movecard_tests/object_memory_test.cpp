@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -299,6 +300,195 @@ TEST_F(ObjectMemoryTest, LaterLinkMoveOfAnImprintedCardIsKeptAtTheEndOfTheResolv
     // a move in a later resolve is still a new object
     sendTo(players[0], a, ZoneNames::GRAVE);
     EXPECT_TRUE(source->getImprintedCards().isEmpty());
+}
+
+// F3-3: remembered on the permanent.
+static void undoAll(Server_Game *game, QList<ResolveUndoStep> &steps)
+{
+    GameEventStorage ges;
+    for (int i = steps.size() - 1; i >= 0; --i) {
+        ASSERT_TRUE(steps[i].kind == ResolveUndoStep::Handler);
+        EffectHandlerRegistry::instance().findFamily(steps[i].handler)->undo(game, steps[i], ges);
+    }
+    steps.clear();
+}
+
+using effecthandlers::makeRememberEffect;
+using effecthandlers::RememberMode;
+
+TEST_F(ObjectMemoryTest, FreshPermanentRemembersNothingAndIsUnknown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_TRUE(source->getRememberedPlayers().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, RememberReplaceWritesCardsAndPlayersAndMakesThemKnown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_TRUE(a && b);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a}));
+    EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1}));
+    EXPECT_TRUE(source->isRememberedKnown());
+    makeRememberEffect(source, {b}, {2}, RememberMode::Replace)->execute(ges, undo);
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({b}));
+    EXPECT_EQ(source->getRememberedPlayers(), QList<int>({2}));
+    EXPECT_EQ(undo.size(), 2);
+    undoAll(game, undo);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_TRUE(source->getRememberedPlayers().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, RememberAppendAddsWithoutDuplicatesAndUndoes)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *b = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    ASSERT_TRUE(a && b);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    makeRememberEffect(source, {a, b}, {1, 2}, RememberMode::Append)->execute(ges, undo);
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a, b}));
+    EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1, 2}));
+    EXPECT_TRUE(source->isRememberedKnown());
+    // undo only the append: the replace stays
+    QList<ResolveUndoStep> last{undo.last()};
+    undoAll(game, last);
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a}));
+    EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1}));
+    EXPECT_TRUE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, AppendToAnUnknownMemoryStaysUnknown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {}, RememberMode::Append)->execute(ges, undo);
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, RememberClearEmptiesAndMakesTheEmptyMemoryKnown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    undo.clear();
+    makeRememberEffect(source, {a}, {2}, RememberMode::Clear)->execute(ges, undo); // the arguments are ignored
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_TRUE(source->getRememberedPlayers().isEmpty());
+    EXPECT_TRUE(source->isRememberedKnown()); // "nothing remembered" is an answer, not "unknown"
+    undoAll(game, undo);
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a}));
+    EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1}));
+}
+
+TEST_F(ObjectMemoryTest, ClearUndoRestoresAnUnknownMemory)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {}, {}, RememberMode::Clear)->execute(ges, undo);
+    EXPECT_TRUE(source->isRememberedKnown());
+    undoAll(game, undo);
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, SourceLeavingBeforeTheStepRunsWritesNothing)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    sendTo(players[0], source, ZoneNames::GRAVE);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    EXPECT_TRUE(undo.isEmpty());
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, LeavingAndReturningStartsEmptyAndUnknown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    const int id = source->getId();
+    sendTo(players[0], source, ZoneNames::HAND);
+    Server_Card *back = zone(players[0], ZoneNames::HAND)->getCard(id);
+    ASSERT_NE(back, nullptr);
+    sendTo(players[0], back, ZoneNames::TABLE);
+    EXPECT_TRUE(back->getRememberedCards().isEmpty());
+    EXPECT_TRUE(back->getRememberedPlayers().isEmpty());
+    EXPECT_FALSE(back->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, RememberedCardThatMovedIsANewObject)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {}, RememberMode::Replace)->execute(ges, undo);
+    sendTo(players[0], a, ZoneNames::HAND);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+}
+
+TEST_F(ObjectMemoryTest, PhasingOutAndInKeepsWhatIsRemembered)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+    makeRememberEffect(source, {a}, {1}, RememberMode::Replace)->execute(ges, undo);
+    phasing::phaseOut(ges, source);
+    ASSERT_TRUE(source->getPhasedOut());
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a})); // CR 702.26d: not a zone change
+    phasing::phaseIn(ges, source);
+    EXPECT_EQ(source->getRememberedCards(), QList<Server_Card *>({a}));
+    EXPECT_EQ(source->getRememberedPlayers(), QList<int>({1}));
+    EXPECT_TRUE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, SnapshotRestoreCoversTheRememberedMemory)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Bear");
+    Server_Card *a = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(a, nullptr);
+    const CardRulesState snap = source->snapshotRules();
+    source->setRemembered({a}, {1}, true);
+    source->restoreRules(snap);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
 }
 
 } // namespace
