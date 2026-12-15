@@ -1295,13 +1295,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool needKeywords = true)
 {
     rules::CardFacts facts;
-    BoardEvalCache *noHostCache =
-        (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !keywordWalkActive() &&
-         !abilityLossWalkActive())
-            ? activeEvalCache(library, card)
-            : nullptr;
+    BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
+                                   !keywordWalkActive() && !abilityLossWalkActive())
+                                      ? activeEvalCache(library, card)
+                                      : nullptr;
     if (noHostCache) {
-        if (const auto it = noHostCache->sourceFactsNoHost.constFind(card); it != noHostCache->sourceFactsNoHost.cend()) {
+        if (const auto it = noHostCache->sourceFactsNoHost.constFind(card);
+            it != noHostCache->sourceFactsNoHost.cend()) {
             rules::CardFacts copy = *it;
             copy.isSource = isSource;
             return copy;
@@ -1312,8 +1312,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
-            baseMap = usePrintedKw ? &baseCache->baseFactsNoTypeGrantsPrintedKw
-                                   : &baseCache->baseFactsNoTypeGrantsFullKw;
+            baseMap =
+                usePrintedKw ? &baseCache->baseFactsNoTypeGrantsPrintedKw : &baseCache->baseFactsNoTypeGrantsFullKw;
         } else {
             baseMap = usePrintedKw ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw;
         }
@@ -1328,325 +1328,334 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     if (!baseHit) {
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
-    for (const Server_Card *attached : card->getAttachedCards()) {
-        facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
-    }
-    facts.attacking = card->getAttacking();
-    if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() &&
-        card->getZone()->getPlayer()->getGame()) {
-        // KW-NINJUTSU: `unblocked` reads the combat state; blocked stays set when blockers leave (rule 509.1h).
-        const CombatState &combatState = card->getZone()->getPlayer()->getGame()->getCombat();
-        if (const CombatAttack *attack =
-                combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
-            facts.unblockedKnown = true;
-            facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
+        for (const Server_Card *attached : card->getAttachedCards()) {
+            facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
         }
-    }
-    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
-        // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks. A creature
-        // becomes a blocking creature once the block declaration is made (CR 509.1), not while blocks are being chosen.
-        const int controllerId = card->getZone()->getPlayer()->getPlayerId();
-        const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
-        facts.blockingKnown = true;
-        for (const CombatAttack &attack : combat.getBlockersConfirmed() ? combat.getAttacks() : QList<CombatAttack>()) {
-            if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
-                facts.blocking = true;
-                break;
+        facts.attacking = card->getAttacking();
+        if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() &&
+            card->getZone()->getPlayer()->getGame()) {
+            // KW-NINJUTSU: `unblocked` reads the combat state; blocked stays set when blockers leave (rule 509.1h).
+            const CombatState &combatState = card->getZone()->getPlayer()->getGame()->getCombat();
+            if (const CombatAttack *attack =
+                    combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
+                facts.unblockedKnown = true;
+                facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
             }
         }
-    }
-    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
-        // COMBAT-SELECTOR-PROPS: `blocked` is an attacker blockers were declared for; it stays true when they leave.
-        // Before the blocks are confirmed an attacker's state isn't settled, so it stays unknown then.
-        const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
-        const CombatAttack *own = card->getAttacking()
-                                      ? combat.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())
-                                      : nullptr;
-        if (!own) {
-            facts.blockedKnown = true;
-        } else if (combat.getBlockersConfirmed()) {
-            facts.blockedKnown = true;
-            facts.blocked = own->blocked;
-        }
-    }
-    // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
-    facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
-    if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
-        facts.nameKnown = true;
-        facts.name = card->getName();
-        facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
-    }
-    facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
-    facts.kicked = card->getTimesKicked() > 0;
-    facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
-    facts.evoked = card->isEvoked();
-    facts.castFromKnown = !card->getCastFromZone().isEmpty();
-    facts.castFromZone = card->getCastFromZone();
-    facts.commanderKnown = true;
-    facts.isCommander = card->isCommander();
-    // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the
-    // attachments.
-    facts.dealtDamageKnown = true;
-    facts.dealtDamage = card->getDamage() > 0;
-    facts.attachedKnown = true;
-    facts.attached = card->getParentCard() != nullptr;
-    // `AttachedTo <card type>`: the host's current types (animated, type-changed or face-down), read from its own
-    // facts.
-    if (readHost && card->getParentCard()) {
-        const rules::CardFacts host = buildFacts(library, card->getParentCard(), false, false, false, nullptr, false);
-        facts.attachedToTypesKnown = host.typesKnown;
-        facts.attachedToTypes = host.types;
-        facts.attachedToChangeling = host.changeling;
-    }
-    facts.monstrousKnown = true;
-    facts.monstrous = card->isMonstrous();
-    facts.faceDownKnown = true; // FACEDOWN-SELECTOR
-    facts.faceDown = card->getFaceDown();
-    // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
-    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
-        card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
-        const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
-        facts.enteredKnown = true;
-        if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
-            facts.enteredThisTurn = true;
-            facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
-        }
-        // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
-        facts.attackedKnown = true;
-        if (history) {
-            facts.attackedThisTurn =
-                !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges())).isEmpty();
-        }
-    }
-    bool attachmentsKnown = true;
-    for (const Server_Card *attachment : card->getAttachedCards()) {
-        const rules::CardFace *attachedFace = printedFaceOf(library, attachment);
-        if (!attachedFace) {
-            attachmentsKnown = false;
-        } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
-                       .contains(QStringLiteral("Equipment"))) {
-            facts.equipped = true;
-        }
-        if (attachedFace &&
-            attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"))) {
-            facts.enchanted = true;
-        }
-    }
-    facts.enchantedKnown = facts.enchanted || attachmentsKnown;
-    facts.equippedKnown =
-        facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
-    // `modified`: a counter (named or not), or an Equipment or Aura the card's controller controls attached to it.
-    {
-        bool anyCounter = false;
-        for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
-            anyCounter = anyCounter || it.value() > 0;
-        }
-        bool ownAttachment = false;
-        bool attachmentsOk = true;
-        const Server_CardZone *zone = card->getZone();
-        const Server_AbstractPlayer *controller = zone ? zone->getPlayer() : nullptr;
-        for (const Server_Card *attachment : card->getAttachedCards()) {
-            const rules::CardFace *attachedFace = printedFaceOf(library, attachment);
-            const Server_CardZone *attachedZone = attachment->getZone();
-            if (!attachedFace || !controller || !attachedZone) {
-                attachmentsOk = false;
-                continue;
-            }
-            const QStringList attachedTypes = attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            if ((attachedTypes.contains(QStringLiteral("Equipment")) ||
-                 attachedTypes.contains(QStringLiteral("Aura"))) &&
-                attachedZone->getPlayer() == controller) {
-                ownAttachment = true;
-            }
-        }
-        facts.modified = anyCounter || ownAttachment;
-        facts.modifiedKnown = facts.modified || attachmentsOk;
-    }
-    facts.countersKnown = true;
-    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
-        const QString type = card->getCounterType(it.key()); // only counters registered by name
-        if (it.value() > 0 && type.isEmpty()) {
-            facts.countersKnown = false; // an unnamed counter may be of any kind
-        }
-        if (type.isEmpty() || it.value() <= 0) {
-            continue;
-        }
-        const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
-                              : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
-                                                               : type.toUpper();
-        facts.counters[forge] += it.value();
-    }
-    if (int p = 0, t = 0; rules::parsePT(card->getPT(), p, t)) {
-        facts.powerKnown = true;
-        facts.power = p;
-        facts.toughness = t;
-    }
-    if (!card->getTokenScript().isEmpty()) {
-        facts.tokenKnown = true;
-        facts.isToken = true;
-        facts.cmcKnown = true; // a token has no mana cost
-        facts.manaCostKnown = true;
-    } else if (card->getDestroyOnZoneChange()) {
-        facts.tokenKnown = true;
-        facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
-    }
-    if (card->getFaceDown()) {
-        facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
-        facts.types = {QStringLiteral("Creature")};
-        facts.cmcKnown = true;      // a face-down permanent has mana value 0
-        facts.manaCostKnown = true; // and no mana cost
-        facts.colorsKnown = true;   // and is colourless
-    } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
-        facts.typesKnown = true;
-        facts.types = card->getManualTypes();
-        if (card->getDestroyOnZoneChange()) {
-            facts.cmcKnown = true; // a manual token has no mana cost (mana value 0)
-            facts.manaCostKnown = true;
-        }
-        const QString c = card->getColor().trimmed().toLower();
-        if (c.isEmpty() || c == QLatin1String("c")) {
-            facts.colorsKnown = true;
-        } else if (c == QLatin1String("w")) {
-            facts.colorsKnown = true;
-            facts.colors = {QStringLiteral("White")};
-        } else if (c == QLatin1String("u")) {
-            facts.colorsKnown = true;
-            facts.colors = {QStringLiteral("Blue")};
-        } else if (c == QLatin1String("b")) {
-            facts.colorsKnown = true;
-            facts.colors = {QStringLiteral("Black")};
-        } else if (c == QLatin1String("r")) {
-            facts.colorsKnown = true;
-            facts.colors = {QStringLiteral("Red")};
-        } else if (c == QLatin1String("g")) {
-            facts.colorsKnown = true;
-            facts.colors = {QStringLiteral("Green")};
-        }
-    } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
-        facts.typesKnown = true;
-        // CHOSEN-STATE: printed colours, for `ChosenColor`.
-        facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
-        if (card->getCopyMods().setsColor) { // a copy's "except it's red" (CR 707.9b)
-            facts.colorsKnown = true;
-            facts.colors = card->getCopyMods().colors;
-        }
-        if (rules::keywordsHaveDevoid(face->keywords)) {
-            facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
-            facts.colors.clear();
-        }
-        facts.cmcKnown = true;
-        facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
-        facts.manaCostKnown = true;
-        facts.manaCost = face->manaCost;
-        facts.keywordsKnown = true;
-        facts.keywords = face->keywords;
-        for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
-            if (!facts.keywords.contains(keyword)) {
-                facts.keywords.append(keyword);
-            }
-        }
-        // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
-        // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
-        if (const Server_CardZone *zone = card->getZone();
-            readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() &&
-            !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
-            zone->getPlayer()->getGame()) {
-            const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
-                                         card->getSuspendCastBy() >= 0 || cardMayHaveCounterKeywords(card);
-            if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
-                bool unknown = false;
-                facts.keywords = combatKeywordsOf(library, card, &unknown);
-                facts.keywordsIncomplete = unknown;
-            }
-        }
-        if (readHost && !facts.powerKnown && card->getPT().isEmpty()) {
-            int p = 0;
-            int t = 0;
-            if (basePtOf(library, card, p, t)) {
-                applyCurrentPtChanges(card, p, t);
-                facts.powerKnown = true;
-                facts.power = p;
-                facts.toughness = t;
-            }
-        }
-        if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
-            facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
-        }
-        facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        card->getCopyMods().applyToTypes(facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
-        const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
-                              facts.types.contains(QStringLiteral("Kindred")) ||
-                              facts.types.contains(QStringLiteral("Tribal"));
-        for (const QString &keyword : face->keywords) {
-            facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
-        }
-    } else if (const auto split = splitAwayFromStack(library, card)) {
-        // 709.4: away from the stack (library, hand, graveyard, exile) a split card has both halves' characteristics
-        // combined, and its mana value is the sum of the halves'.
-        facts.typesKnown = true;
-        facts.cmcKnown = true;
-        facts.cmc = 0;
-        facts.keywordsKnown = true;
-        for (const rules::CardFace &half : split->faces) {
-            facts.cmc += rules::ManaCost::parse(half.manaCost).manaValue();
-            for (const QString &type : half.types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-                if (!facts.types.contains(type)) {
-                    facts.types.append(type);
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+            // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks. A
+            // creature becomes a blocking creature once the block declaration is made (CR 509.1), not while blocks are
+            // being chosen.
+            const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+            const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
+            facts.blockingKnown = true;
+            for (const CombatAttack &attack :
+                 combat.getBlockersConfirmed() ? combat.getAttacks() : QList<CombatAttack>()) {
+                if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
+                    facts.blocking = true;
+                    break;
                 }
             }
-            facts.keywords.append(half.keywords);
         }
-        if (!facts.tokenKnown) {
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+            // COMBAT-SELECTOR-PROPS: `blocked` is an attacker blockers were declared for; it stays true when they
+            // leave. Before the blocks are confirmed an attacker's state isn't settled, so it stays unknown then.
+            const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
+            const CombatAttack *own =
+                card->getAttacking() ? combat.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())
+                                     : nullptr;
+            if (!own) {
+                facts.blockedKnown = true;
+            } else if (combat.getBlockersConfirmed()) {
+                facts.blockedKnown = true;
+                facts.blocked = own->blocked;
+            }
+        }
+        // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
+        facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
+        if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+            facts.nameKnown = true;
+            facts.name = card->getName();
+            facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
+        }
+        facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
+        facts.kicked = card->getTimesKicked() > 0;
+        facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
+        facts.evoked = card->isEvoked();
+        facts.castFromKnown = !card->getCastFromZone().isEmpty();
+        facts.castFromZone = card->getCastFromZone();
+        facts.commanderKnown = true;
+        facts.isCommander = card->isCommander();
+        // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the
+        // attachments.
+        facts.dealtDamageKnown = true;
+        facts.dealtDamage = card->getDamage() > 0;
+        facts.attachedKnown = true;
+        facts.attached = card->getParentCard() != nullptr;
+        // `AttachedTo <card type>`: the host's current types (animated, type-changed or face-down), read from its own
+        // facts.
+        if (readHost && card->getParentCard()) {
+            const rules::CardFacts host =
+                buildFacts(library, card->getParentCard(), false, false, false, nullptr, false);
+            facts.attachedToTypesKnown = host.typesKnown;
+            facts.attachedToTypes = host.types;
+            facts.attachedToChangeling = host.changeling;
+        }
+        facts.monstrousKnown = true;
+        facts.monstrous = card->isMonstrous();
+        facts.faceDownKnown = true; // FACEDOWN-SELECTOR
+        facts.faceDown = card->getFaceDown();
+        // THIS-TURN-ENTERED: read the turn history's record of the card; unknown outside a game or with automation off.
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+            card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
+            const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
+            facts.enteredKnown = true;
+            if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
+                facts.enteredThisTurn = true;
+                facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
+            }
+            // ATTACKED-THIS-TURN: it has a declared attack on record this turn (undeclared attacks leave an empty set).
+            facts.attackedKnown = true;
+            if (history) {
+                facts.attackedThisTurn =
+                    !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
+                         .isEmpty();
+            }
+        }
+        bool attachmentsKnown = true;
+        for (const Server_Card *attachment : card->getAttachedCards()) {
+            const rules::CardFace *attachedFace = printedFaceOf(library, attachment);
+            if (!attachedFace) {
+                attachmentsKnown = false;
+            } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                           .contains(QStringLiteral("Equipment"))) {
+                facts.equipped = true;
+            }
+            if (attachedFace &&
+                attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"))) {
+                facts.enchanted = true;
+            }
+        }
+        facts.enchantedKnown = facts.enchanted || attachmentsKnown;
+        facts.equippedKnown =
+            facts.equipped ||
+            attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
+        // `modified`: a counter (named or not), or an Equipment or Aura the card's controller controls attached to it.
+        {
+            bool anyCounter = false;
+            for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+                anyCounter = anyCounter || it.value() > 0;
+            }
+            bool ownAttachment = false;
+            bool attachmentsOk = true;
+            const Server_CardZone *zone = card->getZone();
+            const Server_AbstractPlayer *controller = zone ? zone->getPlayer() : nullptr;
+            for (const Server_Card *attachment : card->getAttachedCards()) {
+                const rules::CardFace *attachedFace = printedFaceOf(library, attachment);
+                const Server_CardZone *attachedZone = attachment->getZone();
+                if (!attachedFace || !controller || !attachedZone) {
+                    attachmentsOk = false;
+                    continue;
+                }
+                const QStringList attachedTypes = attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                if ((attachedTypes.contains(QStringLiteral("Equipment")) ||
+                     attachedTypes.contains(QStringLiteral("Aura"))) &&
+                    attachedZone->getPlayer() == controller) {
+                    ownAttachment = true;
+                }
+            }
+            facts.modified = anyCounter || ownAttachment;
+            facts.modifiedKnown = facts.modified || attachmentsOk;
+        }
+        facts.countersKnown = true;
+        for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+            const QString type = card->getCounterType(it.key()); // only counters registered by name
+            if (it.value() > 0 && type.isEmpty()) {
+                facts.countersKnown = false; // an unnamed counter may be of any kind
+            }
+            if (type.isEmpty() || it.value() <= 0) {
+                continue;
+            }
+            const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                                  : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                                   : type.toUpper();
+            facts.counters[forge] += it.value();
+        }
+        if (int p = 0, t = 0; rules::parsePT(card->getPT(), p, t)) {
+            facts.powerKnown = true;
+            facts.power = p;
+            facts.toughness = t;
+        }
+        if (!card->getTokenScript().isEmpty()) {
             facts.tokenKnown = true;
+            facts.isToken = true;
+            facts.cmcKnown = true; // a token has no mana cost
+            facts.manaCostKnown = true;
+        } else if (card->getDestroyOnZoneChange()) {
+            facts.tokenKnown = true;
+            facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
         }
-    } else if (int p = 0, t = 0; !card->getPT().isEmpty() || rules::parsePT(card->getBasePT(), p, t)) {
-        facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
-    }
-    // MANA-S7: types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
-    if (facts.typesKnown && !card->getFaceDown()) {
-        // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes first.
-        applyTypeGrantsTo(facts, typeGrantsOf(library, card));
-    }
-    // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4) before layer 5 colours.
-    if (const Server_CardZone *zone = card->getZone();
-        zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
-        if (const Server_Game *game = zone->getPlayer()->getGame()) {
-            const int playerId = zone->getPlayer()->getPlayerId();
-            if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
-                facts.typesKnown = facts.typesKnown || !card->getFaceDown();
+        if (card->getFaceDown()) {
+            facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
+            facts.types = {QStringLiteral("Creature")};
+            facts.cmcKnown = true;      // a face-down permanent has mana value 0
+            facts.manaCostKnown = true; // and no mana cost
+            facts.colorsKnown = true;   // and is colourless
+        } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() &&
+                   card->getCopyOf().isEmpty()) {
+            facts.typesKnown = true;
+            facts.types = card->getManualTypes();
+            if (card->getDestroyOnZoneChange()) {
+                facts.cmcKnown = true; // a manual token has no mana cost (mana value 0)
+                facts.manaCostKnown = true;
             }
-            const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
-                                     facts.types.contains(QStringLiteral("Kindred")) ||
-                                     facts.types.contains(QStringLiteral("Tribal"));
-            if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
-                facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
+            const QString c = card->getColor().trimmed().toLower();
+            if (c.isEmpty() || c == QLatin1String("c")) {
+                facts.colorsKnown = true;
+            } else if (c == QLatin1String("w")) {
+                facts.colorsKnown = true;
+                facts.colors = {QStringLiteral("White")};
+            } else if (c == QLatin1String("u")) {
+                facts.colorsKnown = true;
+                facts.colors = {QStringLiteral("Blue")};
+            } else if (c == QLatin1String("b")) {
+                facts.colorsKnown = true;
+                facts.colors = {QStringLiteral("Black")};
+            } else if (c == QLatin1String("r")) {
+                facts.colorsKnown = true;
+                facts.colors = {QStringLiteral("Red")};
+            } else if (c == QLatin1String("g")) {
+                facts.colorsKnown = true;
+                facts.colors = {QStringLiteral("Green")};
+            }
+        } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
+            facts.typesKnown = true;
+            // CHOSEN-STATE: printed colours, for `ChosenColor`.
+            facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
+            if (card->getCopyMods().setsColor) { // a copy's "except it's red" (CR 707.9b)
+                facts.colorsKnown = true;
+                facts.colors = card->getCopyMods().colors;
+            }
+            if (rules::keywordsHaveDevoid(face->keywords)) {
+                facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
+                facts.colors.clear();
+            }
+            facts.cmcKnown = true;
+            facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+            facts.manaCostKnown = true;
+            facts.manaCost = face->manaCost;
+            facts.keywordsKnown = true;
+            facts.keywords = face->keywords;
+            for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
+                if (!facts.keywords.contains(keyword)) {
+                    facts.keywords.append(keyword);
+                }
+            }
+            // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
+            // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
+            if (const Server_CardZone *zone = card->getZone();
+                readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() &&
+                !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
+                zone->getPlayer()->getGame()) {
+                const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
+                                             card->getSuspendCastBy() >= 0 || cardMayHaveCounterKeywords(card);
+                if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
+                    bool unknown = false;
+                    facts.keywords = combatKeywordsOf(library, card, &unknown);
+                    facts.keywordsIncomplete = unknown;
+                }
+            }
+            if (readHost && !facts.powerKnown && card->getPT().isEmpty()) {
+                int p = 0;
+                int t = 0;
+                if (basePtOf(library, card, p, t)) {
+                    applyCurrentPtChanges(card, p, t);
+                    facts.powerKnown = true;
+                    facts.power = p;
+                    facts.toughness = t;
+                }
+            }
+            if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
+                facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
+            }
+            facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            card->getCopyMods().applyToTypes(
+                facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
+                                  facts.types.contains(QStringLiteral("Kindred")) ||
+                                  facts.types.contains(QStringLiteral("Tribal"));
+            for (const QString &keyword : face->keywords) {
+                facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
+            }
+        } else if (const auto split = splitAwayFromStack(library, card)) {
+            // 709.4: away from the stack (library, hand, graveyard, exile) a split card has both halves'
+            // characteristics combined, and its mana value is the sum of the halves'.
+            facts.typesKnown = true;
+            facts.cmcKnown = true;
+            facts.cmc = 0;
+            facts.keywordsKnown = true;
+            for (const rules::CardFace &half : split->faces) {
+                facts.cmc += rules::ManaCost::parse(half.manaCost).manaValue();
+                for (const QString &type : half.types.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                    if (!facts.types.contains(type)) {
+                        facts.types.append(type);
+                    }
+                }
+                facts.keywords.append(half.keywords);
+            }
+            if (!facts.tokenKnown) {
+                facts.tokenKnown = true;
+            }
+        } else if (int p = 0, t = 0; !card->getPT().isEmpty() || rules::parsePT(card->getBasePT(), p, t)) {
+            facts.types = {QStringLiteral("Creature")}; // a token with P/T; its other types are unknown
+        }
+        // MANA-S7: types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
+        if (facts.typesKnown && !card->getFaceDown()) {
+            // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes
+            // first.
+            applyTypeGrantsTo(facts, typeGrantsOf(library, card));
+        }
+        // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4) before layer 5 colours.
+        if (const Server_CardZone *zone = card->getZone();
+            zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
+            if (const Server_Game *game = zone->getPlayer()->getGame()) {
+                const int playerId = zone->getPlayer()->getPlayerId();
+                if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
+                    facts.typesKnown = facts.typesKnown || !card->getFaceDown();
+                }
+                const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
+                                         facts.types.contains(QStringLiteral("Kindred")) ||
+                                         facts.types.contains(QStringLiteral("Tribal"));
+                if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
+                    facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
+                }
             }
         }
-    }
-    // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp).
-    if (readHost && !card->getFaceDown()) {
-        if (const Server_CardZone *zone = card->getZone(); zone && zone->getName() == ZoneNames::TABLE) {
-            applyBattlefieldColors(library, card, facts);
-        } else {
-            applySelfColorCdas(library, card, facts.colors, facts.colorsKnown);
-        }
-    }
-    facts.isEmblem = !card->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Emblem"));
-    // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read (rules::TriggerSelfState).
-    // The enters event captures its facts while the spell is still on the stack, so a stack spell reads its cast
-    // origin.
-    if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
-        if (zone->getName() == ZoneNames::TABLE) {
-            if (const Server_Game *game = zone->getPlayer()->getGame(); game && card->isSaddled(game->getTurnEpoch())) {
-                facts.keywords.append(rules::TriggerSelfState::saddledMarker());
+        // SET-COLOR-STATIC: layer 5 (CDAs first, then non-CDA statics and Animate color changes ordered by timestamp).
+        if (readHost && !card->getFaceDown()) {
+            if (const Server_CardZone *zone = card->getZone(); zone && zone->getName() == ZoneNames::TABLE) {
+                applyBattlefieldColors(library, card, facts);
+            } else {
+                applySelfColorCdas(library, card, facts.colors, facts.colorsKnown);
             }
-            if (!card->getEnteredCastFrom().isEmpty()) {
+        }
+        facts.isEmblem = !card->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Emblem"));
+        // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read
+        // (rules::TriggerSelfState). The enters event captures its facts while the spell is still on the stack, so a
+        // stack spell reads its cast origin.
+        if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
+            if (zone->getName() == ZoneNames::TABLE) {
+                if (const Server_Game *game = zone->getPlayer()->getGame();
+                    game && card->isSaddled(game->getTurnEpoch())) {
+                    facts.keywords.append(rules::TriggerSelfState::saddledMarker());
+                }
+                if (!card->getEnteredCastFrom().isEmpty()) {
+                    facts.keywords.append(rules::TriggerSelfState::castMarker());
+                }
+            } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
                 facts.keywords.append(rules::TriggerSelfState::castMarker());
             }
-        } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
-            facts.keywords.append(rules::TriggerSelfState::castMarker());
         }
-    }
     } // end if (!baseHit)
     if (source) {
         facts.sourceChosenKnown = true;
@@ -1761,6 +1770,29 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         auto onTable = [](const Server_Card *c) {
             return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         };
+        // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
+        auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
+                                   rules::CardFacts::CreatureTypeRef &typeRef) {
+            bool namesKnown = true;
+            typeRef.known = true;
+            for (const Server_Card *c : cards) {
+                if (!c || !exists(c)) {
+                    continue;
+                }
+                appendCardName(library, c, names, namesKnown);
+                const rules::CardFacts cf =
+                    (c == card) ? facts : buildFacts(library, c, false, false, false, nullptr, false);
+                typeRef.known = typeRef.known && cf.typesKnown;
+                typeRef.typesMutable = typeRef.typesMutable || cf.typesMutable || (onTable(c) && isTableMutable());
+                typeRef.changeling = typeRef.changeling || cf.changeling;
+                for (const QString &t : cf.types) {
+                    if (!typeRef.types.contains(t)) {
+                        typeRef.types.append(t);
+                    }
+                }
+            }
+            names.known = namesKnown;
+        };
         if (source) {
             if (source == card) {
                 fillNameRefFromFacts(facts, facts.sourceNameRef);
@@ -1770,29 +1802,6 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 fillNameRefFromFacts(src, facts.sourceNameRef);
                 fillTypeRefFromFacts(src, onTable(source) && isTableMutable(), facts.sourceTypeRef);
             }
-            // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
-            auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
-                                       rules::CardFacts::CreatureTypeRef &typeRef) {
-                bool namesKnown = true;
-                typeRef.known = true;
-                for (const Server_Card *c : cards) {
-                    if (!c || !exists(c)) {
-                        continue;
-                    }
-                    appendCardName(library, c, names, namesKnown);
-                    const rules::CardFacts cf =
-                        (c == card) ? facts : buildFacts(library, c, false, false, false, nullptr, false);
-                    typeRef.known = typeRef.known && cf.typesKnown;
-                    typeRef.typesMutable = typeRef.typesMutable || cf.typesMutable || (onTable(c) && isTableMutable());
-                    typeRef.changeling = typeRef.changeling || cf.changeling;
-                    for (const QString &t : cf.types) {
-                        if (!typeRef.types.contains(t)) {
-                            typeRef.types.append(t);
-                        }
-                    }
-                }
-                names.known = namesKnown;
-            };
             fillCardSetRefs(source->getChosenCards(), facts.chosenCardNames, facts.chosenCardTypeRef);
             fillCardSetRefs(source->getImprintedCards(), facts.imprintedNames, facts.imprintedTypeRef);
             if (const Server_Card *hostCard = source->getParentCard(); hostCard && exists(hostCard)) {
@@ -1804,6 +1813,20 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     fillNameRefFromFacts(host, facts.attachedHostNameRef);
                     fillTypeRefFromFacts(host, onTable(hostCard) && isTableMutable(), facts.attachedHostTypeRef);
                 }
+            }
+        }
+        // E3: `sharesNameWith|sharesCreatureTypeWith|sharesCardTypeWith Targeted|TriggeredCard`, only when the
+        // resolving caller opened a RefCardsScope; otherwise the references stay unknown and the ability stays manual.
+        if (const RefCardsScope *refs = RefCardsScope::current()) {
+            if (refs->targetedSet) {
+                fillCardSetRefs(refs->targeted ? QList<Server_Card *>{const_cast<Server_Card *>(refs->targeted)}
+                                               : QList<Server_Card *>{},
+                                facts.targetedNames, facts.targetedTypeRef);
+            }
+            if (refs->triggeredSet) {
+                fillCardSetRefs(refs->triggered ? QList<Server_Card *>{const_cast<Server_Card *>(refs->triggered)}
+                                                : QList<Server_Card *>{},
+                                facts.triggeredCardNames, facts.triggeredCardTypeRef);
             }
         }
         BoardEvalCache *cache_unused = cache;
@@ -1922,6 +1945,31 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     return facts;
 }
 } // namespace
+
+namespace
+{
+thread_local const RefCardsScope *activeRefCards = nullptr;
+}
+
+RefCardsScope::RefCardsScope(const Server_Card *targetedCard,
+                             bool hasTargeted,
+                             const Server_Card *triggeredCard,
+                             bool hasTriggered)
+    : targeted(targetedCard), triggered(triggeredCard), targetedSet(hasTargeted), triggeredSet(hasTriggered),
+      previous(activeRefCards)
+{
+    activeRefCards = this;
+}
+
+RefCardsScope::~RefCardsScope()
+{
+    activeRefCards = previous;
+}
+
+const RefCardsScope *RefCardsScope::current()
+{
+    return activeRefCards;
+}
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
@@ -2408,9 +2456,8 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             // does not. A removal never does either: whether it applies now can be unknown (its gate).
             if (rules::changesTypes(ability)) {
                 const rules::TypeGrant grant = typeGrantOf(ability, face->svars);
-                static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
-                                                      "Instant",  "Kindred", "Land",     "Planeswalker",
-                                                      "Sorcery",  "Tribal"};
+                static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
                 bool subtypesOnly = grant.supported() && !grant.removal.any();
                 for (const QString &type : grant.types) {
                     subtypesOnly = subtypesOnly && !cardTypes.contains(type);

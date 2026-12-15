@@ -224,6 +224,12 @@ struct CardFacts
     /// counts), so known is true only when every card's types are known.
     CreatureTypeRef chosenCardTypeRef;
     CreatureTypeRef imprintedTypeRef;
+    /// `Targeted` / `TriggeredCard` for the shares-<Attr> tests: the card the effect targets, and the card that set the
+    /// trigger off. Not known unless the caller that resolves the effect supplies it.
+    NameRef targetedNames;
+    NameRef triggeredCardNames;
+    CreatureTypeRef targetedTypeRef;
+    CreatureTypeRef triggeredCardTypeRef;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
