@@ -32,6 +32,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -112,12 +113,25 @@ const char *kScripts[][2] = {
               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBRead\n"
               "SVar:DBRead:DB$ GainLife | LifeAmount$ X\n"
               "SVar:X:Remembered$Amount\n"},
+    // F3-4: ability 0 makes a token and remembers it; ability 1 reads it.
+    {"tokener", "Name:Test Tokener\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
+                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
+                "SVar:X:Remembered$Amount\n"},
+    // F3-4: ability 0 offers a reflexive trigger whose chain remembers; ability 1 reads it.
+    {"reflexer", "Name:Test Reflexer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                 "A:AB$ ImmediateTrigger | Cost$ 0 | Execute$ TrigRem\n"
+                 "SVar:TrigRem:DB$ Draw | NumCards$ 1 | RememberDrawn$ True\n"
+                 "SVar:TrigBad:DB$ NotAnApiAtAll | RememberDrawn$ True\n"
+                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
+                 "SVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner"}) {
+    for (const char *name :
+         {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener", "Test Reflexer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -143,6 +157,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("w_1_1_test", "Name:Test Token\nManaCost:no cost\nColors:white\n"
+                                                    "Types:Creature Cat\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -613,6 +629,54 @@ TEST_F(ObjectMemoryTest, LeavingAndReturningClearsTheMissedFlag)
     ASSERT_NE(back, nullptr);
     sendTo(players[0], back, ZoneNames::TABLE);
     EXPECT_FALSE(back->isRememberedMissed());
+}
+
+TEST_F(ObjectMemoryTest, TokensTheChainMakesAreWrittenOnceTheyExist)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Tokener");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    EXPECT_TRUE(source->isRememberedKnown());
+    EXPECT_FALSE(source->isRememberedMissed());
+    const QList<Server_Card *> kept = source->getRememberedCards();
+    ASSERT_EQ(kept.size(), 1);
+    EXPECT_EQ(kept[0]->getName(), QString("Test Token"));
+    EXPECT_EQ(kept[0]->getZone()->getName(), QString(ZoneNames::TABLE));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, SecondTokenResolveAddsToTheTokensAlreadyRemembered)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Tokener");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    EXPECT_EQ(source->getRememberedCards().size(), 2);
+}
+
+TEST_F(ObjectMemoryTest, RefusedReflexiveOfferMarksTheMemoryUnknown)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Reflexer");
+    ASSERT_NE(source, nullptr);
+    source->setRemembered({}, {}, true);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    Server_Card *offer = zone(players[0], ZoneNames::STACK)->getCards().last();
+    ASSERT_TRUE(offer->isOfferedTrigger());
+    ASSERT_EQ(offer->getOfferedTrigger(), rules::kImmediateTriggerOffer);
+    ASSERT_EQ(offer->getOfferedTriggerSource(), source);
+    offer->setOfferedTriggerSvar("TrigBad"); // a chain that remembers, the server does not run
+    EXPECT_EQ(resolve(players[0], offer, ges), Response::RespContextError);
+    EXPECT_TRUE(source->isRememberedMissed());
+    EXPECT_FALSE(source->isRememberedKnown());
 }
 
 } // namespace
