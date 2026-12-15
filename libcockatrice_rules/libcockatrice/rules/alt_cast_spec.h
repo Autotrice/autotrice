@@ -51,7 +51,8 @@ struct AltCastSpec
         Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
         Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
         Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
-        Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat damage
+        Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
+                     ///< damage
     };
 
     Kind kind = None;
