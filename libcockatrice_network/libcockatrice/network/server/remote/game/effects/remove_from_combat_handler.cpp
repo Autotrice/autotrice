@@ -8,9 +8,9 @@
 // again.
 //
 // ChangeCombatants: the attacker (the ability's own permanent or the link's target) stays attacking but now attacks the
-// player, planeswalker or battle its controller picks (a prompt; none is asked when there is nothing else to pick).
-// Blockers stay as they are. Undo puts the combat snapshot back. `Attacking$ Player.OpponentOf CardController` offers
-// opponents only.
+// player or planeswalker its controller picks (a prompt; none is asked when there is nothing else to pick). Blockers
+// stay as they are. Undo puts the combat snapshot back. Every other player is an opponent (there are no teams), so
+// `Attacking$ Player.OpponentOf CardController` and `Attacking$ True` offer the same candidates.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -37,7 +37,7 @@ const QString kWasAttacking = QStringLiteral("wasAttacking");
 const QString kOldDefender = QStringLiteral("oldDefender");
 const QString kNewDefender = QStringLiteral("newDefender");
 
-/// The new defender: a player (cardId -1) or a planeswalker or battle of that player.
+/// The new defender: a player (cardId -1) or a planeswalker of that player.
 struct DefenderRef
 {
     int playerId = -1;
@@ -194,8 +194,7 @@ public:
                 if (!facts.typesKnown) {
                     continue;
                 }
-                if (!facts.types.contains(QStringLiteral("Planeswalker")) &&
-                    !facts.types.contains(QStringLiteral("Battle"))) {
+                if (!facts.types.contains(QStringLiteral("Planeswalker"))) {
                     continue;
                 }
                 const DefenderRef ref{player->getPlayerId(), permanent->getId()};
