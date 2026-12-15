@@ -1142,6 +1142,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "StaticEffectCheckSVar",
                                           "StaticEffectSVarCompare",
                                           "DefinedPlayer",
+                                          "Chooser",
                                           "FaceDown",
                                           "FaceDownPower",
                                           "FaceDownToughness",
@@ -1157,11 +1158,18 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     // W15-GAINCONTROL: on a targeted card move `DefinedPlayer$` only restates who gets the card (GainControl$'s
     // player); the targets already say whose zone it is. Any other use stays manual.
+    // B2: `DefinedPlayer$ You` / `Chooser$ You` on a targeted card move restate who picks the targets: the caster does.
+    const bool youOnly = !targetsPlayersOnly(ability);
     const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     if (ability.has(QStringLiteral("DefinedPlayer")) &&
         (definedPlayer == QLatin1String("True") ||
-         definedPlayer != ability.param(QStringLiteral("GainControl")).trimmed())) {
+         definedPlayer != ability.param(QStringLiteral("GainControl")).trimmed()) &&
+        !(youOnly && definedPlayer == QLatin1String("You"))) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
+    if (ability.has(QStringLiteral("Chooser")) &&
+        !(youOnly && ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6

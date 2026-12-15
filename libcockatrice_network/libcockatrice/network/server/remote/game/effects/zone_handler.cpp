@@ -1372,7 +1372,9 @@ public:
         const bool ownSearch = !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
                                (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
                                 (spec.chooser == QLatin1String("You") && !link.has(QStringLiteral("DefinedPlayer"))));
-        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch) ||
+        // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
+        const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
+        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before).
             (playerPick && (spec.imprint || spec.forgetOtherRemembered ||

@@ -2,6 +2,7 @@
 
 #include "animate_spec.h"
 #include "cost.h"
+#include "count_expr.h"
 #include "gap_report.h"
 
 #include <QRegularExpression>
@@ -632,6 +633,17 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
         return PlayerWord::Opponent;
     }
     return PlayerWord::None;
+}
+
+QStringList ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars)
+{
+    const ValidSelector selector = parse(text, true, false, false, true);
+    QStringList out = selector.unsupported;
+    if (out.isEmpty() && selector.usesX() &&
+        (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
+        out.append(text);
+    }
+    return out;
 }
 
 ValidSelector
