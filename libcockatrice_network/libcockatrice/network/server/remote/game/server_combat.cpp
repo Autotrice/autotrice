@@ -55,8 +55,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     const bool canCache = !keywordWalkActive() && !abilityLossWalkActive() && !serverrules::isGrantingTypes();
-    serverrules::BoardEvalCache *cache =
-        (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
+    serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
     if (cache) {
         if (const auto it = cache->combatKeywords.constFind(card); it != cache->combatKeywords.cend()) {
             if (unknown) {
@@ -760,6 +759,10 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
                                         QStringLiteral("Fear"),           QStringLiteral("Intimidate"),
                                         QStringLiteral("Skulk"),          QStringLiteral("Landwalk"),
                                         QStringLiteral("CantBeBlockedBy")};
+    // Only these words are judged against forced blocks (ILLEGAL-BLOCKS); CantBeBlockedBy stays advisory.
+    static const QStringList judged = {QStringLiteral("Shadow"), QStringLiteral("Landwalk"),
+                                       QStringLiteral("Fear"),   QStringLiteral("Intimidate"),
+                                       QStringLiteral("Skulk"),  QStringLiteral("Horsemanship")};
     CombatState &state = game->getCombat();
     QList<CombatIssue> issues;
     for (const CombatAttack &attack : state.getAttacks()) {
@@ -778,7 +781,7 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
                     if (word == QLatin1String("Landwalk") && landwalkIgnored(game, library, keyword)) {
                         break; // IgnoreLandWalk: blockable as though it didn't have the landwalk
                     }
-                    if ((word == QLatin1String("Shadow") || word == QLatin1String("Landwalk")) && !keywordsUnknown) {
+                    if (judged.contains(word) && !keywordsUnknown) {
                         // ILLEGAL-BLOCKS: judged by declareBlocker; only a block that is (or may be) illegal is listed.
                         QString illegal;
                         bool uncertain = false;
