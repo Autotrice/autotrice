@@ -225,8 +225,8 @@ TEST(ExprEval, AttackersDeclaredByAnyPlayer)
     board.viewerId = 1;
     EXPECT_EQ(eval("X", svars, board), 5);
     EXPECT_EQ(eval("Y", svars, board), 2);
-    // Per-opponent attack tracking isn't modelled, so those forms still veto.
-    EXPECT_FALSE(CountExpr::parseAmount("PlayerCountPropertyYou$OpponentsAttackedThisTurn", {}).isSupported());
+    // Opponents attacked this turn: see token_amount_spec_test.
+    EXPECT_TRUE(CountExpr::parseAmount("PlayerCountPropertyYou$OpponentsAttackedThisTurn", {}).isSupported());
 }
 
 TEST(ExprEval, SacrificedThisTurnScopesSelectorsAndTruncation)
