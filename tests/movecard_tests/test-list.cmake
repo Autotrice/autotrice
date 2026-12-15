@@ -63,6 +63,7 @@ set(MOVECARD_STANDARD_TESTS
   cant_target_test
   cantbecast_forms_test
   cantplayland_test
+  cantregenerate_test
   card_effects_test
   card_eot_buffs_test
   card_trigger_amount_test

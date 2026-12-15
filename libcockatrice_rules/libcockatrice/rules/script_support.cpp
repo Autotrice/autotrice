@@ -3,6 +3,7 @@
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "branch_spec.h"
+#include "cant_regenerate.h"
 #include "choose_spec.h"
 #include "class_spec.h"
 #include "combat_restriction.h"
@@ -2043,6 +2044,13 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         statics::checkMayLookAt(face, ability, reasons) || statics::checkCastRestriction(face, ability, reasons) ||
         statics::checkCantTarget(face, ability, reasons) || statics::checkCantAttach(face, ability, reasons) ||
         statics::checkManaConvert(face, ability, reasons)) {
+        return;
+    }
+    if (ability.api == QLatin1String("CantRegenerate")) {
+        // Mode$ CantRegenerate: the server skips a regeneration shield on a permanent the static covers.
+        for (const QString &reason : CantRegenerateStatic::parse(ability).reasons) {
+            reasons.append(QStringLiteral("static:CantRegenerate:") + reason);
+        }
         return;
     }
     if (ability.api == QLatin1String("OptionalAttackCost")) {
