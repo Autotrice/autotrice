@@ -45,7 +45,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
+// `RNG_Abstract *rng` is defined by the movecard test group this file is linked into (not here).
 
 namespace
 {
@@ -523,8 +523,9 @@ TEST_F(NinjutsuTest, UndoingThePaymentPutsTheAttackerBack)
     EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty());
 }
 
-TEST_F(NinjutsuTest, CommanderNinjutsuFromTheCommandZoneStaysManual)
+TEST_F(NinjutsuTest, CommanderNinjutsuHandFormIsTheSameAbilityAsPlainNinjutsu)
 {
+    // The command-zone form is covered by commander_ninjutsu_test.
     startGame();
     Server_Card *ninja = put(players[0], "Test Commander Ninja", ZoneNames::HAND);
     ASSERT_NE(ninja, nullptr);
@@ -534,7 +535,6 @@ TEST_F(NinjutsuTest, CommanderNinjutsuFromTheCommandZoneStaysManual)
     cmd.set_zone(ZoneNames::HAND);
     ResponseContainer rc(0);
     GameEventStorage ges;
-    EXPECT_NE(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk)
-        << "the Commander form is not expanded into an ability";
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }

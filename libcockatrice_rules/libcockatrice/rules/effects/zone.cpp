@@ -866,6 +866,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         } else if (!fromHand.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
+    } else if (origin == QLatin1String("Command")) {
+        // KW-NINJUTSU (commander ninjutsu): `Defined$ Self` leaves the command zone onto the battlefield.
+        if (!self || destination != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.Command"));
+        }
     } else if (origin == QLatin1String("Battlefield")) {
         if (!fromBattlefield.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
@@ -917,7 +922,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.append(returnAttackingReasons(ability));
     } else if ((attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
                (attacking == QLatin1String("True") &&
-                (origin != QLatin1String("Hand") || destination != QLatin1String("Battlefield") || !self))) {
+                ((origin != QLatin1String("Hand") && origin != QLatin1String("Command")) ||
+                 destination != QLatin1String("Battlefield") || !self))) {
         reasons.append(QStringLiteral("param:ChangeZone.Attacking"));
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();

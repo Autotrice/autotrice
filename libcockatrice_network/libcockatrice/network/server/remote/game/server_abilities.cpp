@@ -50,7 +50,8 @@ bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zo
         if ((forge == QLatin1String("Battlefield") && zoneName == QLatin1String(ZoneNames::TABLE)) ||
             (forge == QLatin1String("Hand") && zoneName == QLatin1String(ZoneNames::HAND)) ||
             (forge == QLatin1String("Graveyard") && zoneName == QLatin1String(ZoneNames::GRAVE)) ||
-            (forge == QLatin1String("Exile") && zoneName == QLatin1String(ZoneNames::EXILE))) {
+            (forge == QLatin1String("Exile") && zoneName == QLatin1String(ZoneNames::EXILE)) ||
+            (forge == QLatin1String("Command") && zoneName == QLatin1String(ZoneNames::COMMAND))) {
             return true;
         }
     }
