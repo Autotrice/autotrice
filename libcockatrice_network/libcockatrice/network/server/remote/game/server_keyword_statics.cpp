@@ -857,6 +857,8 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
             for (const QString &keyword : grant.keywords) {
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
+                } else if (keyword.startsWith(QLatin1String("Affinity"))) {
+                    result.repeated = true;
                 }
             }
         }
