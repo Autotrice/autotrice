@@ -26,13 +26,14 @@ bool supported(const char *ability)
 TEST(PumpActivatorSpecTest, AnyPlayerMayActivate)
 {
     EXPECT_TRUE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Player"));
-    EXPECT_TRUE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ You"));
     EXPECT_TRUE(supported("Pump | Cost$ 1 | Defined$ Self | KW$ Flying | Activator$ Player | SpellDescription$ x"));
 }
 
 TEST(PumpActivatorSpecTest, OtherActivatorsStayManual)
 {
     EXPECT_FALSE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Opponent"));
+    // "You" is not admitted: the server only lets a non-controller run `Activator$ Player`.
+    EXPECT_FALSE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ You"));
     EXPECT_FALSE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Player.Active"));
 }
 

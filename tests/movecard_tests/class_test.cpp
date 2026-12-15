@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+// (grouped suite: its RNG_Abstract *rng comes from the shared test main)
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -118,7 +119,7 @@ const char *kScripts[][2] = {
               "SVar:Boost3:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | Description$ Creatures get +1/+0.\n"},
     {"leveltrig", "Name:Test Level Trigger Class\nManaCost:1 G\nTypes:Enchantment Class\n"
                   "K:Class:2:1:AddTrigger$ Lv\n"
-                  "SVar:Lv:Mode$ ClassLevelGained | ClassLevel$ 2 | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ D\n"
+                  "SVar:Lv:Mode$ ClassLevelGained | ClassLevel$ 3 | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ D\n"
                   "SVar:D:DB$ Draw | NumCards$ 1\n"},
     {"classrepl", "Name:Test Replacement Class\nManaCost:1 G\nTypes:Enchantment Class\n"
                   "K:Class:2:1:AddReplacementEffect$ Re\n"

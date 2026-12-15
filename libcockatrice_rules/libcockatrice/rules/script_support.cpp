@@ -758,7 +758,7 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("Activator") && ability.api == QLatin1String("Pump") &&
             ability.kind == QLatin1String("AB") &&
-            (value.trimmed() == QLatin1String("Player") || value.trimmed() == QLatin1String("You"))) {
+            value.trimmed() == QLatin1String("Player")) {
             // PUMP-ACTIVATOR: "any player may activate this ability". Command_ActivateAbility.player_id names the
             // controller, and activateAbility lets another player run only a Pump that says `Activator$ Player`; the
             // pump lands on the source as usual. Other Activator$ values stay manual.

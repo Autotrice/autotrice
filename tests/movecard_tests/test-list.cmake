@@ -59,6 +59,7 @@ set(MOVECARD_STANDARD_TESTS
   cant_change_life_test
   cant_prevent_damage_test
   cant_target_test
+  cantplayland_test
   card_effects_test
   card_eot_buffs_test
   card_trigger_amount_test
@@ -78,6 +79,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_attached_to_test
   changezone_attacking_return_test
   changezone_attacking_test
+  changezone_changenum_expr_test
   changezone_checksvar_test
   changezone_chooser_test
   changezone_diff_cmc_test
@@ -86,12 +88,14 @@ set(MOVECARD_STANDARD_TESTS
   choices_namecard_test
   choose_color_spell_test
   clone_target_test
+  class_forms_test
   connive_n_test
   clone_gain_ability_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
   copypermanent_defined_test
+  delayed_trigger_number_test
   dice_coins_upkeep_test
   dice_modifiers_test
   dig_attacking_test
@@ -273,6 +277,7 @@ set(MOVECARD_STANDARD_TESTS
   mayplay_anyspend_test
   miracle_test
   movecounter_extra_test
+  movecounter_targets_test
   multiply_counter_group_test
   noted_play_test
   object_identity_rest_test
@@ -373,6 +378,7 @@ set(MOVECARD_STANDARD_TESTS
   pay_cost_test
   payment_undo_test
   peek_reveal_kinship_test
+  phasing_imprint_test
   player_leave_control_test
   prepared_cast_copy_test
   prepared_designation_test
