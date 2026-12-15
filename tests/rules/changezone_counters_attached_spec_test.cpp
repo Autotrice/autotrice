@@ -1,0 +1,52 @@
+// B3: ChangeZone WithCounters and AttachedTo, in the parser's support check.
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+bool supported(const char *ability)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                                        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                                        "ValidCard$ Creature | TriggerZones$ Graveyard | Execute$ Trig\n"
+                                        "SVar:Trig:DB$ ChangeZone | ") +
+                         QString::fromLatin1(ability) + QLatin1Char('\n');
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+const char *kBase = "Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | ";
+QByteArray line(const char *rest)
+{
+    return QByteArray(kBase).append(rest);
+}
+} // namespace
+
+TEST(ChangezoneCountersAttachedSpecTest, SelfReturnWithCountersIsSupported)
+{
+    EXPECT_TRUE(supported(line("WithCountersType$ P1P1 | WithCountersAmount$ 2").constData()));
+    EXPECT_TRUE(supported(line("WithCountersType$ FINALITY").constData()));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, AttachedReturnWithCountersIsSupported)
+{
+    EXPECT_TRUE(supported(line("AttachedTo$ TriggeredCardLKICopy | WithCountersType$ P1P1").constData()));
+    // Positive control: the attached return alone.
+    EXPECT_TRUE(supported(line("AttachedTo$ TriggeredCardLKICopy").constData()));
+}
+
+TEST(ChangezoneCountersAttachedSpecTest, UnsupportedFormsStayManual)
+{
+    EXPECT_FALSE(supported(line("WithCountersAmount$ 2").constData()));
+    EXPECT_FALSE(supported(line("WithCountersType$ DECAYED").constData()));
+    EXPECT_FALSE(supported(line("AttachedTo$ ChosenCard | WithCountersType$ P1P1").constData()));
+    EXPECT_FALSE(
+        supported(line("AttachedTo$ TriggeredCardLKICopy | WithCountersType$ P1P1 | Tapped$ True").constData()));
+    EXPECT_FALSE(
+        supported("Defined$ Self | Origin$ Exile | Destination$ Battlefield | AttachedTo$ TriggeredCardLKICopy | "
+                  "WithCountersType$ P1P1"));
+}

@@ -1352,12 +1352,12 @@ public:
                                   "this ChangeZone yet; resolve it by hand");
         }
         // CHANGEZONE-ATTACHED: `AttachedTo$` is read only for the card's own return from a graveyard (Defined$ Self),
-        // with no other entering state; any other shape stays manual rather than entering unattached.
+        // with no other entering state but counters (put on as it enters); any other shape stays manual rather than
+        // entering unattached.
         if (!spec.attachedTo.isEmpty() &&
             (ctx.targeted || spec.defined != QLatin1String("Self") || origin != QLatin1String(ZoneNames::GRAVE) ||
              destination != QLatin1String(ZoneNames::TABLE) || spec.transformed || spec.faceDown || spec.attacking ||
-             spec.tapped || spec.gainControl || spec.imprint || spec.shuffle || !spec.withCountersType.isEmpty() ||
-             !spec.staticEffect.isEmpty())) {
+             spec.tapped || spec.gainControl || spec.imprint || spec.shuffle || !spec.staticEffect.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // `AtRandom$ True` is read only by the untargeted hand or graveyard pick (planChosen).
@@ -1425,6 +1425,10 @@ public:
         // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
         // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
         const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
+        // B3: the card's own return from a graveyard (`Defined$ Self`), with or without `AttachedTo$`.
+        const bool selfGraveCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
+                                       origin == QLatin1String(ZoneNames::GRAVE) &&
+                                       destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
         // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
         const bool definedCounters =
@@ -1444,7 +1448,8 @@ public:
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
         }
-        if (hasCounters && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters || pickCounters) ||
+        if (hasCounters && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters ||
+                              selfGraveCounters || pickCounters) ||
                             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
