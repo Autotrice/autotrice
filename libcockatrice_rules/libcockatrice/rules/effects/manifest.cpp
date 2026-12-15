@@ -3,6 +3,7 @@
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../target_spec.h"
 
 namespace rules
 {
@@ -28,7 +29,8 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
 /// is manifested (`Defined$`, `Choices$`), remembering it (`RememberManifested$`) and repeats (`Times$`) stay manual.
 QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Amount", "DefinedPlayer", "RememberManifested"};
+    static const QSet<QString> allowed = {"Amount",    "DefinedPlayer", "RememberManifested",
+                                          "ValidTgts", "TargetMin",     "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // MANIFEST-PLAYER: `DefinedPlayer$` is the caster (You), the opponents or every player, or the controller of an
     // earlier link's single target (TargetedController; the chain check in script_support.cpp insists that target
@@ -45,7 +47,29 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (ability.has(QStringLiteral("RememberManifested")) && ability.api == QLatin1String("Incubate")) {
         reasons.append(QStringLiteral("param:Incubate.RememberManifested"));
     }
+    // MANIFEST-TARGETS: `ValidTgts$ Player` (or Opponent): each target player manifests the top of their own library.
+    // Only Manifest, fixed bounds (TargetMin$ / TargetMax$ numbers, min not above max) and no DefinedPlayer$. Dread,
+    // Incubate, card targets and computed bounds stay manual.
+    bool targetsOk = true;
     if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        targetsOk = ability.api == QLatin1String("Manifest") && target.players != TargetSpec::None &&
+                    !target.hasCards && target.isSupported() && !ability.has(QStringLiteral("DefinedPlayer"));
+        int bounds[2] = {0, 1};
+        int i = 0;
+        for (const char *key : {"TargetMin", "TargetMax"}) {
+            if (ability.has(QLatin1String(key))) {
+                bool ok = false;
+                bounds[i] = ability.param(QLatin1String(key)).trimmed().toInt(&ok);
+                targetsOk = targetsOk && ok && bounds[i] >= 0;
+            }
+            ++i;
+        }
+        targetsOk = targetsOk && bounds[1] >= 1 && bounds[0] <= bounds[1];
+    } else if (ability.has(QStringLiteral("TargetMin")) || ability.has(QStringLiteral("TargetMax"))) {
+        targetsOk = false;
+    }
+    if (!targetsOk) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
     if (ability.has(QStringLiteral("Amount")) && !isComputedAmount(ability, QStringLiteral("Amount"), svars)) {
