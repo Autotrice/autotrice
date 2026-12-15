@@ -38,12 +38,8 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     } else if (spec.targetsPlayer) {
         reasons.append(QStringLiteral("valid:Player"));
     } else if (spec.validTgts.isEmpty()) {
-        // No ValidTgts$: the card comes from Defined$ (TARGETS-NONE-2); none at all is `shape:noSubject`.
-        if (spec.defined.isEmpty()) {
-            reasons.append(QStringLiteral("targets:none"));
-        } else {
-            reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("GainControl"), false));
-        }
+        // No ValidTgts$: the card comes from Defined$ (TARGETS-NONE-2); with none written ControlSpec reads Self.
+        reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("GainControl"), false));
     }
     // GAINCONTROL-DURATION: a new controller named by an earlier link's player target or a ChoosePlayer is read at
     // resolve. GAINCONTROL-TRIGGERED: so are the Triggered* players; script_support refuses them where the trigger's
