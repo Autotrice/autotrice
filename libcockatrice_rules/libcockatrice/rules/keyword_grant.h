@@ -78,8 +78,11 @@ struct KeywordRemoval
  *
  * STACK-AFFINITY: `AffectedZone$ Stack | AddKeyword$ Affinity:<Valid>` gives the spell the keyword, which the server
  * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by
- * the spell's damage step, which refuses to resolve a damaging spell that has it (by hand). Cascade and Replicate on
- * the stack have no reader and stay refused.
+ * the spell's damage step, which refuses to resolve a damaging spell that has it (by hand).
+ *
+ * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
+ * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
+ * trigger. Replicate on the stack has no reader and stays refused.
  */
 struct ZoneKeywordGrant
 {
@@ -95,6 +98,10 @@ struct ZoneKeywordGrant
     }
     static ZoneKeywordGrant parse(const ScriptAbility &ability);
 };
+
+/// STACK-CASCADE: the SVars CardScript::parse adds to a face that grants Cascade to spells on the stack.
+inline constexpr const char *kStackCascadeTrigger = "StackCascadeTrig";
+inline constexpr const char *kStackCascadeRun = "StackCascadeRun";
 
 /// The selector a Continuous static's `Affected$` / `AffectedDefined$` (Self, Enchanted, Equipped) names; empty
 /// with a reason appended to @p unsupported when the form is not readable.

@@ -3,6 +3,7 @@
 #include "class_spec.h"
 #include "dice_spec.h"
 #include "effects/effect_static.h"
+#include "keyword_grant.h"
 
 #include <QSet>
 #include <algorithm>
@@ -865,6 +866,32 @@ CardScript CardScript::parse(const QString &text)
                     .arg(svar)));
             face.svars.insert(svar, QStringLiteral("DB$ Cascade"));
             ++instance;
+        }
+    }
+    // STACK-CASCADE: `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade` gives the spells it names the
+    // Cascade trigger. The grantor's face holds the trigger and its chain; the server offers it, in the grantor's name,
+    // when an affected spell is cast (the same SVar shape an Animate-granted trigger uses).
+    for (CardFace &face : script.faces) {
+        for (const ScriptAbility &line : std::as_const(face.statics)) {
+            if (line.api != QLatin1String("Continuous") ||
+                line.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack")) {
+                continue;
+            }
+            bool cascade = false;
+            for (const QString &keyword : line.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
+                cascade = cascade || keyword.trimmed() == QLatin1String("Cascade");
+            }
+            if (cascade) {
+                face.svars.insert(
+                    QString::fromLatin1(kStackCascadeTrigger),
+                    QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | "
+                                   "TriggerDescription$ Cascade (When you cast this spell, exile cards "
+                                   "from the top of your library until you exile a nonland card that costs "
+                                   "less. You may cast it without paying its mana cost.)")
+                        .arg(QString::fromLatin1(kStackCascadeRun)));
+                face.svars.insert(QString::fromLatin1(kStackCascadeRun), QStringLiteral("DB$ Cascade"));
+                break;
+            }
         }
     }
     // KW-REBOUND (CR 702.88): a bare `K:Rebound`. The server exiles a spell cast from hand as it resolves and puts a

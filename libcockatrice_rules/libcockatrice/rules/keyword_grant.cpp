@@ -372,12 +372,13 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
         result.keywords.append(keyword);
         if (result.stack) {
             // Convoke is read by the cast payment; Affinity:<Valid> by the cast cost (the server adds the granted
-            // keyword to the spell's own, CR 702.41). Cascade and Replicate have no stack reader yet.
+            // keyword to the spell's own, CR 702.41). A plain Cascade is the spell's own cast trigger (STACK-CASCADE:
+            // the server offers it as a trigger of the grantor). Replicate has no stack reader yet.
             bool affinity = false;
             const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
             // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
             if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
-                !(affinity && mod.isSupported())) {
+                keyword != QLatin1String("Cascade") && !(affinity && mod.isSupported())) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

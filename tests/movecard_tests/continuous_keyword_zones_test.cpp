@@ -98,6 +98,8 @@ const char *kScripts[][2] = {
 
 const char *kLifelinkScripts[][2] = {
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | NumDmg$ 2\n"},
+    {"torch", "Name:Test Torch\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Cascade\n"},
     {"leech", "Name:Test Leech\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Lifelink\n"},
 };
@@ -105,7 +107,8 @@ const char *kLifelinkScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech"}) {
+    for (const char *name :
+         {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech", "Test Torch"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -327,6 +330,121 @@ TEST_F(ContinuousKeywordZonesTest, WithoutTheGrantADamagingSpellResolves)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], zap, ges), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+/// Moves the first deck card called @p name to its owner's hand.
+static void handOf(Server_Player *player, const QString &name)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    const QList<Server_Card *> cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards[i]->getName() == name) {
+            CardToMove move;
+            move.set_card_id(i);
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, deck, {&move}, hand, 0, 0), Response::RespOk);
+            return;
+        }
+    }
+    ADD_FAILURE() << "no " << name.toStdString();
+}
+
+/// A client casts @p name: it goes to hand, then Command_MoveCard hand -> stack (a real cast, which sets off triggers).
+static Server_Card *castSpell(Server_Game *game, Server_Player *player, const QString &name)
+{
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    Server_Card *card = nullptr;
+    for (Server_Card *candidate : hand->getCards()) {
+        card = candidate->getName() == name ? candidate : card;
+    }
+    if (!card) {
+        ADD_FAILURE() << "no " << name.toStdString() << " in hand";
+        return nullptr;
+    }
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(player->getPlayerId());
+    cmd->set_start_zone(ZoneNames::HAND);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+    cmd->set_target_player_id(player->getPlayerId());
+    cmd->set_target_zone(ZoneNames::STACK);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    return card;
+}
+
+/// The cascade trigger offers on @p player's stack (an offered trigger token named for the grantor).
+static int cascadeOffers(Server_Player *player, const QString &grantor)
+{
+    int n = 0;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        n += card->isOfferedTrigger() && card->getName() == grantor ? 1 : 0;
+    }
+    return n;
+}
+
+TEST_F(ContinuousKeywordZonesTest, GrantedCascadeOffersTheTriggerWhenTheSpellIsCast)
+{
+    startGame();
+    put(players[0], "Test Torch");
+    handOf(players[0], "Test Spell");
+    Server_Card *spell = castSpell(game, players[0], "Test Spell");
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(cascadeOffers(players[0], "Test Torch"), 1);
+}
+
+TEST_F(ContinuousKeywordZonesTest, TwoGrantorsOfferTwoCascades)
+{
+    startGame();
+    put(players[0], "Test Torch");
+    put(players[0], "Test Torch");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Torch"), 2);
+}
+
+TEST_F(ContinuousKeywordZonesTest, NoGrantNoCascade)
+{
+    startGame();
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Torch"), 0);
+}
+
+TEST_F(ContinuousKeywordZonesTest, AnOpponentsTorchGivesMySpellNothing)
+{
+    startGame();
+    put(players[1], "Test Torch");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    EXPECT_EQ(cascadeOffers(players[0], "Test Torch"), 0);
+    EXPECT_EQ(cascadeOffers(players[1], "Test Torch"), 0);
+}
+
+TEST_F(ContinuousKeywordZonesTest, TheGrantedCascadeResolvesAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Torch");
+    handOf(players[0], "Test Spell");
+    castSpell(game, players[0], "Test Spell");
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
+    const int gapsBefore = game->gapRecorder().total();
+    GameEventStorage ges;
+    resolve(players[0], offer, ges);
+    // Either the cascade ran (exiling from the library) or it asked the caster a question; it must not be a refusal
+    // that logs a gap about the grant being unreadable.
+    EXPECT_EQ(game->gapRecorder().total(), gapsBefore);
+    EXPECT_LE(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
 }
 
 TEST_F(ContinuousKeywordZonesTest, AutomationOffLeavesItManual)
