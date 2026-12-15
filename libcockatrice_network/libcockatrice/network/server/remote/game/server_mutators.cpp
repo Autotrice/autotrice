@@ -7,6 +7,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
@@ -43,6 +44,7 @@ bool setCardTapped(Server_AbstractPlayer *player,
         undo->tappedBefore = before;
     }
     Server_Game *game = player->getGame();
+    serverrules::invalidateActiveEvalCache(game);
     if (raiseTrigger && game->getAutomateCardEffects() && !card->getFaceDown() && !card->isOfferedTrigger()) {
         game->noteCardEvent(card->getTapped() ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps,
                             card);
@@ -72,7 +74,12 @@ Response::ResponseCode moveCard(Server_AbstractPlayer *player,
                                 bool undoingDraw,
                                 bool isReversed)
 {
-    return player->moveCard(ges, startzone, cards, targetzone, xCoord, yCoord, fixFreeSpaces, undoingDraw, isReversed);
+    const Response::ResponseCode response =
+        player->moveCard(ges, startzone, cards, targetzone, xCoord, yCoord, fixFreeSpaces, undoingDraw, isReversed);
+    if (response == Response::RespOk) {
+        serverrules::invalidateActiveEvalCache(player->getGame());
+    }
+    return response;
 }
 
 bool setCardCounter(GameEventStorage &ges,
@@ -108,6 +115,7 @@ bool setCardCounter(GameEventStorage &ges,
     }
     auto *owner = zone->getPlayer();
     Server_Game *game = owner ? owner->getGame() : nullptr;
+    serverrules::invalidateActiveEvalCache(game);
     if (raiseTrigger && game && game->getAutomateCardEffects() && card->getCounter(counterId) > before &&
         zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->getFaceDown() && !card->isOfferedTrigger()) {
         QString kind = card->getCounterType(counterId);
@@ -168,6 +176,9 @@ setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, 
     const int before = card ? card->getDamage() : 0;
     const Response::ResponseCode response = player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE,
                                                                       cardId, AttrDamage, QString::number(value));
+    if (response == Response::RespOk) {
+        serverrules::invalidateActiveEvalCache(player->getGame());
+    }
     if (undo && card && card->getDamage() != before) {
         undo->cardId = cardId;
         undo->delta = card->getDamage() - before;
@@ -217,6 +228,9 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
         undo->lifeDelta = delta;
     }
     player->changeLife(delta, ges);
+    if (delta != 0) {
+        serverrules::invalidateActiveEvalCache(game);
+    }
 }
 
 } // namespace mutators

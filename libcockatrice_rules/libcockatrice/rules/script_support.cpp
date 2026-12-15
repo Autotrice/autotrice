@@ -88,8 +88,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Triggered); remembered counters and so on are refused.
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter",
-         {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax",
-          "TargetValidTargeting"}},
+         {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax", "TargetValidTargeting",
+          "RememberCounteredCMC"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
@@ -1302,6 +1302,12 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
     }
     if (api == QLatin1String("Counter")) {
+        // RememberCounteredCMC$ True: the countered spell's mana value is kept for `Count$RememberedNumber` in the
+        // later links (and a DelayedTrigger | RememberNumber$ True). Any other value stays manual.
+        if (ability.has(QStringLiteral("RememberCounteredCMC")) &&
+            ability.param(QStringLiteral("RememberCounteredCMC")).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:Counter.RememberCounteredCMC"));
+        }
         if (!ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("targets:none"));
         } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {

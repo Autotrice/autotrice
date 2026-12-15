@@ -204,6 +204,15 @@ public:
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
         entry.remembers = !spec.rememberObjects.isEmpty();
+        if (spec.rememberNumber) {
+            // RememberNumber$ True: carry the number an earlier link of this resolve remembered (a countered spell's
+            // mana value). Without one the trigger could only guess its amount, so it stays manual.
+            if (!ctx.remembered || !ctx.remembered->amount) {
+                return QStringLiteral("this delayed trigger needs a remembered number that is not known; do it by "
+                                      "hand");
+            }
+            entry.rememberedNumber = ctx.remembered->amount;
+        }
         out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent));
         return {};
     }

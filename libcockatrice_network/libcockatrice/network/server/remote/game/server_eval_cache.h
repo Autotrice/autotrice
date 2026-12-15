@@ -99,13 +99,18 @@ struct BoardEvalCache
     bool anyRemoveAllAbilities = false;
     bool anyStaticGrantor = false;
     bool anyColorEffectOrBuff = false;
+    bool anyTriggerGrant = false;
+    bool anyGainedAbilities = false;
 
     QHash<const Server_Card *, AbilityLoss> abilityLosses;
+    QHash<const Server_Card *, QList<TypeGrantStep>> typeGrants;
     QHash<const Server_Card *, GrantedKeywords> grantedKeywords;
     QHash<const Server_Card *, CachedCombatKeywords> combatKeywords;
     QHash<const Server_Card *, rules::CardFacts> sourceFactsNoHost;
     QHash<const Server_Card *, rules::CardFacts> baseFactsFullKw;
     QHash<const Server_Card *, rules::CardFacts> baseFactsPrintedKw;
+    QHash<const Server_Card *, rules::CardFacts> baseFactsNoTypeGrantsFullKw;
+    QHash<const Server_Card *, rules::CardFacts> baseFactsNoTypeGrantsPrintedKw;
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
@@ -136,6 +141,8 @@ BoardEvalCache *activeEvalCache(Server_Game *game, const rules::CardScriptLibrar
 BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const Server_Card *card);
 void ensureStaticIndex(BoardEvalCache &cache);
 void invalidateActiveEvalCache(Server_Game *game);
+void setEvalCacheEnabledForTest(bool enabled);
+bool isEvalCacheEnabled();
 
 } // namespace serverrules
 

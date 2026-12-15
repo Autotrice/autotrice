@@ -939,8 +939,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::ListProp:
             if (node.listName == QLatin1String("Remembered")) {
-                if (node.listProp == QLatin1String("Amount") && board.rememberedAmount.has_value()) {
+                if ((node.listProp == QLatin1String("Amount") || node.listProp == QLatin1String("Number")) &&
+                    board.rememberedAmount.has_value()) {
                     value = *board.rememberedAmount;
+                } else if (node.listProp == QLatin1String("Number")) {
+                    // nothing recorded: unknown
                 } else if (board.remembered) {
                     value = listProp(*board.remembered, node);
                 }
@@ -2208,6 +2211,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("Remembered");
         node->listProp = QStringLiteral("Amount");
+        return node;
+    }
+    if (keyword == QLatin1String("RememberedNumber") && arg.isEmpty()) {
+        // The number an earlier link remembered (a Counter's RememberCounteredCMC$, or a delayed trigger's
+        // RememberNumber$): read only when one was recorded, never guessed from the remembered cards.
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Remembered");
+        node->listProp = QStringLiteral("Number");
         return node;
     }
     if (keyword == QLatin1String("CardsInYourHand") && arg.isEmpty()) {

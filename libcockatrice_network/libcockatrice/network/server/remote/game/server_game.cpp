@@ -4341,9 +4341,16 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     event2.set_active_phase(activePhase);
 
     bool omniscient = (joiningParticipant->isSpectator() && spectatorsSeeEverything) || joiningParticipant->isJudge();
-    fillRulesGameState(event2, joiningParticipant, omniscient);
-    for (auto *participant : getParticipantsInSeatOrder()) {
-        participant->getInfo(event2.add_player_list(), joiningParticipant, omniscient, true);
+    {
+        std::optional<serverrules::BoardEvalScope> evalScope;
+        if (const rules::CardScriptLibrary *library =
+                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
+            evalScope.emplace(this, *library);
+        }
+        fillRulesGameState(event2, joiningParticipant, omniscient);
+        for (auto *participant : getParticipantsInSeatOrder()) {
+            participant->getInfo(event2.add_player_list(), joiningParticipant, omniscient, true);
+        }
     }
 
     rc.enqueuePostResponseItem(ServerMessage::GAME_EVENT_CONTAINER, prepareGameEvent(event2, -1));

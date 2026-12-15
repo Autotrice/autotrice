@@ -36,7 +36,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "Revolt",
                                              "Delirium",
                                              "LifeTotal",
-                                             "LifeAmount"};
+                                             "LifeAmount",
+                                             "RememberNumber"}; // a delayed trigger's carried number
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {

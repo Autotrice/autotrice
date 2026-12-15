@@ -3,6 +3,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -103,6 +104,10 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
     *out = count;
     if (count <= 0) {
         return true;
+    }
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (!players.isEmpty() && players.first()->getGame()) {
+        evalScope.emplace(players.first()->getGame(), library);
     }
     if (const Server_Card *unread = unreadTokenHolder(library, players, owner, {facts})) {
         if (reason) {

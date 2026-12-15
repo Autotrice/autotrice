@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -484,7 +485,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                     if (!ability.has(QStringLiteral("AddKeyword"))) {
                         return;
                     }
-                    rules::KeywordGrant grant = rules::KeywordGrant::parse(ability, face->svars, effectIdx < 0);
+                    rules::KeywordGrant grant = rules::cachedKeywordGrant(*face, ability, effectIdx < 0);
                     if (!grant.present) {
                         return;
                     }
@@ -682,8 +683,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (!line.ability->has(QStringLiteral("AddKeyword"))) {
             return;
         }
-        const rules::KeywordGrant grant =
-            rules::KeywordGrant::parse(*line.ability, line.face->svars, line.effect == nullptr);
+        const rules::KeywordGrant grant = rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
         if (!grant.present) {
             return;
         }
