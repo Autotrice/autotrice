@@ -1,5 +1,5 @@
 /** @file token_amount_expr_test.cpp
- *  @brief Token TokenAmount$ with a count expression: Token TokenAmount$ with a count expression
+ *  @brief Token TokenAmount$ with a count expression resolves to the counted amount and undoes as one unit.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -247,7 +247,7 @@ TEST_F(TokenAmountExprTest, AutomationOffMakesNoTokens)
     put(players[0], "Test Bear");
     Server_Card *spell = put(players[0], "Test Herd", ZoneNames::STACK);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespFunctionNotAllowed);
     EXPECT_EQ(herdTokens(players[0]), 0);
 }
 

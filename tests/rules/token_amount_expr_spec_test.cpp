@@ -1,4 +1,4 @@
-// Token TokenAmount$ with a count expression: Token TokenAmount$ with a count expression
+// Parser support checks for Token TokenAmount$ count expressions.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
