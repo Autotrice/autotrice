@@ -97,10 +97,16 @@ const char *kScripts[][2] = {
                 "SetToughness$ 4 | CharacteristicDefining$ True\n"},
 };
 
+const char *kScripts2[][2] = {
+    {"addgift", "Name:Test AddGift\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Types$ Creature | "
+                "Power$ 2 | Toughness$ 2 | staticAbilities$ StAdd\nSVar:StAdd:Mode$ Continuous | Affected$ Card.Self | "
+                "AddPower$ 3 | AddToughness$ 1\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift"}) {
+    for (const char *name : {"Test Bear", "Test Meadow", "Test SetGift", "Test CdaGift", "Test AddGift"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -123,6 +129,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kScripts2) {
             server.library.addScript(path, text);
         }
         for (int i = 0; i < 3; ++i) {
@@ -266,6 +275,27 @@ TEST_F(ContinuousAddabilityTest, ALiveCountStaticStaysManual)
     arrow(players[0], spell, land);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(ContinuousAddabilityTest, AnimateStaticAddsABonusAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *land = put(players[0], "Test Meadow");
+    Server_Card *spell = put(players[0], "Test AddGift", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    int power = 0, toughness = 0;
+    ASSERT_TRUE(game->eotSetPtOf(0, land->getId(), power, toughness));
+    EXPECT_EQ(power, 2);
+    EXPECT_EQ(toughness, 2);
+    game->eotDeltaOf(0, land->getId(), power, toughness);
+    EXPECT_EQ(power, 3);
+    EXPECT_EQ(toughness, 1);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 

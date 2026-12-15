@@ -382,9 +382,9 @@ public:
                 return QStringLiteral("each target gets its own power and toughness here; animate them by hand");
             }
             if (spec.hasPower != spec.hasToughness) {
-                // Only one stat is set: the buff sets just that side (layer 7b), so the other stays whatever the printed
-                // number, a copy, a face-down 2/2, a static or another animation makes it. Refuse a permanent with no
-                // plain base to leave it to.
+                // Only one stat is set: the buff sets just that side (layer 7b), so the other stays whatever the
+                // printed number, a copy, a face-down 2/2, a static or another animation makes it. Refuse a permanent
+                // with no plain base to leave it to.
                 if (chosen.isEmpty() || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
                     return QStringLiteral("this Animate sets only one of power and toughness; apply it by hand");
                 }
@@ -412,6 +412,8 @@ public:
             buff.setsToughness = spec.hasToughness;
             buff.setPower = power;
             buff.setToughness = toughness;
+            buff.addPower = spec.addPower;
+            buff.addToughness = spec.addToughness;
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(

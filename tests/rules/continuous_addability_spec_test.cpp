@@ -54,3 +54,28 @@ TEST(ContinuousAddabilitySpecTest, StaticCannotSetWhatTheAnimationAlreadySets)
         {{"St", QStringLiteral("Mode$ Continuous | Affected$ Card.Self | SetPower$ 3")}});
     EXPECT_FALSE(s.isSupported());
 }
+
+TEST(ContinuousAddabilitySpecTest, PlainAddPowerAndToughnessBesideASetFoldIntoTheBuff)
+{
+    const AnimateSpec s = AnimateSpec::parse(
+        ScriptAbility::parse(QStringLiteral("AB$ Animate | Defined$ Self | Types$ Creature | Power$ 2 | Toughness$ 2 | "
+                                            "staticAbilities$ St")),
+        {{"St", QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ 3 | AddToughness$ 1")}});
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+    EXPECT_EQ(s.addPower, 3);
+    EXPECT_EQ(s.addToughness, 1);
+    EXPECT_EQ(s.power, 2);
+}
+
+TEST(ContinuousAddabilitySpecTest, AdditiveWithNoBaseOrALiveAmountStaysManual)
+{
+    const AnimateSpec noBase = AnimateSpec::parse(
+        ScriptAbility::parse(QStringLiteral("AB$ Animate | Defined$ Self | Types$ Creature | staticAbilities$ St")),
+        {{"St", QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ 3 | AddToughness$ 1")}});
+    EXPECT_TRUE(noBase.unsupported.contains("grants:staticAbilities"));
+    const AnimateSpec live = AnimateSpec::parse(
+        ScriptAbility::parse(QStringLiteral("AB$ Animate | Defined$ Self | Types$ Creature | Power$ 2 | Toughness$ 2 | "
+                                            "staticAbilities$ St")),
+        {{"St", QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ X | AddToughness$ 1")}});
+    EXPECT_TRUE(live.unsupported.contains("grants:staticAbilities"));
+}
