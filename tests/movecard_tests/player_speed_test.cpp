@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -19,7 +20,9 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -281,6 +284,61 @@ TEST_F(PlayerSpeedTest, UndoneRiseLetsTheTurnRaiseItAgain)
     players[1]->changeLife(-1, ges);
     ASSERT_EQ(players[0]->getSpeed(), 2);
     players[0]->setSpeed(1, ges); // what undoing the counter change does
+    players[1]->changeLife(-1, ges);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, CounterCommandLifeLossRaisesSpeedOncePerTurn)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
+    GameEventStorage ges;
+    Command_IncCounter inc;
+    inc.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    inc.set_delta(-2);
+    ASSERT_EQ(players[1]->cmdIncCounter(inc, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+    Command_SetCounter set;
+    set.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    set.set_value(players[1]->getLifeTotal() - 5);
+    ASSERT_EQ(players[1]->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2); // once on each of your turns
+    // Your own loss through the command path does nothing.
+    inc.set_delta(-1);
+    ASSERT_EQ(players[0]->cmdIncCounter(inc, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, SetCounterLifeLossRaisesSpeed)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    GameEventStorage ges;
+    Command_SetCounter set;
+    set.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    set.set_value(players[1]->getLifeTotal() - 1);
+    ASSERT_EQ(players[1]->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+TEST_F(PlayerSpeedTest, CounterCommandUndoLetsTheTurnRaiseItAgain)
+{
+    startGame();
+    put(players[0], "Test Racer", ZoneNames::TABLE);
+    GameEventStorage ges;
+    players[1]->changeLife(-1, ges);
+    ASSERT_EQ(players[0]->getSpeed(), 2);
+    // Undoing the rise puts the speed counter back through the counter command.
+    Command_SetCounter undo;
+    for (const Server_Counter *counter : players[0]->getCounters()) {
+        if (counter->getName() == QLatin1String("speed")) {
+            undo.set_counter_id(counter->getId());
+        }
+    }
+    undo.set_value(1);
+    ASSERT_EQ(players[0]->cmdSetCounter(undo, rc, ges), Response::RespOk);
+    ASSERT_EQ(players[0]->getSpeed(), 1);
     players[1]->changeLife(-1, ges);
     EXPECT_EQ(players[0]->getSpeed(), 2);
 }
