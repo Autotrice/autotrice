@@ -685,9 +685,9 @@ public:
 };
 
 /// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ Card[.props],Emblem`. The caster picks one card that
-/// can deal damage (a permanent, or a spell on the stack) among those the selector accepts. Like ChooseCard it keeps the
-/// pick only for the rest of this resolve (RememberedCards::chosen), where the Effect that builds the once-only shield
-/// reads it. Nothing is stored on the board, so there is nothing to undo.
+/// can deal damage (a permanent, or a spell on the stack) among those the selector accepts. Like ChooseCard it keeps
+/// the pick only for the rest of this resolve (RememberedCards::chosen), where the Effect that builds the once-only
+/// shield reads it. Nothing is stored on the board, so there is nothing to undo.
 class ChooseSourceHandler : public EffectHandler
 {
 public:
@@ -723,8 +723,8 @@ public:
                     if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
                         continue;
                     }
-                    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster,
-                                                                        card == host, false, host);
+                    const rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == host, false, host);
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is a legal source; choose by hand")

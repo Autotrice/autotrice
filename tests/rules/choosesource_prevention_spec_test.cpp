@@ -1,8 +1,8 @@
 /** @file choosesource_prevention_spec_test.cpp
  *  @brief CHOOSESOURCE-PREVENT: `PreventionEffect$ True | ReplaceWith$ <exile the Effect>` lines naming the chosen
- *         source are read into ReplacementSpec::prevention (chosenSource / nextOnly). A plain line (target You, no narrowing)
- *         is supported: the server keeps it as a once-only shield tied to the ChooseSource pick. A narrowed source or
- *         another target stays manual. Made-up scripts only.
+ *         source are read into ReplacementSpec::prevention (chosenSource / nextOnly). A plain line (target You, no
+ * narrowing) is supported: the server keeps it as a once-only shield tied to the ChooseSource pick. A narrowed source
+ * or another target stays manual. Made-up scripts only.
  *  @ingroup Tests
  */
 

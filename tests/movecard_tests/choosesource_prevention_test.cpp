@@ -1,6 +1,6 @@
 /** @file choosesource_prevention_test.cpp
- *  @brief Penance: ChooseSource picker and once-only source shield: Penance: ChooseSource picker and once-only source shield
- *         Uses made-up scripts only.
+ *  @brief Penance: ChooseSource picker and once-only source shield: Penance: ChooseSource picker and once-only source
+ * shield Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -20,11 +20,11 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -258,8 +258,7 @@ Response::ResponseCode pick(Server_Game *game, Server_Player *chooser, const Ser
     cmd.set_prompt_id(game->getPendingResolve()->promptId);
     const auto &options = game->getPendingResolve()->spec.options;
     for (int i = 0; i < options.size(); ++i) {
-        if (options[i].cardId == card->getId() &&
-            options[i].playerId == card->getZone()->getPlayer()->getPlayerId()) {
+        if (options[i].cardId == card->getId() && options[i].playerId == card->getZone()->getPlayer()->getPlayerId()) {
             cmd.add_option(unsigned(i));
         }
     }

@@ -266,8 +266,8 @@ private:
 };
 
 /// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to you this turn, prevent it": an
-/// end-of-turn prevention shield on the caster, tied to the source a ChooseSource link of this resolve picked, that ends
-/// after one damage event. Undone by the PreventDamage handler's grant step.
+/// end-of-turn prevention shield on the caster, tied to the source a ChooseSource link of this resolve picked, that
+/// ends after one damage event. Undone by the PreventDamage handler's grant step.
 class ChosenSourceShieldEffect : public PlannedEffect
 {
 public:
@@ -347,8 +347,8 @@ public:
             if (line.prevention.present && line.prevention.chosenSource) {
                 if (!ctx.remembered || !ctx.remembered->chosenProduced || ctx.remembered->chosen.size() != 1 ||
                     !ctx.remembered->chosen.first()->getZone() || !ctx.caster) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                      link.api, QStringLiteral("chosen-source:none"), QStringLiteral("resolve"));
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                      {}, link.api, QStringLiteral("chosen-source:none"), QStringLiteral("resolve"));
                     return QStringLiteral("no source was chosen for this effect; apply it by hand");
                 }
                 const QString by = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
