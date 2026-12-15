@@ -365,6 +365,8 @@ std::shared_ptr<const EffectHandler> makeTimeTravelHandler();
 /// DICE-AND-COINS (effects/dice_handler.cpp): RollDice and FlipCoin announce their roll.
 std::shared_ptr<const EffectHandler> makeDiceHandler();
 std::shared_ptr<const EffectHandler> makeAmassHandler();
+/// ASSIMILATE (effects/assimilate_handler.cpp): a graveyard creature card enters under the caster's control as a Borg.
+std::shared_ptr<const EffectHandler> makeAssimilateHandler();
 std::shared_ptr<const EffectHandler> makeEmpowerHandler();
 std::shared_ptr<const EffectHandler> makeManifestHandler();
 std::shared_ptr<const EffectHandler> makeIncubateHandler();

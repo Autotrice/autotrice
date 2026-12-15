@@ -62,6 +62,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeStoreSvarHandler());
     add(effecthandlers::makeAmassHandler());
+    add(effecthandlers::makeAssimilateHandler());
     add(effecthandlers::makeEmpowerHandler());
     add(effecthandlers::makeManifestHandler());
     add(effecthandlers::makeIncubateHandler());
