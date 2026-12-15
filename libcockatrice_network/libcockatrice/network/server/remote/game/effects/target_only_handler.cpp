@@ -61,8 +61,8 @@ public:
                 reason = QStringLiteral("TargetOnly needs targets; resolve it by hand");
             } else if (rules::PlayerSpec::parse(text).kind == rules::PlayerSpec::Kind::You) {
                 named.clear();
-            } else if (defined.kind != Kind::Self && defined.kind != Kind::Targeted && defined.kind != Kind::Remembered &&
-                       defined.kind != Kind::Triggered) {
+            } else if (defined.kind != Kind::Self && defined.kind != Kind::Targeted &&
+                       defined.kind != Kind::Remembered && defined.kind != Kind::Triggered) {
                 reason = QStringLiteral("this effect names a card the server can't find; apply it by hand");
             } else {
                 reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, named);
