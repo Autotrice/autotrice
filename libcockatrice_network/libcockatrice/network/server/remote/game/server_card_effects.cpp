@@ -555,8 +555,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
 /// covers it (Rhythm of the Wild). Effect-granted forms (Cavern of Souls) are not seen.
 bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (const auto *owner = card->getZone() ? dynamic_cast<const Server_Player *>(card->getZone()->getPlayer())
-                                              : nullptr;
+    if (const auto *owner =
+            card->getZone() ? dynamic_cast<const Server_Player *>(card->getZone()->getPlayer()) : nullptr;
         owner && owner->getGame() &&
         effectsupport::grantedUncounterableBy(library, livePlayers(owner->getGame()), card)) {
         return true;

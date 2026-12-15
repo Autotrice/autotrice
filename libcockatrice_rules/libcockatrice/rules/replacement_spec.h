@@ -383,8 +383,8 @@ struct ReplacementSpec
         bool stepOnly = true;
     } untapBlock;
 
-    /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`) and,
-    /// when the line has one, ANDed with `ValidCard$`.
+    /// GrantedCantBeCountered: the spells shielded. Each alternative is `ValidSA$` (leading `Spell` read as `Card`)
+    /// and, when the line has one, ANDed with `ValidCard$`.
     struct CounterGrant
     {
         QList<ValidSelector> spells;
