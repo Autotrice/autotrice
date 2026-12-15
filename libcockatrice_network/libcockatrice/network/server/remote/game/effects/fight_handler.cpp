@@ -4,8 +4,10 @@
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -25,8 +27,14 @@ namespace
 
 const QString kFamily = QStringLiteral("Fight");
 
+const QString kMinusCounter = QStringLiteral("M1M1");
+
 /// Marks each fighter's damage at once. The lethal pass runs after every link (the damage is planned through
 /// EffectPlanContext::markDamaged), and undo takes the damage back through the ordinary Damage step.
+/// FIGHT-KEYWORDS: damage from a fighter with Wither or Infect lands as -1/-1 counters instead (CR 702.80, 702.90; the
+/// zero-toughness check after the command handles a creature they kill), Lifelink gains its controller the damage it
+/// dealt (CR 702.15), and Deathtouch is planned as lethal damage. Every change is an ordinary Damage, CardCounter or
+/// Life step, so one undo takes back the whole fight.
 class FightEffect : public PlannedEffect
 {
 public:
@@ -34,7 +42,10 @@ public:
     {
         Server_Card *card = nullptr;
         Server_Player *controller = nullptr;
-        int damage = 0; ///< what the other fighter deals to it
+        int damage = 0;          ///< what the other fighter deals to it
+        bool asCounters = false; ///< the other has Wither or Infect: the damage is -1/-1 counters instead
+        int counters = 0;        ///< how many, after the counter replacement lines
+        bool lifelink = false;   ///< the damage this fighter deals gains its controller that much life
     };
 
     FightEffect(const Fighter &_first, const Fighter &_second) : first(_first), second(_second)
@@ -45,6 +56,12 @@ public:
     {
         for (const Fighter *fighter : {&first, &second}) {
             if (fighter->damage <= 0) {
+                continue;
+            }
+            if (fighter->asCounters) {
+                if (fighter->counters > 0) {
+                    putCounters(*fighter, ges, undoSteps);
+                }
                 continue;
             }
             const int before = fighter->card->getDamage();
@@ -58,6 +75,35 @@ public:
                 undoStep.delta = delta;
                 undoSteps.append(undoStep);
             }
+        }
+        // Lifelink: the life comes with the damage, which was dealt whether it landed as damage or counters.
+        for (const Fighter *dealer : {&first, &second}) {
+            const Fighter &victim = dealer == &first ? second : first;
+            if (dealer->lifelink && victim.damage > 0) {
+                ResolveUndoStep gain;
+                mutators::changeLife(dealer->controller, ges, victim.damage, &gain);
+                if (gain.lifeDelta != 0) {
+                    undoSteps.append(gain);
+                }
+            }
+        }
+    }
+
+private:
+    static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
+    {
+        Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
+        if (!table || table->getCard(fighter.card->getId()) != fighter.card) {
+            return;
+        }
+        const int counterId = fighter.card->counterIdForType(kMinusCounter);
+        const int before = fighter.card->getCounter(counterId);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::CardCounter;
+        step.playerId = fighter.controller->getPlayerId();
+        if (mutators::setCardCounter(ges, fighter.controller->getPlayerId(), table, fighter.card, counterId,
+                                     kMinusCounter, before + fighter.counters, &step)) {
+            undoSteps.append(step);
         }
     }
 
@@ -120,6 +166,9 @@ public:
         }
         FightEffect::Fighter fighters[2];
         int powers[2] = {0, 0};
+        bool lifelink[2] = {false, false};
+        bool deathtouch[2] = {false, false};
+        bool withers[2] = {false, false}; // Wither or Infect: its damage to a creature is -1/-1 counters
         for (int i = 0; i < 2; ++i) {
             const EffectTarget &target = fighterTargets[i];
             if (!target.controller || ctx.isLeaving(target.card)) {
@@ -141,13 +190,12 @@ public:
             if (!facts.keywordsKnown && !target.card->getFaceDown()) {
                 return QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(nameOf(target.card));
             }
+            // FIGHT-KEYWORDS: printed or granted, as the board's facts list them.
             for (const QString &keyword : facts.keywords) {
                 const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                for (const char *banned : {"Lifelink", "Infect", "Wither", "Deathtouch"}) {
-                    if (name == QLatin1String(banned)) {
-                        return QStringLiteral("%1 has %2; resolve it by hand").arg(nameOf(target.card), name);
-                    }
-                }
+                lifelink[i] |= name == QLatin1String("Lifelink");
+                deathtouch[i] |= name == QLatin1String("Deathtouch");
+                withers[i] |= name == QLatin1String("Wither") || name == QLatin1String("Infect");
             }
             powers[i] = qMax(0, facts.power);
             fighters[i].card = target.card;
@@ -182,9 +230,39 @@ public:
         }
         fighters[0].damage = powers[1];
         fighters[1].damage = powers[0];
-        for (const FightEffect::Fighter &fighter : fighters) {
-            if (fighter.damage > 0) {
-                ctx.markDamaged(fighter.card, fighter.damage);
+        for (int i = 0; i < 2; ++i) {
+            FightEffect::Fighter &victim = fighters[i];
+            const int dealer = 1 - i;
+            victim.lifelink = lifelink[i];
+            if (victim.damage <= 0) {
+                continue;
+            }
+            int marked = victim.damage;
+            if (withers[dealer]) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                    const QString reason = QStringLiteral("%1 changes how counters are put; resolve the fight by hand")
+                                               .arg(nameOf(replacer));
+                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                      reason, QStringLiteral("resolve"));
+                    return reason;
+                }
+                victim.asCounters = true;
+                victim.counters =
+                    effectsupport::replacedCounterCount(*ctx.library, ctx.players, victim.card, victim.controller,
+                                                        kMinusCounter, victim.damage, fighters[dealer].controller);
+                marked = 0; // no damage is marked; the zero-toughness check sees the counters
+            }
+            if (deathtouch[dealer]) {
+                // CR 702.2b: any damage from a deathtouch source is lethal, so the lethal pass gets at least that much.
+                int toughness = 0;
+                const int lethal = creaturedamage::toughnessOf(*ctx.library, victim.card, toughness)
+                                       ? qMax(1, toughness - victim.card->getDamage())
+                                       : 1;
+                marked = qMax(marked, lethal);
+            }
+            if (marked > 0) {
+                ctx.markDamaged(victim.card, marked);
             }
         }
         out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1]));

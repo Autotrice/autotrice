@@ -33,6 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// Grouped test: `RNG_Abstract *rng = nullptr;` is defined once for the group in movecard_rng.cpp.
 
 namespace
 {
@@ -348,8 +349,9 @@ TEST_F(FightTest, UnknownPowerRefuses)
     EXPECT_EQ(bear->getDamage(), 0);
 }
 
-TEST_F(FightTest, DeathtouchStaysManual)
+TEST_F(FightTest, DeathtouchDamageIsLethal)
 {
+    // FIGHT-KEYWORDS: deathtouch is applied now (fight_keywords_test covers the other keywords).
     startGame();
     Server_Card *snake = put(players[1], "Test Snake", ZoneNames::TABLE);
     Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
@@ -357,9 +359,9 @@ TEST_F(FightTest, DeathtouchStaysManual)
     ASSERT_EQ(arrow(players[0], spell, snake), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("Deathtouch")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(golem->getDamage(), 0);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Snake"), 1);
 }
 
 TEST_F(FightTest, OneTargetIsRefusedNamingTheCount)
