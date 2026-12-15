@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -95,10 +96,16 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Affinity:Artifact\n"},
 };
 
+const char *kLifelinkScripts[][2] = {
+    {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | Defined$ You | NumDmg$ 2\n"},
+    {"leech", "Name:Test Leech\nManaCost:1\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Lifelink\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner"}) {
+    for (const char *name : {"Test Bear", "Test Gizmo", "Test Spell", "Test Banner", "Test Zap", "Test Leech"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -121,6 +128,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kLifelinkScripts) {
             server.library.addScript(path, text);
         }
         for (int i = 0; i < 3; ++i) {
@@ -294,6 +304,29 @@ TEST_F(ContinuousKeywordZonesTest, TwoBannersLeaveTheCostToThePayer)
     Server_Card *spell = put(players[0], "Test Spell", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     EXPECT_FALSE(payFree(players[0], spell));
+}
+
+TEST_F(ContinuousKeywordZonesTest, GrantedLifelinkMakesADamagingSpellResolveByHand)
+{
+    startGame();
+    put(players[0], "Test Leech");
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(zap, nullptr);
+    const int before = game->gapRecorder().total();
+    GameEventStorage ges;
+    resolve(players[0], zap, ges);
+    EXPECT_GT(game->gapRecorder().total(), before);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "refusal leaves the spell on the stack";
+}
+
+TEST_F(ContinuousKeywordZonesTest, WithoutTheGrantADamagingSpellResolves)
+{
+    startGame();
+    Server_Card *zap = put(players[0], "Test Zap", ZoneNames::STACK);
+    ASSERT_NE(zap, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], zap, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
 TEST_F(ContinuousKeywordZonesTest, AutomationOffLeavesItManual)
