@@ -785,6 +785,44 @@ TEST(ReplacementRunChain, ReplacedPlayerIsOnlyReadableInsideABody)
     EXPECT_TRUE(checkAbilityLink(link, false, nullptr, scope).isEmpty());
 }
 
+namespace
+{
+CardFace gatedWinFace(const QString &winLine)
+{
+    CardFace f;
+    f.svars.insert("Ult", "DB$ Draw | NumCards$ 7 | SubAbility$ WinGame");
+    f.svars.insert("WinGame", winLine);
+    f.svars.insert("X", "Count$ValidLibrary Card.YouOwn");
+    f.abilities.append(
+        ScriptAbility::parse("AB$ Draw | Cost$ SubCounter<8/LOYALTY> | Planeswalker$ True | NumCards$ 7 | "
+                             "SubAbility$ WinGame"));
+    return f;
+}
+
+bool abilityVetoed(const CardFace &f)
+{
+    const FaceSupport support = checkSupport(f);
+    return support.abilities.isEmpty() || !support.abilities.first().supported;
+}
+} // namespace
+
+// C1-5: "draw seven, then if your library has no cards in it, you win" reads its gate when the step runs.
+TEST(ReplacementRunChain, GatedWinsGameAfterADrawIsSupported)
+{
+    const CardFace f = gatedWinFace("DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0");
+    EXPECT_FALSE(abilityVetoed(f));
+}
+
+TEST(ReplacementRunChain, GatedWinsGameWithUnreadableConditionStaysRefused)
+{
+    for (const char *line : {"DB$ WinsGame | Defined$ You | ConditionCheckSVar$ Missing | ConditionSVarCompare$ EQ0",
+                             "DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ Nonsense",
+                             "DB$ WinsGame | Defined$ You | Optional$ True | ConditionCheckSVar$ X | "
+                             "ConditionSVarCompare$ EQ0"}) {
+        EXPECT_TRUE(abilityVetoed(gatedWinFace(QString::fromLatin1(line)))) << line;
+    }
+}
+
 TEST(ReplacementPreventChosen, EmblemWithExtraPropertiesIsRefused)
 {
     auto chosen = [](const QString &source) {

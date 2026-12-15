@@ -206,8 +206,30 @@ attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
     bool ok = (host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy")) && self &&
               origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
-    for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "GainControl", "WithCountersType",
-                            "WithCountersAmount", "StaticEffect", "Imprint", "Shuffle"}) {
+    // B3: counters may ride along (the server puts them on as the card enters, before it is attached);
+    // counterShapeReasons judges them.
+    for (const char *key :
+         {"Transformed", "FaceDown", "Attacking", "Tapped", "GainControl", "StaticEffect", "Imprint", "Shuffle"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
+}
+
+/// B3: `AttachedTo$ Self | ParentTarget` on the caster's own pick from their hand onto the battlefield: the one card
+/// picked enters attached to the source or to the parent link's target. The server checks each card the pick may take
+/// can be attached to that host. Another host, several cards, another chooser or any other entering state stays manual.
+QStringList handPickAttachedToReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("AttachedTo"))) {
+        return {};
+    }
+    const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget")) &&
+              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+              ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
+    for (const char *key : {"DefinedPlayer", "Chooser", "Reorder", "Tapped", "Attacking", "Imprint", "Shuffle",
+                            "AtRandom", "RememberChanged", "ForgetOtherRemembered"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
@@ -345,16 +367,27 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     // chooser
     // (`You` or an opponent, searching the named player's library) only moves cards into the owner's hand, graveyard or
     // exile; the server reads the same shapes in planSearchBy.
-    // A targeted card move (`ValidTgts$` naming cards) or a `Defined$` move has no pick for an opponent to make: manual.
+    // A targeted card move (`ValidTgts$` naming cards) or a `Defined$` move has no pick for an opponent to make:
+    // manual.
     const bool movesNamedCards = ability.has(QStringLiteral("Defined")) ||
                                  (ability.has(QStringLiteral("ValidTgts")) && !targetsPlayersOnly(ability));
-    const bool opponent = (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) &&
-                          !movesNamedCards;
+    const bool opponent =
+        (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) && !movesNamedCards;
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
-    const bool otherSearch = (you || opponent) && !ability.has(QStringLiteral("Reorder")) &&
-                             !ability.has(QStringLiteral("OriginAlternative")) &&
-                             (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
-                              destination == QLatin1String("Exile"));
+    // B2: the pick may also go on top or at the bottom of the owner's library (`Reorder$` then lets the chooser order
+    // several); the server reads the same shape (SearchMode::Position in planSearchBy).
+    const QString position = ability.param(QStringLiteral("LibraryPosition")).trimmed();
+    const bool toPosition = destination == QLatin1String("Library") &&
+                            (position == QLatin1String("0") || position == QLatin1String("-1")) &&
+                            !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Tapped"));
+    const bool otherSearch =
+        (you || opponent) && !ability.has(QStringLiteral("OriginAlternative")) &&
+        (toPosition ||
+         (!ability.has(QStringLiteral("Reorder")) &&
+          (destination == QLatin1String("Hand") || destination == QLatin1String("Graveyard") ||
+           destination == QLatin1String("Exile") ||
+           // B2: onto the battlefield under the owner's control (no GainControl$ read here)
+           (destination == QLatin1String("Battlefield") && !ability.has(QStringLiteral("GainControl"))))));
     if (ownOnly ? !(same || otherSearch) : !(same || you || targeted || named || opponent)) {
         return {QStringLiteral("param:ChangeZone.Chooser")};
     }
@@ -488,8 +521,10 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "Shuffle",
                                           "WithCountersType",
                                           "WithCountersAmount",
-                                          "AtRandom"};
+                                          "AtRandom",
+                                          "AttachedTo"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(handPickAttachedToReasons(ability));
     // W13-COUNTERS-PICK: "put a creature card from your hand onto the battlefield with a counter on it".
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, QStringLiteral("Battlefield"), svars));
     reasons.append(shuffleReasons(ability, true));
@@ -989,8 +1024,9 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                    (hasType && ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty())) {
             reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
         }
-    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew) &&
+    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew || self) &&
                origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield")) {
+        // B3: the card's own return (`Defined$ Self`) may carry counters too, with or without `AttachedTo$`.
         // ZONE-COUNTERS (triggered return): "when this dies, return it to the battlefield with a counter on it"
         // (Luminous Broodmoth, Kastral's finality counter), with or without Transformed$ (Ojer Axonil).
         reasons.append(

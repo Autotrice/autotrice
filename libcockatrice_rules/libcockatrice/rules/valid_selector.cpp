@@ -326,16 +326,19 @@ enum class SharesKind
     SharesName,
     DoesNotShareName,
     SharesCreatureType,
+    SharesCardType,
 };
 
 bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
 {
     kind = SharesKind::None;
     ref.clear();
-    static const QSet<QString> nameRefs = {"Self",         "Enchanted",   "Equipped", "YourGraveyard",
-                                           "Graveyard",    "Battlefield", "NonToken", "OtherYourBattlefield",
-                                           "Room.YouCtrl", "ChosenCard",  "Imprinted"};
-    static const QSet<QString> typeRefs = {"Self", "Enchanted", "Equipped", "ChosenCard", "Imprinted"};
+    static const QSet<QString> nameRefs = {"Self",         "Enchanted",   "Equipped",  "YourGraveyard",
+                                           "Graveyard",    "Battlefield", "NonToken",  "OtherYourBattlefield",
+                                           "Room.YouCtrl", "ChosenCard",  "Imprinted", "Targeted",
+                                           "TriggeredCard"};
+    static const QSet<QString> typeRefs = {"Self",      "Enchanted", "Equipped",     "ChosenCard",
+                                           "Imprinted", "Targeted",  "TriggeredCard"};
     // `sameName` is the card having the same name as the source: the bare `sharesNameWith` (Self) test.
     if (prop == QLatin1String("sharesNameWith") || prop == QLatin1String("sameName")) {
         kind = SharesKind::SharesName;
@@ -374,6 +377,14 @@ bool parseSharesProp(const QString &prop, SharesKind &kind, QString &ref)
             return false;
         }
         kind = SharesKind::SharesCreatureType;
+        return true;
+    }
+    if (prop.startsWith(QLatin1String("sharesCardTypeWith "))) {
+        ref = prop.mid(19).trimmed();
+        if (!typeRefs.contains(ref)) {
+            return false;
+        }
+        kind = SharesKind::SharesCardType;
         return true;
     }
     return false;
@@ -428,6 +439,12 @@ const CardFacts::NameRef *nameRefFor(const CardFacts &card, const QString &ref)
     }
     if (ref == QLatin1String("Imprinted")) {
         return &card.imprintedNames;
+    }
+    if (ref == QLatin1String("Targeted")) {
+        return &card.targetedNames;
+    }
+    if (ref == QLatin1String("TriggeredCard")) {
+        return &card.triggeredCardNames;
     }
     return nullptr;
 }
@@ -502,6 +519,49 @@ QStringList creatureSubtypesOf(const QStringList &types)
     return out;
 }
 
+const CardFacts::CreatureTypeRef *typeRefFor(const CardFacts &card, const QString &ref)
+{
+    if (ref == QLatin1String("Targeted")) {
+        return &card.targetedTypeRef;
+    }
+    if (ref == QLatin1String("TriggeredCard")) {
+        return &card.triggeredCardTypeRef;
+    }
+    return nullptr;
+}
+
+/// CR 205.2: `sharesCardTypeWith`: the card and the reference share at least one card type (Creature, Land, ...).
+Match matchSharesCardType(const CardFacts &card, const QString &ref)
+{
+    CardFacts::CreatureTypeRef effective;
+    if (ref == QLatin1String("Self")) {
+        if (card.sourceTypeRef.known || card.sourceTypeRef.typesMutable) {
+            effective = card.sourceTypeRef;
+        } else if (card.isSource) {
+            effective.known = card.typesKnown;
+            effective.typesMutable = card.typesMutable;
+            effective.types = card.types;
+        }
+    } else if (ref == QLatin1String("Enchanted") || ref == QLatin1String("Equipped")) {
+        effective = card.attachedHostTypeRef;
+    } else if (ref == QLatin1String("ChosenCard")) {
+        effective = card.chosenCardTypeRef;
+    } else if (ref == QLatin1String("Imprinted")) {
+        effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+        effective = *slot;
+    }
+    if (card.typesMutable || effective.typesMutable || !card.typesKnown || !effective.known) {
+        return Match::Unknown;
+    }
+    for (const QString &t : card.types) {
+        if (isCardTypeWord(t) && effective.types.contains(t)) {
+            return Match::Yes;
+        }
+    }
+    return Match::No;
+}
+
 Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
 {
     CardFacts::CreatureTypeRef effective;
@@ -520,6 +580,8 @@ Match matchSharesCreatureType(const CardFacts &card, const QString &ref)
         effective = card.chosenCardTypeRef;
     } else if (ref == QLatin1String("Imprinted")) {
         effective = card.imprintedTypeRef;
+    } else if (const CardFacts::CreatureTypeRef *slot = typeRefFor(card, ref)) {
+        effective = *slot;
     }
     if (card.typesMutable || effective.typesMutable) {
         return Match::Unknown;
@@ -1188,6 +1250,7 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 if (QString sref; parseSharesProp(prop, sk, sref)) {
                     m = sk == SharesKind::SharesName         ? matchSharesName(card, sref)
                         : sk == SharesKind::DoesNotShareName ? notType(matchSharesName(card, sref))
+                        : sk == SharesKind::SharesCardType   ? matchSharesCardType(card, sref)
                                                              : matchSharesCreatureType(card, sref);
                 } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                     m = notType(matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown

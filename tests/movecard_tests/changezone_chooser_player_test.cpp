@@ -102,12 +102,19 @@ const char *kScripts[][2] = {
     {"askopp", "Name:Test Askopp\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                "DefinedPlayer$ You | Chooser$ Opponent | Shuffle$ True\n"},
+    {"fieldsnatch", "Name:Test Fieldsnatch\nManaCost:1 B\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
+                    "ChangeNum$ 1 | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
+    {"topdeck", "Name:Test Topdeck\nManaCost:1 B\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Card | "
+                "ChangeNum$ 2 | Reorder$ True | DefinedPlayer$ Opponent | Chooser$ You | Shuffle$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Other", "Test Snatch", "Test Askopp"}) {
+    for (const char *name :
+         {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck", "Test Fieldsnatch"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -389,6 +396,67 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     GameEventStorage undo;
     EXPECT_NE(undoResolve(players[0], undo), Response::RespOk); // the shuffle can't be taken back
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+// B2: the caster picks two cards from each opponent's library and orders them on top of that library.
+TEST_F(ChangezoneChooserPlayerTest, CasterPicksAndOrdersCardsOnTopOfEachOpponentsLibrary)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Topdeck", ZoneNames::STACK);
+    const int deckB = zone(players[1], ZoneNames::DECK)->getCards().size();
+    const int deckC = zone(players[2], ZoneNames::DECK)->getCards().size();
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    Event_PromptRequest request = requestOf(asked);
+    ASSERT_GE(request.prompt().options_size(), 2);
+    int answered = 0;
+    while (request.prompt().options_size() > 0 && answered < 8) {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        reply.add_option(1);
+        GameEventStorage wrong;
+        EXPECT_NE(players[1]->cmdPromptResponse(reply, rc, wrong), Response::RespOk)
+            << "an opponent can't pick or order";
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+        ++answered;
+        request = requestOf(done);
+    }
+    EXPECT_EQ(answered, 4) << "a pick and an order per opponent's library";
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), deckB) << "the cards stay in the owner's library";
+    EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().size(), deckC);
+    EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
+}
+
+// B2: the caster picks a creature from each opponent's library; it enters that opponent's battlefield, not the
+// caster's.
+TEST_F(ChangezoneChooserPlayerTest, CasterPicksACreatureOntoEachOpponentsBattlefield)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Fieldsnatch", ZoneNames::STACK);
+    ResponseContainer rc(0);
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
+    Event_PromptRequest request = requestOf(asked);
+    ASSERT_GE(request.prompt().options_size(), 1);
+    int answered = 0;
+    while (request.prompt().options_size() > 0 && answered < 4) {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        GameEventStorage wrong;
+        EXPECT_NE(players[1]->cmdPromptResponse(reply, rc, wrong), Response::RespOk) << "an opponent can't pick";
+        GameEventStorage done;
+        ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, done), Response::RespOk);
+        ++answered;
+        request = requestOf(done);
+    }
+    EXPECT_EQ(answered, 2) << "one pick per opponent's library";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0) << "nothing enters under the caster";
 }
 
 } // namespace

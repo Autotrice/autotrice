@@ -36,7 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// This test is built into a grouped binary; its `RNG_Abstract *rng = nullptr;` lives in card_effects_test.cpp.
 namespace
 {
 
@@ -93,13 +93,20 @@ const char *kScripts[][2] = {
     {"win", "Name:Test Win\nManaCost:2 U\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ You\n"},
     {"setlife", "Name:Test SetLife\nManaCost:2 U\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 7\n"},
     {"poison", "Name:Test Poison\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 3\n"},
+    // C1-5: "draw cards, then if your library has no cards in it, you win" (the gate is read after the draw).
+    {"ultall", "Name:Test UltAll\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
+               "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn\n"},
+    {"ultleave", "Name:Test UltLeave\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ N | SubAbility$ Win\n"
+                 "SVar:Win:DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\n"
+                 "SVar:X:Count$ValidLibrary Card.YouOwn\nSVar:N:Count$ValidLibrary Card.YouOwn/Minus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Lose", "Test Win", "Test SetLife", "Test Poison"}) {
+    for (const char *name : {"Test Lose", "Test Win", "Test SetLife", "Test Poison", "Test UltAll", "Test UltLeave"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -337,6 +344,37 @@ TEST_F(LifeEndTest, WinsGameOffersOpponentsAConcede)
         EXPECT_FALSE(p->getConceded());
     }
     EXPECT_TRUE(game->getGameStarted());
+}
+
+// The concede question is planned before the draw runs, so when the draw empties the library the win step is reported
+// for the players to do by hand (CARD_PARTIALLY_RESOLVED) instead of ending the game on its own.
+TEST_F(LifeEndTest, GatedWinAfterDrawingTheWholeLibraryIsLeftForThePlayers)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test UltAll", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 0);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
+    bool partial = false;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        partial = partial || (event.HasExtension(Event_GameLogNotice::ext) &&
+                              event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                                  Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    }
+    EXPECT_TRUE(partial);
+    for (auto *p : players) {
+        EXPECT_FALSE(p->getConceded());
+    }
+}
+
+TEST_F(LifeEndTest, GatedWinWithACardLeftInTheLibraryDoesNothing)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test UltLeave", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), 1);
+    EXPECT_FALSE(requestOf(ges).has_prompt());
 }
 
 TEST_F(LifeEndTest, SetLifeChangesTheTotalAndUndoes)

@@ -561,27 +561,8 @@ public:
 
         // CHANGEZONE-ATTACHED `AttachedTo$`: attach the card that just entered to its host. The attachment is state of
         // this battlefield visit, so undo needs no step of its own: moving the card back to the graveyard detaches it.
-        if (attachHost && hostController && destination == QLatin1String(ZoneNames::TABLE)) {
-            Server_CardZone *hostTable = hostController->getZones().value(ZoneNames::TABLE);
-            if (hostTable && hostTable->getCard(attachHost->getId()) == attachHost &&
-                to->getCard(card->getId()) == card) {
-                Command_AttachCard cmd;
-                cmd.set_start_zone(ZoneNames::TABLE);
-                cmd.set_card_id(card->getId());
-                cmd.set_target_player_id(hostController->getPlayerId());
-                cmd.set_target_zone(ZoneNames::TABLE);
-                cmd.set_target_card_id(attachHost->getId());
-                ResponseContainer rc(0);
-                if (enterer->cmdAttachCard(cmd, rc, ges) == Response::RespOk) {
-                    Event_GameLogNotice attached;
-                    attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                    attached.set_card_id(card->getId());
-                    attached.set_card_name(nameOf(card).toStdString());
-                    attached.set_value(attachHost->getId());
-                    attached.set_reason(nameOf(attachHost).toStdString());
-                    ges.enqueueGameEvent(attached, owner->getPlayerId());
-                }
-            }
+        if (attachHost && destination == QLatin1String(ZoneNames::TABLE)) {
+            effecthandlers::attachEnteredCard(ges, enterer, owner, card, attachHost, hostController);
         }
 
         Event_GameLogNotice notice;
@@ -1048,6 +1029,28 @@ private:
     QList<EnterPlan> plans;
 };
 
+/// B3 `AttachedTo$` on a hand pick: attaches the card that just entered to its host. The attachment is state of this
+/// battlefield visit, so undo needs no step of its own: moving the card back to the hand detaches it.
+class AttachEnteredEffect : public PlannedEffect
+{
+public:
+    AttachEnteredEffect(Server_Card *_card, Server_Player *_enterer, Server_Card *_host, Server_Player *_hostController)
+        : card(_card), enterer(_enterer), host(_host), hostController(_hostController)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        effecthandlers::attachEnteredCard(ges, enterer, enterer, card, host, hostController);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *enterer;
+    Server_Card *host;
+    Server_Player *hostController;
+};
+
 /// Emits CARD_PARTIALLY_RESOLVED after @p card is moved onto the battlefield when its entry still requires manual
 /// steps.
 class ManualEnterNoticeEffect : public PlannedEffect
@@ -1352,12 +1355,19 @@ public:
                                   "this ChangeZone yet; resolve it by hand");
         }
         // CHANGEZONE-ATTACHED: `AttachedTo$` is read only for the card's own return from a graveyard (Defined$ Self),
-        // with no other entering state; any other shape stays manual rather than entering unattached.
+        // with no other entering state but counters (put on as it enters); any other shape stays manual rather than
+        // entering unattached.
+        // B3: or for a search of the caster's own library onto the battlefield (planLibrarySearch finds the host).
+        // B3: or for the caster's own pick from their hand (planChosen finds the host).
+        const bool attachedSearch =
+            !ctx.targeted && spec.defined.isEmpty() &&
+            (origin == QLatin1String(ZoneNames::DECK) || origin == QLatin1String(ZoneNames::HAND)) &&
+            spec.chooser.isEmpty() && !spec.rememberChanged;
         if (!spec.attachedTo.isEmpty() &&
-            (ctx.targeted || spec.defined != QLatin1String("Self") || origin != QLatin1String(ZoneNames::GRAVE) ||
+            (ctx.targeted || (!attachedSearch && spec.defined != QLatin1String("Self")) ||
+             (!attachedSearch && origin != QLatin1String(ZoneNames::GRAVE)) ||
              destination != QLatin1String(ZoneNames::TABLE) || spec.transformed || spec.faceDown || spec.attacking ||
-             spec.tapped || spec.gainControl || spec.imprint || spec.shuffle || !spec.withCountersType.isEmpty() ||
-             !spec.staticEffect.isEmpty())) {
+             spec.tapped || spec.gainControl || spec.imprint || spec.shuffle || !spec.staticEffect.isEmpty())) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // `AtRandom$ True` is read only by the untargeted hand or graveyard pick (planChosen).
@@ -1425,6 +1435,10 @@ public:
         // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
         // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
         const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
+        // B3: the card's own return from a graveyard (`Defined$ Self`), with or without `AttachedTo$`.
+        const bool selfGraveCounters = !ctx.targeted && spec.defined == QLatin1String("Self") &&
+                                       origin == QLatin1String(ZoneNames::GRAVE) &&
+                                       destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
         // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
         const bool definedCounters =
@@ -1444,7 +1458,8 @@ public:
         if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
             return QStringLiteral("the number of counters can't be worked out; do it by hand");
         }
-        if (hasCounters && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters || pickCounters) ||
+        if (hasCounters && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters ||
+                              selfGraveCounters || pickCounters) ||
                             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
@@ -2522,6 +2537,35 @@ private:
             }
             return {}; // nothing to put
         }
+        // B3 `AttachedTo$ Self | ParentTarget` on a hand pick: the permanent the picked card enters attached to. The
+        // pick is private, so a card that can't go onto the host refuses the whole move without naming it.
+        Server_Card *attachHost = nullptr;
+        Server_Player *attachController = nullptr;
+        if (!spec.attachedTo.isEmpty()) {
+            if (!fromHand || destination != QLatin1String(ZoneNames::TABLE) || wanted != 1 || caster != ctx.caster ||
+                link.has(QStringLiteral("DefinedPlayer")) || spec.gainControl) {
+                return manual;
+            }
+            if (spec.attachedTo == QLatin1String("Self")) {
+                attachHost = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            } else if (spec.attachedTo == QLatin1String("ParentTarget") && ctx.parentTargets.size() == 1) {
+                attachHost = ctx.parentTargets.first().card;
+            }
+            Server_CardZone *hostZone = attachHost ? attachHost->getZone() : nullptr;
+            if (hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE)) {
+                attachController = qobject_cast<Server_Player *>(hostZone->getPlayer());
+            }
+            if (!attachHost || !attachController) {
+                return QStringLiteral("the permanent to attach to is gone or can't be told; resolve it by hand");
+            }
+            for (Server_Card *candidate : candidates) {
+                if (!effecthandlers::attachedToRefusal(ctx, candidate, caster, attachHost, attachController)
+                         .isEmpty()) {
+                    return QStringLiteral("a card this pick can take can't be attached to the permanent, or the "
+                                          "server can't tell; put it by hand");
+                }
+            }
+        }
         const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
@@ -2673,7 +2717,8 @@ private:
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
             if (destination == QLatin1String(ZoneNames::TABLE)) {
-                if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
+                if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, card, attachHost != nullptr);
+                    !reason.isEmpty()) {
                     manualEnterReasons.insert(card, reason);
                 }
             }
@@ -2749,6 +2794,11 @@ private:
         if (const QString reason = planPreMoveBatch(ctx, enterItems, out, enterPending);
             !reason.isEmpty() || enterPending) {
             return reason;
+        }
+        if (attachHost) {
+            for (Server_Card *card : chosen) {
+                out.effects.append(std::make_shared<AttachEnteredEffect>(card, caster, attachHost, attachController));
+            }
         }
         if (attackDefenderPlayerId >= 0) {
             for (Server_Card *card : chosen) {
@@ -3189,7 +3239,7 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         if (attachHost) {
-            if (const QString reason = attachedToRefusal(ctx, card, owner, attachHost, hostController);
+            if (const QString reason = effecthandlers::attachedToRefusal(ctx, card, owner, attachHost, hostController);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -3206,60 +3256,90 @@ private:
         }
         return {};
     }
-
-    /// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host, or empty. An Equipment goes on
-    /// a creature, an Aura on what its single `Enchant` restriction allows (a Curse, or any form the server can't read,
-    /// stays manual); a host with protection from the card, or protection the server can't judge, stays manual.
-    static QString attachedToRefusal(const EffectPlanContext &ctx,
-                                     Server_Card *card,
-                                     Server_Player *owner,
-                                     Server_Card *host,
-                                     Server_Player *hostController)
-    {
-        Server_CardZone *hostTable = hostController ? hostController->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!hostTable || hostTable->getCard(host->getId()) != host || host == card) {
-            return QStringLiteral("%1 is not on the battlefield to attach %2 to; resolve it by hand")
-                .arg(nameOf(host), nameOf(card));
-        }
-        // cmdAttachCard refuses a host that is itself attached to a permanent
-        if (host->getParentCard()) {
-            return QStringLiteral(
-                       "%1 is attached to another permanent, so %2 can't be attached to it; attach it by hand")
-                .arg(nameOf(host), nameOf(card));
-        }
-        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
-        const QString types = face ? face->types : QString();
-        const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
-        rules::Match match = rules::Match::Unknown;
-        if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
-            match = rules::ValidSelector::parse(QStringLiteral("Creature")).matches(facts);
-        } else if (types.contains(QLatin1String("Aura")) && face) {
-            const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
-            if (attach.enchants.size() == 1 && !attach.enchants.first().playerTarget &&
-                attach.enchants.first().isSupported()) {
-                match = attach.enchants.first().selector.matches(facts);
-            }
-        }
-        if (match != rules::Match::Yes) {
-            return QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
-                .arg(nameOf(card), nameOf(host));
-        }
-        if (protectedFrom(*ctx.library, host, card) != rules::Match::No) {
-            return QStringLiteral("%1 may have protection from %2; attach it by hand").arg(nameOf(host), nameOf(card));
-        }
-        return {};
-    }
 };
 
 } // namespace
 
-QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card)
+/// CHANGEZONE-ATTACHED: why @p card can't enter the battlefield attached to @p host, or empty. An Equipment goes on
+/// a creature, an Aura on what its single `Enchant` restriction allows (a Curse, or any form the server can't read,
+/// stays manual); a host with protection from the card, or protection the server can't judge, stays manual.
+void effecthandlers::attachEnteredCard(GameEventStorage &ges,
+                                       Server_Player *enterer,
+                                       Server_Player *logPlayer,
+                                       Server_Card *card,
+                                       Server_Card *host,
+                                       Server_Player *hostController)
+{
+    Server_CardZone *hostTable = hostController ? hostController->getZones().value(ZoneNames::TABLE) : nullptr;
+    Server_CardZone *entered = enterer ? enterer->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!hostTable || !entered || hostTable->getCard(host->getId()) != host ||
+        entered->getCard(card->getId()) != card) {
+        return;
+    }
+    Command_AttachCard cmd;
+    cmd.set_start_zone(ZoneNames::TABLE);
+    cmd.set_card_id(card->getId());
+    cmd.set_target_player_id(hostController->getPlayerId());
+    cmd.set_target_zone(ZoneNames::TABLE);
+    cmd.set_target_card_id(host->getId());
+    ResponseContainer rc(0);
+    if (enterer->cmdAttachCard(cmd, rc, ges) == Response::RespOk) {
+        Event_GameLogNotice attached;
+        attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+        attached.set_card_id(card->getId());
+        attached.set_card_name(nameOf(card).toStdString());
+        attached.set_value(host->getId());
+        attached.set_reason(nameOf(host).toStdString());
+        ges.enqueueGameEvent(attached, logPlayer->getPlayerId());
+    }
+}
+
+QString effecthandlers::attachedToRefusal(const EffectPlanContext &ctx,
+                                          Server_Card *card,
+                                          Server_Player *owner,
+                                          Server_Card *host,
+                                          Server_Player *hostController)
+{
+    Server_CardZone *hostTable = hostController ? hostController->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!hostTable || hostTable->getCard(host->getId()) != host || host == card) {
+        return QStringLiteral("%1 is not on the battlefield to attach %2 to; resolve it by hand")
+            .arg(nameOf(host), nameOf(card));
+    }
+    // cmdAttachCard refuses a host that is itself attached to a permanent
+    if (host->getParentCard()) {
+        return QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by hand")
+            .arg(nameOf(host), nameOf(card));
+    }
+    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+    const QString types = face ? face->types : QString();
+    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);
+    rules::Match match = rules::Match::Unknown;
+    if (types.contains(QLatin1String("Equipment")) && !types.contains(QLatin1String("Creature"))) {
+        match = rules::ValidSelector::parse(QStringLiteral("Creature")).matches(facts);
+    } else if (types.contains(QLatin1String("Aura")) && face) {
+        const rules::AttachSpec attach = rules::AttachSpec::parse(*face);
+        if (attach.enchants.size() == 1 && !attach.enchants.first().playerTarget &&
+            attach.enchants.first().isSupported()) {
+            match = attach.enchants.first().selector.matches(facts);
+        }
+    }
+    if (match != rules::Match::Yes) {
+        return QStringLiteral("the server can't tell that %1 can be attached to %2; attach it by hand")
+            .arg(nameOf(card), nameOf(host));
+    }
+    if (protectedFrom(*ctx.library, host, card) != rules::Match::No) {
+        return QStringLiteral("%1 may have protection from %2; attach it by hand").arg(nameOf(host), nameOf(card));
+    }
+    return {};
+}
+
+QString effecthandlers::entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card *card, bool attaching)
 {
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
     if (!face) {
         return QStringLiteral("no card script for %1; resolve its entry by hand").arg(nameOf(card));
     }
-    return faceEntersReason(face, nameOf(card));
+    return faceEntersReason(face, nameOf(card), attaching);
 }
 
 void effecthandlers::emitManualEnterNotice(GameEventStorage &ges,

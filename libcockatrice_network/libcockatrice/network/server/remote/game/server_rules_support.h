@@ -113,6 +113,30 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
 rules::TypeGrant
 typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bool *removesLandTypes = nullptr);
 
+/// E3: names the card an effect targets and/or the card that set a trigger off, for the duration of a resolve, so
+/// `sharesNameWith Targeted|TriggeredCard` (and the creature/card type forms) read them in factsOf. Without a scope the
+/// references stay unknown. A null card with the matching `has` flag set means "none": nothing shares with nothing.
+class RefCardsScope
+{
+public:
+    RefCardsScope(const Server_Card *targetedCard,
+                  bool hasTargeted,
+                  const Server_Card *triggeredCard,
+                  bool hasTriggered);
+    ~RefCardsScope();
+    RefCardsScope(const RefCardsScope &) = delete;
+    RefCardsScope &operator=(const RefCardsScope &) = delete;
+    static const RefCardsScope *current();
+
+    const Server_Card *targeted;
+    const Server_Card *triggered;
+    bool targetedSet;
+    bool triggeredSet;
+
+private:
+    const RefCardsScope *previous;
+};
+
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
 /// that card chose (ChooseType / ChooseColor) are in the facts for `ChosenType` selectors.

@@ -92,6 +92,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_checksvar_test
   changezone_chooser_player_test
   changezone_chooser_test
+  changezone_counters_attached_test
   changezone_diff_cmc_test
   changezone_duration_test
   changezone_exiled_with_test
@@ -116,6 +117,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_foretell_rest_test
   copypermanent_defined_test
   count_laststate_fallback_test
+  counter_defined_target_test
   damage_blocker_lki_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
