@@ -443,6 +443,7 @@ set(MOVECARD_STANDARD_TESTS
   player_protection_test
   populate_test
   power_up_test
+  prevent_damage_params_test
   prowlkw_test
   pump_activator_test
   pump_zone_test
