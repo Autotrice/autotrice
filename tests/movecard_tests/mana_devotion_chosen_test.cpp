@@ -97,6 +97,10 @@ const char *kScripts[][2] = {
               "A:AB$ ChooseColor | Cost$ T | Defined$ You | Exclude$ white,blue,black,red | SubAbility$ DBMana\n"
               "SVar:DBMana:DB$ Mana | Produced$ Chosen | Amount$ X\n"
               "SVar:X:Count$Devotion.Chosen\n"},
+    {"damper", "Name:Test Damper\nManaCost:2\nTypes:Artifact\n"
+               "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ManaAmount$ GE2 | "
+               "ReplaceWith$ ProduceC\n"
+               "SVar:ProduceC:DB$ ReplaceMana | ReplaceMana$ C\n"},
     {"bloom", "Name:Test Bloom\nManaCost:1 G G\nTypes:Artifact\n"},
     {"hybrid", "Name:Test Hybrid\nManaCost:G/U R\nTypes:Artifact\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
@@ -105,7 +109,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Nexus", "Test Bloom", "Test Bloom", "Test Hybrid"}) {
+    for (const char *name : {"Test Nexus", "Test Damper", "Test Bloom", "Test Bloom", "Test Hybrid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -295,6 +299,19 @@ TEST_F(ManaDevotionChosenTest, NoDevotionAddsNothing)
     GameEventStorage ges;
     ASSERT_EQ(activateAndResolve(players[2], nexus, 0, ges), Response::RespOk);
     EXPECT_EQ(pool(players[2], "g"), 0);
+}
+
+TEST_F(ManaDevotionChosenTest, AmountFilteredManaReplacementHoldsBackTheUncountedAmount)
+{
+    startGame();
+    Server_Card *nexus = put(players[0], "Test Nexus", ZoneNames::TABLE);
+    put(players[0], "Test Damper", ZoneNames::TABLE);
+    put(players[0], "Test Bloom", ZoneNames::TABLE); // devotion 2: the damper's `ManaAmount$ GE2` applies
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(players[0], nexus, 0, ges), Response::RespOk);
+    EXPECT_EQ(nexus->getChosenColor(), QString("Green"));
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_TRUE(hasNotice(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED));
 }
 
 TEST_F(ManaDevotionChosenTest, SupportReasonsAreEmpty)
