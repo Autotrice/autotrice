@@ -234,13 +234,19 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             continue;
         }
         const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+        const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
-                                line.api == QLatin1String("Continuous") && line.has(QStringLiteral("AddKeyword"));
+                                line.api == QLatin1String("Continuous") &&
+                                (line.has(QStringLiteral("AddKeyword")) || setsPt);
         bool namesSelf = false;
         for (const auto &param : line.params) {
             const QString &key = param.first;
             const QString val = param.second.trimmed();
             if (isIgnoredParam(key) || key == QLatin1String("AddKeyword")) {
+                continue;
+            }
+            if (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness")) {
+                // D2: a base P/T the static sets on the permanent itself is what Power$ / Toughness$ say.
                 continue;
             }
             const bool self = (key == QLatin1String("Affected") && val == QLatin1String("Card.Self")) ||
@@ -254,13 +260,40 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             refuse(spec, QStringLiteral("grants:staticAbilities"));
             continue;
         }
-        const KeywordGrant parsed = KeywordGrant::parse(line);
-        for (const QString &reason : parsed.unsupported) {
-            refuse(spec, reason);
+        if (setsPt) {
+            if (line.has(QStringLiteral("CharacteristicDefining")) || line.has(QStringLiteral("AddPower")) ||
+                line.has(QStringLiteral("AddToughness"))) {
+                refuse(spec, QStringLiteral("grants:staticAbilities")); // a live count / additive bonus stays manual
+                continue;
+            }
+            for (const bool power : {true, false}) {
+                const QString key = QLatin1String(power ? "SetPower" : "SetToughness");
+                if (!line.has(key)) {
+                    continue;
+                }
+                bool &has = power ? spec.hasPower : spec.hasToughness;
+                if (has) {
+                    refuse(spec, QStringLiteral("grants:staticAbilities")); // the animation already sets it
+                    continue;
+                }
+                if (power) {
+                    parsePtSide(spec, key, line.param(key), svars, spec.hasPower, spec.power, spec.powerIsExpr,
+                                spec.powerExpr);
+                } else {
+                    parsePtSide(spec, key, line.param(key), svars, spec.hasToughness, spec.toughness,
+                                spec.toughnessIsExpr, spec.toughnessExpr);
+                }
+            }
         }
-        for (const QString &keyword : parsed.keywords) {
-            if (!spec.keywords.contains(keyword)) {
-                spec.keywords.append(keyword);
+        if (line.has(QStringLiteral("AddKeyword"))) {
+            const KeywordGrant parsed = KeywordGrant::parse(line);
+            for (const QString &reason : parsed.unsupported) {
+                refuse(spec, reason);
+            }
+            for (const QString &keyword : parsed.keywords) {
+                if (!spec.keywords.contains(keyword)) {
+                    spec.keywords.append(keyword);
+                }
             }
         }
     }
