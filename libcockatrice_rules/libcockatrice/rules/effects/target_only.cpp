@@ -1,6 +1,8 @@
 // TargetOnly: the support side. The resolve side is game/effects/target_only_handler.cpp in the network library.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 
 namespace rules
 {
@@ -31,9 +33,26 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
                                           "TargetsWithSameController", "TargetsWithDifferentControllers",
                                           "RememberTargets", "RememberObjects",
                                           "TgtZone"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // `Defined$` is judged below (the server's definedresolver reads it); the generic Defined$ check is for other APIs.
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("Defined"); });
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
-        reasons.append(QStringLiteral("targets:none"));
+        // A1: with no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
+        // Self, Targeted (an earlier link's card), Remembered or TriggeredCard. A bare `You` names a player: nothing to
+        // pick or remember, so it is a no-op. Any other form stays manual.
+        if (!ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("targets:none"));
+        } else {
+            const QString text = ability.param(QStringLiteral("Defined")).trimmed();
+            const DefinedSpec defined = DefinedSpec::parse(text);
+            const auto kind = defined.kind;
+            const bool you = PlayerSpec::parse(text).kind == PlayerSpec::Kind::You;
+            if (!you && kind != DefinedSpec::Self && kind != DefinedSpec::Targeted && kind != DefinedSpec::Remembered &&
+                kind != DefinedSpec::Triggered) {
+                reasons.append(QStringLiteral("defined:TargetOnly.%1").arg(defined.form));
+            }
+        }
     }
     if (ability.has(QStringLiteral("Origin"))) {
         reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
@@ -55,7 +74,9 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
     const QString objects = ability.param(QStringLiteral("RememberObjects")).trimmed();
     if (ability.has(QStringLiteral("RememberObjects")) &&
         ((objects != QLatin1String("Targeted") && objects != QLatin1String("ThisTargetedCard")) ||
-         targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))))) {
+         targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))) ||
+         (!ability.has(QStringLiteral("ValidTgts")) &&
+          PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
     }
     return reasons;
