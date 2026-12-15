@@ -3059,6 +3059,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Rebound")) {
+            // KW-REBOUND: CardScript::parse expands the bare keyword into an exile upkeep trigger; the server exiles
+            // the resolving spell with a REBOUND counter. Any parameter is another shape and stays manual.
+            entry.recognised = true;
+            if (line.trimmed() != QLatin1String("Rebound")) {
+                entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
+            }
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);

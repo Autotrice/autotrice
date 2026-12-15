@@ -716,6 +716,25 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-REBOUND (CR 702.88): a bare `K:Rebound`. The server exiles a spell cast from hand as it resolves and puts a
+    // REBOUND counter on it (CardEffectResolver, ReboundExile). The card then has an upkeep trigger in exile: clear the
+    // marker (so it fires once whether or not the player casts) and offer a free cast. Not cast: it stays in exile.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Rebound")) || face.svars.contains(QStringLiteral("ReboundCast"))) {
+            continue;
+        }
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Exile | "
+            "CheckSVar$ ReboundTime | SVarCompare$ GE1 | Execute$ ReboundCast | "
+            "TriggerDescription$ Rebound (At the beginning of your next upkeep, you may cast this card from exile "
+            "without paying its mana cost.)")));
+        face.svars.insert(QStringLiteral("ReboundTime"), QStringLiteral("Count$CardCounters.REBOUND"));
+        face.svars.insert(QStringLiteral("ReboundCast"),
+                          QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ REBOUND | CounterNum$ 1 | "
+                                         "SubAbility$ ReboundPlay"));
+        face.svars.insert(QStringLiteral("ReboundPlay"),
+                          QStringLiteral("DB$ Play | Defined$ Self | WithoutManaCost$ True | Optional$ True"));
+    }
     // KW-SUSPEND (CR 702.62): `K:Suspend:<N>:<cost>` is a hand ability (pay <cost>, exile this card with N time
     // counters; sorcery speed unless the card is an instant or has flash) plus an upkeep trigger the card has while in
     // exile: remove a time counter, and when that removes the last one, its owner may cast it without paying its mana
