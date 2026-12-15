@@ -109,6 +109,10 @@ struct CopySpec
     QString choiceZone;
     bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false; ///< `Optional$ True`: "you may"
+    /// Clone `GainThisAbility$ True` on an activated (`AB$`) line: "except it has this ability". Only the activated
+    /// form is read; `grantedAbility` is that line as written, which the copy keeps (CopyMods::grantedAbility).
+    bool gainThisAbility = false;
+    QString grantedAbility;
 
     /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives, so
     /// "gains haste until end of turn" is the same as the token having haste (the other keywords are not).
