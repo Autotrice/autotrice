@@ -26,21 +26,26 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -98,6 +103,10 @@ public:
 const char *kTokenScripts[][2] = {
     {"w_1_1_spirit", "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nColors:white\nPT:1/1\n"},
     {"c_a_treasure", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n"},
+    // The real token script (cockatrice-commander#1199), under its own key so the triggers above keep theirs.
+    {"c_a_treasure_sac", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n"
+                         "A:AB$ Mana | Cost$ T Sac<1/CARDNAME/this token> | Produced$ Any | Amount$ 1 | "
+                         "SpellDescription$ Add one mana of any color.\n"},
 };
 
 const char *kScripts[][2] = {
@@ -108,6 +117,8 @@ const char *kScripts[][2] = {
      "Name:Test Two Batches\nManaCost:2 W\nTypes:Sorcery\n"
      "A:SP$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit | TokenOwner$ You | SubAbility$ DBMore\n"
      "SVar:DBMore:DB$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit | TokenOwner$ You\n"},
+    {"make_real_treasure", "Name:Test Make Real Treasure\nManaCost:1 R\nTypes:Sorcery\n"
+                           "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_treasure_sac | TokenOwner$ You\n"},
     {"make_treasure", "Name:Test Make Treasure\nManaCost:1 R\nTypes:Sorcery\n"
                       "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_treasure | TokenOwner$ You\n"},
     {"token_watcher", "Name:Test Token Drain\nManaCost:3 B\nTypes:Creature Bat\nPT:2/3\n"
@@ -725,3 +736,76 @@ TEST_F(TokenCreatedExpendTest, ConvokeCreatureTapsDoNotCountTowardManaExpend)
 }
 
 } // namespace
+
+// cockatrice-commander#1199: a Treasure made by a script effect is named "Treasure Token", which is not a cardsfolder
+// card. Its mana ability comes from its token script, and tapping it sacrifices it.
+TEST_F(TokenCreatedExpendTest, AScriptMadeTreasureTapsForManaAndIsSacrificed)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Card *spell = put(p0, "Test Make Real Treasure", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage made;
+    ASSERT_EQ(resolve(p0, spell, made), Response::RespOk);
+    Server_Card *treasure = nullptr;
+    for (Server_Card *card : zone(p0, ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Treasure Token")) {
+            treasure = card;
+        }
+    }
+    ASSERT_NE(treasure, nullptr);
+    const int treasureId = treasure->getId();
+
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+    cmd->set_card_id(treasureId);
+    cmd->set_ability_index(-1);
+    cmd->add_choice("G");
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const Response::ResponseCode code = p0->processGameCommand(command, rc, ges);
+    const auto *re = dynamic_cast<const Response_TapForMana *>(rc.getResponseExtension());
+    ASSERT_EQ(code, Response::RespOk) << (re ? re->reason() : std::string("no response"));
+    EXPECT_EQ(p0->getCounters().value(ManaTapper::counterIdFor(p0, QLatin1Char('G')))->getCount(), 1);
+    EXPECT_EQ(zone(p0, ZoneNames::TABLE)->getCard(treasureId), nullptr) << "the Treasure is sacrificed";
+}
+
+// cockatrice-commander#1199: asked about that Treasure by its card id, the server describes the token's own script, so
+// the client learns it has a mana ability. By name alone there is no such card.
+TEST_F(TokenCreatedExpendTest, CardSupportDescribesAScriptMadeTokenByItsCardId)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Server_Card *spell = put(p0, "Test Make Real Treasure", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage made;
+    ASSERT_EQ(resolve(p0, spell, made), Response::RespOk);
+    Server_Card *treasure = nullptr;
+    for (Server_Card *card : zone(p0, ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Treasure Token")) {
+            treasure = card;
+        }
+    }
+    ASSERT_NE(treasure, nullptr);
+
+    auto ask = [p0](std::optional<int> cardId) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_QueryCardSupport::ext);
+        cmd->set_card_name("Treasure Token");
+        if (cardId) {
+            cmd->set_card_id(*cardId);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(p0->processGameCommand(command, rc, ges), Response::RespOk);
+        const auto *re = dynamic_cast<const Response_CardSupport *>(rc.getResponseExtension());
+        return re ? *re : Response_CardSupport();
+    };
+    const Response_CardSupport byName = ask(std::nullopt);
+    EXPECT_EQ(byName.status(), Response_CardSupport::NO_SCRIPT);
+
+    const Response_CardSupport byId = ask(treasure->getId());
+    ASSERT_EQ(byId.abilities_size(), 1);
+    EXPECT_TRUE(byId.abilities(0).is_mana_ability());
+    EXPECT_NE(byId.status(), Response_CardSupport::NO_SCRIPT);
+}

@@ -206,4 +206,8 @@ GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library,
 /// The text a granted-ability token keeps in `offeredTriggerSvar`.
 QString grantedAbilityToken(const rules::CardFace &face, const QString &svar);
 
+/// D2: the `Server_Card::addActivation` key that counts `ActivationLimit$` uses of one granted ability on the
+/// permanent that has it: one count per grantor face and SVar, read from the token text @p grantToken.
+int grantedAbilityLimitKey(const QString &grantToken);
+
 #endif

@@ -588,6 +588,17 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
                        QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
                        false);
     }
+    const QString grantToken = grantedAbilityToken(*granted.face, granted.svar);
+    const int limitKey = grantedAbilityLimitKey(grantToken);
+    const int epoch = game->getTurnEpoch();
+    if (restriction.limit > 0 && source->getActivationCount(limitKey, epoch) >= restriction.limit) {
+        // D2: ActivationLimit$ on a granted ability, counted per receiving permanent; play by hand still works.
+        return refused(result,
+                       QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
+                           .arg(source->getName())
+                           .arg(restriction.limit),
+                       false);
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -599,8 +610,13 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
                                                  QString(), QString(),
                                                  AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
     token->setActiveFace(source->getActiveFace());
-    token->setOfferedTriggerSvar(grantedAbilityToken(*granted.face, granted.svar));
+    token->setOfferedTriggerSvar(grantToken);
     result.token = token;
+    if (restriction.limit > 0) {
+        source->addActivation(limitKey, epoch);
+        token->setActivationCounted(true,
+                                    epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
+    }
     if (restriction.exhaust) {
         source->exhaust(key, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());

@@ -641,7 +641,10 @@ QStringList ValidSelector::unsupportedWithSVars(const QString &text, const QMap<
     QStringList out = selector.unsupported;
     if (out.isEmpty() && selector.usesX() &&
         (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
-        out.append(text);
+        out = parse(text).unsupported; // name the stat tests themselves (`cmcLEX`), as without X
+        if (out.isEmpty()) {
+            out.append(text);
+        }
     }
     return out;
 }
