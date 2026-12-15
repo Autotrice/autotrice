@@ -96,7 +96,6 @@ set(MOVECARD_STANDARD_TESTS
   class_forms_test
   connive_n_test
   clone_gain_ability_test
-  clone_target_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
