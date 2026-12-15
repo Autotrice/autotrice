@@ -36,7 +36,6 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-// (grouped test: the group binary defines the shared `RNG_Abstract *rng`)
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -225,7 +224,7 @@ protected:
 
     void SetUp() override
     {
-        rng = &testRng;
+        rng = &testRng; // grouped test: the group binary defines the shared RNG_Abstract *rng
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -373,6 +372,17 @@ protected:
     }
 };
 
+namespace
+{
+/// F1: the chain check's reasons for a one-link face (`A:` line plus SVars); a targets:none reason means it is refused.
+QStringList chainReasons(const QString &link, const QString &svars)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:") + link + QLatin1Char('\n') + svars;
+    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 ? s.abilities[0].reasons : QStringList{QStringLiteral("no-ability")};
+}
+} // namespace
+
 TEST_F(EffectStaticTest, SupportCheck)
 {
     using rules::ScriptAbility;
@@ -391,6 +401,10 @@ TEST_F(EffectStaticTest, SupportCheck)
     EXPECT_TRUE(EffectStaticSpec::parse(
                     ScriptAbility::parse("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted"), svars)
                     .remembersParentTarget);
+    // Standalone (no earlier targeted link): the chain check refuses it.
+    EXPECT_TRUE(chainReasons("SP$ Effect | StaticAbilities$ Pump | RememberObjects$ Targeted",
+                             "SVar:Pump:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1")
+                    .contains("targets:none"));
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Hand"), svars).supported());
     EXPECT_FALSE(EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Missing"), svars).supported());
 }
@@ -626,6 +640,10 @@ TEST_F(EffectStaticTest, TriggersSupportCheck)
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Elsewhere").supported());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ NoChain").supported());
     EXPECT_TRUE(parse("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted").remembersParentTarget);
+    // Standalone (no earlier targeted link): the chain check refuses it.
+    EXPECT_FALSE(chainReasons("SP$ Effect | Triggers$ Up | RememberObjects$ Targeted",
+                              "SVar:Up:Mode$ Phase | Phase$ Upkeep | Execute$ Go\nSVar:Go:DB$ Draw")
+                     .isEmpty());
     EXPECT_FALSE(parse("SP$ Effect | Triggers$ Up,Bad").supported());
 }
 

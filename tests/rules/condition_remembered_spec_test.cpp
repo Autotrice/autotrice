@@ -44,6 +44,17 @@ TEST(ConditionRememberedSpecTest, EffectWithoutAnEarlierTargetStaysManual)
     EXPECT_TRUE(reasonsOf("Draw | NumCards$ 1 | SubAbility$ DBFx", extra.constData()).contains("targets:none"));
 }
 
+// The support check's "earlier target" is any earlier targeted link; the server's parent target is the latest targeted
+// link (server_card_effects.cpp: an untargeted link's parent is the latest targeted link), so they agree.
+TEST(ConditionRememberedSpecTest, EffectKeepsTheTargetAcrossAnUntargetedLinkInBetween)
+{
+    const QByteArray extra = QByteArray("SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBFx\n"
+                                        "SVar:DBFx:DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big | "
+                                        "Duration$ EndOfTurn\n") +
+                             kBig;
+    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBDraw", extra.constData()));
+}
+
 // --- ConditionCheckSVar$ counting the remembered cards ---------------------------------------------------------------
 
 TEST(ConditionRememberedSpecTest, RememberedSizeGateStandsBehindAProducer)
@@ -70,4 +81,16 @@ TEST(ConditionRememberedSpecTest, RememberedCardValueGateStaysManual)
                           "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
                           "SVar:Count:Remembered$CardPower\n")
                     .contains("condition:Remembered"));
+}
+
+TEST(ConditionRememberedSpecTest, RememberedSizeGateAfterASecondProducerStaysManual)
+{
+    // A producer after the first one could grow the list the gate reads; the chain check keeps that form manual.
+    EXPECT_FALSE(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
+                           "SubAbility$ DBMore",
+                           "SVar:DBMore:DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | "
+                           "RememberDiscarded$ True | SubAbility$ DBInv\n"
+                           "SVar:DBInv:DB$ Investigate | ConditionCheckSVar$ Count | ConditionSVarCompare$ GE2\n"
+                           "SVar:Count:Remembered$Amount\n")
+                     .isEmpty());
 }

@@ -1,6 +1,6 @@
 /** @file condition_remembered_test.cpp
- *  @brief F1: condition:Remembered and effect_static targets:none: F1: condition:Remembered and effect_static
- * targets:none Uses made-up scripts only.
+ *  @brief Effect | RememberObjects$ Targeted keeps the parent link's target (F1, was `targets:none`); with
+ *         automation off nothing is applied. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -285,9 +285,15 @@ TEST_F(ConditionRememberedTest, AutomationOffAppliesNothing)
     Server_Card *spell = put(players[0], "Test Chain", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    const QString before = mine->getPT();
+    // With automation off the server refuses the resolve outright, so neither the Pump nor the static is applied.
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespFunctionNotAllowed);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), before);
     EXPECT_NE(mine->getPT(), QString("5/5"));
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
 
 } // namespace
