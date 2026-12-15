@@ -98,6 +98,7 @@ const char *kScripts[][2] = {
                    "Defined$ Self | Attacking$ Player.OpponentOf CardController\n"},
     {"signpost", "Name:Test Signpost\nManaCost:2 U\nTypes:Artifact\nA:AB$ ChangeCombatants | Cost$ 0 | ValidTgts$ "
                  "Creature.attacking | Attacking$ True\n"},
+    {"fortress", "Name:Test Fortress\nManaCost:3\nTypes:Battle Siege\nDefense:4\n"},
     {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"},
 };
 
@@ -108,8 +109,9 @@ std::string makeDeck()
         deck.addCard("Test Reselector", "main");
         deck.addCard("Test Signpost", "main");
         deck.addCard("Test Walker", "main");
+        deck.addCard("Test Fortress", "main");
     }
-    for (int i = 0; i < 18; ++i) {
+    for (int i = 0; i < 14; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -309,7 +311,8 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *walker = put(players[2], "Test Walker");
     Server_Card *signpost = put(players[0], "Test Signpost");
-    ASSERT_TRUE(bear && walker && signpost);
+    Server_Card *blocker = put(players[1], "Test Bear");
+    ASSERT_TRUE(bear && walker && signpost && blocker);
     bear->setPT("2/2");
     Command_DeclareAttacker declare;
     declare.set_card_id(bear->getId());
@@ -318,6 +321,7 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
     ResponseContainer rc(0);
     GameEventStorage declared;
     ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, declared), Response::RespOk);
+    ASSERT_TRUE(game->getCombat().setBlocker(0, bear->getId(), 1, blocker->getId()));
 
     Command_ActivateAbility activate;
     activate.set_card_id(signpost->getId());
@@ -345,13 +349,15 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
 
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderPlayerId, 2);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, walker->getId());
+    ASSERT_EQ(game->getCombat().getAttacks().first().blockers.size(), 1);
+    EXPECT_EQ(game->getCombat().getAttacks().first().blockers.first(), qMakePair(1, blocker->getId()));
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderPlayerId, 1);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, -1);
 }
 
-TEST_F(ChangecombatantsTest, OpponentsOnlyStillOffersAnOpponentsPlaneswalker)
+TEST_F(ChangecombatantsTest, OpponentOfFormOffersEveryOtherPlayerAndAPlaneswalker)
 {
     startGame();
     game->setActivePhase(5);
@@ -391,6 +397,34 @@ TEST_F(ChangecombatantsTest, OpponentsOnlyStillOffersAnOpponentsPlaneswalker)
     ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderPlayerId, 2);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, walker->getId());
+}
+
+TEST_F(ChangecombatantsTest, ABattleIsNotOffered)
+{
+    startGame();
+    game->setActivePhase(5);
+    Server_Card *elf = put(players[0], "Test Reselector");
+    Server_Card *fortress = put(players[2], "Test Fortress");
+    ASSERT_TRUE(elf && fortress);
+    elf->setPT("2/2");
+    Command_DeclareAttacker declare;
+    declare.set_card_id(elf->getId());
+    declare.set_defender_player_id(1);
+    declare.set_defender_card_id(-1);
+    ResponseContainer rc(0);
+    GameEventStorage declared;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, declared), Response::RespOk);
+    Command_ActivateAbility activate;
+    activate.set_card_id(elf->getId());
+    activate.set_ability_index(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
+    Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().last();
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], ability, asked), Response::RespOk);
+    const Event_PromptRequest prompt = lastPrompt(asked);
+    ASSERT_EQ(prompt.prompt().options_size(), 1) << "only player 2; the battle is not a candidate";
+    EXPECT_LT(prompt.prompt().options(0).card_id(), 0);
 }
 
 TEST_F(ChangecombatantsTest, NotAttackingChangesNothing)
