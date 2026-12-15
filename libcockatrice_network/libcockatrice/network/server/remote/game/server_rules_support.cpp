@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <map>
 #include <unordered_map>
 
 namespace serverrules
@@ -125,6 +126,33 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     return store({lookup.script, lookup.face});
 }
 
+namespace
+{
+
+/// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
+/// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
+/// face's address; the check below (name, ability count, svars) catches a face reloaded at the same address with
+/// other contents, and then the entry is rebuilt in place (std::map nodes are stable, so the address a caller holds
+/// stays valid and now reads the fresh face). A stale hit needs a reload that keeps name, ability count and svars
+/// identical.
+const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
+{
+    static thread_local std::map<std::pair<const rules::CardFace *, QString>, rules::CardFace> cache;
+    const auto key = std::make_pair(copied, line);
+    const auto it = cache.find(key);
+    if (it != cache.end() && it->second.name == copied->name &&
+        it->second.abilities.size() == copied->abilities.size() + 1 && it->second.svars == copied->svars) {
+        return &it->second;
+    }
+    rules::CardFace merged = *copied;
+    merged.abilities.append(rules::ScriptAbility::parse(line));
+    merged.specCache.parsed.reset();
+    merged.specCache.support.reset();
+    return &(cache.insert_or_assign(key, std::move(merged)).first->second);
+}
+
+} // namespace
+
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->isOfferedTrigger()) {
@@ -151,7 +179,12 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
         // printed face of a Clone is never read in its place.
         const auto lookup = library.find(card->getCopyOf());
-        return store(lookup ? &lookup.script->faces[lookup.face] : nullptr);
+        if (!lookup) {
+            return store(nullptr);
+        }
+        const rules::CardFace *copied = &lookup.script->faces[lookup.face];
+        const QString &granted = card->getCopyMods().grantedAbility;
+        return store(granted.isEmpty() ? copied : withGrantedAbility(copied, granted));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
