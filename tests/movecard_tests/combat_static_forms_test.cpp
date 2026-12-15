@@ -1,6 +1,6 @@
 /** @file combat_static_forms_test.cpp
- *  @brief Combat statics: remaining CantAttack, CantBlock, MustAttack and attack-restriction forms: Combat statics:
- * remaining CantAttack, CantBlock, MustAttack and attack-restriction forms Uses made-up scripts only.
+ *  @brief Combat statics: remaining CantAttack, CantBlock, MustAttack and attack-restriction forms.
+ *         Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -295,7 +295,16 @@ TEST_F(CombatStaticFormsTest, ConditionGateDecidesWhetherTheRestrictionApplies)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Hellbent");
-    ASSERT_TRUE(zone(players[1], ZoneNames::HAND)->getCards().isEmpty()); // hellbent: the gate holds
+    // The opening hand is whatever startGame dealt: discard all of it so the Hellbent gate holds.
+    while (!zone(players[1], ZoneNames::HAND)->getCards().isEmpty()) {
+        Server_Card *held = zone(players[1], ZoneNames::HAND)->getCards().first();
+        CardToMove move;
+        move.set_card_id(held->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::HAND), {&move},
+                                       zone(players[1], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
     ASSERT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
     put(players[1], "Test Bear", ZoneNames::HAND); // a card in hand: the gate is false
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
