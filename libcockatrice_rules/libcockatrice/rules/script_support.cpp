@@ -1094,8 +1094,8 @@ void checkParams(const ScriptAbility &ability,
             // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default. PUMP-PERPETUAL: a perpetual pump
             // also reaches cards in hands, graveyards and exile (not through targets); other pumps there stay manual.
             // PUMP-ZONE-FORMS: a Hand, Graveyard, Library or Exile pump without targets is accepted for every duration
-            // (a lasting one follows the card; an until-end-of-turn one ends as the card changes zone). Stack stays
-            // manual.
+            // (only a Perpetual one follows the card; any other ends as the card changes zone, CR 400.7, so the
+            // server records nothing for it). Stack stays manual.
             const bool offBattlefield = !ability.has(QStringLiteral("ValidTgts"));
             for (const QString &zone : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const QString name = zone.trimmed();

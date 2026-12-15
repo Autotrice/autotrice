@@ -1,4 +1,4 @@
-// Pump/PumpAll PumpZone$ for non-battlefield zones: Pump/PumpAll PumpZone$ for non-battlefield zones
+// Pump/PumpAll PumpZone$ for non-battlefield zones
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

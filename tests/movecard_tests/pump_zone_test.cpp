@@ -1,5 +1,5 @@
 /** @file pump_zone_test.cpp
- *  @brief Pump/PumpAll PumpZone$ for non-battlefield zones: Pump/PumpAll PumpZone$ for non-battlefield zones
+ *  @brief Pump/PumpAll PumpZone$ for non-battlefield zones
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -93,6 +93,17 @@ const char *kScripts[][2] = {
                  "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand,Graveyard\n"},
     {"zone stack", "Name:Zone Stack\nManaCost:1\nTypes:Sorcery\n"
                    "A:SP$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack\n"},
+    {"perm hand", "Name:Perm Hand\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand | Duration$ Permanent\n"},
+    {"perp library", "Name:Perp Library\nManaCost:1\nTypes:Sorcery\n"
+                     "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Library | "
+                     "Duration$ Perpetual\n"},
+    {"perp exile", "Name:Perp Exile\nManaCost:1\nTypes:Sorcery\n"
+                   "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Exile | Duration$ Perpetual\n"},
+    {"eot library", "Name:Eot Library\nManaCost:1\nTypes:Sorcery\n"
+                    "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Library\n"},
+    {"eot exile", "Name:Eot Exile\nManaCost:1\nTypes:Sorcery\n"
+                  "A:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -101,6 +112,9 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 3 == 0 ? "Zone Buff" : i % 3 == 1 ? "Zone All" : "Test Bear", "main");
         deck.addCard("Zone Stack", "main");
+    }
+    for (const char *name : {"Perm Hand", "Perp Library", "Perp Exile", "Eot Library", "Eot Exile"}) {
+        deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -264,9 +278,72 @@ TEST_F(PumpZoneTest, StackPumpZoneStaysManual)
     startGame();
     Server_Card *spell = put(players[0], "Zone Stack", ZoneNames::STACK);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_NE(spell->getZone()->getName(), QString(ZoneNames::GRAVE)); // refused: the spell is left on the stack
+}
+
+// A pump that is not perpetual ends as the card changes zone (CR 400.7), so it records nothing and the spell still
+// resolves; Duration$ Permanent is no exception.
+TEST_F(PumpZoneTest, PermanentOffBattlefieldRecordsNothing)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::HAND), nullptr);
+    Server_Card *spell = put(players[0], "Perm Hand", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
+TEST_F(PumpZoneTest, UntilEndOfTurnExileRecordsNothing)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::EXILE), nullptr);
+    Server_Card *spell = put(players[0], "Eot Exile", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpZoneTest, PerpetualExileFollowsTheCardAndUndoDropsIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(players[0], "Perp Exile", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
+    EXPECT_EQ(game->getEotBuffs().first().duration.card, bear);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpZoneTest, UntilEndOfTurnLibraryRecordsNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Eot Library", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpZoneTest, PerpetualLibraryFollowsTheCards)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Perp Library", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        EXPECT_EQ(buff.targetCardId, EndOfTurnBuff::kOffBattlefield);
+        auto *card = qobject_cast<Server_Card *>(buff.duration.card);
+        ASSERT_NE(card, nullptr);
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::DECK));
+    }
 }
 
 } // namespace

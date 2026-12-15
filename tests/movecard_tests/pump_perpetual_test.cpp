@@ -34,7 +34,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-// The global `RNG_Abstract *rng` this test assigns is defined by the grouped movecard runner.
+// `RNG_Abstract *rng` comes from movecard_rng.cpp (grouped runner).
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
