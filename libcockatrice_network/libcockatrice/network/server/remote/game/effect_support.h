@@ -265,6 +265,14 @@ struct MoveChoice
     QString label;                           ///< what the player sees ("Exile it")
 };
 
+/// Why a card moves from a hand to the graveyard: `Discard$ True | EffectOnly$ True` lines (Library of Leng) apply to
+/// a discard an effect causes, not to a cost. A caller that does not say stays manual for such a line (it refuses).
+enum class DiscardCause
+{
+    Unknown,
+    Effect, ///< an effect makes the player discard
+};
+
 /// What the replacement layer says about one automated move of @p affected.
 struct MoveVerdict
 {
@@ -307,7 +315,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const Server_Player *affectedController,
                         const Server_Player *affectedOwner,
                         const QString &origin,
-                        const QString &destination);
+                        const QString &destination,
+                        DiscardCause cause = DiscardCause::Unknown);
 
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the

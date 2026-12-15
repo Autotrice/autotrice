@@ -251,7 +251,8 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.newDestination = dest;
 
     static const QSet<QString> lineKeys = {"Event",  "ValidCard",   "ValidLKI",         "Destination",
-                                           "Origin", "ReplaceWith", "ReplacementResult"};
+                                           "Origin", "ReplaceWith", "ReplacementResult", "Discard", "EffectOnly",
+                                           "Optional"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
@@ -263,7 +264,7 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     if (r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
         out.reasons.append(QStringLiteral("param.ReplacementResult"));
     }
-    static const QSet<QString> bodyKeys = {"Defined", "Destination", "Origin", "Hidden", "LibraryPosition"};
+    static const QSet<QString> bodyKeys = {"Defined", "Destination", "Origin", "Hidden", "LibraryPosition", "NoShuffle"};
     for (const auto &[key, value] : change.params) {
         if (!bodyKeys.contains(key) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("body.") + key);
@@ -271,6 +272,26 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     }
     if (dest != QLatin1String("Exile") && dest != QLatin1String("Hand") && dest != QLatin1String("Library")) {
         out.reasons.append(QStringLiteral("destination.") + dest);
+    }
+    if (change.has(QStringLiteral("NoShuffle")) &&
+        change.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
+        out.reasons.append(QStringLiteral("body.NoShuffle"));
+    }
+    // DISCARD-LIBRARY (Library of Leng): "if an effect causes you to discard a card, you may put it on top of your
+    // library instead of into your graveyard". Only that shape: an optional, effect-only discard replacement that
+    // puts the card on top of the library. Every other Discard$ / EffectOnly$ / Optional$ use stays manual.
+    const auto isTrue = [&r](const char *key) {
+        return r.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
+    };
+    out.effectDiscardOnly = isTrue("Discard") && isTrue("EffectOnly");
+    out.optional = isTrue("Optional");
+    for (const char *key : {"Discard", "EffectOnly", "Optional"}) {
+        if (r.has(QString::fromLatin1(key)) && !isTrue(key)) {
+            out.reasons.append(QStringLiteral("param.") + QString::fromLatin1(key));
+        }
+    }
+    if (r.has(QStringLiteral("Discard")) != r.has(QStringLiteral("EffectOnly"))) {
+        out.reasons.append(QStringLiteral("param.Discard")); // a cost discard, or EffectOnly outside a discard
     }
     if (dest == QLatin1String("Library")) {
         bool ok = false;
@@ -282,6 +303,9 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
         }
     } else if (change.has(QStringLiteral("LibraryPosition"))) {
         out.reasons.append(QStringLiteral("body.LibraryPosition"));
+    }
+    if (out.optional != out.effectDiscardOnly || (out.optional && (dest != QLatin1String("Library") || out.libraryPosition != 0))) {
+        out.reasons.append(QStringLiteral("param.Optional")); // other optional lines: the player's choice is not asked
     }
 
     // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
