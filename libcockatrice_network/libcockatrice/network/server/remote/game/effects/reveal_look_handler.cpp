@@ -522,10 +522,22 @@ private:
         if (remember && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
+        // `Optional$ True` is the resolver's own "do you want to" confirm before this link runs.
+        const bool rememberPlayers =
+            isTrue(link, QStringLiteral("RememberRevealedPlayer")) || isTrue(link, QStringLiteral("RememberTargets"));
+        if (rememberPlayers && !ctx.remembered) {
+            return QStringLiteral("this effect remembers players and has nowhere to keep them; resolve it by hand");
+        }
+        if (rememberPlayers) {
+            ctx.remembered->playersProduced = true; // even when nobody reveals
+        }
         for (Server_Player *p : players) {
             Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
             if (!hand) {
                 return QStringLiteral("%1's hand is unavailable").arg(p->getPlayerName());
+            }
+            if (rememberPlayers && !ctx.remembered->players.contains(p)) {
+                ctx.remembered->players.append(p);
             }
             const QList<Server_Card *> cards = hand->getCards();
             QStringList names;
