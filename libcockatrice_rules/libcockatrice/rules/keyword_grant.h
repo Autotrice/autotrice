@@ -77,9 +77,9 @@ struct KeywordRemoval
  * keyword stay unsupported with a `zone-keyword:<keyword>` reason (the server pays no Improvise).
  *
  * STACK-AFFINITY: `AffectedZone$ Stack | AddKeyword$ Affinity:<Valid>` gives the spell the keyword, which the server
- * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by the
- * spell's damage step, which refuses to resolve a damaging spell that has it (by hand). Cascade and Replicate
- * on the stack have no reader and stay refused.
+ * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by
+ * the spell's damage step, which refuses to resolve a damaging spell that has it (by hand). Cascade and Replicate on
+ * the stack have no reader and stay refused.
  */
 struct ZoneKeywordGrant
 {
