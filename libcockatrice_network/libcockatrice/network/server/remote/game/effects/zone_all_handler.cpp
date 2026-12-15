@@ -172,8 +172,8 @@ private:
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
             if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE),
-                                         {permanent}, owner->getZones().value(ZoneNames::TABLE), 0);
+                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), {permanent},
+                                         owner->getZones().value(ZoneNames::TABLE), 0);
             }
             effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {permanent},
                                      owner->getZones().value(destination),
@@ -417,6 +417,12 @@ public:
         return {QStringLiteral("ChangeZoneAll"), QStringLiteral("SacrificeAll")};
     }
 
+    /// ChangeZoneAll with several target players: plan() acts on each player's zone in turn.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         auto recordRefusal = [&](const QString &why) -> QString {
@@ -426,17 +432,41 @@ public:
             }
             return why;
         };
+        // Several target players (TargetMax$ above 1): each player's zone in turn, as if it were the only target.
+        if (link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts")) &&
+            ctx.targets.size() > 1) {
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.player || each.card) {
+                    return recordRefusal(
+                        QStringLiteral("ChangeZoneAll needs a targeted player; target one, or resolve it by hand"));
+                }
+            }
+            for (const EffectTarget &each : ctx.targets) {
+                EffectPlanContext one = ctx;
+                one.targets = {each};
+                one.targetPlayer = each.player;
+                one.targetCard = nullptr;
+                one.targetController = each.controller;
+                if (const QString why = plan(link, one, out); !why.isEmpty()) {
+                    return why;
+                }
+            }
+            return {};
+        }
+        if (ctx.targeted && ctx.targets.size() > 1) {
+            return recordRefusal(QStringLiteral("%1 takes one target here; resolve it by hand").arg(link.api));
+        }
         // UseAllOriginZones$ True with one origin zone (Origin$ Battlefield, "all artifacts target player owns") is the
         // plain single-origin move.
         const bool singleOrigin = link.api == QLatin1String("ChangeZoneAll") &&
                                   link.param(QStringLiteral("UseAllOriginZones")).trimmed() == QLatin1String("True") &&
                                   !link.param(QStringLiteral("Origin")).contains(QLatin1Char(','));
-        if (link.api != QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("UseAllOriginZones")) || singleOrigin) {
+        if (link.api != QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("UseAllOriginZones")) ||
+            singleOrigin) {
             rules::ScriptAbility stripped = link;
             if (singleOrigin) {
-                stripped.params.removeIf([](const QPair<QString, QString> &p) {
-                    return p.first == QLatin1String("UseAllOriginZones");
-                });
+                stripped.params.removeIf(
+                    [](const QPair<QString, QString> &p) { return p.first == QLatin1String("UseAllOriginZones"); });
             }
             return recordRefusal(effecthandlers::planRecordingExile(stripped, ctx, out,
                                                                     [&] { return planMoveAll(stripped, ctx, out); }));
@@ -471,9 +501,8 @@ public:
                         param.second = origin.trimmed();
                     }
                 }
-                one.params.removeIf([](const QPair<QString, QString> &p) {
-                    return p.first == QLatin1String("UseAllOriginZones");
-                });
+                one.params.removeIf(
+                    [](const QPair<QString, QString> &p) { return p.first == QLatin1String("UseAllOriginZones"); });
                 if (const QString why = planMoveAll(one, ctx, out, &shuffled); !why.isEmpty()) {
                     return why;
                 }
@@ -688,7 +717,8 @@ public:
                 }
             } else {
                 // Targeted / TargetedPlayer / TargetedController / TriggeredPlayer: the player the earlier link or the
-                // trigger named. Nobody named (no target, or a card where a player is wanted) is a refusal, never a no-op.
+                // trigger named. Nobody named (no target, or a card where a player is wanted) is a refusal, never a
+                // no-op.
                 const rules::PlayerSpec who = rules::PlayerSpec::parse(definedWho);
                 if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer &&
                     who.kind != rules::PlayerSpec::Kind::TargetedController &&
@@ -857,7 +887,7 @@ public:
             }
         }
         const QString rememberKey = link.api == QLatin1String("ChangeZoneAll") ? QStringLiteral("RememberChanged")
-                                                                              : QStringLiteral("RememberSacrificed");
+                                                                               : QStringLiteral("RememberSacrificed");
         if (ctx.remembered && link.param(rememberKey).trimmed() == QLatin1String("True")) {
             // RememberChanged$ / RememberSacrificed$: the cards this link moves (not the capped or Aura ones left
             // behind), even if none.

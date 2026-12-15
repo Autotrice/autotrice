@@ -95,10 +95,10 @@ void checkChangeTypeAlternative(const QString &alt, bool playerTargeted, bool xR
 /// permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on the battlefield.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
-                                          "GainControl",     "ValidTgts",       "Shuffle",
-                                          "RememberChanged", "LibraryPosition", "RandomOrder",
-                                          "UseAllOriginZones", "Tapped",         "Defined"};
+    static const QSet<QString> allowed = {
+        "ChangeType", "Origin",          "Destination",     "GainControl", "ValidTgts",
+        "Shuffle",    "RememberChanged", "LibraryPosition", "RandomOrder", "UseAllOriginZones",
+        "Tapped",     "Defined",         "TargetMin",       "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
     // TargetedPlayer / TargetedController / TriggeredPlayer / Remembered stay manual until script_support chain
@@ -112,6 +112,10 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         } else {
             reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
+    }
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        (ability.has(QStringLiteral("TargetMin")) || ability.has(QStringLiteral("TargetMax")))) {
+        reasons.append(QStringLiteral("targets:ChangeZoneAll"));
     }
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
@@ -144,8 +148,14 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     bool playerTargeted = false;
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        // Several targets (TargetMin$ / TargetMax$ above 1): each target player's zone is acted on in turn. Only
+        // fixed bounds are read; a computed one (TargetMax$ X) stays manual.
+        const auto fixedBound = [&](const char *key) {
+            bool ok = false;
+            return !ability.has(QLatin1String(key)) || (ability.param(QLatin1String(key)).trimmed().toInt(&ok), ok);
+        };
         playerTargeted = target.players != TargetSpec::None && !target.hasCards && target.isSupported() &&
-                         !ability.has(QStringLiteral("TargetMin")) && !ability.has(QStringLiteral("TargetMax"));
+                         fixedBound("TargetMin") && fixedBound("TargetMax");
     }
     if (!ability.has(QStringLiteral("ChangeType"))) {
         reasons.append(QStringLiteral("valid:ChangeZoneAll.nothing-valid"));
