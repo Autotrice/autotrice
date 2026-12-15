@@ -180,9 +180,12 @@ struct CardRulesState
         bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
         int power = 0;
         int toughness = 0;
+        /// "except it has this ability" (Clone GainThisAbility$, activated form): the host's ability line as written,
+        /// added to the copy's face (printedFaceOf). Empty = none.
+        QString grantedAbility;
         [[nodiscard]] bool isEmpty() const
         {
-            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary &&
+            return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary &&
                    !setsColor && !removeCardTypes && !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
         }
         /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
