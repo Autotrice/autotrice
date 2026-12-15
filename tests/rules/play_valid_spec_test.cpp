@@ -43,7 +43,7 @@ TEST(PlayValidSpecTest, PoolNamingAnotherPlayersCardsStaysRefused)
 
 TEST(PlayValidSpecTest, ImprintedExiledWithSourcePoolIsAutomated)
 {
-    // Isochron Scepter shape
+    // imprint-cast shape
     EXPECT_TRUE(reasonsOf("Play | Valid$ Card.IsImprinted+ExiledWithSource | ValidZone$ Exile | Amount$ All | "
                           "WithoutManaCost$ True | ValidSA$ Spell | Optional$ True | CopyCard$ True")
                     .isEmpty());
