@@ -16,6 +16,7 @@
 // and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
+#include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -29,11 +30,31 @@ namespace
 
 /// ATTACH-NONSPELL: a `DB$ Attach` step. The host is the link's one target, or the card `Defined$` names (with a
 /// target, only `Defined$ Targeted`, the same card); `Object$` names what is attached and may be `Valid <selector>`.
-QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
+QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    // ATTACH-MULTI: `Object$ Targeted` with a `Defined$` host attaches every chosen target, so `TargetMax$` may be
+    // above one: a number, or an amount the server counts at resolve (`Count$Valid Equipment`, "any number of target
+    // Equipment"). It is read here; the other forms keep at most one target.
+    const QString objectParam = ability.param(QStringLiteral("Object")).trimmed();
+    const bool severalObjects =
+        ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
+        (objectParam == QLatin1String("Targeted") || objectParam == QLatin1String("ThisTargetedCard"));
+    bool targetMaxRead = false;
+    if (severalObjects && ability.has(QStringLiteral("TargetMax"))) {
+        const QString value = ability.param(QStringLiteral("TargetMax")).trimmed();
+        bool numeric = false;
+        const int n = value.toInt(&numeric);
+        if (numeric) {
+            targetMaxRead = n >= 1;
+        } else if (svars) {
+            const CountExpr expr = CountExpr::parseAmount(value, *svars);
+            targetMaxRead = expr.isSupported() && !expr.usesTarget();
+        }
+    }
     ScriptAbility rest = ability; // Defined$ and Object$ are read here, with Attach's own rules
-    rest.params.removeIf([](const QPair<QString, QString> &p) {
-        return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object");
+    rest.params.removeIf([targetMaxRead](const QPair<QString, QString> &p) {
+        return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object") ||
+               (targetMaxRead && p.first == QLatin1String("TargetMax"));
     });
     const bool choosing = ability.has(QStringLiteral("Choices"));
     QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "RememberAttached"};
@@ -77,7 +98,7 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     const QString targetMax = ability.param(QStringLiteral("TargetMax")).trimmed();
     if ((ability.has(QStringLiteral("TargetMin")) && targetMin != QLatin1String("0") &&
          targetMin != QLatin1String("1")) ||
-        (ability.has(QStringLiteral("TargetMax")) && targetMax != QLatin1String("1")) ||
+        (ability.has(QStringLiteral("TargetMax")) && targetMax != QLatin1String("1") && !targetMaxRead) ||
         ((ability.has(QStringLiteral("TargetMin")) || ability.has(QStringLiteral("TargetMax"))) && valid.isEmpty())) {
         reasons.append(QStringLiteral("attach:targets"));
     }
@@ -115,10 +136,10 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     return reasons;
 }
 
-QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
+QStringList checkAttach(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.kind == QLatin1String("DB") || ability.has(QStringLiteral("Choices"))) {
-        return checkAttachStep(ability, playerChosen);
+        return checkAttachStep(ability, playerChosen, svars);
     }
     static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
@@ -159,7 +180,8 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
 void registerAttachChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkAttach;
+    check.check = [](const ScriptAbility &a, bool p) { return checkAttach(a, p); };
+    check.checkWithSvars = checkAttach;
     check.changesBoard = true;
     registry.add(QStringLiteral("Attach"), check);
 }

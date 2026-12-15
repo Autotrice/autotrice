@@ -13,6 +13,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -48,7 +49,11 @@ constexpr int kMaxChoices = 40;
 class AttachEffect : public PlannedEffect
 {
 public:
-    AttachEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_aura, Server_Card *_host, Server_Player *_hostController)
+    AttachEffect(Server_Game *_game,
+                 Server_Player *_caster,
+                 Server_Card *_aura,
+                 Server_Card *_host,
+                 Server_Player *_hostController)
         : game(_game), caster(_caster), aura(_aura), host(_host), hostController(_hostController)
     {
     }
@@ -522,7 +527,14 @@ public:
     {
         const QString objectForm = link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed();
         if (targetIsObject) {
-            objects.append({nullptr, ctx.targetCard, ctx.targetController});
+            // ATTACH-MULTI: every target the caster chose ("any number of target Equipment").
+            if (ctx.targets.size() > 1) {
+                for (const EffectTarget &each : ctx.targets) {
+                    objects.append({nullptr, each.card, each.controller});
+                }
+            } else {
+                objects.append({nullptr, ctx.targetCard, ctx.targetController});
+            }
         } else if (ctx.targeted && objectForm == QLatin1String("ParentTarget")) {
             if (!ctx.parentTargetCard || !ctx.parentTargetController ||
                 ctx.parentTargetCard->getZone() != ctx.parentTargetController->getZones().value(ZoneNames::TABLE)) {
@@ -771,6 +783,14 @@ public:
                                ctx.targetCard->getZone() != ctx.targetController->getZones().value(ZoneNames::TABLE))) {
             return QStringLiteral("this ability needs a permanent as its target");
         }
+        if (targetIsObject && ctx.targets.size() > 1) {
+            for (const EffectTarget &each : ctx.targets) {
+                if (!each.card || !each.controller ||
+                    each.card->getZone() != each.controller->getZones().value(ZoneNames::TABLE)) {
+                    return QStringLiteral("this ability needs a permanent as its target");
+                }
+            }
+        }
 
         if (link.has(QStringLiteral("Choices"))) {
             return planChoice(link, ctx, targetIsObject, out);
@@ -830,8 +850,27 @@ public:
         return {};
     }
 
+    /// ATTACH-MULTI: only `Object$ Targeted` with a `Defined$` host takes several arrows (every target is attached).
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (ctx.targets.size() > 1) {
+            const QString object = link.param(QStringLiteral("Object")).trimmed();
+            if (link.kind != QLatin1String("DB") || link.has(QStringLiteral("Choices")) ||
+                !link.has(QStringLiteral("Defined")) ||
+                (object != QLatin1String("Targeted") && object != QLatin1String("ThisTargetedCard"))) {
+                const QString reason =
+                    QStringLiteral("Attach takes one target here, but this spell has %1 arrows; resolve it by hand")
+                        .arg(ctx.targets.size());
+                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                  QStringLiteral("Attach"), reason, QStringLiteral("resolve"));
+                return reason;
+            }
+        }
         if (link.kind == QLatin1String("DB") || link.has(QStringLiteral("Choices"))) {
             return planStep(link, ctx, out);
         }
@@ -853,7 +892,8 @@ public:
                 return QStringLiteral("%1 can't be attached to by the server; attach it by hand")
                     .arg(nameOf(ctx.targetCard));
             }
-            if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source); !protection.isEmpty()) {
+            if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source);
+                !protection.isEmpty()) {
                 return protection;
             }
             if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, source, ctx.targetCard);
@@ -914,7 +954,8 @@ public:
             out.effects.append(std::make_shared<AuraFizzleEffect>(ctx.caster, aura, illegal));
             return {}; // the resolver sends the spell to the graveyard, as for any spell that does nothing
         }
-        out.effects.append(std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
+        out.effects.append(
+            std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
         out.placesSpell = true;
         Q_UNUSED(link);
         return {};
@@ -931,12 +972,14 @@ public:
             }
             Server_Player *hostOwner = findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt());
             Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *host = hostTable ? hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt()) : nullptr;
+            Server_Card *host =
+                hostTable ? hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt()) : nullptr;
             if (!host || source->getParentCard() != host) {
                 return QStringLiteral("the permanent is no longer attached where the ability put it");
             }
             if (step.data.contains(QStringLiteral("beforeCard"))) {
-                Server_Player *beforeOwner = findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
+                Server_Player *beforeOwner =
+                    findLivePlayer(game, step.data.value(QStringLiteral("beforePlayer")).toInt());
                 Server_CardZone *beforeTable = beforeOwner ? beforeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
                 if (!beforeTable || !beforeTable->getCard(step.data.value(QStringLiteral("beforeCard")).toInt())) {
                     return QStringLiteral("the permanent it was attached to before is gone");
