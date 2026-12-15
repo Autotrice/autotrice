@@ -25,8 +25,11 @@ struct DiceSpec
 
     bool isCoin = false;
     QString resultSVar; ///< `ResultSVar$`: the name later links of the same resolve read the roll by
-    int amount = 1; ///< `Amount$ N` on a RollDice: N dice roll together and the sum picks the branch
-    int sides = 6; ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
+    int amount =
+        1; ///< `Amount$ N`: N dice roll together and the sum picks the branch; on a FlipCoin, N flips each run a branch
+    int modifier = 0;       ///< `Modifier$ N` on a RollDice: a literal added to the sum before the branch is picked
+    bool untilLose = false; ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
+    int sides = 6;          ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is

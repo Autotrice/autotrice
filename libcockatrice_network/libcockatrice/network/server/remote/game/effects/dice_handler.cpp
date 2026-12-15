@@ -91,13 +91,13 @@ public:
             ctx.rolledSvars = svars;
         }
         QList<int> each;
-        if (dice.amount > 1) {
+        if (!dice.isCoin && (dice.amount > 1 || dice.modifier != 0)) {
             for (const QString &part : link.param(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
                 each.append(part.toInt());
             }
         }
-        out.effects.append(
-            std::make_shared<RollEffect>(ctx.caster, dice.sides, value, link.api == QLatin1String("RollDice"), each));
+        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, std::max(0, value),
+                                                        link.api == QLatin1String("RollDice"), each));
         return {};
     }
 
