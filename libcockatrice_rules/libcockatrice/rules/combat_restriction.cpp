@@ -131,6 +131,9 @@ CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordTex
     } else if (text == QLatin1String("All creatures able to block CARDNAME do so.")) {
         result.kind = AllMustBlock;
         result.attacker = affected;
+    } else if (text == QLatin1String("CARDNAME can only attack alone.")) {
+        result.kind = OnlyAttackAlone;
+        result.attacker = affected;
     } else {
         return result;
     }
@@ -174,7 +177,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             if (key.startsWith(QLatin1String("Add")) || key.startsWith(QLatin1String("Remove")) ||
                 key.startsWith(QLatin1String("Set")) || key == QLatin1String("GainControl") ||
                 key == QLatin1String("CharacteristicDefining")) {
-                if (key != QLatin1String("AddHiddenKeyword")) {
+                // Additive P/T rides along ("gets +1/+1 and can only attack alone"); PtStatic reads that half and
+                // checkCombatRestriction refuses the line when it can't.
+                if (key != QLatin1String("AddHiddenKeyword") && key != QLatin1String("AddPower") &&
+                    key != QLatin1String("AddToughness")) {
                     return result;
                 }
             }
@@ -192,8 +198,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (result.condition.hasPresence && result.condition.presentSelector.usesDefender()) {
             result.reasons.append(QStringLiteral("selector:DefenderCtrl")); // only CantBlockBy is judged per attack
         }
-        static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AffectedZone", "AddHiddenKeyword",
-                                              "EffectZone"};
+        static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AffectedZone", "AddHiddenKeyword",
+                                              "EffectZone", "AddPower",        "AddToughness"};
         for (const auto &[key, value] : ability.params) {
             if (!isIgnoredParam(key) && key != QLatin1String("Secondary") && !allowed.contains(key) &&
                 !StaticCondition::isGateKey(key) &&
