@@ -871,8 +871,11 @@ public:
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
+        // A commander an ability takes out of the command zone was not cast: no tax.
+        owner->commanderMoveIsNotACast = origin == QLatin1String(ZoneNames::COMMAND);
         moveCards(ges, enterer, from, {card}, to, x,
                   enterFace); // enterFace: a card returned transformed shows its back
+        owner->commanderMoveIsNotACast = false;
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
             // of its own: moving the card back off the battlefield clears them.
@@ -1308,7 +1311,8 @@ public:
         const bool picking = !ctx.targeted || playerPick;
         // ZONE-EXILE-PICK: an untargeted hidden pick from the caster's exile reads ForgetChanged$ itself (planChosen).
         const bool exilePick = !ctx.targeted && spec.defined.isEmpty() && spec.hidden && spec.origins.size() == 1 &&
-                               spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
+                               (spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile ||
+                                spec.origins.first() == rules::ZoneMoveSpec::Zone::Command);
         if (exilePick) {
             unsupported.removeAll(QStringLiteral("zone-param:ForgetChanged"));
         }
@@ -1396,7 +1400,10 @@ public:
         // leaving the hand; any other shape stays manual rather than moving the card without them.
         const bool handSelf = !ctx.targeted && spec.defined == QLatin1String("Self") &&
                               (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::COMMAND));
-        if (origin == QLatin1String(ZoneNames::COMMAND) &&
+        // B1: or the caster's untargeted pick among their own commanders (planChosen).
+        const bool commandPick = !ctx.targeted && spec.defined.isEmpty() && spec.hidden &&
+                                 origin == QLatin1String(ZoneNames::COMMAND) && spec.origins.size() == 1;
+        if (origin == QLatin1String(ZoneNames::COMMAND) && !commandPick &&
             (!handSelf || destination != QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("ChangeZone from the command zone is not resolved by the server yet");
         }
@@ -1649,8 +1656,8 @@ public:
                 return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
             });
         }
-        if (!useDefined && picking && !ctx.targeted && origin == QLatin1String(ZoneNames::EXILE) && spec.hidden &&
-            spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
+        if (!useDefined && picking && !ctx.targeted && (origin == QLatin1String(ZoneNames::EXILE) || commandPick) &&
+            spec.hidden && spec.chooser.isEmpty() && !link.has(QStringLiteral("DefinedPlayer"))) {
             return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
@@ -2409,7 +2416,8 @@ private:
         if (graveOrExile && (!rememberedPick || destination == QLatin1String(ZoneNames::EXILE))) {
             return manual;
         }
-        const bool exileOnly = origin == QLatin1String(ZoneNames::EXILE) && !graveOrExile;
+        const bool commandOnly = origin == QLatin1String(ZoneNames::COMMAND);
+        const bool exileOnly = (origin == QLatin1String(ZoneNames::EXILE) || commandOnly) && !graveOrExile;
         if (exileOnly &&
             (anyGrave || spec.gainControl || spec.atRandom || spec.reorder || spec.shuffle || spec.imprint ||
              !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
@@ -2431,6 +2439,12 @@ private:
         for (Server_Player *p : owners) {
             Server_CardZone *zone = p->getZones().value(origin);
             QList<Server_Card *> cards = zone ? zone->getCards() : QList<Server_Card *>();
+            if (commandOnly) {
+                // The command zone also holds emblems, the ring and dungeons; only commanders are cards to move.
+                cards.erase(std::remove_if(cards.begin(), cards.end(),
+                                           [](const Server_Card *card) { return !card->isCommander(); }),
+                            cards.end());
+            }
             Server_CardZone *exiled = graveOrExile ? p->getZones().value(ZoneNames::EXILE) : nullptr;
             for (Server_Card *card : exiled ? exiled->getCards() : QList<Server_Card *>()) {
                 if (!card->getFaceDown()) {
@@ -2573,6 +2587,7 @@ private:
             const QString where = anyGrave ? QStringLiteral("a graveyard")
                                            : whose + (fromHand       ? QStringLiteral(" hand")
                                                       : graveOrExile ? QStringLiteral(" graveyard or exile")
+                                                      : commandOnly  ? QStringLiteral(" command zone")
                                                                      : QStringLiteral(" graveyard"));
             prompt.text =
                 destination == QLatin1String(ZoneNames::TABLE)
