@@ -201,6 +201,27 @@ struct Parser
         }
     }
 
+    /// Clone `GainThisAbility$ True` on an activated ability: the copy keeps the line that made it. A triggered or
+    /// spell form, a false value, a temporary clone or another API stays manual.
+    void gainThisAbility(const ScriptAbility &line)
+    {
+        if (!line.has(QStringLiteral("GainThisAbility"))) {
+            return;
+        }
+        const QString value = line.param(QStringLiteral("GainThisAbility")).trimmed();
+        if (spec.api != CopySpec::Api::Clone || spec.kind != QLatin1String("AB") || value != kTrue ||
+            spec.duration != CopySpec::Duration::Permanent) {
+            refuse(QStringLiteral("param:%1.GainThisAbility").arg(api));
+            return;
+        }
+        spec.gainThisAbility = true;
+        QString text = line.kind + QStringLiteral("$ ") + line.api;
+        for (const auto &[key, rawValue] : line.params) {
+            text += QStringLiteral(" | ") + key + QStringLiteral("$ ") + rawValue.trimmed();
+        }
+        spec.grantedAbility = text;
+    }
+
     void targetType(const QString &value)
     {
         spec.targetType = value;
@@ -455,12 +476,16 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
             continue;
         }
+        if (key == QLatin1String("GainThisAbility")) {
+            continue; // read by Parser::gainThisAbility once every parameter is known
+        }
         if (!p.allowed(key)) {
             p.refuse(QStringLiteral("param:%1.%2").arg(p.api, key));
             continue;
         }
         p.one(key, value);
     }
+    p.gainThisAbility(line);
     p.targets();
     p.controller();
     if (out.rememberTokens && chainReadsRemembered(line, svars)) {
