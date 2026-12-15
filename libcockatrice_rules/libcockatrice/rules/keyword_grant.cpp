@@ -1,6 +1,7 @@
 #include "keyword_grant.h"
 
 #include "alt_cast_spec.h"
+#include "cost_modifier.h"
 #include "count_expr.h"
 #include "mana_ability.h"
 #include "protection_spec.h"
@@ -370,7 +371,11 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
         }
         result.keywords.append(keyword);
         if (result.stack) {
-            if (keyword != QLatin1String("Convoke")) {
+            // Convoke is read by the cast payment; Affinity:<Valid> by the cast cost (the server adds the granted
+            // keyword to the spell's own, CR 702.41). Cascade, Replicate and Lifelink have no stack reader yet.
+            bool affinity = false;
+            const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
+            if (keyword != QLatin1String("Convoke") && !(affinity && mod.isSupported())) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

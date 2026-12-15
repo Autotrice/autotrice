@@ -110,6 +110,7 @@ set(MOVECARD_STANDARD_TESTS
   continuous_addability_test
   continuous_addtrigger_condition_test
   continuous_checksvar_test
+  continuous_keyword_zones_test
   control_change_preserve_test
   control_layer2_timestamp_test
   copy_foretell_rest_test
