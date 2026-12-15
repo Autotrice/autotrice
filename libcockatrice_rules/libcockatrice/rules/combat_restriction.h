@@ -179,6 +179,11 @@ struct CombatRestriction
     static CombatRestriction fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected);
 };
 
+/// LANDWALK-FORMS: the land selector of a `Landwalk:<ValidLand>[:reminder text]` keyword (`Landwalk:Forest`,
+/// `Landwalk:Land.Snow`, `Landwalk:Land.nonBasic:Nonbasic land`) or of a basic `<Type>walk` keyword; empty when
+/// @p keyword is neither (or names no land).
+QString landwalkSelectorText(const QString &keyword);
+
 } // namespace rules
 
 #endif
