@@ -1,7 +1,9 @@
 // MakeCard: the support side. The resolve side is game/effects/make_card_handler.cpp in the network library.
-// The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or battlefield. The name
-// is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or triggering card),
-// `Spellbook$`, `Booster$` and `Zone$ Library` stay manual. `Zone$ Battlefield` puts the card onto the caster's battlefield.
+// The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
+// battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
+// triggering card), `Spellbook$`, `Booster$` and `Name$ ChosenName` stay manual. `Zone$ Battlefield` puts the card onto
+// the caster's battlefield; `Zone$ Library` puts it into their library at a random place (`LibraryPosition$ 0`: on
+// top).
 
 #include "../effect_registry.h"
 #include "seek_make_card.h"
@@ -23,7 +25,19 @@ QString makeCardZone(const QString &forgeZone)
     if (forgeZone == QLatin1String("Battlefield")) {
         return QStringLiteral("table");
     }
+    if (forgeZone == QLatin1String("Library")) {
+        return QStringLiteral("deck");
+    }
     return {};
+}
+
+QStringList seekTypesList(const QString &types)
+{
+    QStringList out;
+    for (const QString &part : types.split(QLatin1Char(','))) {
+        out.append(part.trimmed());
+    }
+    return out;
 }
 
 namespace
@@ -31,7 +45,8 @@ namespace
 
 QStringList checkMakeCard(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Name", "Amount", "Zone", "Conjure", "RememberMade", "Defined"};
+    static const QSet<QString> allowed = {"Name",         "Amount",  "Zone",           "Conjure",
+                                          "RememberMade", "Defined", "LibraryPosition"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:MakeCard"));
@@ -49,6 +64,11 @@ QStringList checkMakeCard(const ScriptAbility &ability, bool playerChosen)
     if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()).isEmpty()) {
         reasons.append(
             QStringLiteral("zone:MakeCard.%1").arg(ability.param(QStringLiteral("Zone"), QStringLiteral("none"))));
+    }
+    if (ability.has(QStringLiteral("LibraryPosition")) &&
+        (ability.param(QStringLiteral("Zone")).trimmed() != QLatin1String("Library") ||
+         ability.param(QStringLiteral("LibraryPosition")).trimmed() != QLatin1String("0"))) {
+        reasons.append(QStringLiteral("param:MakeCard.LibraryPosition"));
     }
     if (ability.has(QStringLiteral("Amount"))) {
         bool ok = false;

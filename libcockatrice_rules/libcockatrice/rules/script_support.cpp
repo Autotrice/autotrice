@@ -110,9 +110,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // MINIGAMES: each player votes for one Choices$ SVar, starting with the caster; the most-voted one runs (ties
-        // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
+        // run VoteTiedAbility$, or each tied one). StoreVoteNum$ True lets each Choices$ branch read its own vote
+        // count as `VoteNum`. Defined$ names who votes (Player, Opponent, You). Secret, card and player votes stay
         // manual.
-        {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
+        {"Vote", {"Defined", "Choices", "VoteTiedAbility", "StoreVoteNum"}},
         // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
         // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
@@ -120,7 +121,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
@@ -429,7 +430,8 @@ bool isCounterApi(const QString &api)
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",   "UntapAll",
-                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone"};
+                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone",
+                                       "StoreSVar"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
@@ -942,14 +944,39 @@ void checkParams(const ScriptAbility &ability,
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
                        v != QLatin1String("You") && v != QLatin1String("Opponent")) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
-            } else if (key == QLatin1String("DefinedCards") && v != QLatin1String("Remembered")) {
-                reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+            } else if (key == QLatin1String("DefinedCards")) {
+                // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
+                // targeted link chose (`Zone$` names where they are).
+                const bool targeted =
+                    v == QLatin1String("Targeted") && hasTarget &&
+                    (ability.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Battlefield") ||
+                     ability.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Graveyard"));
+                if (v != QLatin1String("Remembered") && !targeted) {
+                    reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+                }
+            } else if (key == QLatin1String("Zone")) {
+                const QString zoneWord = value.trimmed();
+                if ((zoneWord != QLatin1String("Battlefield") && zoneWord != QLatin1String("Graveyard")) ||
+                    ability.param(QStringLiteral("DefinedCards")).trimmed() != QLatin1String("Targeted")) {
+                    reasons.append(QStringLiteral("param:TwoPiles.Zone"));
+                }
+            } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
             }
             continue;
         }
         if (ability.api == QLatin1String("Vote") && key == QLatin1String("Defined")) {
-            if (value.trimmed() != QLatin1String("Player")) {
-                reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // only "each player votes"
+            const PlayerSpec::Kind voters = PlayerSpec::parse(value.trimmed()).kind;
+            if (voters != PlayerSpec::Kind::Each && voters != PlayerSpec::Kind::Opponents &&
+                voters != PlayerSpec::Kind::You) {
+                reasons.append(QStringLiteral("defined:Vote.") + value.trimmed()); // who votes: every player, the
+                                                                                   // opponents or you
+            }
+            continue;
+        }
+        if (ability.api == QLatin1String("Vote") && key == QLatin1String("StoreVoteNum")) {
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Vote.StoreVoteNum"));
             }
             continue;
         }
@@ -1748,7 +1775,17 @@ void checkChain(const CardFace &face,
         // A tie runs only VoteTiedAbility$ (voteexpand::splice), so with one the choices are alternatives.
         const bool oneChoice = ability.has(QStringLiteral("VoteTiedAbility"));
         const ChainFlow before = flow;
+        // StoreVoteNum$ True: a Choices$ branch reads its own vote count as `VoteNum`; the server inlines the number
+        // into the branch's link, so here it is judged as a number. The tie ability has no count of its own.
+        const bool storesVotes = ability.param(QStringLiteral("StoreVoteNum")).trimmed() == QLatin1String("True");
+        CardFace votedFace = face;
+        if (storesVotes && !votedFace.svars.contains(QStringLiteral("VoteNum"))) {
+            votedFace.svars.insert(QStringLiteral("VoteNum"), QStringLiteral("Number$0"));
+        }
+        const int tiedIndex = ability.has(QStringLiteral("VoteTiedAbility")) ? choices.size() - 1 : -1;
+        int choiceIndex = -1;
         for (const QString &choice : choices) {
+            ++choiceIndex;
             const QString name = choice.trimmed();
             if (!face.svars.contains(name)) {
                 reasons.append(QStringLiteral("svar-missing:") + name);
@@ -1761,7 +1798,8 @@ void checkChain(const CardFace &face,
             int choiceTargeted = 0;
             bool choiceChosen = playerChosen;
             ChainFlow choiceFlow = oneChoice ? before : flow;
-            checkChain(face, choiceLink, reasons, choiceTargeted, choiceChosen, choiceFlow, depth + 1, triggerScope);
+            checkChain(choiceIndex == tiedIndex ? face : votedFace, choiceLink, reasons, choiceTargeted, choiceChosen,
+                       choiceFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
                 flow.hand = choiceFlow.hand;
             }

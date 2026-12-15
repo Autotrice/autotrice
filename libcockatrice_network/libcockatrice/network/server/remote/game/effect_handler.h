@@ -96,6 +96,8 @@ struct RememberedCards
     /// CHOOSE-TYPE-SPELLS: the creature type a ChooseType link of this resolve chose for an instant or sorcery
     /// (no permanent keeps it); the later links read it as `ChosenType`. Empty when none ran. Dies with the plan.
     std::optional<QString> spellChosenType;
+    /// The colour a ChooseColor link of this resolve chose for an instant or sorcery; read as `ChosenColor`.
+    std::optional<QString> spellChosenColor;
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;

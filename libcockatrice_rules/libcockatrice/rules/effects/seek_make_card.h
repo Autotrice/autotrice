@@ -13,8 +13,12 @@ class EffectRegistry;
 void registerSeekChecks(EffectRegistry &registry);
 void registerMakeCardChecks(EffectRegistry &registry);
 
+/// The selectors of a Seek `Types$` list: one per comma-separated entry, each seeked separately.
+QStringList seekTypesList(const QString &types);
+
 /// The zones (ZoneNames values) a MakeCard `Zone$` value may name in the automated shape, by Forge name; empty
-/// otherwise.
+/// otherwise. `Library` is "deck": the conjured cards go into the caster's library (random places, or the top with
+/// `LibraryPosition$ 0`).
 QString makeCardZone(const QString &forgeZone);
 
 } // namespace rules

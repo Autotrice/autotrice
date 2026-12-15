@@ -136,7 +136,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
-    // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check.
+    // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
+    // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
     const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability);
     if (zoneGrant.present && !zoneGrant.supported()) {
         for (const QString &why : zoneGrant.unsupported) {

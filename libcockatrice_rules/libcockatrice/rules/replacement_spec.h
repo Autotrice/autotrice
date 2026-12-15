@@ -88,6 +88,10 @@ struct ReplacementSpec
         /// N [| SubAbility$ DB$ LoseLife ...]>` (Thought Reflection, Teferi's Ageless Insight, Mr. Spock, Blood
         /// Scrivener, Bard style). Each draw is replaced individually (CR 121.6).
         DrawAmountLine,
+        /// `Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen` (\"This spell can't be
+        /// countered\"). Casting it is automated; the server's event gate refuses any automated Counter aimed at
+        /// the spell, so it is never countered (resolve by hand).
+        SelfCantBeCountered,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -391,7 +395,7 @@ struct ReplacementSpec
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
-               kind == DamageCounterRemovalLine || kind == DrawAmountLine;
+               kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered;
     }
     [[nodiscard]] QString reason() const
     {
