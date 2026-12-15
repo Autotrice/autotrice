@@ -1392,7 +1392,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const Server_Player *affectedController,
                         const Server_Player *affectedOwner,
                         const QString &origin,
-                        const QString &destination)
+                        const QString &destination,
+                        DiscardCause cause)
 {
     MoveVerdict verdict;
     verdict.blocker =
@@ -1427,6 +1428,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         result.madness = madness;
         results.append(result);
     };
+    // DISCARD-LIBRARY: the holder of an optional line that applies; the owner may decline it (the card then goes to the
+    // graveyard).
+    const Server_Card *optionalHolder = nullptr;
     // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
     // @p p controls. Returns true when the verdict is settled (a blocker was set).
     auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
@@ -1435,6 +1439,16 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
         if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
             return false;
+        }
+        if (spec.redirect.effectDiscardOnly) {
+            // Only a card leaving a hand can be discarded; whether an effect makes it is the caller's to say.
+            if (origin != QLatin1String("Hand")) {
+                return false;
+            }
+            if (cause != DiscardCause::Effect) {
+                verdict.blocker = holder; // a cost, or a caller that can't tell: by hand
+                return true;
+            }
         }
         if (spec.redirect.selfOnly) {
             if (fromEffect || holder != affected) {
@@ -1478,6 +1492,13 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             return true;
         }
         addResult(holder, zone, dest == QLatin1String("Library") ? spec.redirect.libraryPosition : 0, false, false);
+        if (spec.redirect.optional) {
+            if (optionalHolder) {
+                verdict.blocker = holder; // two optional lines: not decided here
+                return true;
+            }
+            optionalHolder = holder;
+        }
         return false;
     };
     for (Server_Player *p : players) {
@@ -1531,6 +1552,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             addResult(affected, QString::fromLatin1(ZoneNames::EXILE), 0, false, false);
         }
     }
+    if (optionalHolder) {
+        // The owner may decline: then the card goes to the graveyard. Beside any other result the order of the
+        // replacements would matter, so that stays manual.
+        if (results.size() != 1) {
+            verdict.blocker = optionalHolder;
+            return verdict;
+        }
+        addResult(optionalHolder, QString::fromLatin1(ZoneNames::GRAVE), 0, false, false);
+    }
     if (results.size() == 1) {
         verdict.redirector = results.first().redirector;
         verdict.zone = results.first().zone;
@@ -1541,8 +1571,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (MoveChoice &each : results) {
             each.label = each.madness ? QStringLiteral("Exile it, and its owner may cast it for its madness cost")
                          : each.zone == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile it")
-                         : each.zone == QLatin1String(ZoneNames::HAND)
-                             ? QStringLiteral("Return it to its owner's hand")
+                         : each.zone == QLatin1String(ZoneNames::GRAVE)
+                             ? QStringLiteral("Put it into its owner's graveyard")
+                         : each.zone == QLatin1String(ZoneNames::HAND) ? QStringLiteral("Return it to its owner's hand")
                          : each.libraryPosition < 0 ? QStringLiteral("Put it on the bottom of its owner's library")
                                                     : QStringLiteral("Put it on top of its owner's library");
         }

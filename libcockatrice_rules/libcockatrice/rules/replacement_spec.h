@@ -173,6 +173,10 @@ struct ReplacementSpec
         ValidSelector validCard;         ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;      ///< `Other` property: every match except the permanent holding the line
+        /// `Discard$ True | EffectOnly$ True`: only a card discarded by an effect (not a cost, not a state move)
+        bool effectDiscardOnly = false;
+        /// `Optional$ True`: the card's owner may decline, and the card then goes to the graveyard as usual
+        bool optional = false;
         QStringList reasons;             ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
