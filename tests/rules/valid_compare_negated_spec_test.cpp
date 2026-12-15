@@ -58,3 +58,39 @@ TEST(ValidCompareNegatedSpecTest, DestroyAllWithNegatedX)
     EXPECT_TRUE(supported("DestroyAll | ValidCards$ Creature.!cmcLEX", "SVar:X:Number$2"));
     EXPECT_FALSE(supported("DestroyAll | ValidCards$ Creature.!bogusProp", "SVar:X:Number$2"));
 }
+
+TEST(ValidCompareNegatedSpecTest, NamedSVarNeedsOptIn)
+{
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", true, true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEFoo", true, true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", false, false, false, true).isSupported());
+    const ValidSelector plain = ValidSelector::parse("Creature.cmcLEFoo", true, true, false, true);
+    EXPECT_TRUE(plain.isSupported());
+    EXPECT_TRUE(plain.usesX());
+    EXPECT_EQ(plain.xVar, QStringLiteral("Foo"));
+    const ValidSelector negated = ValidSelector::parse("Creature.!powerGTBar2", true, true, false, true);
+    EXPECT_TRUE(negated.isSupported());
+    EXPECT_EQ(negated.xVar, QStringLiteral("Bar2"));
+}
+
+TEST(ValidCompareNegatedSpecTest, NamedSVarBindsAndMatches)
+{
+    ValidSelector s = ValidSelector::parse("Creature.!cmcLEFoo", true, true, false, true);
+    CardFacts c;
+    c.typesKnown = true;
+    c.types = {"Creature"};
+    c.cmcKnown = true;
+    c.cmc = 3;
+    EXPECT_EQ(s.matches(c), Match::Unknown); // Foo not bound
+    s.bindX(2);
+    EXPECT_EQ(s.matches(c), Match::Yes);
+    s.bindX(3);
+    EXPECT_EQ(s.matches(c), Match::No);
+}
+
+TEST(ValidCompareNegatedSpecTest, MixedVarsAndUnknownStayUnsupported)
+{
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo+powerGEX", true, true, false, true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!bogusProp", true, true, false, true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEfoo", true, true, false, true).isSupported());
+}
