@@ -2804,6 +2804,12 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         return Response::RespFunctionNotAllowed;
     }
     Server_CardZone *table = zones.value(QString::fromStdString(cmd.zone()));
+    if (cmd.player_id() >= 0 && cmd.player_id() != playerId) {
+        // PUMP-ACTIVATOR: another player's battlefield permanent; activateAbility allows it only for `Activator$ Player`.
+        auto *owner = qobject_cast<Server_Player *>(game->getPlayer(cmd.player_id()));
+        table = owner && cmd.zone() == ZoneNames::TABLE && !cmd.has_ability_key() ? owner->getZones().value(ZoneNames::TABLE)
+                                                                                 : nullptr;
+    }
     Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
     if (!card) {
         return Response::RespNameNotFound;
