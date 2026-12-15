@@ -1,0 +1,79 @@
+// CantPlayLand statics: `S:Mode$ CantPlayLand | Player$ You|Player|Opponent` is read; a card set, a chosen name,
+// Origin$ and conditions stay manual with a reason.
+// Scripts are made-up cards.
+
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/land_play_static.h>
+#include <libcockatrice/rules/script_support.h>
+
+using namespace rules;
+
+namespace
+{
+LandPlayStatic parse(const char *line)
+{
+    return LandPlayStatic::parse(ScriptAbility::parse(QString::fromLatin1(line)));
+}
+
+FaceSupport faceOf(const char *staticLine)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Enchantment\n") +
+                         QString::fromLatin1(staticLine) + QLatin1Char('\n');
+    return checkSupport(CardScript::parse(text).faces[0]);
+}
+} // namespace
+
+TEST(CantplaylandSpecTest, PlayerWordsAreRead)
+{
+    using W = ValidSelector::PlayerWord;
+    const LandPlayStatic you = parse("Mode$ CantPlayLand | Player$ You | Description$ You can't play lands.");
+    EXPECT_TRUE(you.isSupported());
+    EXPECT_TRUE(you.forbids);
+    EXPECT_TRUE(you.affects(true));
+    EXPECT_FALSE(you.affects(false));
+    EXPECT_EQ(parse("Mode$ CantPlayLand | Player$ Opponent").target, W::Opponent);
+    EXPECT_TRUE(parse("Mode$ CantPlayLand | Player$ Opponent").affects(false));
+    EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ Opponent").affects(true));
+    // No Player$: "Players can't play lands."
+    const LandPlayStatic all = parse("Mode$ CantPlayLand | Description$ Players can't play lands.");
+    EXPECT_TRUE(all.isSupported());
+    EXPECT_TRUE(all.affects(true));
+    EXPECT_TRUE(all.affects(false));
+}
+
+TEST(CantplaylandSpecTest, OtherFormsStayManual)
+{
+    for (const char *line :
+         {"Mode$ CantPlayLand | ValidCard$ Card.setARN", "Mode$ CantPlayLand | ValidCard$ Card.NamedCard",
+          "Mode$ CantPlayLand | Player$ You | Origin$ Hand",
+          "Mode$ CantPlayLand | IsPresent$ Land | PresentCompare$ GE10",
+          "Mode$ CantPlayLand | Player$ You | CheckSVar$ X",
+          "Mode$ CantPlayLand | Player$ Opponent.withMoreLandsThanYou",
+          "Mode$ CantPlayLand | Player$ Player.IsRemembered"}) {
+        const LandPlayStatic spec = parse(line);
+        EXPECT_TRUE(spec.present) << line;
+        EXPECT_FALSE(spec.isSupported()) << line;
+        EXPECT_FALSE(spec.reasons.isEmpty()) << line;
+    }
+    EXPECT_FALSE(parse("Mode$ CantPlayLand | Player$ You | EffectZone$ Command").isSupported());
+}
+
+TEST(CantplaylandSpecTest, AdjustLandPlaysIsNotAForbid)
+{
+    const LandPlayStatic extra = parse("Mode$ Continuous | Affected$ You | AdjustLandPlays$ 2");
+    EXPECT_TRUE(extra.isSupported());
+    EXPECT_FALSE(extra.forbids);
+}
+
+TEST(CantplaylandSpecTest, FaceSupportFollowsTheStatic)
+{
+    for (const char *line : {"S:Mode$ CantPlayLand | Player$ You | Description$ You can't play lands.",
+                             "S:Mode$ CantPlayLand | Description$ Players can't play lands."}) {
+        const FaceSupport s = faceOf(line);
+        EXPECT_FALSE(s.vetoedByStatic) << line << ": " << s.vetoReasons.join(",").toStdString();
+    }
+    const FaceSupport named = faceOf("S:Mode$ CantPlayLand | ValidCard$ Card.NamedCard");
+    EXPECT_TRUE(named.vetoedByStatic);
+    EXPECT_TRUE(faceOf("S:Mode$ CantPlayLand | ValidCard$ Card.setARN").vetoedByStatic);
+}

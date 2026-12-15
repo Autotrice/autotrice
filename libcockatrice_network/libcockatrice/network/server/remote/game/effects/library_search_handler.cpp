@@ -274,8 +274,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
                spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) {
         return manual;
     }
-    int wanted = 1; // ChangeNum$: an integer, or an X / Count$ amount worked out from the board now
-    if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 1 ||
+    int wanted = 1; // ChangeNum$: an integer, or an X / Count$ amount worked out from the board now (0 takes nothing)
+    if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 0 ||
         !spec.defined.isEmpty()) {
         return manual;
     }
@@ -387,7 +387,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
-        } else if (!candidates.isEmpty()) {
+        } else if (!candidates.isEmpty() &&
+                   wanted > 0) { // a count that works out to 0 takes nothing, but still shuffles
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards

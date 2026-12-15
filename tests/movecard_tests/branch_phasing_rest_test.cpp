@@ -611,7 +611,7 @@ TEST(BranchPhasingRestSupport, NearbyFormsStayManual)
     EXPECT_TRUE(reasons("DB$ Phases | ValidTgts$ Player").contains("valid:Player"));
     EXPECT_TRUE(reasons("DB$ Phases | ValidTgts$ Creature | AllValid$ Creature.TargetedPlayerCtrl")
                     .contains("param:Phases.AllValid"));
-    EXPECT_TRUE(reasons("DB$ ProtectionAll | ValidPlayers$ Opponent | Gains$ red")
+    EXPECT_TRUE(reasons("DB$ ProtectionAll | ValidPlayers$ Enchanted | Gains$ red")
                     .contains("param:ProtectionAll.ValidPlayers"));
     EXPECT_TRUE(reasons("DB$ ProtectionAll | ValidCards$ Creature | ValidTgts$ Creature | Gains$ red")
                     .contains("targets:ProtectionAll"));
