@@ -115,8 +115,9 @@ struct ChooseNumberSpec
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);
 
-/// CHOOSE-TYPE-SPELLS: `choose:spell-reader` for each later link of the chain after the ChooseType @p choose (by
-/// `SubAbility$`, in @p svars) that reads the chosen type but isn't one the server hands the spell's choice to.
+/// CHOOSE-TYPE-SPELLS: `choose:spell-reader` for each later link of the chain after the ChooseType or ChooseColor @p
+/// choose (by `SubAbility$`, in @p svars) that reads the chosen type or colour but isn't one the server hands the
+/// spell's choice to.
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
 
 /**
