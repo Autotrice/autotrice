@@ -1,6 +1,6 @@
 /** @file stack_convoke_grant_test.cpp
- *  @brief Continuous AffectedZone$ Stack granting Convoke/Improvise: Continuous AffectedZone$ Stack granting Convoke/Improvise
- *         Uses made-up scripts only.
+ *  @brief Continuous AffectedZone$ Stack granting Convoke/Improvise: Continuous AffectedZone$ Stack granting
+ * Convoke/Improvise Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,17 +19,16 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -92,9 +92,8 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"spell", "Name:Test Spell\nManaCost:2\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
-    {"banner",
-     "Name:Test Banner\nManaCost:1\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke\n"},
+    {"banner", "Name:Test Banner\nManaCost:1\nTypes:Enchantment\n"
+               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke\n"},
 };
 
 std::string makeDeck()
@@ -289,8 +288,8 @@ TEST_F(StackConvokeGrantTest, TheGrantEndsWhenTheBannerLeaves)
     CardToMove move;
     move.set_card_id(banner->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
-                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     Server_Card *spell = put(players[0], "Test Spell", ZoneNames::STACK);
     Server_Card *bear1 = put(players[0], "Test Bear");
