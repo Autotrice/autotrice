@@ -43,10 +43,10 @@ struct AttachSpec
         Cost cost;
         QString valid;       ///< restriction on the creature (`Creature.YouCtrl+Legendary`); empty = `Creature.YouCtrl`
         QString description; ///< `legendary creature`, empty when absent
-        ValidSelector selector; ///< of valid; unset (supported, no alternatives) when valid is empty
-        QString extras;         ///< 4th field verbatim (`ActivationLimit$ 1`, `ReduceCost$ Y:...`)
-        QStringList trailing;   ///< fields after the extras (reminder text, flavour name)
-        int activationLimit = 0; ///< from `ActivationLimit$ N` in extras, 0 = none
+        ValidSelector selector;     ///< of valid; unset (supported, no alternatives) when valid is empty
+        QString extras;             ///< 4th field verbatim (`ActivationLimit$ 1`, `ReduceCost$ Y:...`)
+        QStringList trailing;       ///< fields after the extras (reminder text, flavour name)
+        int activationLimit = 0;    ///< from `ActivationLimit$ N` in extras, 0 = none
         bool hasReduceCost = false; ///< extras carry `ReduceCost$` / `RaiseCost$`
 
         [[nodiscard]] bool isSupported() const
@@ -58,17 +58,18 @@ struct AttachSpec
     /// One `Attach` ability (`AB$`/`SP$`/`DB$`).
     struct Ability
     {
-        QString kind;   ///< `AB`, `SP` or `DB`
-        Cost cost;      ///< AB: its `Cost$`; SP: its `Cost$` or the face's mana cost (only when parsed with a face); DB: empty
+        QString kind; ///< `AB`, `SP` or `DB`
+        Cost cost;    ///< AB: its `Cost$`; SP: its `Cost$` or the face's mana cost (only when parsed with a face); DB:
+                      ///< empty
         QString validTgts; ///< `ValidTgts$`, empty when it does not target
         ValidSelector tgts;
-        int targetMin = -1; ///< `TargetMin$`, -1 when absent
-        int targetMax = -1; ///< `TargetMax$`, -1 when absent
-        QString object;     ///< `Object$`: what is attached; empty = the source card
-        QString defined;    ///< `Defined$`: what it is attached to when not targeted
-        QString choices;    ///< `Choices$`: the new host is chosen, not targeted
-        bool move = false;       ///< `Move$ True`: moves an already attached Aura
-        bool optional = false;   ///< `Optional$ True`
+        int targetMin = -1;        ///< `TargetMin$`, -1 when absent
+        int targetMax = -1;        ///< `TargetMax$`, -1 when absent
+        QString object;            ///< `Object$`: what is attached; empty = the source card
+        QString defined;           ///< `Defined$`: what it is attached to when not targeted
+        QString choices;           ///< `Choices$`: the new host is chosen, not targeted
+        bool move = false;         ///< `Move$ True`: moves an already attached Aura
+        bool optional = false;     ///< `Optional$ True`
         bool sorcerySpeed = false; ///< `SorcerySpeed$ True`
         int activationLimit = 0;   ///< `ActivationLimit$`
         bool isCurse = false;      ///< `IsCurse$ True`
@@ -81,8 +82,8 @@ struct AttachSpec
         }
     };
 
-    QList<Enchant> enchants; ///< `K:Enchant` lines (an Aura normally has one)
-    QList<Equip> equips;     ///< `K:Equip` lines
+    QList<Enchant> enchants;  ///< `K:Enchant` lines (an Aura normally has one)
+    QList<Equip> equips;      ///< `K:Equip` lines
     QList<Ability> abilities; ///< `A:` Attach abilities
 
     [[nodiscard]] bool isEmpty() const
@@ -116,6 +117,13 @@ struct AttachSpec
     /// CrewPower$ N`: the controller taps other untapped creatures of total power N or more and the Mount becomes
     /// saddled until end of turn (the `Saddle` effect, resolved by the Tap/Untap handler family).
     static ScriptAbility saddleAsAbility(int power);
+    /// KW-RECONFIGURE (CR 702.151): a `K:Reconfigure:<cost>` line, @p cost its plain mana-style cost. False when it is
+    /// not a Reconfigure line or the cost is empty or carries `|`, `$` or further `:` fields (those stay manual).
+    static bool parseReconfigure(const QString &keyword, QString &cost);
+    /// KW-RECONFIGURE: writes each Reconfigure keyword of @p face as the lines it stands for: a sorcery-speed Attach to
+    /// another creature you control (only while unattached), a sorcery-speed Unattach (only while attached) and, once
+    /// per face, a static that removes the Creature type while attached. Called from the per-face synthesis step.
+    static void synthesizeReconfigure(CardFace &face);
     /// An ability whose API is `Attach`; face may be null for a `DB$` SVar. False for other APIs.
     static bool parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out);
 

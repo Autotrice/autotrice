@@ -83,6 +83,45 @@ bool AttachSpec::parseEquip(const QString &keyword, Equip &out)
     return true;
 }
 
+bool AttachSpec::parseReconfigure(const QString &keyword, QString &cost)
+{
+    const QStringList f = keyword.split(QLatin1Char(':'));
+    if (f.size() != 2 || f.first().trimmed() != QLatin1String("Reconfigure")) {
+        return false;
+    }
+    const QString text = f.at(1).trimmed();
+    if (text.isEmpty() || text.contains(QLatin1Char('|')) || text.contains(QLatin1Char('$'))) {
+        return false;
+    }
+    cost = text;
+    return true;
+}
+
+void AttachSpec::synthesizeReconfigure(CardFace &face)
+{
+    bool any = false;
+    for (const QString &keyword : std::as_const(face.keywords)) {
+        QString cost;
+        if (!parseReconfigure(keyword, cost)) {
+            continue;
+        }
+        face.abilities.append(ScriptAbility::parse(
+            QStringLiteral("AB$ Attach | Cost$ %1 | ValidTgts$ Creature.YouCtrl+Other | SorcerySpeed$ True | "
+                           "IsPresent$ Card.Self+!Attached | SpellDescription$ Reconfigure")
+                .arg(cost)));
+        face.abilities.append(
+            ScriptAbility::parse(QStringLiteral("AB$ Unattach | Cost$ %1 | Defined$ Self | SorcerySpeed$ True | "
+                                                "IsPresent$ Card.Self+Attached | SpellDescription$ Reconfigure")
+                                     .arg(cost)));
+        any = true;
+    }
+    if (any) {
+        face.statics.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | "
+                           "IsPresent$ Card.Self+Attached | Description$ Reconfigure: not a creature while attached")));
+    }
+}
+
 bool AttachSpec::parseCrew(const QString &keyword, int &power, int &activationLimit)
 {
     const QStringList f = keyword.split(QLatin1Char(':'));
