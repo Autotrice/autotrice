@@ -121,7 +121,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
-          "StackDescription", "PileStep"}},
+          "StackDescription", "PileStep", "Zone", "RememberChosen"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
@@ -943,8 +943,24 @@ void checkParams(const ScriptAbility &ability,
             } else if ((key == QLatin1String("Separator") || key == QLatin1String("Chooser")) &&
                        v != QLatin1String("You") && v != QLatin1String("Opponent")) {
                 reasons.append(QStringLiteral("defined:TwoPiles.") + v);
-            } else if (key == QLatin1String("DefinedCards") && v != QLatin1String("Remembered")) {
-                reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+            } else if (key == QLatin1String("DefinedCards")) {
+                // TWOPILES-ZONES: the cards an earlier link remembered, or the battlefield / graveyard cards an earlier
+                // targeted link chose (`Zone$` names where they are).
+                const bool targeted =
+                    v == QLatin1String("Targeted") && hasTarget &&
+                    (ability.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Battlefield") ||
+                     ability.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Graveyard"));
+                if (v != QLatin1String("Remembered") && !targeted) {
+                    reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
+                }
+            } else if (key == QLatin1String("Zone")) {
+                const QString zoneWord = value.trimmed();
+                if ((zoneWord != QLatin1String("Battlefield") && zoneWord != QLatin1String("Graveyard")) ||
+                    ability.param(QStringLiteral("DefinedCards")).trimmed() != QLatin1String("Targeted")) {
+                    reasons.append(QStringLiteral("param:TwoPiles.Zone"));
+                }
+            } else if (key == QLatin1String("RememberChosen") && v != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:TwoPiles.RememberChosen"));
             }
             continue;
         }
