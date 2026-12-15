@@ -70,8 +70,11 @@ private:
     QStringList completedDungeons;
     /// SPEED: the id of this player's "speed" counter (CR 702.179), -1 until speed first becomes 1; the counter is
     /// the state, so clients, edits and undo see it. The turn number it last rose on caps it at once per turn.
+    /// The marker itself is plain state that undo does not revert, so it also records the speed that rise reached:
+    /// it only caps while the counter is still at least that high, so an undone rise lets the turn raise it again.
     int speedCounterId = -1;
     int speedRaisedTurn = -1;
+    int speedRaisedTo = 0;
 
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);

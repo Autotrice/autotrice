@@ -137,6 +137,7 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         if (!board.yourSpeed) {
             return std::nullopt;
         }
+        // 4 duplicates Server_Player::MAX_SPEED (the rules library cannot see it); keep the two in step.
         return *board.yourSpeed >= 4;
     }
     if (name == QLatin1String("Blessing")) {
