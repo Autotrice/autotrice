@@ -1,3 +1,4 @@
+// Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file changezone_chooser_test.cpp
  *  @brief W13-CHOOSER: `Chooser$` and the target-player forms of `DefinedPlayer$` on an untargeted ChangeZone pick:
  *  the caster picking from a target player's hand, and the target picking from their own.
@@ -34,7 +35,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -296,12 +296,16 @@ TEST_F(ChangeZoneChooserTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You"),
               QStringList{});
-    // "An opponent chooses", and a search somebody else makes for another player, stay manual.
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
-                    .contains(QStringLiteral("param:ChangeZone.Chooser")));
-    EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You | "
-                        "DefinedPlayer$ TargetedController")
-                    .contains(QStringLiteral("param:ChangeZone.Chooser")));
+    // B2: an opponent choosing, and a search the caster makes for another player into that player's zones, are read.
+    EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent"), QStringList{});
+    EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You | "
+                      "DefinedPlayer$ TargetedController"),
+              QStringList{});
+    // A search that would put the card under the chooser's control stays manual.
+    EXPECT_TRUE(
+        reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | Chooser$ You | "
+                "DefinedPlayer$ TargetedController")
+            .contains(QStringLiteral("param:ChangeZone.Chooser")));
 }
 
 TEST_F(ChangeZoneChooserTest, CasterPicksFromTheTargetPlayersHand)
