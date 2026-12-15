@@ -430,7 +430,8 @@ bool isCounterApi(const QString &api)
 static bool hasRegisteredCondition(const ScriptAbility &ability)
 {
     static const QSet<QString> apis = {"Mana",   "MultiplyCounter", "MakeCard",         "Investigate",   "UntapAll",
-                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone"};
+                                       "TapAll", "DigUntil",        "CopySpellAbility", "CopyPermanent", "ChangeZone",
+                                       "StoreSVar"};
     return apis.contains(ability.api) && ability.has(QStringLiteral("ConditionCheckSVar")) &&
            !((ability.api == QLatin1String("Mana") || ability.api == QLatin1String("ChangeZone")) &&
              ability.kind == QLatin1String("AB"));
