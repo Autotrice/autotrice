@@ -777,6 +777,7 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                         "ChosenType",
                                         "IsNotChosenType",
                                         "ChosenColor",
+                                        "NamedCard",
                                         "IsRemembered",
                                         "!IsRemembered",
                                         "ChosenCard",
@@ -1130,6 +1131,12 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                 : !card.colorsKnown                                                 ? Match::Unknown
                 : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
                                                                                     : Match::No;
+        } else if (prop == QLatin1String("NamedCard")) {
+            // E7: the card bears the name its source stored; with nothing named it matches nothing, and with no source
+            // to read it stays Unknown (never "every card").
+            m = !card.sourceChosenKnown           ? Match::Unknown
+                : card.sourceChosenName.isEmpty() ? Match::No
+                                                  : namedMatch(card, card.sourceChosenName);
         } else if (prop == QLatin1String("ChosenCard")) {
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!ChosenCard")) {

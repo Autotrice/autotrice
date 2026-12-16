@@ -1661,6 +1661,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenKnown = true;
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
+        facts.sourceChosenName = source->getChosenName();
         facts.sourceChosenModeKnown = true;
         facts.sourceChosenMode = source->getChosenMode();
         facts.chosenCardKnown = true;
@@ -1755,6 +1756,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.sourceChosenKnown = false;
             cachedBase.sourceChosenType.clear();
             cachedBase.sourceChosenColor.clear();
+            cachedBase.sourceChosenName.clear();
             cachedBase.sourceChosenModeKnown = false;
             cachedBase.sourceChosenMode.clear();
             cachedBase.pairedWithSource = false;
