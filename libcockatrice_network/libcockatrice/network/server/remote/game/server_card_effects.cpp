@@ -5590,9 +5590,9 @@ QString runResolveSegment(SegmentContext &seg,
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING
                     }
-                    rules::CardFacts facts = factsOf(library, permanent, p == caster,
-                                                     sourcePermanent && permanent == sourcePermanent, false,
-                                                     sourcePermanent);
+                    rules::CardFacts facts =
+                        factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
+                                sourcePermanent);
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     if (!remembered.pendingTokenGroups.isEmpty()) {
                         // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
