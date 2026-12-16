@@ -41,6 +41,18 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
     }
     return false;
 }
+
+/// F3-5: the permanent whose stored memory a link with no earlier producer reads: the source, on the battlefield, with
+/// a memory the server knows. Null otherwise (a source that left, or a memory a player resolved by hand).
+const Server_Card *memoryHolder(const EffectPlanContext &ctx)
+{
+    const Server_Card *source = ctx.sourcePermanent;
+    if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+        !source->isRememberedKnown()) {
+        return nullptr;
+    }
+    return source;
+}
 } // namespace
 
 QString resolveCards(const rules::DefinedSpec &spec,
@@ -181,18 +193,25 @@ QString resolveCards(const rules::DefinedSpec &spec,
             return {};
         case Kind::PlayerPart:
             return {}; // a player among the parts: no cards (the effect decides what a player gets)
-        case Kind::Remembered:
+        case Kind::Remembered: {
             if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return QStringLiteral(
                     "this effect acts on tokens made earlier in this resolve, which the server does not "
                     "do for this effect yet; resolve it by hand");
             }
-            if (!ctx.remembered || !ctx.remembered->produced) {
+            // F3-5: an earlier link of this resolve wins; with none, the permanent's stored cards stand in. A card
+            // that moved since is no longer among them (it is a new object).
+            QList<Server_Card *> remembered;
+            if (ctx.remembered && ctx.remembered->produced) {
+                remembered = ctx.remembered->cards;
+            } else if (const Server_Card *holder = memoryHolder(ctx)) {
+                remembered = holder->getRememberedCards();
+            } else {
                 return QStringLiteral(
                     "this effect reads cards remembered by another resolve, which the server does not "
                     "keep; resolve it by hand");
             }
-            for (Server_Card *card : ctx.remembered->cards) {
+            for (Server_Card *card : remembered) {
                 if (zoneName == QLatin1String(ZoneNames::TABLE) &&
                     !ctx.remembered->enteringBattlefield.contains(card) && leftSinceRemembered(ctx, card)) {
                     continue; // the delayed trigger's card is another object now: nothing happens to it
@@ -202,6 +221,7 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 }
             }
             return {};
+        }
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             // CHOSEN-STATE: the cards chosen earlier in this resolve, else the ones kept on the source permanent.
@@ -351,14 +371,21 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             return {};
         case Kind::RememberedPlayers:
             // W23-6: the players an earlier RememberDiscardingPlayers$ Discard of this resolve saw discard.
-            if (!ctx.remembered || !ctx.remembered->playersProduced) {
-                return QStringLiteral("Defined$ Remembered needs the players an earlier discard remembered, and this "
-                                      "resolve has none; resolve it by hand");
+            if (ctx.remembered && ctx.remembered->playersProduced) {
+                for (Server_Player *p : ctx.remembered->players) {
+                    one(p);
+                }
+                return {};
             }
-            for (Server_Player *p : ctx.remembered->players) {
-                one(p);
+            // F3-5: no discard of this resolve remembered players: read the ones the permanent stored.
+            if (const Server_Card *holder = memoryHolder(ctx)) {
+                for (int id : holder->getRememberedPlayers()) {
+                    byId(id);
+                }
+                return {};
             }
-            return {};
+            return QStringLiteral("Defined$ Remembered needs the players an earlier discard remembered, and this "
+                                  "resolve has none; resolve it by hand");
         case Kind::TargetedController:
             one(ctx.targetedController);
             return {};

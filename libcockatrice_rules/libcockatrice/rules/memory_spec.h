@@ -19,7 +19,18 @@ struct MemoryUse
 };
 
 /// The memory use of @p face, kept per face contents (the scripts are not edited after loading).
+/// Answers an empty MemoryUse while a memoryUseOf on this thread is still working out writerUnsupported (it runs
+/// checkSupport, which asks again); see memoryProbeActive.
 MemoryUse memoryUseOf(const CardFace &face);
+
+/// F3-5: whether a chain of @p face may read `Remembered` that no earlier link of its own resolve produced: another
+/// ability of the face remembers it onto the permanent and every such writer is automated, so the permanent's stored
+/// cards stand for it. The server still refuses when the permanent's memory is unknown.
+bool readsStoredMemory(const CardFace &face);
+
+/// True while memoryUseOf checks the face's abilities. checkSupport neither reads nor fills its cache then, because
+/// its answer would be computed without the memory answer.
+bool memoryProbeActive();
 
 /// Whether the ability chain that starts at @p root (an `A:`, `T:` line or the first link of a Saga chapter) has a
 /// link that remembers. Follows SubAbility$, Execute$ and the other keys that name an SVar of @p face.
