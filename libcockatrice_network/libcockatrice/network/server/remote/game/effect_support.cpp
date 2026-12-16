@@ -2845,7 +2845,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         const Server_Player *controller = nullptr;
         rules::ScriptAbility line;
         int lineIndex = -1;
-        bool bodyOk = false; ///< C1-4: a permanent's own supported `ReplaceWith$ <DB$>` body (never an Effect's)
+        bool bodyOk = false;   ///< C1-4: a permanent's own supported `ReplaceWith$ <DB$>` body (never an Effect's)
+        bool optional = false; ///< C1-7: the line says `Optional$ True`
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -2890,7 +2891,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                 } else {
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
-                    unsupported.append({permanent, holder, r, lineIndex, bodyOk});
+                    unsupported.append({permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional});
                 }
             }
         }
@@ -2939,7 +2940,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     if (!bodyLines.isEmpty()) {
         const Candidate &c = bodyLines.first();
         for (int i = 0; i < count; ++i) {
-            out.outcomes.append({0, c.card, c.controller, c.lineIndex});
+            out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional});
         }
         out.draws = 0;
         return out;

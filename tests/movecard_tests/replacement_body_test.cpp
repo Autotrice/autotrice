@@ -8,10 +8,10 @@
 #include "game/effect_support.h"
 #include "game/effects/replacement_body.h"
 #include "game/game_config.h"
-#include "game/server_counter.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -25,12 +25,15 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -106,8 +109,16 @@ const char *kScripts[][2] = {
     {"digbody", "Name:Test Dig Body\nManaCost:1 U\nTypes:Enchantment\n"
                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
                 "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
-    {"seqshuffle", "Name:Test Seq Shuffle\nManaCost:1\nTypes:Sorcery\n"
-                   "A:SP$ Shuffle | Defined$ You | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"optdig", "Name:Test Optional Dig\nManaCost:1 U\nTypes:Enchantment\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body\n"
+               "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
+    {"optother", "Name:Test Optional Other\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
+                 "OptionalDecider$ Opponent | ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
+    {"seqshuffle",
+     "Name:Test Seq Shuffle\nManaCost:1\nTypes:Sorcery\n"
+     "A:SP$ Shuffle | Defined$ You | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"seqlife", "Name:Test Seq Life\nManaCost:1\nTypes:Sorcery\n"
                 "A:SP$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
@@ -119,8 +130,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Seq Shuffle",
-                                  "Test Seq Life"}) {
+    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body",
+                             "Test Optional Dig", "Test Optional Other", "Test Seq Shuffle", "Test Seq Life"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 23; ++i) {
@@ -906,6 +917,121 @@ TEST_F(ChainDigTest, AHarmlessEarlierLinkStillRunsTheDigBody)
     players[0]->cmdResolveCard(cmd, rc, ges);
     EXPECT_EQ(life(), lifeBefore + 3);
     EXPECT_NE(libraryIds(), before);
+}
+
+// C1-7: `Optional$ True` on a body line: the decider is asked once per replaced draw; "no" is a normal draw.
+class OptionalDrawTest : public ChainDigTest
+{
+protected:
+    void SetUp() override
+    {
+        ChainDigTest::SetUp();
+        effectsupport::setDrawBodiesTrustedForTest(false); // the production allow-list decides
+    }
+    Response::ResponseCode resolveSpell(Server_Card *spell, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+    static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                return event.GetExtension(Event_PromptRequest::ext).prompt();
+            }
+        }
+        return {};
+    }
+    Response::ResponseCode answer(const ServerInfo_Prompt &prompt, unsigned option, GameEventStorage &ges)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt.prompt_id());
+        cmd.add_option(option);
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+    Response::ResponseCode undo()
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdUndoResolve(cmd, rc, ges);
+    }
+};
+
+TEST_F(OptionalDrawTest, TheLineIsOptionalOnItsOutcomes)
+{
+    Server_Card *body = put(players[0], "Test Optional Dig");
+    const auto plan = effectsupport::planDrawReplacement(game, server.library, players[0], 2, {}, DrawBodies::Allow);
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 2);
+    for (const auto &outcome : plan.outcomes) {
+        EXPECT_EQ(outcome.body, body);
+        EXPECT_TRUE(outcome.optional);
+    }
+}
+
+TEST_F(OptionalDrawTest, ADeciderOtherThanYouStaysRefused)
+{
+    Server_Card *body = put(players[0], "Test Optional Other");
+    const auto plan = effectsupport::planDrawReplacement(game, server.library, players[0], 1, {}, DrawBodies::Allow);
+    EXPECT_EQ(plan.refusedBy, body);
+    EXPECT_TRUE(plan.outcomes.isEmpty());
+}
+
+TEST_F(OptionalDrawTest, NoDrawsNormallyAndUndoRestoresIt)
+{
+    put(players[0], "Test Optional Dig");
+    Server_Card *spell = put(players[0], "Test Seq Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handWithSpell = hand();
+    const int lifeBefore = life();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    const ServerInfo_Prompt may = promptOf(ges);
+    ASSERT_EQ(may.kind(), ServerInfo_Prompt::CONFIRM);
+    EXPECT_EQ(libraryIds(), before); // nothing moves until it is answered
+    EXPECT_EQ(hand(), handWithSpell);
+    GameEventStorage done;
+    ASSERT_EQ(answer(may, 1, done), Response::RespOk); // option 1: no
+    EXPECT_EQ(hand(), handWithSpell + 1);
+    EXPECT_EQ(libraryIds().size(), before.size() - 1);
+    EXPECT_EQ(life(), lifeBefore + 3);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(libraryIds(), before);
+    EXPECT_EQ(hand(), handWithSpell);
+    EXPECT_EQ(life(), lifeBefore);
+}
+
+TEST_F(OptionalDrawTest, YesRunsTheBodyInsteadOfTheDraw)
+{
+    put(players[0], "Test Optional Dig");
+    Server_Card *spell = put(players[0], "Test Seq Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handWithSpell = hand();
+    int creaturesOnTop = 0; // the Dig looks at the top two and takes the creatures
+    for (int i = 0; i < 2; ++i) {
+        const QString &name = zone(players[0], ZoneNames::DECK)->getCards().at(i)->getName();
+        creaturesOnTop += (name == "Test Bear" || name == "Test Empty Body") ? 1 : 0;
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    const ServerInfo_Prompt may = promptOf(ges);
+    ASSERT_EQ(may.kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage done;
+    ASSERT_EQ(answer(may, 0, done), Response::RespOk);              // option 0: yes
+    EXPECT_EQ(hand(), handWithSpell + creaturesOnTop);              // not the one card a normal draw takes
+    EXPECT_EQ(libraryIds().size(), before.size() - creaturesOnTop); // the rest go to the bottom
+    EXPECT_NE(libraryIds(), before);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(libraryIds(), before);
+    EXPECT_EQ(hand(), handWithSpell);
 }
 
 } // namespace

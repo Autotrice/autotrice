@@ -355,6 +355,8 @@ struct ReplacementSpec
         QString svar;          ///< the `ReplaceWith$` name
         ScriptAbility body;    ///< first link; `SubAbility$` is followed by the planner
         bool optional = false; ///< `Optional$ True`
+        /// C1-7: `OptionalDecider$` verbatim; empty is the replacing permanent's controller. Only `You` is automated.
+        QString optionalDecider;
     };
     std::optional<RunChain> runChain;
 

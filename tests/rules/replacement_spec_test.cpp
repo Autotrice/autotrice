@@ -872,3 +872,46 @@ TEST(ReplacementRunChain, UnreadableDigBodiesStayRefused)
         EXPECT_FALSE(s.bodySupported(f)) << body;
     }
 }
+
+// C1-7: `Optional$ True` on a body line, and who decides.
+TEST(ReplacementRunChain, OptionalDigBodyIsSupportedWithTheControllerAsDecider)
+{
+    const char *body = "DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Creature";
+    for (const char *line :
+         {"Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body",
+          "Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
+          "OptionalDecider$ You | ReplaceWith$ Body"}) {
+        CardFace f = drawFace(line, body);
+        const ReplacementSpec s = parse(f);
+        ASSERT_TRUE(s.runChain.has_value()) << line;
+        EXPECT_TRUE(s.runChain->optional) << line;
+        EXPECT_TRUE(s.bodySupported(f)) << line;
+        EXPECT_FALSE(checkSupport(f).vetoed) << line;
+    }
+}
+
+TEST(ReplacementRunChain, OtherOptionalDecidersStayRefused)
+{
+    const char *body = "DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Creature";
+    for (const char *decider : {"Opponent", "Player", "TriggeredPlayer", "Targeted"}) {
+        CardFace f = drawFace(QStringLiteral("Event$ Draw | ValidPlayer$ You | Optional$ True | OptionalDecider$ %1 | "
+                                             "ReplaceWith$ Body")
+                                  .arg(decider),
+                              body);
+        const ReplacementSpec s = parse(f);
+        ASSERT_TRUE(s.runChain.has_value()) << decider;
+        EXPECT_EQ(s.runChain->optionalDecider, decider);
+        EXPECT_FALSE(s.bodySupported(f)) << decider;
+    }
+    // A decider without Optional$ is not something the server reads either.
+    CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | OptionalDecider$ You | ReplaceWith$ Body", body);
+    EXPECT_FALSE(parse(f).bodySupported(f));
+}
+
+TEST(ReplacementRunChain, OptionalBodiesWithoutAHandlerStayRefused)
+{
+    // PutCounter on the permanent itself is a built-in arm of the resolver, not a handler: the body stays refused.
+    CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body",
+                          "DB$ PutCounter | Defined$ Self | CounterType$ STUDY | CounterNum$ 1");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+}
