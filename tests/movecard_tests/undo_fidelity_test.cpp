@@ -145,11 +145,11 @@ protected:
             }
         }
         server.library.addScript("bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n");
-        server.library.addScript("watcher",
-                                 "Name:Test Watcher\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
-                                 "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ "
-                                 "Battlefield | Execute$ TrigGain | TriggerDescription$ Whenever you cast an instant, gain 1.\n"
-                                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n");
+        server.library.addScript(
+            "watcher", "Name:Test Watcher\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
+                       "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ You | TriggerZones$ "
+                       "Battlefield | Execute$ TrigGain | TriggerDescription$ Whenever you cast an instant, gain 1.\n"
+                       "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);

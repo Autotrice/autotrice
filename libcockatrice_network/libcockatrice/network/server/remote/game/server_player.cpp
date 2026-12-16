@@ -962,8 +962,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                                   origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
                                   origin == ZoneNames::EXILE;
         if (game->getAutomateCardEffects() && !restoringSpell && taxOwner == this && targetzone->getPlayer() == this &&
-            isCastOrigin &&
-            !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+            isCastOrigin && !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
             if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                 if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, origin);
                     !why.isEmpty()) {
