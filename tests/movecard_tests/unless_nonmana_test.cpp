@@ -167,6 +167,16 @@ const char *kScripts[][2] = {
              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Mandatory PayEnergy<2> | UnlessPayer$ You | "
              "UnlessSwitched$ True\n"},
+    // L1c: UnlessPayer$ Player with a sacrifice: each player in turn, the payer sacrifices from their own cards, and
+    // `;` alternatives name either kind.
+    {"pany", "Name:Test Pany\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature;Land/creature or land> | "
+             "UnlessPayer$ Player\n"},
+    // L1d: UnlessCost$ DamageYou<N> asked of every player in turn: the source deals the damage to whoever pays.
+    {"dany", "Name:Test Dany\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ DamageYou<4> | UnlessPayer$ Player\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -175,7 +185,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec",
-                             "Test Nvar", "Test Nman"}) {
+                             "Test Nvar", "Test Nman", "Test Pany", "Test Dany"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -580,6 +590,30 @@ TEST(UnlessNonManaSupportTest, ADefinedPayerTheTriggerDoesNotRecordIsRefused)
     EXPECT_TRUE(reasons("ChosenPlayer", true).isEmpty());
 }
 
+TEST(UnlessNonManaSupportTest, DamageYouIsReadForEveryPayerAndAmount)
+{
+    // L1d: DamageYou<N> (N a number or an SVar) for You, a targeted payer and every player in turn.
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl")}};
+    for (const char *payer : {"You", "Targeted", "TargetedController", "Player", "Opponent"}) {
+        for (const char *amount : {"2", "4", "6", "X"}) {
+            const UnlessSpec spec = UnlessSpec::parse(
+                rules::ScriptAbility::parse(QStringLiteral("DB$ Destroy | ValidTgts$ Land | UnlessCost$ DamageYou<%1> "
+                                                           "| UnlessPayer$ %2")
+                                                .arg(QString::fromLatin1(amount), QString::fromLatin1(payer))),
+                &svars);
+            EXPECT_TRUE(spec.isSupported())
+                << payer << " " << amount << ": " << spec.unsupported.join(',').toStdString();
+            EXPECT_EQ(spec.part.kind, QStringLiteral("DamageYou")) << payer << " " << amount;
+        }
+    }
+    // An SVar the server cannot read, or a part mixed with another one, keeps its reason.
+    EXPECT_FALSE(UnlessSpec::parse(rules::ScriptAbility::parse(
+                                       QStringLiteral("DB$ Destroy | UnlessCost$ DamageYou<Z> | UnlessPayer$ Player")),
+                                   &svars)
+                     .isSupported());
+    EXPECT_FALSE(parseUnless("DB$ Destroy | UnlessCost$ DamageYou<2> PayLife<1> | UnlessPayer$ Player").isSupported());
+}
+
 TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersStayUnsupported)
 {
     for (const char *payer : {"Targeted", "TargetedController", "Player"}) {
@@ -804,6 +838,94 @@ TEST_F(UnlessNonManaTest, DecliningAddCounterPutsNothingAndTheSwitchedEffectDoes
 }
 
 } // namespace
+
+TEST_F(UnlessNonManaTest, AnyPlayerSacrificesFromTheirOwnCardsOfEitherKindAndUndoRestoresThem)
+{
+    startGame();
+    place(players[0], "Test Pany", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the watcher's own permanents are not offered to others
+    place(players[1], "Forest", ZoneNames::TABLE);    // a land counts for `Creature;Land`
+    place(players[1], "Test Pany", ZoneNames::HAND);  // a card in hand is not a permanent
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the active player first";
+    ASSERT_EQ(answer({1}), Response::RespOk); // declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // pays
+    while (game->getPendingResolve() && game->getPendingResolve()->responderId == players[1]->getPlayerId()) {
+        ASSERT_EQ(answer({0}), Response::RespOk); // their pick (the Forest is their only permanent)
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Forest"), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Forest"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1) << "the declining player keeps theirs";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Forest"), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, AnyPlayerWithNothingToSacrificeIsNotAskedAndTheEffectHappens)
+{
+    startGame();
+    place(players[0], "Test Pany", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody has a creature or land: nobody is asked";
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
+TEST_F(UnlessNonManaTest, AnyPlayerTakesTheDamageAndTheEffectDoesNotHappenAndUndoRestoresTheLife)
+{
+    startGame();
+    place(players[0], "Test Dany", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    const int other = lifeOf(players[1]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the active player first";
+    ASSERT_EQ(answer({1}), Response::RespOk); // declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // pays: takes 4 damage
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[1]), other - 4) << "the payer, not the caster, is dealt the damage";
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), other);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, NobodyTakingTheDamageLetsTheEffectHappen)
+{
+    startGame();
+    place(players[0], "Test Dany", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    const int other = lifeOf(players[1]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    for (int i = 0; i < 3 && game->getPendingResolve(); ++i) {
+        ASSERT_EQ(answer({1}), Response::RespOk); // everyone declines in turn
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+    EXPECT_EQ(lifeOf(players[1]), other);
+}
 
 TEST_F(UnlessNonManaTest, OpponentPayersAreAskedInTurnOrderUntilOnePaysAndPicksOnlyTheirOwnCards)
 {

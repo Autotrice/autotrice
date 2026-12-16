@@ -92,6 +92,15 @@ const char *kScripts[][2] = {
     {"namer", "Name:Test Namer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Alpha One,Beta Two,Gamma Three\n"
               "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Only One\n"},
+    {"typer", "Name:Test Typer\nManaCost:2\nTypes:Artifact\n"
+              "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | ValidDescription$ nonland | "
+              "SelectPrompt$ Name a spell\n"
+              "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.cmcEQ3\n"
+              "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBP\n"
+              "SVar:DBP:DB$ GainLife | LifeAmount$ 1\n"},
+    {"forest", "Name:Test Forest\nManaCost:\nTypes:Basic Land Forest\n"},
+    {"fire", "Name:Test Fire\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\n"
+             "ALTERNATE\nName:Test Ice\nManaCost:1 U\nTypes:Land\n"},
     {"badnamer", "Name:Test Badnamer\nManaCost:2\nTypes:Artifact\n"
                  "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand\n"
                  "A:AB$ NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A One,B Two\n"
@@ -103,7 +112,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 2 ? "Test Namer" : i < 4 ? "Test Badnamer" : "Test Bear", "main");
+        deck.addCard(i < 2 ? "Test Namer" : i < 4 ? "Test Badnamer" : i < 6 ? "Test Typer" : "Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -247,6 +256,15 @@ protected:
         return players[0]->cmdPromptResponse(cmd, rc, ges);
     }
 
+    Response::ResponseCode answerText(const std::string &text, GameEventStorage &ges, int who = 0)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pendingId());
+        cmd.set_text(text);
+        ResponseContainer rc(0);
+        return players[who]->cmdPromptResponse(cmd, rc, ges);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -333,6 +351,117 @@ TEST_F(NameCardTest, NothingIsDoneWithAutomationOff)
     GameEventStorage ges;
     EXPECT_EQ(run(namer, 1, ges), Response::RespFunctionNotAllowed);
     EXPECT_TRUE(namer->getChosenName().isEmpty());
+}
+
+TEST_F(NameCardTest, ATypedNameIsAskedWithNoOptionsAndStoredAsTheCardsOwnName)
+{
+    startGame();
+    Server_Card *typer = put(players[0], "Test Typer");
+    ASSERT_NE(typer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(typer, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickText);
+    EXPECT_TRUE(spec.options.isEmpty());
+    EXPECT_EQ(spec.text, QStringLiteral("Name a spell"));
+    EXPECT_EQ(spec.nameFilter, QStringLiteral("Card.nonLand"));
+    EXPECT_TRUE(typer->getChosenName().isEmpty()); // nothing changes until answered
+
+    GameEventStorage done;
+    ASSERT_EQ(answerText("tEsT bEaR", done), Response::RespOk); // wrong case: the card's own name is kept
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(typer->getChosenName(), QStringLiteral("Test Bear"));
+    EXPECT_TRUE(typer->getAnnotation().contains(QStringLiteral("Chosen: Test Bear")));
+}
+
+TEST_F(NameCardTest, UndoClearsATypedName)
+{
+    startGame();
+    Server_Card *typer = put(players[0], "Test Typer");
+    ASSERT_NE(typer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(typer, 0, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answerText("Test Bear", done), Response::RespOk);
+    ASSERT_EQ(typer->getChosenName(), QStringLiteral("Test Bear"));
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(typer->getChosenName().isEmpty());
+    EXPECT_FALSE(typer->getAnnotation().contains(QStringLiteral("Chosen:")));
+}
+
+TEST_F(NameCardTest, AnUnknownOrForbiddenNameLeavesThePromptOpenAndChangesNothing)
+{
+    startGame();
+    Server_Card *typer = put(players[0], "Test Typer");
+    ASSERT_NE(typer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(typer, 0, ges), Response::RespOk);
+    const unsigned id = pendingId();
+    ASSERT_NE(id, 0u);
+    GameEventStorage g1;
+    EXPECT_NE(answerText("Nobody Home", g1), Response::RespOk); // unknown
+    GameEventStorage g2;
+    EXPECT_NE(answerText("Test Forest", g2), Response::RespOk); // a land: the filter forbids it
+    GameEventStorage g3;
+    EXPECT_NE(answerText("", g3), Response::RespOk);
+    GameEventStorage g4;
+    EXPECT_NE(answerText("Test Fire // Test Ice", g4), Response::RespOk); // the joined name names no half
+    GameEventStorage g5;
+    EXPECT_NE(answerText("Test Ice", g5), Response::RespOk); // the land half of a split card
+    EXPECT_EQ(pendingId(), id);
+    EXPECT_TRUE(typer->getChosenName().isEmpty());
+    EXPECT_TRUE(typer->getAnnotation().isEmpty());
+    // Still answerable afterwards, here with the other half.
+    GameEventStorage ok;
+    ASSERT_EQ(answerText("test fire", ok), Response::RespOk);
+    EXPECT_EQ(typer->getChosenName(), QStringLiteral("Test Fire"));
+}
+
+TEST_F(NameCardTest, ATypedPromptTakesNoOptionIndexAndOnlyTheResponderAnswers)
+{
+    startGame();
+    Server_Card *typer = put(players[0], "Test Typer");
+    ASSERT_NE(typer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(typer, 0, ges), Response::RespOk);
+    const unsigned id = pendingId();
+    GameEventStorage g1;
+    EXPECT_NE(answer(0, g1), Response::RespOk); // an option index is not an answer here
+    GameEventStorage g2;
+    EXPECT_NE(answerText("Test Bear", g2, 1), Response::RespOk); // another player
+    EXPECT_EQ(pendingId(), id);
+    EXPECT_TRUE(typer->getChosenName().isEmpty());
+}
+
+TEST_F(NameCardTest, CancellingATypedPromptChangesNothing)
+{
+    startGame();
+    Server_Card *typer = put(players[0], "Test Typer");
+    ASSERT_NE(typer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(run(typer, 0, ges), Response::RespOk);
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(pendingId());
+    cmd.set_cancel(true);
+    ResponseContainer rc(0);
+    GameEventStorage cancelled;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, cancelled), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(typer->getChosenName().isEmpty());
+    EXPECT_TRUE(typer->getAnnotation().isEmpty());
+}
+
+TEST_F(NameCardTest, AFilterTheServerCannotReadStaysManual)
+{
+    startGame();
+    Server_Card *typer = put(players[0], "Test Typer");
+    ASSERT_NE(typer, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(run(typer, 1, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(pendingId(), 0u);
 }
 
 } // namespace

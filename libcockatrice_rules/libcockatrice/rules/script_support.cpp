@@ -1109,9 +1109,10 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
             // Hand: each affected player discards their whole hand, nothing to choose (wheels).
+            // RevealDiscardAll: the hand is revealed and every DiscardValid$ card goes.
             // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
-            static const QSet<QString> modes = {"TgtChoose",       "Hand",          "Random",
-                                                "RevealYouChoose", "LookYouChoose", "YouChoose"};
+            static const QSet<QString> modes = {"TgtChoose",     "Hand",      "Random",          "RevealYouChoose",
+                                                "LookYouChoose", "YouChoose", "RevealDiscardAll"};
             if (!modes.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
             }

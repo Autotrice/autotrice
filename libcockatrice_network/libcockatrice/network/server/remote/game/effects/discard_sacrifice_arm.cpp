@@ -109,7 +109,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
-    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose");
+    const bool revealDiscardAll = discardMode == QLatin1String("RevealDiscardAll");
+    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || revealDiscardAll;
     const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
@@ -122,20 +123,21 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
     // LKI-PAID: an Optional$ Sacrifice with its own SacValid$ is a pick of up to Amount cards (min 0), asked here
     // rather than as the resolver's yes/no, so declining still lets RememberSacrificed$ remember "nothing".
-    const bool optionalPick = !discard && link.has(validKey) &&
-                              link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+    const bool optionalPick =
+        !discard && link.has(validKey) && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
     const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
-    const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
-    const rules::ValidSelector selector =
-        rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    // RevealDiscardAll: the hand is shown to all and every card matching DiscardValid$ goes, nothing to choose.
+    const bool wholeHand =
+        discard && (link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand") || revealDiscardAll);
+    const rules::ValidSelector selector = rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
     // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
     const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     int amount = 0;
     if (!wholeHand && !anyNumber &&
-        (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
-                                  handlerContext, &amount, QStringLiteral("1")) ||
+        (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"), handlerContext,
+                                  &amount, QStringLiteral("1")) ||
          amount < 0)) {
         return QStringLiteral("this spell has no amount the server can read");
     }
@@ -149,11 +151,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (readsOwnTarget) {
         definedresolver::resolvePlayers(definedSpec, handlerContext, definedTargeted);
     }
-    const QList<Server_Player *> affected =
-        sacSelf  ? QList<Server_Player *>{caster}
-        : targeted ? QList<Server_Player *>{target.player}
-        : readsOwnTarget ? definedTargeted
-                        : definedPlayers(defined);
+    const QList<Server_Player *> affected = sacSelf          ? QList<Server_Player *>{caster}
+                                            : targeted       ? QList<Server_Player *>{target.player}
+                                            : readsOwnTarget ? definedTargeted
+                                                             : definedPlayers(defined);
     for (Server_Player *p : affected) {
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
@@ -190,13 +191,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         bool asked = false;
         for (Server_Card *c : pool) {
             const rules::Match m =
-                valid.isEmpty() ? rules::Match::Yes
-                                : selector.matches(factsOf(library, c, p == caster,
-                                                           sourcePermanent && c == sourcePermanent));
+                valid.isEmpty()
+                    ? rules::Match::Yes
+                    : selector.matches(factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
             if (m == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                    .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c),
-                         valid);
+                    .arg(discard ? QStringLiteral("a card in %1's hand").arg(p->getPlayerName()) : nameOf(c), valid);
             }
             if (m == rules::Match::Yes) {
                 candidates.append(c);
@@ -219,8 +219,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                             .arg(amount);
             bool revealsDrawn = false;
             for (Server_Card *c : candidates) {
-                const rules::Match m = unlessSelector.matches(
-                    factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
+                const rules::Match m =
+                    unlessSelector.matches(factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
                         .arg(p->getPlayerName(), unlessType);
@@ -372,9 +372,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         refuse = refuse || !(exile || grave || top);
                     }
                     if (refuse) {
-                        gaplog::recordGap(caster->getGame(), QStringLiteral("refused:replacement-choice"),
-                                          c->getName(), {}, QStringLiteral("Discard"),
-                                          QStringLiteral("discard replacement choice"), QStringLiteral("resolve"));
+                        gaplog::recordGap(caster->getGame(), QStringLiteral("refused:replacement-choice"), c->getName(),
+                                          {}, QStringLiteral("Discard"), QStringLiteral("discard replacement choice"),
+                                          QStringLiteral("resolve"));
                         return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
                             .arg(nameOf(verdict.blocker));
                     }
@@ -418,7 +418,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         skippedWarnings.append(QStringLiteral("the discard that depends on the cards just drawn, and everything "
                                               "after it"));
         outcome = ArmOutcome::Break;
-                return {};
+        return {};
     }
     outcome = ArmOutcome::Continue;
     return {};
@@ -452,172 +452,171 @@ void noteExploited(Server_Game *game,
 void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps)
 {
     Server_Player *p = step.players.first();
-        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
-        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Discard;
-        undoStep.playerId = p->getPlayerId();
-        QList<int> ids;
-        for (const Server_Card *c : step.discarded) {
-            ids.append(c->getId());
+    Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+    ResolveUndoStep undoStep;
+    undoStep.kind = ResolveUndoStep::Discard;
+    undoStep.playerId = p->getPlayerId();
+    QList<int> ids;
+    for (const Server_Card *c : step.discarded) {
+        ids.append(c->getId());
+    }
+    // KW-MADNESS / MADNESS-MORE: every discarded card with madness is exiled instead and marked pending; its owner
+    // is asked one at a time, in discard order. With another (non-madness) question already open nothing is exiled
+    // (the cards go to the graveyard, to be cast by hand if wanted): no hook there reopens the asking.
+    const PendingResolve *open = game->getPendingResolve();
+    // An open prompt here is the one just answered (a replacement choice of this very discard), not a rival question.
+    const bool canQueue = !open || open->madness || !step.discardRedirects.isEmpty();
+    QList<Server_Card *> madnessCards;
+    QList<Server_Card *> toGrave;
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_CardZone *exileZone = p->getZones().value(ZoneNames::EXILE);
+    QList<Server_Card *> exiledInstead; // F2-5: exiled by another line the owner picked (no madness, no discard)
+    QList<Server_Card *> onTop;         // DISCARD-LIBRARY: the owner chose the top of the library, in discard order
+    Server_CardZone *deckZone = p->getZones().value(ZoneNames::DECK);
+    for (Server_Card *c : step.discarded) {
+        const auto picked = step.discardRedirects.constFind(c->getId());
+        if (picked != step.discardRedirects.constEnd() && picked->zone == QLatin1String(ZoneNames::GRAVE)) {
+            toGrave.append(c); // an optional replacement the owner declined
+            continue;
         }
-        // KW-MADNESS / MADNESS-MORE: every discarded card with madness is exiled instead and marked pending; its owner
-        // is asked one at a time, in discard order. With another (non-madness) question already open nothing is exiled
-        // (the cards go to the graveyard, to be cast by hand if wanted): no hook there reopens the asking.
-        const PendingResolve *open = game->getPendingResolve();
-        // An open prompt here is the one just answered (a replacement choice of this very discard), not a rival question.
-        const bool canQueue = !open || open->madness || !step.discardRedirects.isEmpty();
-        QList<Server_Card *> madnessCards;
-        QList<Server_Card *> toGrave;
-        const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
-        Server_CardZone *exileZone = p->getZones().value(ZoneNames::EXILE);
-        QList<Server_Card *> exiledInstead; // F2-5: exiled by another line the owner picked (no madness, no discard)
-        QList<Server_Card *> onTop;         // DISCARD-LIBRARY: the owner chose the top of the library, in discard order
-        Server_CardZone *deckZone = p->getZones().value(ZoneNames::DECK);
-        for (Server_Card *c : step.discarded) {
-            const auto picked = step.discardRedirects.constFind(c->getId());
-            if (picked != step.discardRedirects.constEnd() && picked->zone == QLatin1String(ZoneNames::GRAVE)) {
-                toGrave.append(c); // an optional replacement the owner declined
+        if (picked != step.discardRedirects.constEnd() && picked->zone == QLatin1String(ZoneNames::DECK)) {
+            if (deckZone) {
+                onTop.append(c);
+            } else {
+                toGrave.append(c);
+            }
+            continue;
+        }
+        if (picked != step.discardRedirects.constEnd()) {
+            // The owner's pick (exile only; other results stay manual at planning). A madness exile that can't
+            // be queued goes to the graveyard, as it does without a choice.
+            if (exileZone && (!picked->madness || canQueue)) {
+                (picked->madness ? madnessCards : exiledInstead).append(c);
+            } else {
+                toGrave.append(c);
+            }
+            continue;
+        }
+        if (library && exileZone && canQueue) {
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+            if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+                madnessCards.append(c);
                 continue;
             }
-            if (picked != step.discardRedirects.constEnd() && picked->zone == QLatin1String(ZoneNames::DECK)) {
-                if (deckZone) {
-                    onTop.append(c);
-                } else {
-                    toGrave.append(c);
-                }
-                continue;
-            }
-            if (picked != step.discardRedirects.constEnd()) {
-                // The owner's pick (exile only; other results stay manual at planning). A madness exile that can't
-                // be queued goes to the graveyard, as it does without a choice.
-                if (exileZone && (!picked->madness || canQueue)) {
-                    (picked->madness ? madnessCards : exiledInstead).append(c);
-                } else {
-                    toGrave.append(c);
-                }
-                continue;
-            }
-            if (library && exileZone && canQueue) {
-                const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                    *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"));
-                if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
-                    madnessCards.append(c);
-                    continue;
-                }
-            }
-            toGrave.append(c);
         }
-        for (Server_Card *c : madnessCards) {
-            moveCards(ges, p, hand, {c}, exileZone, 0);
+        toGrave.append(c);
+    }
+    for (Server_Card *c : madnessCards) {
+        moveCards(ges, p, hand, {c}, exileZone, 0);
+    }
+    if (!exiledInstead.isEmpty()) {
+        moveCards(ges, p, hand, exiledInstead, exileZone, 0);
+    }
+    moveCards(ges, p, hand, toGrave, grave, 0);
+    QStringList topNames; // the discarded cards now on top of the library, in discard order (for undo)
+    for (Server_Card *c : onTop) {
+        moveCards(ges, p, hand, {c}, deckZone, 0);
+        if (!deckZone->getCards().isEmpty()) {
+            // Still discarded (CR 701.9c): the discard triggers see it.
+            topNames.append(deckZone->getCards().first()->getName());
+            game->noteDiscard(deckZone->getCards().first(), p->getPlayerId());
         }
-        if (!exiledInstead.isEmpty()) {
-            moveCards(ges, p, hand, exiledInstead, exileZone, 0);
+    }
+    if (!topNames.isEmpty()) {
+        undoStep.data.insert(QStringLiteral("libraryNames"), topNames);
+    }
+    for (int k = 0; k < ids.size(); ++k) {
+        const int id = ids.at(k);
+        if (exiledInstead.contains(step.discarded.at(k)) && exileZone->getCard(id)) {
+            // Exiled instead, but still discarded (CR 701.9c): the discard triggers see it, as for madness.
+            undoStep.discardedCardIds.append(id);
+            game->noteDiscard(exileZone->getCard(id), p->getPlayerId());
+            continue;
         }
-        moveCards(ges, p, hand, toGrave, grave, 0);
-        QStringList topNames; // the discarded cards now on top of the library, in discard order (for undo)
-        for (Server_Card *c : onTop) {
-            moveCards(ges, p, hand, {c}, deckZone, 0);
-            if (!deckZone->getCards().isEmpty()) {
-                // Still discarded (CR 701.9c): the discard triggers see it.
-                topNames.append(deckZone->getCards().first()->getName());
-                game->noteDiscard(deckZone->getCards().first(), p->getPlayerId());
-            }
+        Server_Card *gone = grave->getCard(id);
+        if (!gone && madnessCards.contains(step.discarded.at(k)) && exileZone->getCard(id)) {
+            gone = exileZone->getCard(id);
+            gone->setMadness(Server_Card::MadnessPending);
+            p->queueMadness(id);
         }
-        if (!topNames.isEmpty()) {
-            undoStep.data.insert(QStringLiteral("libraryNames"), topNames);
+        if (gone) {
+            undoStep.discardedCardIds.append(id);
+            game->noteDiscard(gone, p->getPlayerId());
         }
-        for (int k = 0; k < ids.size(); ++k) {
-            const int id = ids.at(k);
-            if (exiledInstead.contains(step.discarded.at(k)) && exileZone->getCard(id)) {
-                // Exiled instead, but still discarded (CR 701.9c): the discard triggers see it, as for madness.
-                undoStep.discardedCardIds.append(id);
-                game->noteDiscard(exileZone->getCard(id), p->getPlayerId());
-                continue;
-            }
-            Server_Card *gone = grave->getCard(id);
-            if (!gone && madnessCards.contains(step.discarded.at(k)) && exileZone->getCard(id)) {
-                gone = exileZone->getCard(id);
-                gone->setMadness(Server_Card::MadnessPending);
-                p->queueMadness(id);
-            }
-            if (gone) {
-                undoStep.discardedCardIds.append(id);
-                game->noteDiscard(gone, p->getPlayerId());
-            }
-        }
-        if (!madnessCards.isEmpty()) {
-            p->askNextMadness(ges);
-        }
-        if (!undoStep.discardedCardIds.isEmpty() || !topNames.isEmpty()) {
-            recordSteps.append(undoStep);
-        }
+    }
+    if (!madnessCards.isEmpty()) {
+        p->askNextMadness(ges);
+    }
+    if (!undoStep.discardedCardIds.isEmpty() || !topNames.isEmpty()) {
+        recordSteps.append(undoStep);
+    }
 }
 
 QString checkDiscardUndo(Server_Game *game, const ResolveUndoStep &step)
 {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        if (!p) {
-            return QStringLiteral("an affected player is no longer in the game");
+    Server_Player *p = findLivePlayer(game, step.playerId);
+    if (!p) {
+        return QStringLiteral("an affected player is no longer in the game");
+    }
+    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+    if (!grave || !p->getZones().value(ZoneNames::HAND)) {
+        return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
+    }
+    Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
+    // DISCARD-LIBRARY: the cards put on top of the library must still be the top cards, in the order they went on.
+    const QStringList topNames = step.data.value(QStringLiteral("libraryNames")).toStringList();
+    Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+    if (!topNames.isEmpty()) {
+        const QList<Server_Card *> cards = deck ? deck->getCards() : QList<Server_Card *>();
+        bool intact = cards.size() >= topNames.size();
+        for (int i = 0; intact && i < topNames.size(); ++i) {
+            intact = cards.at(i)->getName() == topNames.at(topNames.size() - 1 - i);
         }
-        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-        if (!grave || !p->getZones().value(ZoneNames::HAND)) {
-            return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
+        if (!intact) {
+            return QStringLiteral("a card discarded by %1 is no longer on top of their library")
+                .arg(p->getPlayerName());
         }
-        Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
-        // DISCARD-LIBRARY: the cards put on top of the library must still be the top cards, in the order they went on.
-        const QStringList topNames = step.data.value(QStringLiteral("libraryNames")).toStringList();
-        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        if (!topNames.isEmpty()) {
-            const QList<Server_Card *> cards = deck ? deck->getCards() : QList<Server_Card *>();
-            bool intact = cards.size() >= topNames.size();
-            for (int i = 0; intact && i < topNames.size(); ++i) {
-                intact = cards.at(i)->getName() == topNames.at(topNames.size() - 1 - i);
-            }
-            if (!intact) {
-                return QStringLiteral("a card discarded by %1 is no longer on top of their library")
-                    .arg(p->getPlayerName());
-            }
+    }
+    for (int cardId : step.discardedCardIds) {
+        // KW-MADNESS: a madness card still waiting in exile for its owner's answer is undone with the discard.
+        const Server_Card *waiting = exile ? exile->getCard(cardId) : nullptr;
+        if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
+            continue;
         }
-        for (int cardId : step.discardedCardIds) {
-            // KW-MADNESS: a madness card still waiting in exile for its owner's answer is undone with the discard.
-            const Server_Card *waiting = exile ? exile->getCard(cardId) : nullptr;
-            if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
-                continue;
-            }
-            if (!grave->getCard(cardId) && !(exile && exile->getCard(cardId))) { // F2-5: exiled instead
-                return QStringLiteral("a card discarded by %1 is no longer in their graveyard")
-                    .arg(p->getPlayerName());
-            }
+        if (!grave->getCard(cardId) && !(exile && exile->getCard(cardId))) { // F2-5: exiled instead
+            return QStringLiteral("a card discarded by %1 is no longer in their graveyard").arg(p->getPlayerName());
         }
+    }
     return {};
 }
 
 void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
-        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-        Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
-        // DISCARD-LIBRARY: the last card put on top is the top card; each goes back to the hand in turn.
-        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        for (int n = step.data.value(QStringLiteral("libraryNames")).toStringList().size(); n > 0; --n) {
-            CardToMove ret;
-            ret.set_card_id(0);
-            mutators::moveCard(p, ges, deck, {&ret}, hand, -1, 0, false);
+    Server_Player *p = findLivePlayer(game, step.playerId);
+    Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
+    Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+    Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
+    // DISCARD-LIBRARY: the last card put on top is the top card; each goes back to the hand in turn.
+    Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+    for (int n = step.data.value(QStringLiteral("libraryNames")).toStringList().size(); n > 0; --n) {
+        CardToMove ret;
+        ret.set_card_id(0);
+        mutators::moveCard(p, ges, deck, {&ret}, hand, -1, 0, false);
+    }
+    for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
+        const Server_Card *waiting = exile ? exile->getCard(step.discardedCardIds.at(k)) : nullptr;
+        if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
+            // KW-MADNESS: withdraw the question (and every other waiting card of this discard without asking the
+            // next); the card goes to the graveyard, which is then undone.
+            p->withdrawMadness(step.discardedCardIds.at(k), ges);
         }
-        for (int k = step.discardedCardIds.size() - 1; k >= 0; --k) {
-            const Server_Card *waiting = exile ? exile->getCard(step.discardedCardIds.at(k)) : nullptr;
-            if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
-                // KW-MADNESS: withdraw the question (and every other waiting card of this discard without asking the
-                // next); the card goes to the graveyard, which is then undone.
-                p->withdrawMadness(step.discardedCardIds.at(k), ges);
-            }
-            CardToMove ret;
-            ret.set_card_id(step.discardedCardIds.at(k));
-            Server_CardZone *from = grave->getCard(step.discardedCardIds.at(k)) ? grave : exile; // F2-5: exiled instead
-            mutators::moveCard(p, ges, from, {&ret}, hand, -1, 0, false);
-        }
+        CardToMove ret;
+        ret.set_card_id(step.discardedCardIds.at(k));
+        Server_CardZone *from = grave->getCard(step.discardedCardIds.at(k)) ? grave : exile; // F2-5: exiled instead
+        mutators::moveCard(p, ges, from, {&ret}, hand, -1, 0, false);
+    }
 }
 
 } // namespace resolvearms

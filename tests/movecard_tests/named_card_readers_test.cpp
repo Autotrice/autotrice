@@ -91,7 +91,7 @@ const char *kScripts[][2] = {
     {"sweeper", "Name:Test Sweeper\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Test Bear | SubAbility$ DBD\n"
                 "SVar:DBD:DB$ DestroyAll | ValidCards$ Card.NamedCard\n"
-                "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD\n"
+                "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.cmcEQ3 | SubAbility$ DBD\n"
                 "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ Test Bear,Test Wolf | SubAbility$ DBD\n"},
 };
 

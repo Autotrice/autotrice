@@ -12,4 +12,7 @@ message Command_PromptResponse {
     optional bool cancel = 2;
     repeated uint32 option = 3;
     repeated sint32 amount = 4;
+    // PICK_TEXT: the card name typed; the server looks it up, keeps the card's own name and refuses
+    // an unknown or disallowed one with the prompt still open
+    optional string text = 5;
 }
