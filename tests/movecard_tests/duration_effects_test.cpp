@@ -6,8 +6,8 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_handler.h"
 #include "game/effect_duration.h"
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -27,13 +27,16 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_effects_changed.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -589,4 +592,52 @@ TEST_F(DurationEffectsTest, ASecondTurnBoundControlEffectIsRefusedAndTheFirstSti
     advance(1); // turn 4 ended: it goes back to its owner
     EXPECT_TRUE(onTableOf(players[2], bear));
     EXPECT_EQ(tableSize(players[0]), 0);
+}
+
+// cockatrice-commander#1225: clients are told when the lasting effects change, with the whole list, once per change.
+TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    auto run = [this](GameCommand command, QList<QStringList> &sent) {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_EffectsChanged::ext)) {
+                QStringList lines;
+                for (const std::string &line : event.GetExtension(Event_EffectsChanged::ext).effects()) {
+                    lines << QString::fromStdString(line);
+                }
+                sent << lines;
+            }
+        }
+        return code;
+    };
+    QList<QStringList> sent;
+    GameCommand resolveCmd;
+    resolveCmd.MutableExtension(Command_ResolveCard::ext)
+        ->set_card_id(put(players[0], "Test Charter", ZoneNames::STACK)->getId());
+    ASSERT_EQ(run(resolveCmd, sent), Response::RespOk);
+    ASSERT_EQ(sent.size(), 1) << "one event for the new emblem";
+    ASSERT_EQ(sent[0].size(), 1);
+    EXPECT_TRUE(sent[0][0].startsWith(QStringLiteral("Test Charter"))) << sent[0][0].toStdString();
+
+    QList<QStringList> quiet;
+    GameCommand nothing; // a command that changes no effect sends none
+    auto *tap = nothing.MutableExtension(Command_SetCardAttr::ext);
+    tap->set_zone(ZoneNames::TABLE);
+    tap->set_card_id(99999);
+    tap->set_attribute(AttrTapped);
+    tap->set_attr_value("1");
+    run(nothing, quiet);
+    EXPECT_TRUE(quiet.isEmpty());
+
+    QList<QStringList> undone;
+    GameCommand undoCmd;
+    undoCmd.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(run(undoCmd, undone), Response::RespOk);
+    ASSERT_EQ(undone.size(), 1) << "undo takes the emblem back, and clients hear of it";
+    EXPECT_TRUE(undone[0].isEmpty());
 }

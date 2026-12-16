@@ -108,6 +108,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
+#include <libcockatrice/protocol/pb/event_effects_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
@@ -225,6 +226,8 @@ struct Server_Game::RulesState
     int nextEffectId = 0;
     quint64 nextTimestamp = 0;
     QList<EffectStatic> effectStatics;
+    /// The effect lines clients last got (Event_EffectsChanged), so a change is sent once (#1225).
+    QStringList sentEffectLines;
     QList<ControlEffect> controlEffects;
     int nextControlEffectId = 1;
     bool evaluatingLayer2 = false;
@@ -2312,6 +2315,18 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         serverrules::checkPermanentAscend(this, *library, ges);
         recomputePtStatics(this, *library, ges, &rules->sbaState.ptUncertain, true);
         syncHasteStatics(this, *library, ges);
+        // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
+        const bool anyEffect =
+            !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !getEotBuffs().isEmpty();
+        const QStringList lines = anyEffect ? serverrules::effectDescriptions(this, *library) : QStringList();
+        if (lines != rules->sentEffectLines) {
+            rules->sentEffectLines = lines;
+            Event_EffectsChanged event;
+            for (const QString &line : lines) {
+                event.add_effects(line.toStdString());
+            }
+            ges.enqueueGameEvent(event, -1);
+        }
     }
 }
 
