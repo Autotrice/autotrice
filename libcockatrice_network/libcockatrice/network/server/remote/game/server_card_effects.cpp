@@ -849,7 +849,8 @@ bool isMultiTargetBuiltin(const QString &api)
 {
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") ||
            api == QLatin1String("ChangeZone") || api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("RemoveCounter");
+           api == QLatin1String("RemoveCounter") || api == QLatin1String("Draw") || api == QLatin1String("GainLife") ||
+           api == QLatin1String("LoseLife") || api == QLatin1String("Mill");
 }
 
 /// The range of targets @p link takes: `TargetMin$` (default 1) and `TargetMax$` (default 1), as the rules
@@ -3132,7 +3133,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.text = QStringLiteral("Choose %1")
                             .arg(most == 1 && least == 1 ? QStringLiteral("a mode") : QStringLiteral("modes"));
             bool readable = !modes.isEmpty();
+            // A4 Charm Pawprint: each mode weighs `Pawprint$`; the picks' weights may add up to the budget at most.
+            const int pawprintBudget = link.param(QStringLiteral("Pawprint")).trimmed().toInt();
             for (const QString &mode : modes) {
+                int weight = 0;
                 const QString key = mode.trimmed();
                 const rules::ScriptAbility modeLink = rules::ScriptAbility::parse(face.svars.value(key));
                 readable = readable && modeLink.isValid();
@@ -3168,13 +3172,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (legal) {
                     QString label = modeLink.param(QStringLiteral("SpellDescription"), key);
+                    if (pawprintBudget > 0) {
+                        weight = modeLink.param(QStringLiteral("Pawprint")).trimmed().toInt();
+                        label = QStringLiteral("(%1 pawprint) %2").arg(weight).arg(label);
+                    }
                     const QString modeCost = modeLink.param(QStringLiteral("ModeCost")).trimmed();
                     const QString precost = modeLink.param(QStringLiteral("PrecostDesc")).trimmed();
                     if (!modeCost.isEmpty()) {
                         label = precost.isEmpty() ? QStringLiteral("+%1 — %2").arg(modeCost, label)
                                                   : QStringLiteral("%1 (+%2) — %3").arg(precost, modeCost, label);
                     }
-                    spec.options.append({key, label});
+                    PromptOption option;
+                    option.key = key;
+                    option.label = label;
+                    option.weight = weight;
+                    spec.options.append(option);
                 }
             }
             if (!readable) {
@@ -3198,6 +3210,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.repeatable = repeatModes && !spec.options.isEmpty();
             spec.max = spec.repeatable ? most : qMin(most, int(spec.options.size()));
             spec.min = qMin(least, spec.max);
+            spec.budget = qMax(0, pawprintBudget);
             spec.charmMode = true;
             if (!ask(spec, keys)) {
                 return;
@@ -4323,6 +4336,17 @@ QString runResolveSegment(SegmentContext &seg,
         }
         return result;
     };
+    // A4: every player the link's arrows name, in arrow order; false when one of the arrows names a card.
+    auto targetedPlayers = [&allTargets](QList<Server_Player *> &out) {
+        out.clear();
+        for (const Target &each : allTargets) {
+            if (!each.player) {
+                return false;
+            }
+            out.append(each.player);
+        }
+        return true;
+    };
     bool halted = false;
     auto ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (prompts.ask(spec, keys)) {
@@ -5338,7 +5362,8 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (api == QLatin1String("Draw")) {
-            if (targeted && !target.player) {
+            QList<Server_Player *> targetedDrawers;
+            if (targeted && !targetedPlayers(targetedDrawers)) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
             int drawn = 0;
@@ -5346,7 +5371,7 @@ QString runResolveSegment(SegmentContext &seg,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            QList<Server_Player *> drawers = targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
+            QList<Server_Player *> drawers = targeted ? targetedDrawers : definedPlayers(defined);
             if (targeted && defined == QLatin1String("TargetedAndYou") && caster && caster != target.player) {
                 drawers.prepend(caster); // "you and target opponent each draw"
             }
@@ -5424,15 +5449,15 @@ QString runResolveSegment(SegmentContext &seg,
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Mill")) {
-            if (targeted && !target.player) {
+            QList<Server_Player *> targetedMillers;
+            if (targeted && !targetedPlayers(targetedMillers)) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
             int amount = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
                 return QStringLiteral("this spell has no mill amount the server can read");
             }
-            const QList<Server_Player *> milling =
-                targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
+            const QList<Server_Player *> milling = targeted ? targetedMillers : definedPlayers(defined);
             const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
             if (rememberMilled && !handChangedBy.isEmpty()) {
                 return QStringLiteral("remembering the milled cards depends on what %1 did first "
@@ -5508,11 +5533,10 @@ QString runResolveSegment(SegmentContext &seg,
             steps.append(step);
             ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
-            if (targeted && !target.player) {
+            QList<Server_Player *> affected;
+            if (targeted && !targetedPlayers(affected)) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            QList<Server_Player *> affected =
-                targeted ? QList<Server_Player *>{target.player} : QList<Server_Player *>{};
             if (!targeted && !earliertargets::names(defined)) {
                 affected = definedPlayers(defined);
             } else if (!targeted) {
