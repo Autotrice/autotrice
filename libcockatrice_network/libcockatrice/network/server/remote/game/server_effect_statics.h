@@ -62,9 +62,10 @@ struct EffectStatic
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless
     // found).
     bool delayed = false;
-    bool armed = true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
-    bool fired = false;    ///< its offer was made; it offers nothing more
-    bool oneOff = false;   ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
+    bool armed =
+        true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
+    bool fired = false;  ///< its offer was made; it offers nothing more
+    bool oneOff = false; ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
     /// S5-1: every entry has it: recordObjects fills it in from the ids when the maker didn't.
     const Server_Card *sourceCard = nullptr;
     QPointer<QObject> sourceObject = {}; ///< the same card, null once it is deleted (see RememberedObject::object)
@@ -92,8 +93,9 @@ struct EffectStatic
     {
         return controllerId == o.controllerId && sourcePlayerId == o.sourcePlayerId && sourceCardId == o.sourceCardId &&
                statics == o.statics && replacements == o.replacements && id == o.id && triggers == o.triggers &&
-               isPermanent() == o.isPermanent() && (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
-                                                       (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
+               isPermanent() == o.isPermanent() &&
+               (duration.kind == serverrules::Duration::Kind::UntilPlayerTurn) ==
+                   (o.duration.kind == serverrules::Duration::Kind::UntilPlayerTurn);
     }
 };
 
@@ -182,7 +184,22 @@ struct EffectReplacementSource
     /// Parallel to @ref lines: whether the damage source / damaged card must be one of @ref remembered.
     QList<QPair<bool, bool>> needsRemembered;
     QList<const Server_Card *> remembered; ///< the remembered cards still where they were
+    /// F3-12: parallel to @ref lines: a `Moved` line whose `ValidCard$` is `.IsRemembered` (the moving card is judged
+    /// against @ref remembered).
+    QList<bool> needsRememberedCard;
+    QList<int> rememberedPlayers; ///< F3-12: the remembered players still in the game, as EffectStaticSource has them
 };
+
+/// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects
+/// stored, its stored players, and whether the memory is known. Unknown (@ref known false) means nothing automated
+/// wrote it or a write was missed, which a reader must refuse on, never read as an empty set.
+struct PermanentMemory
+{
+    QList<const Server_Card *> cards;
+    QList<int> players;
+    bool known = false;
+};
+PermanentMemory permanentMemoryOf(const Server_Card *permanent);
 
 /// The effects with replacement lines whose controller and source card are still there and whose script still has
 /// every SVar. Read by the move verdict beside the permanents' own replacement lines.
