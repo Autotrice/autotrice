@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 using namespace rules;
@@ -486,4 +487,27 @@ TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
     EXPECT_TRUE(ValidSelector::unsupportedWithSVars("Creature.cmcEQY", &svars).isEmpty());
     EXPECT_FALSE(ValidSelector::unsupportedWithSVars("Creature.cmcEQY", nullptr).isEmpty());
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQY", true, false).isSupported());
+}
+
+// J5c: the combat references are opt-in through every selector entry point, so a caller that cannot fill them refuses.
+TEST(ValidSelectorCombatRefs, TargetSpecAndSVarParsersForwardTheOptIn)
+{
+    for (const char *ref : {"Creature.blockingSource", "Creature.blockedBySource", "Creature.Green+blockingSource"}) {
+        EXPECT_FALSE(TargetSpec::parse(ref).isSupported()) << ref;
+        EXPECT_TRUE(TargetSpec::parse(ref, false, true).isSupported()) << ref;
+        EXPECT_FALSE(ValidSelector::unsupportedWithSVars(ref, nullptr).isEmpty()) << ref;
+        EXPECT_TRUE(ValidSelector::unsupportedWithSVars(ref, nullptr, true).isEmpty()) << ref;
+    }
+    // Opting in still reports what is unreadable.
+    EXPECT_FALSE(TargetSpec::parse("Creature.blockingSource+bogusProp", false, true).isSupported());
+    // The references answer from the facts a board fills; with nothing filled they are Unknown, never "everything".
+    const TargetSpec spec = TargetSpec::parse("Creature.blockingSource", false, true);
+    CardFacts c = creature(2, 2, 2);
+    EXPECT_EQ(spec.cards.matches(c), Match::Unknown);
+    c.blockingSourceKnown = true;
+    EXPECT_EQ(spec.cards.matches(c), Match::No);
+    c.blockingSource = true;
+    EXPECT_EQ(spec.cards.matches(c), Match::Yes);
+    c.blockingSource = false;
+    EXPECT_EQ(TargetSpec::parse("Creature.Green+blockingSource", false, true).cards.matches(c), Match::No);
 }

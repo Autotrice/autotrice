@@ -728,13 +728,15 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
     return PlayerWord::None;
 }
 
-QStringList ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars)
+QStringList
+ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars, bool allowCombatRefs)
 {
-    const ValidSelector selector = parse(text, true, true, false, true);
+    const ValidSelector selector = parse(text, true, true, allowCombatRefs, true);
     QStringList out = selector.unsupported;
     if (out.isEmpty() && selector.usesX() &&
         (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
-        out = parse(text).unsupported; // name the stat tests themselves (`cmcLEX`), as without X
+        out = parse(text, false, false, allowCombatRefs)
+                  .unsupported; // name the stat tests themselves (`cmcLEX`), as without X
         if (out.isEmpty()) {
             out.append(text);
         }

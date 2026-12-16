@@ -552,6 +552,10 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
     }
     facts.xValue = xValue;
     effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
+    if (onBattlefield && source && caster && caster->getGame()) {
+        // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
+        serverrules::fillCombatRelations(facts, card, source, nullptr, caster->getGame()->getCombat(), caster);
+    }
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
@@ -921,7 +925,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
                     std::optional<int> xValue = std::nullopt)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
     Server_ArrowTarget *item = arrow->getTargetItem();
     if (auto *player = dynamic_cast<Server_Player *>(item)) {
         const Legality legality = playerTargetLegality(spec, valid, caster, player, reasonOut, &library, spell);
@@ -1146,7 +1150,7 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                          bool &unknownSeen)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
     if (!spec.isSupported()) {
         unknownSeen = true;
         return;
@@ -6014,7 +6018,7 @@ QString runResolveSegment(SegmentContext &seg,
                 onlyPlayer = allTargets.first().player;
             }
             const QString valid = link.param(QStringLiteral("ValidCards"));
-            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
+            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, true, true);
             if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
                 return why;
             }
@@ -6045,6 +6049,8 @@ QString runResolveSegment(SegmentContext &seg,
                         facts.controlledByTarget = true;
                     }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
+                    serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr, game->getCombat(),
+                                                     caster);
                     if (!remembered.pendingTokenGroups.isEmpty()) {
                         // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
                         facts.rememberedKnown = true;
@@ -8572,7 +8578,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     }
     const bool allowX = hasComputableX(svarsFace->svars);
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
-    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX);
+    const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true);
     if (!spec.isSupported()) {
         refuse(Response_ValidTargets::UNSUPPORTED,
                QStringLiteral("the target %1 is not understood yet").arg(spec.unsupported.join(QStringLiteral(", "))));

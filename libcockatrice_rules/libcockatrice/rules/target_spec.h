@@ -36,7 +36,8 @@ struct TargetSpec
     /// Parts the server can't evaluate, e.g. `Player.!CardOwner` or `cmcLE3`.
     QStringList unsupported;
 
-    static TargetSpec parse(const QString &text, bool allowX = false);
+    /// @p allowCombatRefs: see ValidSelector::parse; a caller may pass it only when it fills the combat relations.
+    static TargetSpec parse(const QString &text, bool allowX = false, bool allowCombatRefs = false);
 
     [[nodiscard]] bool isSupported() const
     {
