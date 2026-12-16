@@ -207,6 +207,8 @@ const char *kScripts[][2] = {
                 "SVar:DBFetch:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Forest | Tapped$ True | ChangeNum$ 1 | SpellDescription$ Search your library for a Forest card, put it onto the battlefield tapped, then shuffle.\n"
                 "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | KW$ Deathtouch | SpellDescription$ Deathtouch.\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Artifact\n"},
+    {"barbara", "Name:Test Barbara\nManaCost:1 W\nTypes:Legendary Creature Human\nPT:1/3\n"
+                "S:Mode$ Continuous | Affected$ Saga.YouCtrl | AddKeyword$ Read ahead | Description$ x\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -216,7 +218,7 @@ std::string makeDeck(bool withBinding)
 {
     DeckList deck;
     for (const char *name : {"Test Saga", "Test Saga", "Test Saga B", "Test Saga C", "Test Short Saga", "Test Ahead Saga", "Test Bogus Saga",
-                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga"}) {
+                             "Test Plain", "Test Turning Saga", "Test Exiling Saga", "Test Hollow Saga", "Test Chapter Watcher", "Test Chapter Trigger Watcher", "Test Fetch", "Test Binding Saga", "Test Barbara"}) {
         deck.addCard(name, "main");
     }
     if (withBinding) {
@@ -711,6 +713,50 @@ TEST_F(SagaChaptersTest, TheFirstChapterCanBeChosenToo)
     ASSERT_EQ(answer(players[0], id, 0), Response::RespOk);
     EXPECT_EQ(lore(saga), 1);
     EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
+TEST_F(SagaChaptersTest, ASagaGrantedReadAheadByAStaticOffersAChapterChoiceOnEntry)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Test Barbara"), nullptr);
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kReadAheadOffer}));
+    EXPECT_EQ(lore(saga), 0);
+}
+
+TEST_F(SagaChaptersTest, TheGrantedReadAheadOfferStartsOnTheChosenChapter)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Test Barbara"), nullptr);
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    int options = 0;
+    const unsigned id = resolveAsking(players[0], offers(players[0])[0], &options);
+    ASSERT_NE(id, 0u);
+    EXPECT_EQ(options, 3);
+    ASSERT_EQ(answer(players[0], id, 2), Response::RespOk); // chapter III
+    EXPECT_EQ(lore(saga), 3);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 2}));
+}
+
+TEST_F(SagaChaptersTest, WithoutTheGrantASagaStillEntersWithALoreCounter)
+{
+    startGame();
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_EQ(lore(saga), 1);
+    EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase}));
+}
+
+TEST_F(SagaChaptersTest, AGrantOnlyReachesTheSagasItsControllerHas)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Test Barbara"), nullptr);
+    Server_Card *theirs = enter(players[1], "Test Saga");
+    ASSERT_NE(theirs, nullptr);
+    EXPECT_EQ(lore(theirs), 1);
+    EXPECT_EQ(indexes(players[1]), (QList<int>{rules::kChapterOfferBase}));
 }
 
 TEST_F(SagaChaptersTest, DrawingIntoTheMainPhaseAddsTheLoreCounterAndOffersTheChapterOnce)

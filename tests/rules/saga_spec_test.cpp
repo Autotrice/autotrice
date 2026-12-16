@@ -46,6 +46,17 @@ TEST(SagaSpec, ReadAheadAndRepeatedSVar)
     EXPECT_EQ(s.chapterSVars, (QStringList{"DBA", "DBA"}));
 }
 
+TEST(SagaSpec, GrantedReadAheadCountsOnlyOnASaga)
+{
+    const char *saga = "Name:Test Saga\nTypes:Enchantment Saga\nK:Chapter:1:DBA\nSVar:DBA:DB$ Draw | NumCards$ 1\n";
+    EXPECT_FALSE(parseScript(saga).readAhead);
+    CardScript script = CardScript::parse(QString::fromLatin1(saga));
+    EXPECT_TRUE(SagaSpec::parse(script.faces.value(0), {QStringLiteral("Flying"), QStringLiteral("Read ahead")}).readAhead);
+    EXPECT_FALSE(SagaSpec::parse(script.faces.value(0), {QStringLiteral("Flying")}).readAhead);
+    CardScript plain = CardScript::parse(QStringLiteral("Name:Test Plain\nTypes:Creature Bear\n"));
+    EXPECT_FALSE(SagaSpec::parse(plain.faces.value(0), {QStringLiteral("Read ahead")}).present);
+}
+
 TEST(SagaSpec, CountMismatchIsUnsupported)
 {
     const SagaSpec s = parseScript("Name:S\nK:Chapter:3:DBA,DBB\nSVar:DBA:DB$ Draw\nSVar:DBB:DB$ Draw\n");
