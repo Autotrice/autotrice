@@ -143,6 +143,25 @@ QStringList attachedToSearchReasons(const ScriptAbility &ability, bool alternati
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
+/// B5: `AttachedToPlayer$ Targeted` on a search of the caster's library onto the battlefield: the one Curse found
+/// enters attached to the player the parent link targeted ("put it onto the battlefield attached to target player").
+/// The server checks that every card the search can find is a Curse that can enchant that player. Another host,
+/// several cards, another origin, `OriginAlternative$` or `AttachedTo$` too stay manual.
+QStringList attachedToPlayerSearchReasons(const ScriptAbility &ability, bool alternatives)
+{
+    if (!ability.has(QStringLiteral("AttachedToPlayer"))) {
+        return {};
+    }
+    bool ok = ability.param(QStringLiteral("AttachedToPlayer")).trimmed() == QLatin1String("Targeted") &&
+              !alternatives && !ability.has(QStringLiteral("AttachedTo")) &&
+              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
+              ability.param(QStringLiteral("ChangeNum"), QStringLiteral("1")).trimmed() == QLatin1String("1");
+    for (const char *key : {"DefinedPlayer", "Reorder", "Tapped", "RememberChanged", "DifferentNames"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedToPlayer")};
+}
+
 QStringList
 checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
@@ -156,7 +175,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "LibraryPosition", "NoLooking",
                                        "Reorder",         "ForgetOtherRemembered",
                                        "DifferentNames",  "NoShuffle",
-                                       "NoReveal",        "AttachedTo"};
+                                       "NoReveal",        "AttachedTo",
+                                       "AttachedToPlayer"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -207,6 +227,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     }
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(attachedToSearchReasons(ability, alternatives));
+    reasons.append(attachedToPlayerSearchReasons(ability, alternatives));
     if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {
         const QString val = ability.param(QStringLiteral("ShuffleNonMandatory")).trimmed();
         if (val != QLatin1String("True") && val != QLatin1String("False")) {

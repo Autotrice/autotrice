@@ -46,9 +46,12 @@ struct ZoneMoveSpec
     /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
     /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
     QString attachedTo;
-    QString changeType;       ///< `ChangeType$` selector, unparsed (see valid_selector.h).
-    QString chooser;          ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
-    int changeNum = 1;        ///< `ChangeNum$` when an integer, else 1.
+    /// B5 `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
+    /// when not given.
+    QString attachedToPlayer;
+    QString changeType; ///< `ChangeType$` selector, unparsed (see valid_selector.h).
+    QString chooser;    ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
+    int changeNum = 1;  ///< `ChangeNum$` when an integer, else 1.
     bool hasChangeNum = false;
     QString defined;          ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
     bool transformed = false; ///< `Transformed$ True`: enters the battlefield with its back face up (ChangeZone only).
