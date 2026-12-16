@@ -90,6 +90,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     if (!keepAnnotations) {
         chosenType.clear();
         chosenColor.clear();
+        chosenName.clear();
         chosenMode.clear();
     }
     chosenCards.clear();             // CHOSEN-STATE: a new object as far as the rules are concerned
@@ -100,7 +101,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     rememberedPlayers.clear();
     rememberedKnown = false;
     rememberedMissed = false; // F3-4
-    notedCards.clear(); // NOTED-CARD
+    notedCards.clear();       // NOTED-CARD
     summoningSick = false;
     hasteReported = false;
     doesntUntapOnce = false;
@@ -228,7 +229,7 @@ void CardRulesState::clearActivations()
 QString CardRulesState::chosenSummary() const
 {
     QStringList parts;
-    for (const QString &part : {chosenType, chosenColor}) {
+    for (const QString &part : {chosenType, chosenColor, chosenName}) {
         if (!part.isEmpty()) {
             parts.append(part);
         }

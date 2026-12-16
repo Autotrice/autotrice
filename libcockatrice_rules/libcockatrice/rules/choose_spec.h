@@ -21,11 +21,12 @@ struct ChooseSpec
     enum Kind
     {
         Type,
-        Color
+        Color,
+        Name ///< E6: `NameCard` from a fixed `ChooseFromList$`; the name is kept on the source as `chosenName`
     };
     Kind kind = Type;
-    QStringList options; ///< the values on offer, in display order
-    QStringList reasons; ///< why the choice can't be automated (`choose:<why>`); empty when it can
+    QStringList options;    ///< the values on offer, in display order
+    QStringList reasons;    ///< why the choice can't be automated (`choose:<why>`); empty when it can
     bool anyNumber = false; ///< `OrColors$ True`: one to five colours, stored together (comma separated)
     bool random = false;    ///< `Random$ True`: the game picks one colour, nobody is asked
 
@@ -68,14 +69,14 @@ struct ChooseCardSpec
     bool mandatory = false;
     bool rememberChosen = false;
     bool imprintChosen = false;
-    int chooserId = -1;             ///< the RepeatEach player who chooses; -1 is the caster
+    int chooserId = -1;              ///< the RepeatEach player who chooses; -1 is the caster
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
-    int controllerId = -1;          ///< that player; -1 in the support check
-    bool chooserCards = false;      ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
-    QString greatest;               ///< `Power` or `CMC`: only the candidates with the most of it
-    bool graveyard = false;         ///< `ChoiceZone$ Graveyard`
-    bool exile = false; ///< `ChoiceZone$ Exile`
-    bool hand = false;  ///< `ChoiceZone$ Hand`: the chooser's own hand
+    int controllerId = -1;           ///< that player; -1 in the support check
+    bool chooserCards = false; ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
+    QString greatest;          ///< `Power` or `CMC`: only the candidates with the most of it
+    bool graveyard = false;    ///< `ChoiceZone$ Graveyard`
+    bool exile = false;        ///< `ChoiceZone$ Exile`
+    bool hand = false;         ///< `ChoiceZone$ Hand`: the chooser's own hand
     bool fromRemembered =
         false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
     bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
@@ -90,7 +91,8 @@ struct ChooseCardSpec
  */
 struct ChooseDirectionSpec
 {
-    QStringList reasons; ///< why the choice can't be automated (`choosedirection:<why>` or `param:<key>`); empty when it can
+    QStringList
+        reasons; ///< why the choice can't be automated (`choosedirection:<why>` or `param:<key>`); empty when it can
 
     static ChooseDirectionSpec parse(const ScriptAbility &link);
 };

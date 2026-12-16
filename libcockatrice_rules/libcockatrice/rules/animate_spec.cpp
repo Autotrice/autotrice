@@ -240,11 +240,21 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                                 line.api == QLatin1String("Continuous") &&
                                 (line.has(QStringLiteral("AddKeyword")) || setsPt || addsPt);
         bool namesSelf = false;
+        bool cda = false;
+        bool anyAffected = false;
         for (const auto &param : line.params) {
             const QString &key = param.first;
             const QString val = param.second.trimmed();
             if (isIgnoredParam(key) || key == QLatin1String("AddKeyword")) {
                 continue;
+            }
+            if (key == QLatin1String("CharacteristicDefining") && val == QLatin1String("True")) {
+                cda = true; // layer 7a, below any base P/T an animation or static sets
+                continue;
+            }
+            if (key == QLatin1String("EffectZone") &&
+                (val == QLatin1String("Battlefield") || val == QLatin1String("All"))) {
+                continue; // the animation's duration, not the zone, bounds the permanent
             }
             if (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness") ||
                 key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
@@ -252,6 +262,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 // bonus is the buff's addPower / addToughness (layer 7c).
                 continue;
             }
+            anyAffected = anyAffected || key == QLatin1String("Affected") || key == QLatin1String("AffectedDefined");
             const bool self = (key == QLatin1String("Affected") && val == QLatin1String("Card.Self")) ||
                               (key == QLatin1String("AffectedDefined") && val == QLatin1String("Self"));
             if (!self) {
@@ -259,6 +270,8 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             namesSelf = namesSelf || self;
         }
+        // A characteristic-defining line has no Affected$: it is the permanent's own.
+        namesSelf = namesSelf || (cda && !anyAffected);
         if (!selfKeywordsOnly || !namesSelf) {
             refuse(spec, QStringLiteral("grants:staticAbilities"));
             continue;
@@ -280,8 +293,9 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             spec.addsPtStatic = true;
         }
         if (setsPt) {
-            if (line.has(QStringLiteral("CharacteristicDefining"))) {
-                refuse(spec, QStringLiteral("grants:staticAbilities")); // a live count stays manual
+            if (cda && (!line.has(QStringLiteral("SetPower")) || !line.has(QStringLiteral("SetToughness")))) {
+                refuse(spec,
+                       QStringLiteral("grants:staticAbilities")); // a characteristic-defining line sets both sides
                 continue;
             }
             for (const bool power : {true, false}) {
@@ -300,6 +314,23 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
                 } else {
                     parsePtSide(spec, key, line.param(key), svars, spec.hasToughness, spec.toughness,
                                 spec.toughnessIsExpr, spec.toughnessExpr);
+                }
+                // A static's count follows the board for as long as the animation lasts (the Animate line's own
+                // `Power$ X` is worked out once). The server can't read a target the static has no way to name.
+                const bool isExpr = power ? spec.powerIsExpr : spec.toughnessIsExpr;
+                const CountExpr &expr = power ? spec.powerExpr : spec.toughnessExpr;
+                if (isExpr) {
+                    (power ? spec.livePower : spec.liveToughness) = true;
+                    spec.livePt = true;
+                    if (expr.usesTarget()) {
+                        refuse(spec, QStringLiteral("grants:staticAbilities"));
+                    }
+                }
+                if (cda) {
+                    if (!isExpr) {
+                        refuse(spec, QStringLiteral("grants:staticAbilities")); // a plain number isn't a count
+                    }
+                    spec.livePtCda = true;
                 }
             }
         }

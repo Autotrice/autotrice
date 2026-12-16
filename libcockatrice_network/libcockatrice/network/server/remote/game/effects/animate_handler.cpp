@@ -402,11 +402,23 @@ public:
                     }
                 }
             }
-            if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
-                (spec.toughnessIsExpr &&
+            // A static's count (A6) is kept as the expression and read on every recompute; only the Animate line's
+            // own `Power$ X` is worked out here, once.
+            if ((spec.powerIsExpr && !spec.livePower &&
+                 !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
+                (spec.toughnessIsExpr && !spec.liveToughness &&
                  !effectsupport::evalAmount(link.param(QStringLiteral("Toughness")), ctx, &toughness))) {
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
+            if (spec.livePower) {
+                buff.livePower = true;
+                buff.livePowerExpr = std::make_shared<const rules::CountExpr>(spec.powerExpr);
+            }
+            if (spec.liveToughness) {
+                buff.liveToughness = true;
+                buff.liveToughnessExpr = std::make_shared<const rules::CountExpr>(spec.toughnessExpr);
+            }
+            buff.liveCda = spec.livePtCda;
             buff.setsPT = true;
             buff.setsPower = spec.hasPower;
             buff.setsToughness = spec.hasToughness;
