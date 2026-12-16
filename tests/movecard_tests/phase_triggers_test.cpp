@@ -179,6 +179,10 @@ const char *kScripts[][2] = {
     {"anvil", "Name:Test Anvil\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
               "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
+    {"granter", "Name:Test Granter\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddTrigger$ TrigCombat | Description$ grants\n"
+                "SVar:TrigCombat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -188,7 +192,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd", "Test Sweeper",
           "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax",
-          "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil"}) {
+          "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil", "Test Granter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -469,6 +473,18 @@ TEST_F(PhaseTriggersTest, PassHaltsAtEachPhaseWithATriggerAndOnlyOncePerPhase)
     EXPECT_EQ(offers(players[1]).size(), 1);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId()) << "nothing left to stop at: the turn passes";
+}
+
+TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAStaticGrants)
+{
+    startGame();
+    put(players[0], "Test Bell"); // its printed trigger is for the upkeep only
+    put(players[0], "Test Granter");
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the granted trigger stopped the pass";
+    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_FALSE(offers(players[0]).isEmpty());
 }
 
 TEST_F(PhaseTriggersTest, PassWithoutATriggerStillPassesTheTurn)

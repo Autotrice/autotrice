@@ -35,6 +35,7 @@
 #include "game/server_enter_event.h"
 #include "game/server_eval_cache.h"
 #include "game/server_game_lifecycle_strategy.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
@@ -3923,8 +3924,8 @@ bool Server_Game::passTurn()
             return count;
         };
         // The phases a face-up permanent's printed Phase trigger names, read once per pass so that a large board with
-        // no phase trigger costs one scan and no hops. A trigger a static grants is not seen here (it stays offered
-        // when the phase is reached, as before).
+        // no phase trigger costs one scan and no hops. A trigger a static grants is read through grantedTriggersOf; an
+        // Animate-granted one sets every phase below.
         quint32 phaseTriggerMask = 0;
         if (automateCardEffects) {
             const rules::CardScriptLibrary *library =
@@ -3942,6 +3943,10 @@ bool Server_Game::passTurn()
                     phaseTriggerMask = ~0u;
                 }
             };
+            std::optional<serverrules::BoardEvalScope> evalScope; // read-only: nothing moves while the masks are built
+            if (library) {
+                evalScope.emplace(this, *library);
+            }
             for (const Server_AbstractPlayer *player : players) {
                 const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
                 if (!library || !table || player->getConceded()) {
@@ -3953,12 +3958,18 @@ bool Server_Game::passTurn()
                     }
                     const auto lookup =
                         library->find(card->getCopyOf().isEmpty() ? card->getName() : card->getCopyOf());
-                    if (!lookup) {
-                        continue;
+                    if (lookup) {
+                        for (const rules::CardFace &face : lookup.script->faces) { // either half of a double-faced card
+                            for (const rules::ScriptAbility &line : face.triggers) {
+                                addSpec(rules::cachedTriggerSpec(face, line));
+                            }
+                        }
                     }
-                    for (const rules::CardFace &face : lookup.script->faces) { // either half of a double-faced card
-                        for (const rules::ScriptAbility &line : face.triggers) {
-                            addSpec(rules::cachedTriggerSpec(face, line));
+                    // CONT-ADDTRIGGER: a Phase trigger a static grants this permanent (the index short-circuits a
+                    // board with no grant).
+                    for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(this, *library, card).lines) {
+                        for (const QString &name : grant.svars) {
+                            addSpec(rules::TriggerSpec::parse(rules::effectTriggerLine(grant.face->svars.value(name))));
                         }
                     }
                 }
