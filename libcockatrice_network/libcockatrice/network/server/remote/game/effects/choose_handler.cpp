@@ -1021,6 +1021,15 @@ void applyNameChoice(Server_Card *card,
 }
 } // namespace
 
+void effecthandlers::applyCardName(Server_Card *card,
+                                   Server_Player *controller,
+                                   const QString &value,
+                                   GameEventStorage &ges,
+                                   QList<ResolveUndoStep> &undoSteps)
+{
+    applyNameChoice(card, controller, value, ges, undoSteps);
+}
+
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
 {
     return std::make_shared<ChooseHandler>();

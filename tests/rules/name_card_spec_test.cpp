@@ -99,7 +99,8 @@ TEST(NameCardSpecTest, ATypedNameIsLookedUpAndKeepsTheCardsOwnName)
 
 TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
 {
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You"));
+    // N3: no list and no filter is a free name of any card, typed like a filtered one.
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | AtRandom$ True"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ExcludeChosen$ True"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ValidCards$ Card.nonLand"));
@@ -165,4 +166,53 @@ TEST(NameCardSpecTest, SpellShapesOutsideTheSliceStayRefused)
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card | AtRandom$ True"));
     EXPECT_FALSE(spellSupported("NameCard | Defined$ Opponent | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.cmcEQ3"));
+}
+
+// N3: "As ~ enters, choose a card name" (K:ETBReplacement:Other:<SVar> of a NameCard link).
+namespace
+{
+EtbChooseSpec etbSpec(const char *link, const char *extra = "")
+{
+    const QString text =
+        QStringLiteral("Name:Test\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:DBN\nSVar:DBN:DB$ ") +
+        QString::fromLatin1(link) + QLatin1Char('\n') + QString::fromLatin1(extra);
+    const CardFace face = CardScript::parse(text).faces[0];
+    return EtbChooseSpec::parse(face);
+}
+} // namespace
+
+TEST(NameCardSpecTest, AnEntersNameIsReadAndWithNoFilterAnyCardMayBeNamed)
+{
+    const EtbChooseSpec any = etbSpec("NameCard | Defined$ You | AILogic$ PithingNeedle");
+    EXPECT_TRUE(any.present);
+    EXPECT_TRUE(any.isReadable()) << any.unsupported.join(",").toStdString();
+    const ChooseSpec open = ChooseSpec::parse(any.link);
+    EXPECT_TRUE(open.open);
+    EXPECT_EQ(open.validCards, QStringLiteral("Card"));
+    EXPECT_TRUE(nameFilterMatches(open.validCards, "Land"));
+    EXPECT_TRUE(etbSpec("NameCard | Defined$ You | ValidCards$ Card.nonLand | ValidDescription$ nonland").isReadable());
+    EXPECT_TRUE(etbSpec("NameCard | Defined$ You | ValidCards$ Card.Land+nonBasic").isReadable());
+    EXPECT_TRUE(etbSpec("NameCard | Defined$ You | ChooseFromList$ Alpha One,Beta Two").isReadable());
+}
+
+TEST(NameCardSpecTest, AnEntersNameTheServerCannotAskStaysRefusedWithAReason)
+{
+    for (const char *link :
+         {"NameCard | Defined$ You | ValidCards$ Card.cmcEQ3", "NameCard | Defined$ Opponent",
+          "NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card",
+          "NameCard | Defined$ You | ValidCards$ Card.nonLand | ChooseFromDefinedCards$ Remembered"}) {
+        const EtbChooseSpec spec = etbSpec(link);
+        EXPECT_TRUE(spec.present) << link;
+        EXPECT_FALSE(spec.isReadable()) << link;
+        ASSERT_FALSE(spec.unsupported.isEmpty()) << link;
+        EXPECT_TRUE(spec.unsupported.first().startsWith("etbchoose:")) << link;
+    }
+    // A reader of the name as a value stays manual.
+    EXPECT_FALSE(etbSpec("NameCard | Defined$ You", "SVar:X:Count$ChosenName\n").isReadable());
+    // `Optional` and similar variants are not read.
+    const CardFace variant =
+        CardScript::parse(QStringLiteral("Name:T\nTypes:Artifact\nK:ETBReplacement:Other:DBN:Optional\n"
+                                         "SVar:DBN:DB$ NameCard | Defined$ You\n"))
+            .faces[0];
+    EXPECT_FALSE(EtbChooseSpec::parse(variant).isReadable());
 }

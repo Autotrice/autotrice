@@ -49,8 +49,8 @@ struct EnterPlan
 
     // CR 614.5: replacement abilities already applied or decided for this enter event
     QSet<QString> usedLines;
-    QString pendingLineKey;      ///< Line key corresponding to the currently open prompt
-    bool manualFallback = false; ///< Mandatory copy/choice timed out or was cancelled and stays manual
+    QString pendingLineKey;          ///< Line key corresponding to the currently open prompt
+    bool manualFallback = false;     ///< Mandatory copy/choice timed out or was cancelled and stays manual
     bool copyManualFallback = false; ///< Unreadable/blocked Copy leaves the final copied profile unknown
 
     // Tap/untap outcome decided via F2-6 orderReplacements
@@ -79,6 +79,7 @@ struct EnterPlan
     QString copySourceCard;
     QString copySourceFace;
     QList<QPair<bool, QString>> chosenValues;
+    QString chosenName; ///< N3: the card name an "as it enters, choose a card name" line was answered with
     QList<DevourChoice> devourChoices;
     int payLifeTotal = 0;
     QList<QPointer<QObject>> revealCards;

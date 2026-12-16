@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -123,6 +124,21 @@ const char *kScripts[][2] = {
                  "A:AB$ NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A One,B Two\n"
                  "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ A One,B Two | SubAbility$ DBR\n"
                  "SVar:DBR:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName\n"},
+    // N3: "as it enters, choose a card name", with the statics that read the stored name.
+    {"needle",
+     "Name:Test Needle\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:DBN\n"
+     "SVar:DBN:DB$ NameCard | Defined$ You | AILogic$ Needle | SpellDescription$ choose a card name.\n"
+     "S:Mode$ CantBeActivated | ValidCard$ Card.NamedCard | ValidSA$ Activated.!ManaAbility | Description$ x\n"},
+    {"mage", "Name:Test Mage\nManaCost:W U\nTypes:Creature Human Wizard\nPT:2/2\nK:ETBReplacement:Other:DBN\n"
+             "SVar:DBN:DB$ NameCard | Defined$ You | ValidCards$ Card.nonLand | ValidDescription$ nonland\n"
+             "S:Mode$ CantBeCast | ValidCard$ Card.NamedCard | Description$ x\n"},
+    {"entpicker", "Name:Test Entpicker\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:DBN\n"
+                  "SVar:DBN:DB$ NameCard | Defined$ You | ChooseFromList$ Test Bear,Test Wolf\n"},
+    {"entrandom", "Name:Test Entrandom\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:DBN\n"
+                  "SVar:DBN:DB$ NameCard | Defined$ You | AtRandom$ True | ValidCards$ Card.nonLand\n"},
+    {"entvalue", "Name:Test Entvalue\nManaCost:1\nTypes:Artifact\nK:ETBReplacement:Other:DBN\n"
+                 "SVar:DBN:DB$ NameCard | Defined$ You\nSVar:X:Count$ChosenName\n"},
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ T | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -137,6 +153,12 @@ std::string makeDeck()
                      : i < 12 ? "Test Late"
                      : i < 13 ? "Test Regrow"
                      : i < 14 ? "Test Wolf"
+                     : i < 16 ? "Test Needle"
+                     : i < 18 ? "Test Mage"
+                     : i < 20 ? "Test Entpicker"
+                     : i < 21 ? "Test Entrandom"
+                     : i < 22 ? "Test Entvalue"
+                     : i < 24 ? "Test Rock"
                               : "Test Bear",
                      "main");
     }
@@ -593,4 +615,196 @@ TEST_F(NameCardTest, ASpellWhoseChainReadsTheNameWhereTheServerCannotIsRefusedBe
         rules::checkSupport(late.script->faces.first()).abilities.first().reasons.contains("choose:spell-reader"));
     const auto cleanse = server.library.find("Test Cleanse");
     EXPECT_TRUE(rules::checkSupport(cleanse.script->faces.first()).abilities.first().reasons.isEmpty());
+}
+
+// N3: as it enters.
+namespace
+{
+class EntersNameTest : public NameCardTest
+{
+protected:
+    /// Moves @p cards from their owner's hand to the battlefield in one move command (the path that asks).
+    void enterTogether(Server_Player *player, const QList<Server_Card *> &cards)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        for (const Server_Card *card : cards) {
+            cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    /// Puts the named card in hand, then enters it.
+    Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        const int id = card->getId();
+        enterTogether(player, {card});
+        return zone(player, ZoneNames::TABLE)->getCard(id);
+    }
+
+    QString refusalOfCast(Server_Player *caster, Server_Card *spell)
+    {
+        return serverrules::castRestriction(game, server.library, caster->getPlayerId(), spell, ZoneNames::HAND, false);
+    }
+};
+} // namespace
+
+TEST_F(EntersNameTest, TheNameIsAskedAsThePermanentEntersAndUndoClearsIt)
+{
+    startGame();
+    Server_Card *needle = enter(players[0], "Test Needle");
+    ASSERT_NE(needle, nullptr);
+    ASSERT_NE(pendingId(), 0u); // asked on entering, nothing was ruled by hand
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickText);
+    EXPECT_TRUE(game->getPendingResolve()->spec.options.isEmpty());
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    EXPECT_TRUE(needle->getChosenName().isEmpty());
+    GameEventStorage done;
+    ASSERT_EQ(answerText("test bear", done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(needle->getChosenName(), QStringLiteral("Test Bear")); // the card's own name
+    EXPECT_TRUE(needle->getAnnotation().contains(QStringLiteral("Chosen: Test Bear")));
+    EXPECT_EQ(needle->getZone()->getName(), QString(ZoneNames::TABLE));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(needle->getChosenName().isEmpty());
+}
+
+TEST_F(EntersNameTest, AFilteredNameChecksTheFilterAndLeavesThePromptOpen)
+{
+    startGame();
+    Server_Card *mage = enter(players[0], "Test Mage");
+    ASSERT_NE(mage, nullptr);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.nameFilter, QStringLiteral("Card.nonLand"));
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("nonland")));
+    GameEventStorage bad;
+    EXPECT_EQ(answerText("No Such Card", bad), Response::RespNameNotFound);
+    EXPECT_NE(pendingId(), 0u);
+    EXPECT_TRUE(mage->getChosenName().isEmpty());
+    GameEventStorage done;
+    ASSERT_EQ(answerText("Test Wolf", done), Response::RespOk);
+    EXPECT_EQ(mage->getChosenName(), QStringLiteral("Test Wolf"));
+}
+
+TEST_F(EntersNameTest, ACantBeCastStaticReadsTheStoredName)
+{
+    startGame();
+    Server_Card *mage = enter(players[0], "Test Mage");
+    ASSERT_NE(mage, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answerText("Test Wolf", done), Response::RespOk);
+    Server_Card *wolf = put(players[1], "Test Wolf", ZoneNames::HAND);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_TRUE(wolf && bear);
+    EXPECT_FALSE(refusalOfCast(players[1], wolf).isEmpty());
+    EXPECT_TRUE(refusalOfCast(players[1], bear).isEmpty());
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_TRUE(refusalOfCast(players[1], wolf).isEmpty()); // the name left with the undo
+}
+
+TEST_F(EntersNameTest, ACantBeActivatedStaticReadsTheStoredName)
+{
+    startGame();
+    Server_Card *needle = enter(players[0], "Test Needle");
+    ASSERT_NE(needle, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answerText("Test Rock", done), Response::RespOk);
+    Server_Card *rock = put(players[1], "Test Rock");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_TRUE(rock && bear);
+    const rules::ScriptAbility draw = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ T | NumCards$ 1"));
+    EXPECT_FALSE(serverrules::activationRefusal(game, server.library, 1, rock, &draw, false).isEmpty());
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, 1, bear, &draw, false).isEmpty());
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, 1, rock, nullptr, true).isEmpty()); // mana ability
+}
+
+TEST_F(EntersNameTest, TwoPermanentsEnteringTogetherEachAsk)
+{
+    startGame();
+    Server_Card *firstInHand = put(players[0], "Test Needle", ZoneNames::HAND);
+    Server_Card *secondInHand = put(players[0], "Test Mage", ZoneNames::HAND);
+    ASSERT_TRUE(firstInHand && secondInHand);
+    const int firstId = firstInHand->getId();
+    const int secondId = secondInHand->getId();
+    enterTogether(players[0], {firstInHand, secondInHand});
+    Server_Card *first = zone(players[0], ZoneNames::TABLE)->getCard(firstId);
+    Server_Card *second = zone(players[0], ZoneNames::TABLE)->getCard(secondId);
+    ASSERT_TRUE(first && second);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage a;
+    ASSERT_EQ(answerText("Test Bear", a), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u); // the second one asks too
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickText);
+    GameEventStorage b;
+    ASSERT_EQ(answerText("Test Wolf", b), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_FALSE(first->getChosenName().isEmpty());
+    EXPECT_FALSE(second->getChosenName().isEmpty());
+    EXPECT_NE(first->getChosenName(), second->getChosenName());
+}
+
+TEST_F(EntersNameTest, ADeclinedNameLeavesThePermanentWithNoName)
+{
+    startGame();
+    Server_Card *needle = enter(players[0], "Test Needle");
+    ASSERT_NE(needle, nullptr);
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(pendingId());
+    cmd.set_cancel(true);
+    ResponseContainer rc(0);
+    GameEventStorage cancelled;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, cancelled), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(needle->getChosenName().isEmpty());
+    EXPECT_EQ(needle->getZone()->getName(), QString(ZoneNames::TABLE));
+}
+
+TEST_F(EntersNameTest, AFixedListIsOfferedAsOptions)
+{
+    startGame();
+    Server_Card *picker = enter(players[0], "Test Entpicker");
+    ASSERT_NE(picker, nullptr);
+    ASSERT_NE(pendingId(), 0u);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, done), Response::RespOk);
+    EXPECT_EQ(picker->getChosenName(), QStringLiteral("Test Wolf"));
+}
+
+TEST_F(EntersNameTest, FormsTheServerCannotAskStayManualWithAReason)
+{
+    startGame();
+    for (const char *name : {"Test Entrandom", "Test Entvalue"}) {
+        Server_Card *card = enter(players[0], QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr) << name;
+        EXPECT_EQ(pendingId(), 0u) << name;
+        EXPECT_TRUE(card->getChosenName().isEmpty()) << name;
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::TABLE)) << name; // it still enters
+    }
+}
+
+TEST_F(EntersNameTest, NothingIsAskedWithAutomationOff)
+{
+    startGame(false, false);
+    Server_Card *needle = enter(players[0], "Test Needle");
+    ASSERT_NE(needle, nullptr);
+    EXPECT_EQ(pendingId(), 0u);
+    EXPECT_TRUE(needle->getChosenName().isEmpty());
 }
