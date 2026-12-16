@@ -7,6 +7,7 @@
 #include "game/server_combat.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_counter.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -21,11 +22,13 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -38,6 +41,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+
+// RNG_Abstract *rng is provided by movecard_rng.cpp (sba_test is in grouped-tests.cmake).
 
 namespace
 {
@@ -112,6 +117,9 @@ const char *kScripts[][2] = {
                "K:etbCounter:P1P1:1\n"},
     {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
     {"warden", "Name:Test Warden\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Riot\n"},
+    {"pwalker", "Name:Test Pyre Walker\nManaCost:2 R\nTypes:Planeswalker Test\nLoyalty:3\n"
+                "A:AB$ GainLife | Cost$ SubCounter<3/LOYALTY> | Planeswalker$ True | LifeAmount$ 4\n"},
+    {"blank walker", "Name:Test Blank Walker\nManaCost:2 R\nTypes:Planeswalker Test\n"},
     {"bestow", "Name:Test Bestow\nManaCost:1 W\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:3 W\n"
                "K:Enchant:Creature\n"},
 };
@@ -122,7 +130,7 @@ std::string makeDeck()
     for (const char *name : {"Test Bear", "Test Bear", "Test Legend", "Test Legend", "Test Legend",
                              "Test Other Legend", "Test Mirror", "Test Aura", "Test Aura", "Test Curse", "Test Star",
                              "Test Shifter", "Test Clone", "Test Walker", "Test Vanilla Zero", "Test Warden",
-                             "Test Warden", "Test Bestow"}) {
+                             "Test Warden", "Test Bestow", "Test Pyre Walker", "Test Blank Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -826,4 +834,125 @@ TEST_F(SbaTest, KeywordCountersGrantTheirKeywords)
     }
     counter(players[0], bear, "flying", 0);
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+}
+
+// Player report: #1226. CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.
+class LoyaltyZeroTest : public SbaTest
+{
+protected:
+    static int loyaltyOf(const Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
+    }
+
+    void undoLast()
+    {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    }
+};
+
+TEST_F(LoyaltyZeroTest, RemovingTheLastLoyaltyCounterPutsItInTheGraveyardAndUndoBringsItBack)
+{
+    Server_Card *pw = put(players[0], "Test Pyre Walker");
+    ASSERT_NE(pw, nullptr);
+    EXPECT_EQ(loyaltyOf(pw), 3);
+    counter(players[0], pw, "loyalty", 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 1); // still has loyalty
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::LOYALTY_ZERO).isEmpty());
+    counter(players[0], pw, "loyalty", 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::LOYALTY_ZERO);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_name(), "Test Pyre Walker");
+    ASSERT_TRUE(game->hasResolveHistory());
+    EXPECT_EQ(game->lastResolveRecord().steps.size(), 1); // one unit: the move
+
+    undoLast();
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 0);
+    say(players[0]); // the server does not take it again
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 1);
+}
+
+TEST_F(LoyaltyZeroTest, ASweepCountsLoyaltyLostAnyWay)
+{
+    // The counter is simply gone (damage and counter removal both end here), not set to 0 by a command.
+    Server_Card *pw = put(players[0], "Test Pyre Walker");
+    ASSERT_NE(pw, nullptr);
+    rawCounter(pw, "loyalty", 0);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 1);
+    EXPECT_EQ(noticesOf(Event_GameLogNotice::LOYALTY_ZERO).size(), 1);
+}
+
+TEST_F(LoyaltyZeroTest, LoyaltyAbilityThatSpendsEverythingStillResolves)
+{
+    Server_Card *pw = put(players[0], "Test Pyre Walker");
+    ASSERT_NE(pw, nullptr);
+    const int life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    GameCommand activate;
+    auto *cmd = activate.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(pw->getId());
+    cmd->set_ability_index(0);
+    ASSERT_EQ(send(players[0], activate), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 0); // swept once the cost was paid
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 1);
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(stack.last()->getId());
+    ASSERT_EQ(send(players[0], resolve), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), life + 4);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 1); // not moved twice
+}
+
+TEST_F(LoyaltyZeroTest, UntrackedAndNonPlaneswalkerCardsAreLeftAlone)
+{
+    Server_Card *blank = put(players[0], "Test Blank Walker"); // printed no loyalty: none tracked
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(blank, nullptr);
+    ASSERT_NE(bear, nullptr);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Blank Walker"), 1);
+    counter(players[0], bear, "loyalty", 2);
+    counter(players[0], bear, "loyalty", 0); // a creature with a loyalty counter is not a planeswalker
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    counter(players[0], blank, "loyalty", 2); // tracked now, and then lost
+    counter(players[0], blank, "loyalty", 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Blank Walker"), 1);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::LOYALTY_ZERO).size() == 1);
+}
+
+TEST_F(LoyaltyZeroTest, FaceDownPlaneswalkerIsNotSweptAndAutomationOffAutomatesNothing)
+{
+    Server_Card *pw = put(players[0], "Test Pyre Walker");
+    ASSERT_NE(pw, nullptr);
+    GameCommand flip;
+    auto *cmd = flip.MutableExtension(Command_SetCardAttr::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(pw->getId());
+    cmd->set_attribute(AttrFaceDown);
+    cmd->set_attr_value("1");
+    ASSERT_EQ(send(players[0], flip), Response::RespOk);
+    ASSERT_TRUE(pw->getFaceDown());
+    counter(players[0], pw, "loyalty", 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(LoyaltyZeroTest, AutomationOffLeavesItToThePlayers)
+{
+    delete game;
+    game = nullptr;
+    startGame(false);
+    ASSERT_NE(game, nullptr);
+    Server_Card *pw = put(players[0], "Test Pyre Walker");
+    ASSERT_NE(pw, nullptr);
+    counter(players[0], pw, "loyalty", 2);
+    counter(players[0], pw, "loyalty", 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 1);
+    EXPECT_FALSE(game->hasResolveHistory());
 }

@@ -281,6 +281,47 @@ int cancelCounters(Server_Game *game,
     return firstController;
 }
 
+/// The loyalty counters on @p card, by name (counters of any other name don't count).
+int loyaltyCountersOf(const Server_Card *card)
+{
+    int sum = 0;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        if (card->getCounterType(it.key()) == QLatin1String("loyalty")) {
+            sum += it.value();
+        }
+    }
+    return sum;
+}
+
+/// CR 704.5i: face-up planeswalkers that had loyalty counters last pass and have none now.
+QList<QPair<Server_Player *, Server_Card *>> zeroLoyaltyWalkers(Server_Game *game,
+                                                                const rules::CardScriptLibrary &library,
+                                                                const SbaState &state)
+{
+    QList<QPair<Server_Player *, Server_Card *>> out;
+    QList<QPair<Server_Player *, Server_Card *>> zeroed;
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Player *player : players) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (state.loyaltySeen.contains(card) && !card->getFaceDown() && serverrules::exists(card) &&
+                loyaltyCountersOf(card) <= 0) {
+                zeroed.append({player, card});
+            }
+        }
+    }
+    if (zeroed.isEmpty() || anyStatic(players, library, {}, true)) {
+        return out; // while a static changes types the card types are unreliable
+    }
+    for (const auto &entry : zeroed) {
+        const rules::CardFacts facts = serverrules::factsOf(library, entry.second, true, false, false, nullptr, false);
+        if (facts.types.contains(QStringLiteral("Planeswalker"))) {
+            out.append(entry);
+        }
+    }
+    return out;
+}
+
 const Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
 {
     auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
@@ -603,6 +644,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         int toughness;
     };
     QList<Moved> moved;
+    QList<Moved> movedWalkers; // CR 704.5i: planeswalkers with no loyalty left (toughness unused)
     QList<Moved> movedAuras; // #1179: Auras whose host left the battlefield, put into the graveyard (toughness unused)
     QMap<QString, QString> leftReasons; // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
@@ -712,6 +754,29 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 lethal.append({d.card, d.controller, 0, false});
             }
         }
+        QList<QPair<Server_Player *, Server_Card *>> walkers;
+        if (!afterUndo) {
+            for (const auto &entry : zeroLoyaltyWalkers(game, library, state)) {
+                const QString local = QStringLiteral("%1:%2").arg(entry.first->getPlayerId()).arg(entry.second->getId());
+                if (!leftReasons.contains(local)) {
+                    walkers.append(entry);
+                }
+            }
+        }
+        if (!walkers.isEmpty()) {
+            serverrules::invalidateActiveEvalCache(game);
+            for (const creaturedamage::ZeroToughnessMove &result :
+                 creaturedamage::moveZeroToughness(game, library, walkers, record, ges)) {
+                const QString local = QStringLiteral("%1:%2").arg(result.controllerId).arg(result.cardId);
+                if (result.moved) {
+                    movedWalkers.append({result.controllerId, result.cardId, result.name, 0});
+                    movedAny = true;
+                    needFinalFindings = true;
+                } else {
+                    leftReasons.insert(local, result.reason);
+                }
+            }
+        }
         if (!auras.isEmpty()) {
             serverrules::invalidateActiveEvalCache(game);
             for (const creaturedamage::ZeroToughnessMove &result :
@@ -745,13 +810,25 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     if (!record.steps.isEmpty()) {
         serverrules::invalidateActiveEvalCache(game);
-        record.casterPlayerId = !moved.isEmpty()        ? moved.first().controllerId
+        record.casterPlayerId = !moved.isEmpty()          ? moved.first().controllerId
+                                : !movedWalkers.isEmpty() ? movedWalkers.first().controllerId
                                 : !movedAuras.isEmpty() ? movedAuras.first().controllerId
                                 : lethalController >= 0 ? lethalController
                                                         : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;
+    }
+
+    // Which cards the next pass may treat as a planeswalker that lost its loyalty.
+    state.loyaltySeen.clear();
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!card->getCounters().isEmpty() && loyaltyCountersOf(card) > 0) {
+                state.loyaltySeen.insert(card);
+            }
+        }
     }
 
     // What the lethal-damage check will compare against next time: damage and toughness as they stand now.
@@ -776,6 +853,19 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         pending.notice.set_reason(QStringLiteral("%1 had toughness %2 and was put into its owner's graveyard; undo the last resolve to take it back")
                                       .arg(m.name)
                                       .arg(m.toughness)
+                                      .toStdString());
+        notices.append(pending);
+    }
+    for (const Moved &m : movedWalkers) {
+        PendingNotice pending;
+        pending.playerId = m.controllerId;
+        pending.notice.set_notice_type(Event_GameLogNotice::LOYALTY_ZERO);
+        pending.notice.set_card_id(m.cardId);
+        pending.notice.set_card_name(m.name.toStdString());
+        pending.notice.set_zone_name(ZoneNames::TABLE);
+        pending.notice.set_reason(QStringLiteral("%1 has no loyalty left and was put into its owner's graveyard; "
+                                                 "undo the last resolve to take it back")
+                                      .arg(m.name)
                                       .toStdString());
         notices.append(pending);
     }
