@@ -306,6 +306,7 @@ set(MOVECARD_STANDARD_TESTS
   exhaust_test
   evoke_test
   filter_mana_test
+  live_animate_pt_test
   lose_abilities_server_test
   make_card_seek_test
   mana_convert_validtgts_test

@@ -1,8 +1,8 @@
 #ifndef SERVER_CARD_EFFECTS_H
 #define SERVER_CARD_EFFECTS_H
 
-#include "server_arrow.h"
 #include "effect_duration.h"
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
 
@@ -17,6 +17,11 @@
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
+
+namespace rules
+{
+class CountExpr;
+}
 
 class CombatState;
 struct CombatAdvance;
@@ -35,12 +40,12 @@ class CardScriptLibrary;
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
 {
-    int playerId = -1;      ///< controller whose battlefield (or stack) the card left
-    int ownerId = -1;       ///< owner whose destination zone received the card
-    int cardId = -1;        ///< card id before the resolve moved it (for attachment correlation)
-    int movedCardId = -1;   ///< card id in owner's destination zone after the resolve moved it
+    int playerId = -1;    ///< controller whose battlefield (or stack) the card left
+    int ownerId = -1;     ///< owner whose destination zone received the card
+    int cardId = -1;      ///< card id before the resolve moved it (for attachment correlation)
+    int movedCardId = -1; ///< card id in owner's destination zone after the resolve moved it
     QString destinationZone;
-    int destinationX = 0;   ///< library position (0 = top, -1 = bottom) when destinationZone is deck
+    int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
@@ -55,10 +60,11 @@ struct ResolveSnapshotCard
     /// suspended card in exile) is looked up there, under the id it has again once a later move of it is undone.
     QString offeredTriggerSourceZone;
     /// The card's CardRulesState when captured (Server_Card::snapshotRules); undo puts back what
-    /// CardRulesState::restore says. activeFace, summoningSick and damage below are the copies restoreCardState re-sends.
+    /// CardRulesState::restore says. activeFace, summoningSick and damage below are the copies restoreCardState
+    /// re-sends.
     CardRulesState rules;
     QString name;
-    QString activeFace;     ///< the face showing (Server_Card::getActiveFace), restored by undo
+    QString activeFace; ///< the face showing (Server_Card::getActiveFace), restored by undo
     QString providerId;
     int x = 0;
     int y = 0;
@@ -70,12 +76,12 @@ struct ResolveSnapshotCard
     int damage = 0; ///< damage marked before the resolve
     QString color;
     QString pt;
-    QString basePT;         ///< the base automated P/T computes from (Server_Card::getBasePT)
+    QString basePT;          ///< the base automated P/T computes from (Server_Card::getBasePT)
     bool ptOverride = false; ///< the player set P/T by hand, so the server leaves it alone
     QString annotation;
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the named counters, by id
-    QString tokenScript; ///< token script the token was made from, so it stays typed
+    QString tokenScript;             ///< token script the token was made from, so it stays typed
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
@@ -156,10 +162,19 @@ struct EndOfTurnBuff
     bool setsToughness = true;
     int setPower = 0;
     int setToughness = 0;
+    /// A6: a `staticAbilities$` line's `SetPower$ X` / `SetToughness$ X` count. The expression is kept instead of the
+    /// number: recomputePtStatics reads it against the board on every pass, so it follows the board and lapses with the
+    /// buff. `liveCda` is a characteristic-defining line (layer 7a: another base P/T setter beats it).
+    bool livePower = false;
+    bool liveToughness = false;
+    bool liveCda = false;
+    std::shared_ptr<const rules::CountExpr> livePowerExpr;
+    std::shared_ptr<const rules::CountExpr> liveToughnessExpr;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
-    /// ANIM-POLISH: layer 4 removals (`RemoveCardTypes$`, `RemoveSubTypes$`, `RemoveCreatureTypes$`), applied before this
-    /// buff's `addTypes`, and layer 5 colours: `colors` replaces the permanent's colours when `overwriteColors`, else is
-    /// added to them. `changesColors` is true when the Animate had `Colors$` (an empty `colors` then means colourless).
+    /// ANIM-POLISH: layer 4 removals (`RemoveCardTypes$`, `RemoveSubTypes$`, `RemoveCreatureTypes$`), applied before
+    /// this buff's `addTypes`, and layer 5 colours: `colors` replaces the permanent's colours when `overwriteColors`,
+    /// else is added to them. `changesColors` is true when the Animate had `Colors$` (an empty `colors` then means
+    /// colourless).
     bool removeCardTypes = false;
     bool removeSubTypes = false;
     bool removeCreatureTypes = false;
@@ -223,12 +238,13 @@ struct EndOfTurnBuff
                preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
                preventOnce == o.preventOnce && setsPT == o.setsPT && setsPower == o.setsPower &&
                setsToughness == o.setsToughness && setPower == o.setPower && setToughness == o.setToughness &&
-               addTypes == o.addTypes && duration == o.duration && addTriggers == o.addTriggers &&
-               addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
-               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
-               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
-               allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               livePower == o.livePower && liveToughness == o.liveToughness && liveCda == o.liveCda &&
+               livePowerExpr == o.livePowerExpr && liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes &&
+               duration == o.duration && addTriggers == o.addTriggers && addAbilities == o.addAbilities &&
+               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
+               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
+               removeLandTypes == o.removeLandTypes && allCreatureTypes == o.allCreatureTypes &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 
@@ -268,22 +284,23 @@ struct ResolveUndoStep
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
-    int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
-    int counterId = 0;  ///< CardCounter, Counter
+    int cardId = -1;     ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
+    int counterId = 0;   ///< CardCounter, Counter
     QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
     /// CardCounter: KW-SUSPEND: the zone of a card that is not a permanent (a suspended card in exile); empty is the
     /// battlefield.
     QString counterZone;
-    int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered); Counter: change of playerId's counter
+    int delta = 0; ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
+                   ///< Counter: change of playerId's counter
     QList<int> drawnCardIds;
-    QList<int> milledCardIds;   ///< Mill, MillExile: ids where they went, in the order they were milled (top first)
-    bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
-    int designation = 0;        ///< Designation: a Command_SetDesignation::Designation value
-    int previousHolder = -1;    ///< Designation: who held it before; playerId is the new holder
+    QList<int> milledCardIds;  ///< Mill, MillExile: ids where they went, in the order they were milled (top first)
+    bool tappedBefore = false; ///< Tap: its state before the resolve (it changed to the opposite)
+    int designation = 0;       ///< Designation: a Command_SetDesignation::Designation value
+    int previousHolder = -1;   ///< Designation: who held it before; playerId is the new holder
     QList<ResolveSnapshotCard> leftBattlefield;
     QList<ResolveDetachedAttachment> detachedAttachments;
-    QList<int> createdTokenIds; ///< CreateTokens: ids on the caster's battlefield
-    QList<int> discardedCardIds; ///< Discard: ids in the graveyard, in the order they were discarded
+    QList<int> createdTokenIds;      ///< CreateTokens: ids on the caster's battlefield
+    QList<int> discardedCardIds;     ///< Discard: ids in the graveyard, in the order they were discarded
     QList<EndOfTurnBuff> addedBuffs; ///< EotBuff: the exact buffs this resolve added
     /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
     /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.
@@ -294,7 +311,8 @@ struct ResolveUndoStep
     /// fields above.
     QString handler;
     QVariantMap data;
-    std::shared_ptr<CombatState> combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
+    std::shared_ptr<CombatState>
+        combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
 };
 
 /// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.
@@ -341,8 +359,8 @@ struct ResolveRecord
         Spell,
         CombatDamage,
     } kind = Spell;
-    int combatStepBefore = 0;  ///< CombatDamage: CombatState damage step before the deal
-    int combatStepAfter = 0;   ///< CombatDamage: and after it
+    int combatStepBefore = 0;                     ///< CombatDamage: CombatState damage step before the deal
+    int combatStepAfter = 0;                      ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
     /// CombatDamage: the whole combat before the deal, so undo can put back attackers and blockers that died
     std::shared_ptr<const CombatState> combatBefore;
@@ -389,10 +407,10 @@ struct ResolveRecord
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
  * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
  * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
- * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one link may have a target, which
- * comes from the one arrow the caster drew from the spell. Everything is checked before anything
- * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through
- * the ordinary primitives (draw, set counter, move card), so clients see normal events.
+ * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one
+ * link may have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before
+ * anything changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
+ * primitives (draw, set counter, move card), so clients see normal events.
  */
 class CardEffectResolver
 {
@@ -427,8 +445,9 @@ public:
                         PromptCursor *cursor,
                         const QString &faceName);
 
-    /// Fills @p out with the battlefield cards and players (for a counterspell, the stack cards, zone "stack") the spell @p spell (on the caster's stack
-    /// or in their hand) could legally target, using the same checks as resolve(). Changes nothing.
+    /// Fills @p out with the battlefield cards and players (for a counterspell, the stack cards, zone "stack") the
+    /// spell @p spell (on the caster's stack or in their hand) could legally target, using the same checks as
+    /// resolve(). Changes nothing.
     void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;
 
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
@@ -511,8 +530,9 @@ struct ZeroToughnessMove
 
 /// Moves creatures with toughness 0 or less from their controllers' battlefields to their owners' graveyards
 /// through the ordinary move path (so dies triggers are recorded for offerTriggers), as one LeaveBattlefield step
-/// appended to @p record (a graveyard redirect sends it to the zone it names, with one notice from @p noticePlayerId). A creature that can't be moved safely (owner gone, a replacement it can't apply on the move, attached
-/// to a card of another owner) stays and says why. Indestructible and regeneration don't matter here.
+/// appended to @p record (a graveyard redirect sends it to the zone it names, with one notice from @p noticePlayerId).
+/// A creature that can't be moved safely (owner gone, a replacement it can't apply on the move, attached to a card of
+/// another owner) stays and says why. Indestructible and regeneration don't matter here.
 QList<ZeroToughnessMove> moveZeroToughness(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<QPair<Server_Player *, Server_Card *>> &creatures,
