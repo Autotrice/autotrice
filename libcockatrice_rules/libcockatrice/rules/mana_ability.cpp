@@ -371,6 +371,12 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
              link.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any"))) {
             return false;
         }
+        // An untap hold on the producing permanent is read by isDontUntapEffect alone; any other shape stays manual.
+        for (const QString &line : link.param(QStringLiteral("ReplacementEffects")).split(QLatin1Char(','))) {
+            if (ScriptAbility::parse(face.svars.value(line.trimmed())).api == QLatin1String("Untap")) {
+                return false;
+            }
+        }
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (defined.contains(QLatin1String("Targeted")) || (sacrificesSelf && text.contains(QLatin1String("Self")))) {
             return false; // a sacrificed permanent is gone when the rider's undo would look for it

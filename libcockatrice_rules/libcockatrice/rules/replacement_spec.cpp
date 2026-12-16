@@ -1392,7 +1392,7 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
 
 /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
 /// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
-static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
+static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out, bool effectHeld = false)
 {
     // `AddSVar$` only feeds Forge's AI.
     static const QSet<QString> keys = {
@@ -1404,7 +1404,16 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
     }
     // Without ValidStepTurnToController the line stops every untap (step and effects).
     out.stepOnly = r.has(QStringLiteral("ValidStepTurnToController"));
-    if (out.stepOnly && r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You")) {
+    if (out.stepOnly) {
+        const QString step = r.param(QStringLiteral("ValidStepTurnToController")).trimmed();
+        out.activator = effectHeld && step == QLatin1String("Player.Activator");
+        if (step != QLatin1String("You") && !out.activator) {
+            return false;
+        }
+    }
+    // An Effect's line holds only the untap step: it has no permanent whose own untap effects it could stop.
+    if (effectHeld &&
+        (!out.stepOnly || r.has(QStringLiteral("IsPresent")) || r.has(QStringLiteral("PresentCompare")))) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
@@ -1416,8 +1425,21 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
     // manual.
     const QString unchosen =
         QString(subject).remove(QStringLiteral("ChosenType")).remove(QStringLiteral("ChosenColor"));
-    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
-        unchosen.contains(QLatin1String("Chosen"))) {
+    if (effectHeld) {
+        // Every alternative must read the remembered set, and nothing else may name it.
+        const QStringList alternatives = subject.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &alternative : alternatives) {
+            if (!alternative.contains(QLatin1String(".IsRemembered")) ||
+                QString(alternative).remove(QStringLiteral("IsRemembered")).contains(QLatin1String("Remembered"))) {
+                return false;
+            }
+        }
+        if (alternatives.isEmpty() || unchosen.contains(QLatin1String("Chosen"))) {
+            return false;
+        }
+        out.rememberedCards = true;
+    } else if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+               unchosen.contains(QLatin1String("Chosen"))) {
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
@@ -1441,6 +1463,12 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     return out.validCard.isSupported();
+}
+
+bool ReplacementSpec::parseEffectUntapBlock(const ScriptAbility &line, UntapBlock &out)
+{
+    out = UntapBlock();
+    return parseUntapBlock(line, out, true) && out.rememberedCards;
 }
 
 namespace

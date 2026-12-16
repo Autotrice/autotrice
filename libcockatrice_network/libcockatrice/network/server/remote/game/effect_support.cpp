@@ -2580,6 +2580,34 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
     }
+    // C4: an Effect's `Event$ Untap | ValidCard$ <selector>.IsRemembered` line holds the cards it remembers.
+    for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
+        for (int i = 0; i < effect.lines.size(); ++i) {
+            rules::ReplacementSpec::UntapBlock block;
+            if (effect.lines[i].api != QLatin1String("Untap") ||
+                !rules::ReplacementSpec::parseEffectUntapBlock(effect.lines[i], block)) {
+                continue;
+            }
+            // `Player.Activator`: the step of the effect's controller; `You`: the one of the card's controller, which
+            // is whoever's table is scanned.
+            if (block.activator && (!effect.controller || effect.controller->getPlayerId() != activePlayerId)) {
+                continue;
+            }
+            for (const Server_Card *card : activeTable->getCards()) {
+                if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger() ||
+                    !effect.remembered.contains(card)) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(library, card, effect.controller == active, false, false);
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                const std::pair<int, int> entry{activePlayerId, card->getId()};
+                if (block.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
+                    out.append(entry);
+                }
+            }
+        }
+    }
     return out;
 }
 

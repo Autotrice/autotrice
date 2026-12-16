@@ -138,6 +138,9 @@ struct EffectStaticSpec
     /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
     /// the permission lapses when its controller's next turn ends.
     bool untilEndOfNextTurn = false;
+    /// C4: `Duration$ UntilTheEndOfYourNextUntap`, read only for an Effect whose replacements are all Untap holds:
+    /// lasts through its controller's next untap step.
+    bool untilEndOfNextUntap = false;
     /// IMPULSE: the `MayPlay$` statics among @ref statics. They are not run as statics: each becomes a stored play
     /// permission (advisory) on the remembered cards, in the server's PlayPermissionBook.
     QStringList mayPlay;

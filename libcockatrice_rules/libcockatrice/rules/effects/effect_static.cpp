@@ -230,6 +230,9 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue)
                 out.targetRemembered = stripRemembered(value);
             }
         }
+    } else if (out.line.api == QLatin1String("Untap")) {
+        // C4: `ValidCard$ <selector>.IsRemembered` (the step the line holds is read by ReplacementSpec::UntapBlock).
+        out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard")));
     } else if (out.line.api == QLatin1String("Moved")) {
         // GraveyardRedirect / RememberedEntersWithCounters: `ValidCard$` judges the moving card itself. Unlike
         // ValidSource$ / ValidTarget$ above, the `.IsRemembered` suffix stays on the line: ReplacementSpec::parse
@@ -704,6 +707,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
 
+    int untapLines = 0; // C4: the Untap lines among the replacements
     // ReplacementEffects$: each named SVar is a replacement line. Only a global graveyard redirect (the one shape the
     // server's move verdict applies for an effect) is run; any other event or shape keeps the link manual.
     if (link.has(QStringLiteral("ReplacementEffects"))) {
@@ -746,6 +750,18 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("replacement:unparsed"));
                 continue;
             }
+            // C4: an Untap line reading the remembered cards ("that creature doesn't untap during its controller's
+            // untap step"): the server holds the matching tapped permanents through the step (untapRestrictedCards).
+            if (line.api == QLatin1String("Untap")) {
+                ReplacementSpec::UntapBlock block;
+                if (!hasCards || !ReplacementSpec::parseEffectUntapBlock(line, block)) {
+                    spec.reasons.append(QStringLiteral("replacement:Untap"));
+                    continue;
+                }
+                ++untapLines;
+                spec.replacements.append(name);
+                continue;
+            }
             const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
             if (parsed.prevention.present) {
                 if (!parsed.prevention.supported()) {
@@ -779,6 +795,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                duration == QLatin1String("UntilEndOfYourNextTurn")) {
         spec.untilEndOfNextTurn =
             true; // IMPULSE: only a play permission can end this late; checked with the statics below
+    } else if (duration == QLatin1String("UntilTheEndOfYourNextUntap")) {
+        spec.untilEndOfNextUntap = true; // only an Untap hold can end this early: checked below
     } else if (duration == QLatin1String("UntilYourNextEndStep")) {
         // Only a play permission can end this late: the guards below keep the reason for anything else.
     } else if (duration == QLatin1String("UntilEndOfCombat")) {
@@ -801,6 +819,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (spec.untilEndOfNextTurn) {
             spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // only a play permission can
+        }
+        if (spec.untilEndOfNextUntap &&
+            (untapLines == 0 || untapLines != spec.replacements.size() || !spec.triggers.isEmpty())) {
+            spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextUntap")); // only an Untap hold ends there
+        }
+        if (untapLines > 0 && spec.untilNextTurn) {
+            spec.reasons.append(QStringLiteral("duration:UntilYourNextTurn")); // lapses before that untap step holds
         }
         if (spec.whileControlled) {
             spec.reasons.append(QStringLiteral("duration:AsLongAsControl")); // no trigger or replacement lasts so
@@ -954,6 +979,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         (spec.mayPlay.isEmpty() || spec.permanent || spec.untilNextTurn || spec.untilEndOfNextTurn ||
          spec.whileControlled || duration == QLatin1String("UntilYourNextEndStep"))) {
         spec.reasons.append(QStringLiteral("static:CastKeyword"));
+    }
+    if (spec.untilEndOfNextUntap || (untapLines > 0 && spec.untilNextTurn)) {
+        spec.reasons.append(QStringLiteral("duration:") + duration); // an Untap hold shares its link with no static
     }
     if (spec.untilEndOfNextTurn && spec.mayPlay.size() != spec.statics.size()) {
         spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // no other static runs that long
