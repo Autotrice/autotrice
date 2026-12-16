@@ -86,11 +86,28 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
         (line.api != QLatin1String("Draw") && line.api != QLatin1String("DrawCards"))) {
         return std::nullopt;
     }
-    static const QSet<QString> keys = {"ReplaceWith",    "ActiveZones", "ValidPlayer",     "Number",     "ValidCause",
-                                       "ActivePhases",   "PlayerTurn",  "Hellbent",        "IsPresent",  "PresentZone",
-                                       "PresentCompare", "Optional",    "OptionalDecider", "Description"};
+    static const QSet<QString> keys = {
+        "ReplaceWith",    "ActiveZones", "ValidPlayer",     "Number",      "ValidCause",
+        "ActivePhases",   "PlayerTurn",  "Hellbent",        "IsPresent",   "PresentZone",
+        "PresentCompare", "Optional",    "OptionalDecider", "Description", "NotFirstCardInDrawStep",
+        "CheckSVar",      "SVarCompare"};
     if (!onlyKeys(line, keys)) {
         return std::nullopt;
+    }
+    // C1-9: the first card of the draw step, and "one or fewer cards in hand" (the only count the server reads).
+    const bool notFirst = line.has(QStringLiteral("NotFirstCardInDrawStep"));
+    if (notFirst && line.param(QStringLiteral("NotFirstCardInDrawStep")).trimmed() != QLatin1String("True")) {
+        return std::nullopt;
+    }
+    int handMax = -1;
+    if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
+        static const QRegularExpression compare(QStringLiteral("^LE(\\d{1,3})$"));
+        const QRegularExpressionMatch m = compare.match(line.param(QStringLiteral("SVarCompare")).trimmed());
+        if (!m.hasMatch() || face.svars.value(line.param(QStringLiteral("CheckSVar")).trimmed()).trimmed() !=
+                                 QLatin1String("Count$ValidHand Card.YouOwn")) {
+            return std::nullopt;
+        }
+        handMax = m.captured(1).toInt();
     }
     // The empty-library check is all three keys with exactly the values the draw gate reads, or none of them.
     const bool anyPresent = line.has(QStringLiteral("IsPresent")) || line.has(QStringLiteral("PresentZone")) ||
@@ -110,6 +127,9 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     out.body = body;
     out.optional = line.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     out.optionalDecider = line.param(QStringLiteral("OptionalDecider")).trimmed();
+    out.notFirstInDrawStep = notFirst;
+    out.handMax = handMax;
+    out.number = line.param(QStringLiteral("Number")).trimmed();
     return out;
 }
 
@@ -1459,10 +1479,52 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     return spec;
 }
 
+std::optional<ReplacementSpec::DrawBody> ReplacementSpec::parseDrawBody(const CardFace &face, const ScriptAbility &link)
+{
+    static const QSet<QString> keys = {"Defined", "NumCards", "SpellDescription", "StackDescription"};
+    if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("Draw") ||
+        !onlyKeys(link, keys)) {
+        return std::nullopt;
+    }
+    DrawBody out;
+    const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    for (const QString &raw : defined.split(QLatin1Char('&'))) {
+        const QString who = raw.trimmed();
+        if (who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) {
+            return std::nullopt;
+        }
+        const bool replaced = who == QLatin1String("ReplacedPlayer");
+        if (out.order.contains(replaced)) {
+            return std::nullopt;
+        }
+        out.order.append(replaced);
+    }
+    QString amount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed();
+    if (face.svars.contains(amount)) {
+        amount = face.svars.value(amount).trimmed();
+    }
+    static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$Number/Plus\\.(\\d{1,2})$"));
+    const QRegularExpressionMatch m = plus.match(amount);
+    bool ok = false;
+    if (m.hasMatch()) {
+        out.plusReplaced = true;
+        out.numCards = m.captured(1).toInt();
+        return out.numCards >= 1 ? std::optional<DrawBody>(out) : std::nullopt;
+    }
+    out.numCards = amount.toInt(&ok);
+    return ok && out.numCards >= 1 && out.numCards <= 100 ? std::optional<DrawBody>(out) : std::nullopt;
+}
+
 bool ReplacementSpec::bodySupported(const CardFace &face) const
 {
     if (!runChain) {
         return false;
+    }
+    // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
+    // `Number$` only as the whole-instruction minimum and is never asked as a "may".
+    if (runChain->body.api == QLatin1String("Draw")) {
+        return !runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
+               (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"));
     }
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).

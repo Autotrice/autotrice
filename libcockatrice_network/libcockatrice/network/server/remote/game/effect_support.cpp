@@ -2847,6 +2847,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         int lineIndex = -1;
         bool bodyOk = false;   ///< C1-4: a permanent's own supported `ReplaceWith$ <DB$>` body (never an Effect's)
         bool optional = false; ///< C1-7: the line says `Optional$ True`
+        std::optional<rules::ReplacementSpec::DrawBody> drawBody; ///< C1-9: the body is itself a draw
+        std::optional<rules::ReplacementSpec::RunChain> chain;    ///< C1-9: the body line's own conditions
+        bool wholeCount = false; ///< C1-9: `Event$ DrawCards`: the body replaces the whole instruction
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -2891,7 +2894,16 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                 } else {
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
-                    unsupported.append({permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional});
+                    Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional};
+                    if (bodyOk) {
+                        cand.chain = spec.runChain;
+                        cand.wholeCount = r.api == QLatin1String("DrawCards");
+                        if (spec.runChain->body.api == QLatin1String("Draw")) {
+                            cand.drawBody = rules::ReplacementSpec::parseDrawBody(*face, spec.runChain->body);
+                            cand.bodyOk = cand.drawBody.has_value();
+                        }
+                    }
+                    unsupported.append(cand);
                 }
             }
         }
@@ -2914,6 +2926,23 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
                              initialLibrarySize, deferred)) {
             if (c.bodyOk) {
+                // C1-9: "one or fewer cards in hand" is read for the line's controller as the draw happens.
+                if (c.chain && c.chain->handMax >= 0) {
+                    const Server_CardZone *holderHand = c.controller->getZones().value(ZoneNames::HAND);
+                    const bool holderIsDrawer = c.controller == drawer;
+                    if (holderIsDrawer && ctx.assumeUnknownHand) {
+                        out.refusedBy = c.card;
+                        out.gapApi = c.line.api;
+                        out.refusalReason =
+                            QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName());
+                        return out;
+                    }
+                    const int heldCards =
+                        holderIsDrawer ? initialHandSize : (holderHand ? int(holderHand->getCards().size()) : 0);
+                    if (heldCards > c.chain->handMax) {
+                        continue; // the condition fails: the line does not apply to this draw
+                    }
+                }
                 bodyLines.append(c);
                 continue;
             }
@@ -2939,10 +2968,100 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     }
     if (!bodyLines.isEmpty()) {
         const Candidate &c = bodyLines.first();
-        for (int i = 0; i < count; ++i) {
-            out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional});
+        // C1-9: the first card a player draws in their own draw step is not replaced. When earlier draws may already
+        // have been the first one, which card that is cannot be told: refuse (the same history DrawAmountLine reads).
+        bool skipFirst = false;
+        if (c.chain && c.chain->notFirstInDrawStep && game->getActivePlayer() == drawer->getPlayerId() &&
+            game->getActivePhase() == 2) {
+            const auto history = game->getTurnHistory();
+            const int drawnBefore =
+                (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;
+            if (drawnBefore > 0 || ctx.assumeUnknownDrawStep || c.wholeCount) {
+                refuseBody(c);
+                return out;
+            }
+            skipFirst = true;
         }
-        out.draws = 0;
+        if (!c.drawBody) {
+            for (int i = 0; i < count; ++i) {
+                if (skipFirst && i == 0) {
+                    out.outcomes.append({1, nullptr, nullptr, -1});
+                    continue;
+                }
+                out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional});
+            }
+            out.draws = skipFirst ? 1 : 0;
+            return out;
+        }
+        // C1-9: a body that draws is planned again for each new drawer with this line used up (CR 614.5), so the
+        // permanents that replace each other's draws finish; a draw that another body changes stays manual.
+        constexpr int kMaxBodyDepth = 4;
+        if (ctx.bodyDepth >= kMaxBodyDepth) {
+            refuseBody(c);
+            return out;
+        }
+        QHash<const Server_Player *, int> extraDrawn;
+        int totalDrawn = 0;
+        const auto drawFor = [&](const Server_Player *who, int amount) {
+            DrawCheckContext nested;
+            nested.isCycling = ctx.isCycling;
+            nested.bodyDepth = ctx.bodyDepth + 1;
+            nested.usedReplacements = ctx.usedReplacements;
+            nested.usedReplacements.insert({c.card, c.card->getZoneChanges(), c.lineIndex});
+            const int extra = extraDrawn.value(who);
+            const bool same = who == drawer;
+            nested.handSizeDelta = (same ? ctx.handSizeDelta : 0) + extra;
+            nested.librarySizeDelta = (same ? ctx.librarySizeDelta : 0) - extra;
+            nested.drawnThisTurnDelta = (same ? ctx.drawnThisTurnDelta : 0) + extra;
+            nested.assumeUnknownDrawStep = ctx.assumeUnknownDrawStep || !same;
+            nested.assumeUnknownHand = ctx.assumeUnknownHand || !same;
+            const DrawReplacementPlan sub = planDrawReplacement(game, library, who, amount, nested, bodies);
+            const auto fail = [&](const Server_Card *by, const QString &why) {
+                out = DrawReplacementPlan();
+                out.refusedBy = by ? by : c.card;
+                out.gapApi = c.line.api;
+                out.refusalReason = why;
+                return false;
+            };
+            if (sub.refusedBy) {
+                return fail(sub.refusedBy, sub.refusalReason);
+            }
+            if (sub.loseLife > 0) {
+                return fail(c.card, QStringLiteral("%1 may change this draw; draw by hand").arg(c.card->getName()));
+            }
+            const auto add = [&](int draws, const Server_Player *owner) {
+                out.outcomes.append({draws, nullptr, nullptr, -1, false, owner == drawer ? nullptr : owner});
+                totalDrawn += draws;
+                extraDrawn[owner] += draws;
+            };
+            if (sub.outcomes.isEmpty()) {
+                add(sub.draws, who);
+                return true;
+            }
+            for (const DrawOutcome &o : sub.outcomes) {
+                if (o.body) {
+                    return fail(o.body, QStringLiteral("%1 may change this draw; draw by hand").arg(o.body->getName()));
+                }
+                add(o.draws, o.drawer ? o.drawer : who); // a nested body may have handed the draw on again
+            }
+            return true;
+        };
+        const int replaced = c.wholeCount ? count : 1;
+        for (int i = 0; i < count; i += replaced) {
+            if (skipFirst && i == 0) {
+                out.outcomes.append({1, nullptr, nullptr, -1});
+                ++totalDrawn;
+                extraDrawn[drawer] += 1;
+                continue;
+            }
+            const int amount = c.drawBody->plusReplaced ? replaced + c.drawBody->numCards : c.drawBody->numCards;
+            for (const bool replacedPlayer : c.drawBody->order) {
+                if (!drawFor(replacedPlayer ? drawer : c.controller, amount)) {
+                    return out;
+                }
+            }
+        }
+        out.draws = totalDrawn;
         return out;
     }
 
@@ -3011,7 +3130,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
     if (!deferredEmptyLibrary.isEmpty() && totalDraws > initialLibrarySize) {
         const Candidate &c = deferredEmptyLibrary.first();
         // C1-4: one body line draws what the library holds, then runs once. Life lost may belong to a replaced draw.
-        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && totalLoseLife == 0) {
+        if (deferredEmptyLibrary.size() == 1 && c.bodyOk && !c.drawBody && totalLoseLife == 0) {
             if (initialLibrarySize > 0) {
                 out.outcomes.append({initialLibrarySize, nullptr, nullptr, -1});
             }

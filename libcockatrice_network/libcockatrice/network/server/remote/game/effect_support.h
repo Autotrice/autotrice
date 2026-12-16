@@ -516,6 +516,11 @@ struct DrawCheckContext
     /// C1-4, CR 614.5: replacement lines already applied to this event. A body that itself draws passes the incoming
     /// set plus the line it came from; a new draw instruction starts with an empty set.
     QSet<ReplacementUse> usedReplacements;
+    /// C1-9: how many body draws deep this plan is (a body that draws plans the new drawer's draw again).
+    int bodyDepth = 0;
+    /// C1-9: the drawer's hand size is not known (draws by another player's body were planned earlier in this resolve),
+    /// so a line that reads it refuses.
+    bool assumeUnknownHand = false;
 };
 
 /// C1-4: whether planDrawReplacement may turn a `ReplaceWith$ <DB$>` body line into an outcome. `Refuse` keeps every
@@ -535,6 +540,9 @@ struct DrawOutcome
     int lineIndex = -1;                            ///< index in the face's replacements
     /// C1-7: `Optional$ True`: the resolver asks bodyController first; "no" makes this one a plain draw of one card.
     bool optional = false;
+    /// C1-9: with no body, who draws `draws`; null is the player planDrawReplacement was called for. Another player
+    /// draws when a replacing body says `Defined$ You` or `ReplacedPlayer`.
+    const Server_Player *drawer = nullptr;
 };
 
 struct DrawReplacementPlan
