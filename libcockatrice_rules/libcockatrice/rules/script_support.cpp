@@ -95,7 +95,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
           "RememberCounteredCMC", "Defined"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter",
-         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
+         {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose",
+          "Subtract"}},
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards", "ValidTgts"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.

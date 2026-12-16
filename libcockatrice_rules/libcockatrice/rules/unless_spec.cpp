@@ -24,6 +24,12 @@ bool plainCounterType(const QString &type)
     return name.match(type).hasMatch() && type != QLatin1String("LOYALTY");
 }
 
+/// G9b: `CARDNAME` / `NICKNAME`, the source of the ability.
+bool isSourceSelector(const QString &selector)
+{
+    return selector == QLatin1String("CARDNAME") || selector == QLatin1String("NICKNAME");
+}
+
 /// UNLESS-COSTS: a non-mana part the resolver can pay through an effect link: a literal amount of at least one, and
 /// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`). UNLESS-W24-6 adds
 /// SubCounter and AddCounter on the source, and Return and ExileFromGrave of that many own cards of a type.
@@ -32,8 +38,16 @@ bool payablePart(const CostPart &part)
     if (part.amountIsX || part.amount < 1 || part.amountText != QString::number(part.amount)) {
         return false;
     }
-    if (part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("DamageYou")) {
+    if (part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("DamageYou") ||
+        part.kind == QLatin1String("PayEnergy")) {
         return part.selector.isEmpty();
+    }
+    if (part.kind == QLatin1String("Draw")) {
+        // G9b: `Draw<N/You>` (or `Draw<N>`): the payer draws N cards.
+        return (part.selector.isEmpty() || part.selector == QLatin1String("You")) && part.description.isEmpty();
+    }
+    if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
+        return true; // G9b: sacrifice the source itself; the payer must be its controller (see parse)
     }
     if (part.kind == QLatin1String("SubCounter")) {
         return plainCounterType(part.selector) && part.description.isEmpty();
@@ -88,12 +102,20 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     } else {
         spec.cost = Cost::parse(costText);
     }
-    // UNLESS-COSTS: or one non-mana part and nothing else, paid through paymentLink().
-    if (!spec.variable && spec.unsupported.isEmpty() && !spec.cost.empty && spec.cost.mana.isEmpty() &&
-        !spec.cost.tap && !spec.cost.untap && spec.cost.parts.size() == 1 && spec.cost.unknownTokens.isEmpty() &&
-        payablePart(spec.cost.parts.first())) {
+    // UNLESS-COSTS: or one non-mana part and nothing else, paid through paymentLink(). G9b: a trigger's own
+    // `Mandatory <part>` is the same part, paid without a question when the payer can.
+    Cost partCost = spec.cost;
+    const bool mandatoryWord = partCost.unknownTokens.contains(QStringLiteral("Mandatory"));
+    if (mandatoryWord && link.has(QStringLiteral("UnlessTriggerCost"))) {
+        partCost.unknownTokens.removeAll(QStringLiteral("Mandatory"));
+        partCost.parts.removeIf([](const CostPart &each) { return each.raw == QLatin1String("Mandatory"); });
+    }
+    if (!spec.variable && spec.unsupported.isEmpty() && !partCost.empty && partCost.mana.isEmpty() && !partCost.tap &&
+        !partCost.untap && partCost.parts.size() == 1 && partCost.unknownTokens.isEmpty() &&
+        payablePart(partCost.parts.first())) {
         spec.hasPart = true;
-        spec.part = spec.cost.parts.first();
+        spec.part = partCost.parts.first();
+        spec.mandatory = mandatoryWord;
     }
     // Mana only: no tap, no life, sacrifice or discard parts, no X.
     if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() &&
@@ -106,6 +128,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         link.api == QLatin1String("Counter") ? QStringLiteral("TargetedController") : QStringLiteral("You");
     const QString payer = link.param(QStringLiteral("UnlessPayer"), fallback).trimmed();
     spec.payerText = payer;
+    if (spec.hasPart && spec.part.kind == QLatin1String("Sac") && isSourceSelector(spec.part.selector) &&
+        payer != QLatin1String("You")) {
+        spec.unsupported.append(QStringLiteral("unless:cost:") +
+                                costText); // only the source's controller sacrifices it
+    }
     if (payer == QLatin1String("You")) {
         spec.payer = Payer::You;
     } else if (payer == QLatin1String("TargetedController") || payer == QLatin1String("Targeted")) {
@@ -160,6 +187,14 @@ ScriptAbility UnlessSpec::paymentLink() const
         text = QStringLiteral("DB$ LoseLife | Defined$ %1 | LifeAmount$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("DamageYou")) {
         text = QStringLiteral("DB$ DealDamage | Defined$ %1 | NumDmg$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("PayEnergy")) {
+        // G9b: the PutCounter handler's player form, Subtract$ True taking the counters off.
+        text = QStringLiteral("DB$ PutCounter | Defined$ %1 | CounterType$ ENERGY | CounterNum$ %2 | Subtract$ True")
+                   .arg(who, amount);
+    } else if (part.kind == QLatin1String("Draw")) {
+        text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(who, amount);
+    } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
+        text = QStringLiteral("DB$ Sacrifice | Defined$ Self");
     } else if (part.kind == QLatin1String("Sac")) {
         text =
             QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3").arg(who, amount, part.selector);
@@ -197,6 +232,15 @@ QString UnlessSpec::partText() const
     }
     if (part.kind == QLatin1String("DamageYou")) {
         return QStringLiteral("take %1 damage").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("PayEnergy")) {
+        return QStringLiteral("pay %1 energy").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("Draw")) {
+        return QStringLiteral("draw %1 card(s)").arg(part.amount);
+    }
+    if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
+        return QStringLiteral("sacrifice this permanent");
     }
     if (part.kind == QLatin1String("Sac")) {
         return QStringLiteral("sacrifice %1 %2").arg(part.amount).arg(what);

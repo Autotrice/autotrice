@@ -51,6 +51,8 @@ struct UnlessSpec
     /// literal amount and no mana. The payer pays it through paymentLink(), which the resolver runs before the effect.
     bool hasPart = false;
     CostPart part;
+    /// G9b: a trigger's `Mandatory <part>`: the payer is not asked when they can pay, and pays.
+    bool mandatory = false;
 
     [[nodiscard]] bool isSupported() const
     {

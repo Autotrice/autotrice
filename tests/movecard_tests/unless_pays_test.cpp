@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -19,45 +20,44 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -145,7 +145,7 @@ const char *kScripts[][2] = {
     {"pick", "Name:Test Pick\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ Y | UnlessPayer$ You\nSVar:Y:Count$ChosenNumber\n"},
     {"energy", "Name:Test Energy\nManaCost:1\nTypes:Sorcery\n"
-               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayEnergy<2> | UnlessPayer$ You\n"},
+               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayEnergy<X> | UnlessPayer$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -164,7 +164,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe", "Test Levy", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
+    for (const char *name : {"Test Tithe", "Test Levy", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub",
+                             "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
                              "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
@@ -309,8 +310,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -348,7 +349,8 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    Response::ResponseCode
+    stackArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -504,10 +506,15 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(spec.isSupported());
     EXPECT_EQ(spec.paymentLink().param(QStringLiteral("Mode")), QStringLiteral("TgtChoose"));
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2").manaOnly());
-    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayEnergy<2>").unsupported, QStringList{QStringLiteral("unless:cost:PayEnergy<2>")});
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayEnergy<X>").unsupported,
+              QStringList{QStringLiteral("unless:cost:PayEnergy<X>")});
+    // G9b: PayEnergy<N> and the source's own Sac<1/CARDNAME> are parts now; only the source's controller sacrifices it.
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayEnergy<2>").hasPart);
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
-    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You").isSupported()) << "mixed mana and life";
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You").isSupported())
+        << "mixed mana and life";
     EXPECT_FALSE(parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card>").isSupported())
         << "the countered spell's controller is asked after planning, which pays mana only";
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
@@ -524,7 +531,8 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     spec = withSvars("DB$ GainLife | UnlessCost$ Y");
     EXPECT_FALSE(spec.isSupported());
     ASSERT_EQ(spec.unsupported.size(), 1);
-    EXPECT_TRUE(spec.unsupported.first().startsWith(QStringLiteral("unless:cost:Y:"))) << spec.unsupported.first().toStdString();
+    EXPECT_TRUE(spec.unsupported.first().startsWith(QStringLiteral("unless:cost:Y:")))
+        << spec.unsupported.first().toStdString();
     EXPECT_EQ(withSvars("DB$ GainLife | UnlessCost$ Z").unsupported, QStringList{QStringLiteral("unless:cost:Z")});
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").payer, UnlessSpec::Payer::Targeted);
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").isSupported());
@@ -550,17 +558,19 @@ TEST(UnlessSpecTest, SupportCheckJudgesTheEffectWithoutIt)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 2 | UnlessPayer$ You")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ PayEnergy<1>")),
-              QStringList{QStringLiteral("unless:cost:PayEnergy<1>")});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ PayEnergy<X>")),
+              QStringList{QStringLiteral("unless:cost:PayEnergy<X>")});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X | UnlessCost$ 2"))
                     .contains(QStringLiteral("expr:GainLife.LifeAmount")));
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | TargetType$ Spell | ValidTgts$ Card")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | TargetType$ Spell | ValidTgts$ Card")),
+        QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | Defined$ TriggeredSourceSA")),
               QStringList{QStringLiteral("unless:payer:TargetedController")})
         << "the payer is read from the link's own target only";
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ X | TargetType$ Spell | ValidTgts$ Card")),
-              QStringList{QStringLiteral("unless:cost:X")});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ X | TargetType$ Spell | ValidTgts$ Card")),
+        QStringList{QStringLiteral("unless:cost:X")});
 }
 
 TEST(UnlessSpecTest, SupportCheckReadsVariableAmountsFromTheFacesSvars)
@@ -569,11 +579,13 @@ TEST(UnlessSpecTest, SupportCheckReadsVariableAmountsFromTheFacesSvars)
     using rules::ScriptAbility;
     const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$NoSuchCount"}};
     const rules::TriggerScope scope;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ X | TargetType$ Spell | ValidTgts$ Card"),
-                               false, &svars, scope, true),
-              QStringList{});
-    const QStringList vetoed = checkAbilityLink(
-        ScriptAbility::parse("DB$ Counter | UnlessCost$ Y | TargetType$ Spell | ValidTgts$ Card"), false, &svars, scope, true);
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ X | TargetType$ Spell | ValidTgts$ Card"),
+                         false, &svars, scope, true),
+        QStringList{});
+    const QStringList vetoed =
+        checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ Y | TargetType$ Spell | ValidTgts$ Card"),
+                         false, &svars, scope, true);
     ASSERT_EQ(vetoed.size(), 1);
     EXPECT_TRUE(vetoed.first().startsWith(QStringLiteral("unless:cost:Y:")));
 }
@@ -900,10 +912,12 @@ TEST(UnlessSpecTest, TargetedPayerNeedsTheLinksOwnTarget)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Targeted | ValidTgts$ Opponent")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Targeted")),
-              QStringList{QStringLiteral("unless:payer:Targeted")});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Player")),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Targeted")),
+        QStringList{QStringLiteral("unless:payer:Targeted")});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Player")),
+        QStringList{});
 }
 
 TEST_F(UnlessPaysTest, AnyPlayerPayerFirstInTurnOrderPays)
@@ -970,7 +984,7 @@ TEST_F(UnlessPaysTest, AnyPlayerPayerAllDeclineLetsTheEffectHappen)
 // Levy on `owner`, offered by player 1 drawing; the offer is resolved after `setup` has changed the table.
 #define LEVY_RESOLVE(owner, setup)                                                                                     \
     place(players[owner], "Test Levy", ZoneNames::TABLE);                                                              \
-    ASSERT_EQ(drawCmd(players[(owner) == 1 ? 2 : 1], 1), Response::RespOk); \
+    ASSERT_EQ(drawCmd(players[(owner) == 1 ? 2 : 1], 1), Response::RespOk);                                            \
     ASSERT_EQ(offers(players[owner]).size(), 1);                                                                       \
     setup;                                                                                                             \
     ASSERT_EQ(resolveCmd(players[owner], offers(players[owner])[0]), Response::RespOk)
@@ -1179,8 +1193,8 @@ protected:
         const QList<Server_Card *> trigger = offers(players[0]);
         ASSERT_EQ(trigger.size(), 1);
         ASSERT_EQ(resolveCmd(players[0], trigger[0]), Response::RespOk);
-        for (int guard = 0; guard < 3 && game->getPendingResolve() &&
-                            game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
+        for (int guard = 0;
+             guard < 3 && game->getPendingResolve() && game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
              ++guard) {
             answer(); // the optional trigger and the generic choice: the first option, "sacrifice a creature"
         }
@@ -1188,7 +1202,11 @@ protected:
         ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
     }
 
-    int creaturesInPlay() { return countIn(players[0], ZoneNames::TABLE, "Test Bear") + countIn(players[0], ZoneNames::TABLE, "Crypt Lurker"); }
+    int creaturesInPlay()
+    {
+        return countIn(players[0], ZoneNames::TABLE, "Test Bear") +
+               countIn(players[0], ZoneNames::TABLE, "Crypt Lurker");
+    }
 };
 
 TEST_F(CryptLurkerTest, PayingSacrificesACreatureThenDraws)
@@ -1201,7 +1219,8 @@ TEST_F(CryptLurkerTest, PayingSacrificesACreatureThenDraws)
     payOrDecline(0);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(creaturesInPlay(), 1) << "one creature was sacrificed";
-    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear") + countIn(players[0], ZoneNames::GRAVE, "Crypt Lurker"), 1);
+    EXPECT_EQ(
+        countIn(players[0], ZoneNames::GRAVE, "Test Bear") + countIn(players[0], ZoneNames::GRAVE, "Crypt Lurker"), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1) << "then drew a card";
     EXPECT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(creaturesInPlay(), 2) << "undo returns the sacrificed creature";

@@ -108,6 +108,23 @@ using serverrules::livePlayers;
 namespace
 {
 
+/// C1-6/C1-10: whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
+bool linkTouchesLibrary(const rules::ScriptAbility &other)
+{
+    static const QSet<QString> libraryApis = {"Draw",          "Mill",          "Dig",
+                                              "DigUntil",      "DigMultiple",   "Scry",
+                                              "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
+                                              "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
+    return libraryApis.contains(other.api) ||
+           other.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) ||
+           other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
+}
+
+} // namespace
+
+namespace
+{
+
 using resolvearms::Step;
 
 /// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
@@ -3641,6 +3658,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
                         keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
+                    } else if (unless.mandatory) {
+                        keys = QStringList{QStringLiteral("pay")}; // G9b: `Mandatory <part>` that can be paid is paid
                     } else if (!ask(spec, keys)) {
                         return;
                     }
@@ -5301,6 +5320,21 @@ QString runResolveSegment(SegmentContext &seg,
         }
         if (handler) {
             handlerContext.targeted = targeted;
+            // C1-10: a handler that plans a replaced draw (learn, life/end Draw) can't see the other links itself.
+            bool libraryMovedAlready = !plannedDrawn.isEmpty() || !libraryBodyRan.isEmpty();
+            for (auto it = milledSoFar.constBegin(); it != milledSoFar.constEnd(); ++it) {
+                libraryMovedAlready = libraryMovedAlready || it.value() > 0;
+            }
+            handlerContext.libraryChangedBefore = libraryMovedAlready;
+            handlerContext.libraryTouchedLater = false;
+            for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
+                handlerContext.libraryChangedBefore =
+                    handlerContext.libraryChangedBefore || linkTouchesLibrary(supportedLinks.at(earlier));
+            }
+            for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
+                handlerContext.libraryTouchedLater =
+                    handlerContext.libraryTouchedLater || linkTouchesLibrary(supportedLinks.at(later));
+            }
             EffectPlan plan;
             bool askedAnyway = false;
             QString planReason;
@@ -5482,24 +5516,15 @@ QString runResolveSegment(SegmentContext &seg,
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
                     request.libraryChangedBefore =
                         milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() || libraryBodyRan.contains(p);
-                    static const QSet<QString> libraryApis = {"Draw",          "Mill",          "Dig",
-                                                              "DigUntil",      "DigMultiple",   "Scry",
-                                                              "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
-                                                              "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
-                    const auto touchesLibrary = [&](const rules::ScriptAbility &other) {
-                        return libraryApis.contains(other.api) ||
-                               other.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) ||
-                               other.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
-                    };
                     // Earlier links are only planned (steps queued), not run, so a library change by one is invisible
                     // to the body's read of the real top cards: refuse rather than plan from stale cards.
                     for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
-                        if (touchesLibrary(supportedLinks.at(earlier))) {
+                        if (linkTouchesLibrary(supportedLinks.at(earlier))) {
                             request.libraryChangedBefore = true;
                         }
                     }
                     for (int later = linkIndex + 1; later < supportedLinks.size(); ++later) {
-                        if (touchesLibrary(supportedLinks.at(later))) {
+                        if (linkTouchesLibrary(supportedLinks.at(later))) {
                             request.libraryTouchedLater = true;
                         }
                     }

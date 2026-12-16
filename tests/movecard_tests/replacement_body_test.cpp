@@ -21,6 +21,7 @@
 
 #include <QList>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -157,6 +158,13 @@ const char *kScripts[][2] = {
     {"learn", "Name:Test Learn Spell\nManaCost:1\nTypes:Sorcery\nA:SP$ Learn\n"},
     {"remembered", "Name:Test Remember Draw\nManaCost:1\nTypes:Sorcery\n"
                    "A:SP$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True\n"},
+    {"learndraw", "Name:Test Learn Then Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Learn | SubAbility$ DBDraw\n"
+                  "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"drawall", "Name:Test Draw Each\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1 | "
+                "RememberDrawn$ True\n"},
+    {"rememberlife", "Name:Test Remember Life\nManaCost:1\nTypes:Sorcery\n"
+                     "A:SP$ Draw | Defined$ You | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBGain\n"
+                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
     {"lesson", "Name:Test Lesson\nManaCost:2\nTypes:Sorcery Lesson\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"doubler", "Name:Test Doubler\nManaCost:4 U\nTypes:Enchantment\n"
                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
@@ -169,7 +177,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Optional Dig",
           "Test Optional Other", "Test Optional Cards", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life",
-          "Test Thief", "Test Sharer", "Test Riddler", "Test Learn Spell", "Test Remember Draw"}) {
+          "Test Thief", "Test Sharer", "Test Riddler", "Test Learn Spell", "Test Remember Draw", "Test Learn Then Draw",
+          "Test Draw Each", "Test Remember Life"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Lesson", "side");
@@ -1532,12 +1541,32 @@ TEST_F(DrawCallerTest, LearnRummageWithABodyTheServerCannotRunIsRefusedAndNothin
     EXPECT_EQ(libraryIds(), before);
 }
 
-TEST_F(DrawCallerTest, ADigBodyIsRefusedFromLearnBecauseItsLibraryCannotBeChecked)
+TEST_F(DrawCallerTest, ADigBodyRunsFromLearnAndUndoPutsItBack)
 {
-    effectsupport::setDrawBodiesTrustedForTest(false);
     put(players[0], "Test Dig Body");
     put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
     Server_Card *spell = put(players[0], "Test Learn Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    QList<int> before = libraryIds();
+    const int handBefore = hand();
+    learnRummage(spell);
+    const int found = int(before.size() - libraryIds().size()); // the creatures among the top two cards
+    EXPECT_GE(found, 1);
+    EXPECT_LE(found, 2);
+    EXPECT_EQ(hand(), handBefore - 1 + found); // the discard, then what the Dig found
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(hand(), handBefore);
+    QList<int> after = libraryIds();
+    std::sort(before.begin(), before.end());
+    std::sort(after.begin(), after.end());
+    EXPECT_EQ(after, before);
+}
+
+TEST_F(DrawCallerTest, ADigBodyFromLearnIsRefusedWhenALaterLinkDrawsFromTheLibrary)
+{
+    put(players[0], "Test Dig Body");
+    put(players[0], "Test Bear", ZoneNames::HAND); // something to discard
+    Server_Card *spell = put(players[0], "Test Learn Then Draw", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     const QList<int> before = libraryIds();
     const int handBefore = hand();
@@ -1546,7 +1575,7 @@ TEST_F(DrawCallerTest, ADigBodyIsRefusedFromLearnBecauseItsLibraryCannotBeChecke
     EXPECT_EQ(libraryIds(), before);
 }
 
-TEST_F(DrawCallerTest, ARememberedDrawReplacedByABodyIsRefusedAndNothingMoves)
+TEST_F(DrawCallerTest, ARememberedDrawReplacedByABodyRunsTheBodyAndRemembersNothing)
 {
     put(players[0], "Test Body A");
     Server_Card *spell = put(players[0], "Test Remember Draw", ZoneNames::STACK);
@@ -1554,10 +1583,44 @@ TEST_F(DrawCallerTest, ARememberedDrawReplacedByABodyIsRefusedAndNothingMoves)
     const QList<int> before = libraryIds();
     const int handBefore = hand();
     GameEventStorage ges;
-    resolveSpell(spell, ges);
-    EXPECT_EQ(probeLog.executed, 0);
-    EXPECT_EQ(hand(), handBefore);
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    EXPECT_EQ(probeLog.executed, 1);
+    EXPECT_EQ(hand(), handBefore); // the body drew nothing
     EXPECT_EQ(libraryIds(), before);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(libraryIds(), before);
+}
+
+TEST_F(DrawCallerTest, ARememberedDrawStillRemembersThePlainCards)
+{
+    Server_Card *spell = put(players[0], "Test Remember Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int lifeBefore = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore + 1);
+}
+
+TEST_F(DrawCallerTest, SeveralDrawersWithOneReplacedDrawRunTheBodyAndTheOthersDrawNormally)
+{
+    put(players[0], "Test Body A");
+    Server_Card *spell = put(players[0], "Test Draw Each", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const auto handOf = [&](int i) { return zone(players[i], ZoneNames::HAND)->getCards().size(); };
+    const int hand0 = handOf(0);
+    const int hand1 = handOf(1);
+    const int hand2 = handOf(2);
+    const QList<int> before = libraryIds();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    EXPECT_EQ(probeLog.executed, 1);
+    EXPECT_EQ(handOf(0), hand0); // the replaced draw drew nothing
+    EXPECT_EQ(handOf(1), hand1 + 1);
+    EXPECT_EQ(handOf(2), hand2 + 1);
+    EXPECT_EQ(libraryIds(), before);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(handOf(1), hand1);
+    EXPECT_EQ(handOf(2), hand2);
 }
 
 TEST_F(DrawCallerTest, ARememberedDrawWithNoReplacementStillDraws)
