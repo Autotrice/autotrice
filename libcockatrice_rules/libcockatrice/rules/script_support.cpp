@@ -2234,7 +2234,27 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
             ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
             shaped = false;
         }
-        if (!shaped) {
+        // STATIC-OPTIONAL-COST: "as an additional cost to cast this spell, you may pay <cost>" on the spell itself
+        // (Card.Self, a spell, from any zone). The payer pays by hand, so the server only keeps auto-pay off
+        // (considerCostStatic); the resolve asks whether it was paid when the spell reads the answer.
+        static const QStringList kSelfAllowed = {QStringLiteral("Mode"),       QStringLiteral("ValidCard"),
+                                                 QStringLiteral("ValidSA"),    QStringLiteral("Cost"),
+                                                 QStringLiteral("EffectZone"), QStringLiteral("Secondary"),
+                                                 QStringLiteral("Description")};
+        bool ownSpell = ability.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+                        ability.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
+                        !ability.param(QStringLiteral("Cost")).trimmed().isEmpty() &&
+                        !ability.has(QStringLiteral("Activator")) && !ability.has(QStringLiteral("ReduceColor"));
+        for (const auto &param : ability.params) {
+            if (!kSelfAllowed.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
+                ownSpell = false;
+            }
+        }
+        if (ability.has(QStringLiteral("EffectZone")) &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("All")) {
+            ownSpell = false;
+        }
+        if (!shaped && !ownSpell) {
             reasons.append(QStringLiteral("static:OptionalCost"));
         }
         return;
@@ -2566,8 +2586,16 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         return reasons;
     }
     const ScriptAbility ungifted = giftGate != GiftGate::None ? withoutGiftGate(gated) : gated;
+    // STATIC-OPTIONAL-COST: `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` is read from the caster's
+    // answer when the spell resolves.
+    const OptionalPaidGate paidGate = optionalPaidGateOf(ungifted);
+    if (paidGate == OptionalPaidGate::Unreadable) {
+        reasons.append(QStringLiteral("optionalcost:condition"));
+        return reasons;
+    }
+    const ScriptAbility unpaid = paidGate != OptionalPaidGate::None ? withoutOptionalPaidGate(ungifted) : ungifted;
     const ScriptAbility unkicked =
-        hasKickedCondition(ungifted) || hasEvokedCondition(ungifted) ? withoutKickedCondition(ungifted) : ungifted;
+        hasKickedCondition(unpaid) || hasEvokedCondition(unpaid) ? withoutKickedCondition(unpaid) : unpaid;
     // CONDITION-GATE: `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` is a gate the resolver measures
     // when it plans the link; the effect is judged without it.
     const LinkGate linkGate = LinkGate::parse(unkicked);

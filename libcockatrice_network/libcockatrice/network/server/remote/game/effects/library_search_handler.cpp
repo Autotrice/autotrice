@@ -403,7 +403,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool fromRemembered = each.isEmpty() && valid.contains(QLatin1String("IsRemembered"));
     QList<Server_Card *> chosenCards;
     for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
-        const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, false, false, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
         if (!selector.isSupported()) {
             return manual;
         }

@@ -61,6 +61,9 @@ struct BoardView
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// STATIC-OPTIONAL-COST: whether the spell being resolved had its optional additional cost paid
+    /// (`Count$OptionalGenericCostPaid.A.B`); unset when nobody has said, so the amount stays manual.
+    std::optional<bool> optionalCostPaid;
     /// `Count$Devotion.Chosen`: the one colour letter (`WUBRG`) the source permanent chose; empty when not chosen yet,
     /// so the amount stays unknown.
     QString chosenColor;

@@ -60,6 +60,7 @@ struct CountExpr::Node
         TriggeredSpellManaSpent, ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         PromisedGift,
         Kicked,
+        OptionalCostPaid,
         Adamant, ///< Count$Adamant.<Color>.A.B: `number` is the colour's index in `manaSpent`
         TriggerRememberedCmc,
         TriggerLifeAmount,
@@ -1425,6 +1426,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = branch(node, *board.timesKicked > 0, board);
             }
             break;
+        case Node::OptionalCostPaid:
+            if (board.optionalCostPaid) {
+                value = branch(node, *board.optionalCostPaid, board);
+            }
+            break;
         case Node::PromisedGift:
             if (board.giftPromised) {
                 value = branch(node, *board.giftPromised, board);
@@ -2284,6 +2290,15 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return nullptr;
         }
         node->kind = Node::PromisedGift;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("OptionalGenericCostPaid.")) && arg.isEmpty()) {
+        // STATIC-OPTIONAL-COST: Count$OptionalGenericCostPaid.<if paid>.<if not>
+        if (!parseResults(keyword.mid(24).split(QLatin1Char('.')), "OptionalGenericCostPaid", svars, depth, reasons,
+                          *node)) {
+            return nullptr;
+        }
+        node->kind = Node::OptionalCostPaid;
         return node;
     }
     if (keyword.startsWith(QLatin1String("Kicked.")) && arg.isEmpty()) {

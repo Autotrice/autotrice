@@ -2486,7 +2486,7 @@ private:
             return QStringLiteral("the %1 is unavailable").arg(origin);
         }
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, false, false, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
         if (!selector.isSupported()) {
             return manual;
         }
@@ -2939,7 +2939,7 @@ private:
             wanted < 0) {
             return manual;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType, true, false, false, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType, true, true, false, true);
         if (!selector.isSupported()) {
             return manual;
         }
