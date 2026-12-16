@@ -61,6 +61,8 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/triggers/chapter.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 /// The real Forge script, from FORGE_CARDSFOLDER (empty when it is unset; the OfferTarget tests then skip).
 static std::string bindingPath()
 {
