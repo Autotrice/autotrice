@@ -313,6 +313,7 @@ set(MOVECARD_STANDARD_TESTS
   make_card_seek_test
   mana_convert_validtgts_test
   mana_cost_loyalty_mill_test
+  mana_effect_rider_test
   mana_riders_test
   mana_targeted_opponent_test
   manifest_players_test
