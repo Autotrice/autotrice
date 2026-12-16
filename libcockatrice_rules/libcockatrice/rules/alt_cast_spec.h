@@ -95,6 +95,22 @@ struct AltCastSpec
 /// the gate from the card; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasEvokedCondition(const ScriptAbility &link);
 
+/// STATIC-OPTIONAL-COST: how a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if
+/// this spell's additional cost was paid"). Unreadable: any other shape.
+enum class OptionalPaidGate
+{
+    None,
+    IfPaid,
+    IfNotPaid,
+    Unreadable
+};
+[[nodiscard]] OptionalPaidGate optionalPaidGateOf(const ScriptAbility &link);
+/// @p link without its `Condition$ OptionalCost` and `ConditionOptionalPaid$` parameters.
+[[nodiscard]] ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link);
+/// STATIC-OPTIONAL-COST: @p face has a `Mode$ OptionalCost` static on its own spell ("you may pay N as an additional
+/// cost") and a spell link or SVar that reads whether it was paid, so the server asks the caster when it resolves.
+[[nodiscard]] bool readsOptionalCostPaid(const CardFace &face);
+
 /// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
 [[nodiscard]] bool hasGiftKeyword(const CardFace &face);
 /// How a link's `ConditionPresent$ Card[.Self]+PromisedGift` gate reads. Unreadable: any other shape.
