@@ -56,6 +56,9 @@ struct ManaAbility
     bool sacrificesWhenEmpty = false;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
+    /// `Exile<1/CARDNAME>` (`Exile`) or `Return<1/CARDNAME>` (`Hand`): sacrificesSelf is also set, but the permanent
+    /// goes to its owner's exile or hand instead, and is not sacrificed. Empty: a sacrifice to the graveyard.
+    QString selfDestination;
     /// MANA-SAC: `Sac<1/Valid>` in the cost: the player sacrifices another permanent they control that matches
     /// sacSelector (picked when they tap: Command_TapForMana::sacrifice_card_id). Empty when the cost has none.
     QString sacValid;

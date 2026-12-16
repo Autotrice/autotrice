@@ -85,6 +85,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     static const QSet<QString> condition = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                             "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     bool conditioned = false;
+    QString afterStack; ///< ValidAfterStack$: what the spell must be once it is on the stack (lands are not spells)
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || allowed.contains(key)) {
@@ -132,6 +133,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 // Seen only by its controller: playing from the top needs a public top card (server_play_permissions).
                 result.reasons.append(QStringLiteral("mayplay:look-at-private"));
             }
+        } else if (key == QLatin1String("ValidAfterStack")) {
+            afterStack = ability.param(key).trimmed();
         } else if (key == QLatin1String("ValidSA")) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else if (key == QLatin1String("MayPlayLimit")) {
@@ -230,6 +233,36 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             if (!words.isEmpty()) {
                 alt += QLatin1Char('.') + words.join(QLatin1Char('+'));
             }
+        }
+    }
+    // MAYPLAY-AFTERSTACK: `ValidAfterStack$ Spell.<props>` limits the spells cast this way; a land is played, not
+    // cast, so a land alternative is left as it is. An alternative that can be a land or a spell ("Card.X") is split
+    // in two. The test is made on the card in its zone (an X spell's mana value on the stack differs from the card's).
+    if (!afterStack.isEmpty()) {
+        const bool simple = afterStack.startsWith(QLatin1String("Spell.")) && !afterStack.contains(QLatin1Char(',')) &&
+                            afterStack.size() > 6;
+        if (!simple) {
+            result.reasons.append(QStringLiteral("mayplay:valid-after-stack"));
+        } else {
+            const QString props = afterStack.mid(6);
+            QStringList folded;
+            for (const QString &alt : alternatives) {
+                const QString base = alt.section(QLatin1Char('.'), 0, 0);
+                const QString rest = alt.contains(QLatin1Char('.')) ? alt.section(QLatin1Char('.'), 1) : QString();
+                const QStringList words = rest.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+                if (base == QLatin1String("Land")) {
+                    folded.append(alt);
+                    continue;
+                }
+                const bool mayBeLand = (base == QLatin1String("Card") || base == QLatin1String("Permanent")) &&
+                                       !words.contains(QStringLiteral("nonLand"));
+                if (mayBeLand) {
+                    folded.append(QStringLiteral("Land") + (rest.isEmpty() ? QString() : QLatin1Char('.') + rest));
+                }
+                folded.append(base + QLatin1Char('.') + (rest.isEmpty() ? QString() : rest + QLatin1Char('+')) +
+                              (mayBeLand ? QStringLiteral("nonLand+") : QString()) + props);
+            }
+            alternatives = folded;
         }
     }
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from

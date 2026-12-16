@@ -21,6 +21,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -96,6 +97,16 @@ const char *kScripts[][2] = {
     {"costly", "Name:Test Costly Nonland\nManaCost:3 U U\nTypes:Artifact\n"},
     {"land", "Name:Test A Land\nTypes:Land\n"},
     {"filler", "Name:Test Filler\nManaCost:1\nTypes:Artifact\n"},
+    // MAYPLAY-LIVE: no remembered cards: every card the selector matches in the zone, now or later this turn.
+    {"wills", "Name:Test Wills\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
+              "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | MayPlay$ True | AffectedZone$ Graveyard\n"},
+    {"limited", "Name:Test Limited Wills\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
+                "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | MayPlay$ True | MayPlayLimit$ 1 | "
+                "AffectedZone$ Graveyard\n"},
+    // MAYPLAY-AFTERSTACK: lands stay playable, a spell must be cheap (mana value 2 or less).
+    {"after", "Name:Test After Stack\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Effect | StaticAbilities$ STPlay\n"
+              "SVar:STPlay:Mode$ Continuous | Affected$ Card.YouCtrl | ValidAfterStack$ Spell.cmcLE2 | MayPlay$ True | "
+              "AffectedZone$ Graveyard\n"},
 };
 
 std::string makeDeck()
@@ -105,7 +116,11 @@ std::string makeDeck()
     deck.addCard("Test Cheap Nonland", "main");
     deck.addCard("Test Costly Nonland", "main");
     deck.addCard("Test A Land", "main");
-    for (int i = 0; i < 20; ++i) {
+    deck.addCard("Test Wills", "main");
+    deck.addCard("Test Wills", "main");
+    deck.addCard("Test Limited Wills", "main");
+    deck.addCard("Test After Stack", "main");
+    for (int i = 0; i < 16; ++i) {
         deck.addCard("Test Filler", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -222,6 +237,26 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// The cards among the permissions of @p playerId, by name.
+    QStringList namesGranted(int playerId)
+    {
+        QStringList names;
+        for (const serverrules::PlayPermission &p : permissions(playerId)) {
+            Server_CardZone *z = game->getPlayer(p.cardPlayerId)->getZones().value(p.zone);
+            names.append(z->getCard(p.cardId)->getName());
+        }
+        names.sort();
+        return names;
+    }
+
     static QString refusalOf(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -258,6 +293,83 @@ TEST_F(MayPlayExiledWithSourceTest, OnlyTheNonlandCardAtOrUnderXIsGranted)
     ASSERT_EQ(grants.size(), 1);
     EXPECT_EQ(grants.first().cardId, cheap->getId());
     EXPECT_GT(grants.first().limitGroup, 0);
+}
+
+TEST_F(MayPlayExiledWithSourceTest, WholeZoneGrantCoversACardThatArrivesAfterTheEffectResolved)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wills", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(namesGranted(me), QStringList{"Test Wills"}); // the spell itself, now in the graveyard
+    put(players[0], "Test Cheap Nonland", ZoneNames::GRAVE);
+    put(players[1], "Test Costly Nonland", ZoneNames::GRAVE); // an opponent's card: "YouCtrl" is the owner here
+    EXPECT_EQ(namesGranted(me), (QStringList{"Test Cheap Nonland", "Test Wills"}));
+    EXPECT_TRUE(permissions(players[1]->getPlayerId()).isEmpty());
+    EXPECT_EQ(permissions(me).first().duration, serverrules::PlayDuration::WhileSource);
+}
+
+TEST_F(MayPlayExiledWithSourceTest, WholeZoneGrantEndsWithTheTurnAndUndoTakesItBack)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wills", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_FALSE(permissions(me).isEmpty());
+    game->setActivePlayer(1); // the turn ends
+    EXPECT_TRUE(permissions(me).isEmpty());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_TRUE(permissions(me).isEmpty());
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Wills", ZoneNames::STACK), ges2), Response::RespOk);
+    ASSERT_FALSE(permissions(me).isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(permissions(me).isEmpty());
+}
+
+TEST_F(MayPlayExiledWithSourceTest, TheOpponentWhoResolvesItIsTheOneGranted)
+{
+    startGame();
+    const int them = players[1]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], put(players[1], "Test Wills", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    put(players[0], "Test Cheap Nonland", ZoneNames::GRAVE);
+    put(players[1], "Test Costly Nonland", ZoneNames::GRAVE);
+    EXPECT_EQ(namesGranted(them), (QStringList{"Test Costly Nonland", "Test Wills"}));
+    EXPECT_TRUE(permissions(players[0]->getPlayerId()).isEmpty());
+}
+
+TEST_F(MayPlayExiledWithSourceTest, LimitOfOneSharesOneGroupAcrossTheMatchingCards)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Limited Wills", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    put(players[0], "Test Cheap Nonland", ZoneNames::GRAVE);
+    const QList<serverrules::PlayPermission> grants = permissions(me);
+    ASSERT_EQ(grants.size(), 2);
+    EXPECT_GT(grants[0].limitGroup, 0);
+    EXPECT_EQ(grants[0].limitGroup, grants[1].limitGroup);
+}
+
+TEST_F(MayPlayExiledWithSourceTest, ValidAfterStackLimitsSpellsAndLeavesLandsAlone)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test After Stack", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    put(players[0], "Test Cheap Nonland", ZoneNames::GRAVE);
+    put(players[0], "Test Costly Nonland", ZoneNames::GRAVE);
+    put(players[0], "Test A Land", ZoneNames::GRAVE);
+    // The spell itself (mana value 3) is not cheap enough; the land is not a spell at all.
+    EXPECT_EQ(namesGranted(me), (QStringList{"Test A Land", "Test Cheap Nonland"}));
 }
 
 int main(int argc, char **argv)
