@@ -34,6 +34,7 @@ bool isDefinedPayer(const QString &payer)
     using K = PlayerSpec::Kind;
     switch (PlayerSpec::parse(payer).kind) {
         case K::RememberedPlayers:
+        case K::RememberedPlayer: // a RepeatEach iteration's player or card controller (repeat_each.h)
         case K::Opponents:
         case K::ChosenPlayer:
         case K::TriggeredCardOwner:
