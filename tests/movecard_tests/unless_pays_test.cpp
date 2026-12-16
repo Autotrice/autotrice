@@ -138,6 +138,11 @@ const char *kScripts[][2] = {
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
     {"snub", "Name:Test Snub\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted\n"},
+    // L1c: the targeted spell's controller sacrifices from their own permanents instead of paying mana.
+    {"snubsac",
+     "Name:Test Snubsac\nManaCost:1 U\nTypes:Instant\n"
+     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Sac<1/Creature;Land/creature or land> "
+     "| UnlessPayer$ Targeted\n"},
     {"sink", "Name:Test Sink\nManaCost:X U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ X\nSVar:X:Count$xPaid\n"},
     {"tariff", "Name:Test Tariff\nManaCost:X\nTypes:Sorcery\n"
@@ -165,8 +170,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Tithe", "Test Levy", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub",
-                             "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
-                             "Abandon Attachments", "Crypt Lurker"}) {
+                             "Test Snubsac", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy",
+                             "Test Bear", "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -515,6 +520,21 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You").isSupported())
         << "mixed mana and life";
+    // L1c: own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
+    // kind.
+    spec = parse("DB$ LoseLife | ValidTgts$ Opponent | UnlessCost$ Sac<1/Permanent.nonLand/nonland permanent> | "
+                 "UnlessPayer$ Targeted");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.paymentLinks(2).first().param(QStringLiteral("Defined")), QStringLiteral("RepeatEachPlayer:2"));
+    EXPECT_TRUE(parse("DB$ Sacrifice | UnlessCost$ Sac<2/Creature> | UnlessPayer$ Player | UnlessSwitched$ True")
+                    .isSupported());
+    spec = parse("DB$ Tap | UnlessCost$ Sac<1/Artifact;Creature/artifact or creature> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("SacValid")), QStringLiteral("Artifact,Creature"));
+    EXPECT_FALSE(parse("DB$ Tap | UnlessCost$ Sac<1/Artifact;Bogus.nope> | UnlessPayer$ You").isSupported());
+    EXPECT_FALSE(parse("DB$ Tap | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ Player").isSupported())
+        << "only the source's controller sacrifices it";
+    EXPECT_FALSE(parse("DB$ Tap | UnlessCost$ Discard<1/Card> | UnlessPayer$ Player").isSupported());
     EXPECT_FALSE(parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card>").isSupported())
         << "the countered spell's controller is asked after planning, which pays mana only";
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
@@ -1049,6 +1069,55 @@ TEST_F(UnlessPaysTest, CounterUnlessPayerTargetedDeclines)
     answer(1);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerSacrificesTheirOwnCardAndKeepsTheSpell)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubsac", ZoneNames::STACK);
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr); // the caster's own: never offered
+    ASSERT_NE(place(players[1], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "paid: not countered";
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "one undo unit";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerDecliningSacrificesNothingAndCountersTheSpell)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubsac", ZoneNames::STACK);
+    ASSERT_NE(place(players[1], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    payOrDecline(1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessTargetedPayerWithNothingToSacrificeIsNotAsked)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snubsac", ZoneNames::STACK);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "they can't pay (rule 118.3): countered";
 }
 
 TEST_F(UnlessPaysTest, CounterUnlessPayingSpendsTheManaAndKeepsTheSpell)
