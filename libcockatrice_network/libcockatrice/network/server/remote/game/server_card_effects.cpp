@@ -3271,7 +3271,39 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const QStringList choiceNames = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
             const QString whoChooses = link.param(QStringLiteral("Defined")).trimmed();
             QList<Server_Player *> choosers;
-            if (whoChooses.isEmpty()) {
+            const bool ownTarget = link.has(QStringLiteral("ValidTgts"));
+            const QString ownValid = link.param(QStringLiteral("ValidTgts")).trimmed();
+            if (ownTarget && whoChooses.isEmpty() &&
+                rules::TargetSpec::parse(ownValid).players != rules::TargetSpec::None) {
+                // L6a: "target opponent chooses": the targeted player makes the pick. The arrow is read now, because
+                // the choice is asked before the targets of the resolve are read.
+                QList<Target> read;
+                QStringList dropped;
+                QString why;
+                const QList<Server_Arrow *> drawn = arrowsFrom(caster, card);
+                if (!drawn.isEmpty()) {
+                    why =
+                        readLinkTargets(library, caster, card, sourcePermanent, link, drawn, read, dropped, {}, false);
+                } else {
+                    bool unknownSeen = false;
+                    collectLegalTargets(library, caster, card, sourcePermanent, link, {}, players, false, std::nullopt,
+                                        read, unknownSeen);
+                    if (unknownSeen || read.size() != 1) {
+                        why = QStringLiteral("this choice is made by a target player; draw an arrow to that player");
+                    }
+                }
+                if (why.isEmpty() && (read.size() != 1 || !read.first().player)) {
+                    why = QStringLiteral("this choice needs one targeted player; resolve it by hand");
+                }
+                if (!why.isEmpty()) {
+                    halted = true;
+                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, why,
+                                      QStringLiteral("resolve"));
+                    prompts.refusal = why;
+                    return;
+                }
+                choosers.append(read.first().player);
+            } else if (whoChooses.isEmpty()) {
                 choosers.append(caster);
             } else {
                 choosers = definedPlayers(whoChooses);
@@ -3299,6 +3331,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             if (choosers.isEmpty()) {
                 choiceResolvedToNoOp = true;
+            }
+            if (ownTarget) {
+                // L6a: the choice's own target rides on a TargetOnly link ahead of the picked choice, so it is read
+                // with the other arrows and the choice reads it as Defined$ Targeted. It changes nothing itself.
+                QString carrier = QStringLiteral("DB$ TargetOnly | ValidTgts$ %1").arg(ownValid);
+                for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
+                    if (link.has(key)) {
+                        carrier += QStringLiteral(" | %1$ %2").arg(key, link.param(key).trimmed());
+                    }
+                }
+                chain.append(rules::ScriptAbility::parse(carrier));
+                expandedHasTarget = true;
             }
             for (Server_Player *chooser : choosers) {
                 PromptSpec spec;
@@ -3366,6 +3410,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     expandedSvars.insert(dice.resultSVar, QStringLiteral("Number$%1").arg(result));
                 }
                 chain.append(rolled);
+                if (link.has(QStringLiteral("ValidTgts"))) {
+                    expandedHasTarget = true; // L6a: the branch reads the flip's target (Defined$ Targeted)
+                }
                 const QString branch = dice.branchFor(result);
                 if (!branch.isEmpty()) {
                     const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
@@ -5874,7 +5921,15 @@ QString runResolveSegment(SegmentContext &seg,
                 supportedLinks, linkIndex, QStringLiteral("LifeAmount"), sign, handlerContext);
             steps.last().guardLabel = QStringLiteral("the %1 step").arg(api);
             ++supportedEffects;
-        } else if (api == QLatin1String("DestroyAll") && !targeted) {
+        } else if (api == QLatin1String("DestroyAll")) {
+            // L6a: "all <cards> target player controls": the one targeted player's permanents only.
+            Server_Player *onlyPlayer = nullptr;
+            if (targeted) {
+                if (allTargets.size() != 1 || !allTargets.first().player || allTargets.first().card) {
+                    return QStringLiteral("DestroyAll needs one targeted player; resolve it by hand");
+                }
+                onlyPlayer = allTargets.first().player;
+            }
             const QString valid = link.param(QStringLiteral("ValidCards"));
             rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, false, false, true);
             if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
@@ -5891,6 +5946,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             for (Server_Player *p :
                  activeSeat ? effectsupport::inTurnOrderFrom(game, players, activeSeat, false) : players) {
+                if (onlyPlayer && p != onlyPlayer) {
+                    continue;
+                }
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (!serverrules::exists(permanent)) {
@@ -5899,6 +5957,10 @@ QString runResolveSegment(SegmentContext &seg,
                     rules::CardFacts facts =
                         factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
                                 sourcePermanent);
+                    if (onlyPlayer) {
+                        facts.targetPlayerKnown = true;
+                        facts.controlledByTarget = true;
+                    }
                     effectsupport::applySpellChosenType(facts, &remembered); // E7: a name chosen earlier in this chain
                     if (!remembered.pendingTokenGroups.isEmpty()) {
                         // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
@@ -6247,17 +6309,33 @@ QString runResolveSegment(SegmentContext &seg,
             };
             QString reason;
             if (api == QLatin1String("DamageAll")) {
+                // L6a: "each <card> target player controls": the one targeted player's permanents only.
+                Server_Player *onlyPlayer = nullptr;
+                if (targeted) {
+                    if (allTargets.size() != 1 || !allTargets.first().player || allTargets.first().card) {
+                        return QStringLiteral("DamageAll needs one targeted player; resolve it by hand");
+                    }
+                    onlyPlayer = allTargets.first().player;
+                }
                 if (link.has(QStringLiteral("ValidCards"))) {
                     const QString valid = link.param(QStringLiteral("ValidCards"));
                     const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
                     for (Server_Player *p : players) {
+                        if (onlyPlayer && p != onlyPlayer) {
+                            continue;
+                        }
                         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                             if (!serverrules::exists(permanent)) {
                                 continue; // PHASING
                             }
-                            const rules::Match m = selector.matches(factsOf(
-                                library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                            rules::CardFacts permanentFacts = factsOf(library, permanent, p == caster,
+                                                                      sourcePermanent && permanent == sourcePermanent);
+                            if (onlyPlayer) {
+                                permanentFacts.targetPlayerKnown = true;
+                                permanentFacts.controlledByTarget = true;
+                            }
+                            const rules::Match m = selector.matches(permanentFacts);
                             if (m == rules::Match::Unknown) {
                                 return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                                     .arg(nameOf(permanent), valid);

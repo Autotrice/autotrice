@@ -6,6 +6,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -23,30 +24,31 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
+// The global `RNG_Abstract *rng` this file assigns below is defined by the grouped movecard test build.
 class LowestRng : public RNG_Abstract
 {
 public:
@@ -98,13 +100,32 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"dilemma", "Name:Test Dilemma\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBDrain | Defined$ Opponent | SubAbility$ DBTail\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 life.\nSVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2 | SpellDescription$ Each opponent loses 2 life.\nSVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    {"gated", "Name:Test Gated\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | Optional$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    {"random", "Name:Test Random\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | AtRandom$ True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | TempRemember$ Chooser\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    {"dilemma",
+     "Name:Test Dilemma\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBDrain | Defined$ Opponent "
+     "| SubAbility$ DBTail\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 "
+     "life.\nSVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2 | SpellDescription$ Each opponent "
+     "loses 2 life.\nSVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"gated", "Name:Test Gated\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | Optional$ "
+              "True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ GainLife | Defined$ You "
+              "| LifeAmount$ 4\n"},
+    {"random", "Name:Test Random\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | AtRandom$ "
+               "True\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ GainLife | Defined$ "
+               "You | LifeAmount$ 4\n"},
+    {"remember", "Name:Test Remember\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | Choices$ DBGain,DBGain2 | "
+                 "TempRemember$ Chooser\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\nSVar:DBGain2:DB$ "
+                 "GainLife | Defined$ You | LifeAmount$ 4\n"},
+    {"ask", "Name:Test Ask\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | ValidTgts$ Opponent | Choices$ "
+            "DBGain,DBDrain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 "
+            "life.\nSVar:DBDrain:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 2 | SpellDescription$ Target opponent "
+            "loses 2 life.\n"},
+    {"pick",
+     "Name:Test Pick\nManaCost:B\nTypes:Sorcery\nA:SP$ GenericChoice | ValidTgts$ Creature | Defined$ You | Choices$ "
+     "DBGain,DBKill\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ You gain 3 "
+     "life.\nSVar:DBKill:DB$ Destroy | Defined$ Targeted | SpellDescription$ Destroy target creature.\n"},
 };
 
-/// Registers the real script of @p path (relative to FORGE_CARDSFOLDER) under its own name; false when it can't be read.
+/// Registers the real script of @p path (relative to FORGE_CARDSFOLDER) under its own name; false when it can't be
+/// read.
 bool addReal(ScriptedServer &server, const QString &path)
 {
     QFile f(qEnvironmentVariable("FORGE_CARDSFOLDER") + "/" + path);
@@ -130,7 +151,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Dilemma", "Test Gated", "Test Random", "Test Remember", "Abundant Harvest", "Catastrophe"}) {
+    for (const char *name : {"Test Dilemma", "Test Gated", "Test Random", "Test Remember", "Test Ask", "Test Pick",
+                             "Abundant Harvest", "Catastrophe"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -139,8 +161,7 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
-    return deck.writeToString_Native().toStdString()
-;
+    return deck.writeToString_Native().toStdString();
 }
 
 class GenericChoiceTest : public ::testing::Test
@@ -222,6 +243,24 @@ protected:
     }
 
     /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        if (const auto *card = dynamic_cast<Server_Card *>(target)) {
+            cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+            cmd.set_target_zone(card->getZone()->getName().toStdString());
+            cmd.set_target_card_id(card->getId());
+        } else {
+            cmd.set_target_player_id(dynamic_cast<Server_Player *>(target)->getPlayerId());
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
     static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
@@ -292,10 +331,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -312,7 +349,9 @@ protected:
     }
 };
 
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 static int onTable(Server_Player *p, const QString &name)
 {
@@ -419,6 +458,45 @@ TEST_F(GenericChoiceTest, CancellingTheOpponentsPromptChangesNothing)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(GenericChoiceTest, TargetedOpponentChoosesAndTheirPickHitsThem)
+{
+    startGame();
+    CAST(spell, "Test Ask", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    const unsigned id = game->getPendingResolve()->promptId;
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[1], id, {1}, answered), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38) << "Defined$ Targeted reached the targeted opponent";
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(GenericChoiceTest, CardTargetIsReadByThePickedChoice)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_NE(theirs, nullptr);
+    CAST(spell, "Test Pick", players[0]);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    const unsigned id = game->getPendingResolve()->promptId;
+    GameEventStorage answered;
+    ASSERT_EQ(answer(players[0], id, {1}, answered), Response::RespOk);
+    EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::GRAVE));
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
 TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
