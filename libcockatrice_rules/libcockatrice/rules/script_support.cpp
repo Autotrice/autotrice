@@ -1951,7 +1951,7 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ImmediateTrigger")) {
         if (ability.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-            !flow.remembers) {
+            !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
         }
         const bool carriesSpellCmc =

@@ -2956,12 +2956,30 @@ private:
         return {};
     }
 
+    /// F3-5: the cards `Defined$ Remembered` names. An earlier link of this resolve wins; with none, the source
+    /// permanent's stored cards (on the battlefield, memory known) stand in. False when neither is available.
+    static bool rememberedCards(const EffectPlanContext &ctx, QList<Server_Card *> &cards)
+    {
+        if (ctx.remembered && ctx.remembered->produced) {
+            cards = ctx.remembered->cards;
+            return true;
+        }
+        const Server_Card *holder = ctx.sourcePermanent;
+        if (holder && holder->isRememberedKnown() && holder->getZone() &&
+            holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            cards = holder->getRememberedCards();
+            return true;
+        }
+        return false;
+    }
+
     /// The remembered permanents a `Origin$ Battlefield` link moves. In a delayed trigger's offer a card that has left
     /// the battlefield since it was remembered is skipped, even if it came back: that is a new object (CR 400.7).
     /// Elsewhere every remembered card has to be on the battlefield already.
     static QString rememberedOnBattlefield(const EffectPlanContext &ctx, QList<EffectTarget> &named)
     {
-        if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+        QList<Server_Card *> remembered;
+        if ((ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) || !rememberedCards(ctx, remembered)) {
             return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                                   "resolve it by hand");
         }
@@ -2974,7 +2992,7 @@ private:
                 }
             }
         }
-        for (Server_Card *card : ctx.remembered->cards) {
+        for (Server_Card *card : remembered) {
             Server_CardZone *zone = card->getZone();
             auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
             const bool onTable = holder && zone->getName() == QLatin1String(ZoneNames::TABLE);
@@ -3005,13 +3023,13 @@ private:
                                   int x,
                                   EffectPlan &out)
     {
-        if (!ctx.remembered || !ctx.remembered->produced) {
+        QList<Server_Card *> cards;
+        if (!rememberedCards(ctx, cards)) {
             return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                                   "resolve it by hand");
         }
-        const QList<Server_Card *> cards = ctx.remembered->cards;
         forgetOthers(spec, ctx);
-        if (spec.rememberChanged) { // the moved cards are (again) the remembered ones
+        if (spec.rememberChanged && ctx.remembered) { // the moved cards are (again) the remembered ones
             for (Server_Card *card : cards) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);
