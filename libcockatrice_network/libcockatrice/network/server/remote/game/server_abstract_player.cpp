@@ -202,6 +202,12 @@ makeCreateTokenEvent(Server_CardZone *zone, Server_Card *card, int xCoord, int y
     event.set_color(card->getColor().toStdString());
     event.set_pt(card->getPT().toStdString());
     event.set_annotation(card->getAnnotation().toStdString());
+    if (!card->getFaceDown() && !card->getTokenScript().isEmpty()) {
+        event.set_token_script(card->getTokenScript().toStdString());
+        if (!card->getTokenTypes().isEmpty()) {
+            event.set_types(card->getTokenTypes().toStdString());
+        }
+    }
     event.set_destroy_on_zone_change(card->getDestroyOnZoneChange());
     if (card->isOfferedTrigger()) {
         event.set_ability_token(true);
@@ -2113,7 +2119,7 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
 }
 
 Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
-                                                    const CardRef &cardRef,
+                                                    const TokenCardRef &cardRef,
                                                     int xCoord,
                                                     int yCoord,
                                                     const QString &annotation,
@@ -2148,7 +2154,8 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
             tokenId = taken ? -1 : candidate;
         }
     }
-    auto *card = new Server_Card(cardRef, tokenId >= 0 ? tokenId : newCardId(), xCoord, yCoord);
+    auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
+                                 xCoord, yCoord);
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
@@ -2165,6 +2172,19 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setAnnotation(annotation);
     card->setDestroyOnZoneChange(destroyOnZoneChange);
     card->setFaceDown(faceDown);
+    if (!faceDown && !cardRef.tokenScript.isEmpty()) {
+        // Set before the create event goes out, so the clients learn which token this is.
+        card->setTokenScript(cardRef.tokenScript);
+        QString types = cardRef.types;
+        if (types.isEmpty()) {
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (const auto script = library ? library->findToken(cardRef.tokenScript) : nullptr) {
+                types = script->faces[0].types;
+            }
+        }
+        card->setTokenTypes(types);
+    }
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     if (zone->getName() == ZoneNames::TABLE) {
         card->setTimestamp(game->nextTimestamp());
@@ -2227,45 +2247,43 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
     }
 
-    const QString cardName = nameFromStdString(cmd.card_name());
+    QString cardName = nameFromStdString(cmd.card_name());
     const QString cardProviderId = nameFromStdString(cmd.card_provider_id());
-    if (zone->hasCoords()) {
-        bool dontStackSameName = cmd.face_down();
-        xCoord = zone->getFreeGridColumn(xCoord, yCoord, cardName, dontStackSameName);
-    }
-    if (xCoord < 0) {
-        xCoord = 0;
-    }
-    if (yCoord < 0) {
-        yCoord = 0;
-    }
-
-    Server_Card *card =
-        createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord, nameFromStdString(cmd.annotation()),
-                        cmd.destroy_on_zone_change(), ges, cmd.face_down(), nameFromStdString(cmd.color()),
-                        nameFromStdString(cmd.pt()), nextTokenMark);
-    nextTokenMark = AbilityTokenMark();
-
+    QString cardColor = nameFromStdString(cmd.color());
+    QString cardPt = nameFromStdString(cmd.pt());
+    QString cardAnnotation = nameFromStdString(cmd.annotation());
+    // TOKEN-IDENTITY: a token_script the library has says which token this is, so it takes the place of the name
+    // match below. An unknown script, a face-down token and a transform are made as if the field were absent.
     const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
-    // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
-    // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
-    // replaces another card in place, an ability token on the stack and a face-down one are not noted.
-    if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
-        game->noteEntered(card);
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    QString scriptKey;
+    QString scriptTypes;
+    if (cmd.has_token_script() && !cmd.face_down() && !isTransformInto && library) {
+        const QString key = nameFromStdString(cmd.token_script());
+        if (const auto script = library->findToken(key)) {
+            const rules::TokenAppearance look = rules::tokenAppearance(script->faces[0]);
+            scriptKey = key;
+            scriptTypes = look.types;
+            cardName = look.name;
+            cardColor = look.color;
+            cardPt = look.pt;
+            cardAnnotation = look.annotation;
+        }
     }
-    if (!cmd.face_down() && !isTransformInto) {
-        const rules::CardScriptLibrary *library =
-            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    QStringList manualTypes;
+    if (!cmd.face_down() && !isTransformInto && scriptKey.isEmpty()) {
+        // Matched before the token exists, so its create event already names the script.
         const QStringList explicitTypes =
             cmd.has_types() ? rules::parseTypeLine(nameFromStdString(cmd.types())) : QStringList();
         if (!explicitTypes.isEmpty()) {
             const rules::CardScriptLibrary::ManualTokenMatch match =
-                library ? library->matchManualToken(cardName, card->getColor(), card->getPT(), explicitTypes)
+                library ? library->matchManualToken(cardName, cardColor, cardPt, explicitTypes)
                         : rules::CardScriptLibrary::ManualTokenMatch{};
             if (!match.scriptKey.isEmpty()) {
-                card->setTokenScript(match.scriptKey);
+                scriptKey = match.scriptKey;
             } else {
-                card->setManualTypes(explicitTypes);
+                manualTypes = explicitTypes;
             }
         } else if (library) {
             bool realCardTakesPrecedence = false;
@@ -2278,22 +2296,48 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 const QStringList faceTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
                 const bool isPermanent = std::any_of(faceTypes.cbegin(), faceTypes.cend(),
                                                      [](const QString &type) { return permanentTypes.contains(type); });
-                const QString cardPt = card->getPT().simplified().remove(QLatin1Char(' '));
+                const QString typedPt = cardPt.simplified().remove(QLatin1Char(' '));
                 const QString facePt = face.pt.simplified().remove(QLatin1Char(' '));
-                const bool ptMatches = (cardPt.isEmpty() && facePt.isEmpty()) ||
-                                       (!cardPt.isEmpty() && cardPt.compare(facePt, Qt::CaseInsensitive) == 0);
+                const bool ptMatches = (typedPt.isEmpty() && facePt.isEmpty()) ||
+                                       (!typedPt.isEmpty() && typedPt.compare(facePt, Qt::CaseInsensitive) == 0);
                 realCardTakesPrecedence = isPermanent && ptMatches;
             }
             if (!realCardTakesPrecedence) {
                 const rules::CardScriptLibrary::ManualTokenMatch match =
-                    library->matchManualToken(cardName, card->getColor(), card->getPT());
+                    library->matchManualToken(cardName, cardColor, cardPt);
                 if (!match.scriptKey.isEmpty()) {
-                    card->setTokenScript(match.scriptKey);
+                    scriptKey = match.scriptKey;
                 } else if (!match.agreedTypes.isEmpty()) {
-                    card->setManualTypes(match.agreedTypes);
+                    manualTypes = match.agreedTypes;
                 }
             }
         }
+    }
+
+    if (zone->hasCoords()) {
+        bool dontStackSameName = cmd.face_down();
+        xCoord = zone->getFreeGridColumn(xCoord, yCoord, cardName, dontStackSameName);
+    }
+    if (xCoord < 0) {
+        xCoord = 0;
+    }
+    if (yCoord < 0) {
+        yCoord = 0;
+    }
+
+    Server_Card *card =
+        createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, xCoord, yCoord, cardAnnotation,
+                        cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
+    nextTokenMark = AbilityTokenMark();
+
+    // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
+    // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
+    // replaces another card in place, an ability token on the stack and a face-down one are not noted.
+    if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
+        game->noteEntered(card);
+    }
+    if (!manualTypes.isEmpty()) {
+        card->setManualTypes(manualTypes);
     }
 
     // check if the token is a replacement for an existing card

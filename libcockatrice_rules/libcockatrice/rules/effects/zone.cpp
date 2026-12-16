@@ -1189,9 +1189,25 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {
         return checkChangeZoneFromBattlefieldPick(ability, playerChosen, svars);
     }
-    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+    // J4a: "search target player's library for up to N cards": the caster searches the targeted player's library (the
+    // cards are not targets) and the cards go to that player's hand, graveyard or exile; the server reads the same
+    // shape (planLibrarySearch). Every other destination or a second player word stays manual.
+    const bool searchesTargetedLibrary = targetsPlayersOnly(ability) && !ability.has(QStringLiteral("Defined")) &&
+                                         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
+    if ((!ability.has(QStringLiteral("ValidTgts")) || searchesTargetedLibrary) &&
+        !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
         QStringList reasons = checkChangeZoneFromLibrary(ability, playerChosen, svars);
+        if (searchesTargetedLibrary) {
+            const QString to = ability.param(QStringLiteral("Destination")).trimmed();
+            if ((to != QLatin1String("Hand") && to != QLatin1String("Graveyard") && to != QLatin1String("Exile")) ||
+                ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("OriginAlternative")) ||
+                ability.has(QStringLiteral("RememberChanged")) || ability.has(QStringLiteral("AttachedTo")) ||
+                ability.has(QStringLiteral("AttachedToPlayer")) || ability.has(QStringLiteral("Reorder")) ||
+                ability.has(QStringLiteral("Tapped"))) {
+                reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+            }
+        }
         if (chooserReasons(ability, true).isEmpty()) {
             reasons.removeAll(QStringLiteral("param:ChangeZone.Chooser")); // the searcher: nothing to change
         } else {

@@ -1890,6 +1890,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = damaged.captured(2);
         return node;
     }
+    if (head == QLatin1String("Count$YouDescendedThisTurn")) {
+        // How many permanent cards went to your graveyard this turn (the number behind "you descended").
+        return parseNode(QLatin1String("Count$ThisTurnEntered_Graveyard_Artifact.nonToken+YouOwn,"
+                                       "Creature.nonToken+YouOwn,Enchantment.nonToken+YouOwn,Land.nonToken+YouOwn,"
+                                       "Planeswalker.nonToken+YouOwn,Battle.nonToken+YouOwn"),
+                         svars, depth + 1, reasons);
+    }
     if (head == QLatin1String("PlayerCountPropertyYou$LandsPlayed")) {
         node->kind = Node::HistoryLandsPlayed;
         return node;

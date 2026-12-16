@@ -2060,6 +2060,8 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     if (!face) {
         return spell;
     }
+    spell.singleKnown = true;
+    spell.takesOneTarget = rules::spellTakesOneTarget(*face);
     const rules::ManaCost printedCost = rules::ManaCost::parse(face->manaCost);
     spell.xKnown = printedCost.valid;
     spell.hasXInCost = printedCost.valid && printedCost.xCount() > 0;

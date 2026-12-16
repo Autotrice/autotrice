@@ -89,6 +89,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_attacking_return_test
   changezone_attacking_test
   changezone_changenum_expr_test
+  changezone_changenum_test
   changezone_checksvar_test
   changezone_chooser_player_test
   changezone_chooser_test
@@ -100,6 +101,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_stack_parent_test
   choices_namecard_test
   choose_color_spell_test
+  choose_number_bounds_test
   choosesource_prevention_test
   combat_static_forms_test
   clone_target_test
@@ -120,6 +122,7 @@ set(MOVECARD_STANDARD_TESTS
   count_laststate_fallback_test
   counter_defined_target_test
   damage_blocker_lki_test
+  damage_replace_effect_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
   dice_modifiers_test
@@ -555,6 +558,7 @@ set(MOVECARD_STANDARD_TESTS
   spawner_refs_test
   special_cost_mana_test
   spell_cast_triggers_test
+  spellcast_filter_rest_test
   spellcast_orderduplicates_test
   spellcast_origins_test
   spree_modecost_test
@@ -612,6 +616,7 @@ set(MOVECARD_STANDARD_TESTS
   token_attacking_test
   token_created_expend_test
   token_etb_test
+  token_identity_test
   token_mana_amount_test
   token_order_test
   token_pump_test
