@@ -439,17 +439,27 @@ private:
     rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
 };
 
-/// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick).
+/// `CloneTarget$` the server acts on (Clone only): `Targeted` (this link's target becomes a copy of a `Choices$` pick),
+/// and the forms where this link's own target is what is copied: `Self` (the source becomes the copy), `ParentTarget`
+/// (the earlier link's target does) and `Valid <selector>` (every permanent it names does).
 /// Keep in step with copy_permanent.cpp's checkCopy.
 bool cloneTargetIsSupported(const rules::CopySpec &spec)
 {
     if (spec.cloneTarget.isEmpty()) {
         return true;
     }
-    if (spec.api != rules::CopySpec::Api::Clone || spec.validTgts.isEmpty() || !spec.defined.isEmpty()) {
+    if (spec.api != rules::CopySpec::Api::Clone || spec.validTgts.isEmpty()) {
         return false;
     }
-    return spec.cloneTarget == QLatin1String("Targeted") && !spec.choices.isEmpty();
+    if (spec.cloneTarget == QLatin1String("Targeted")) {
+        return spec.defined.isEmpty() && !spec.choices.isEmpty();
+    }
+    const bool copiesTarget = spec.choices.isEmpty() && spec.targetMin != 0 && !spec.optional;
+    if (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget")) {
+        return copiesTarget && spec.defined.isEmpty();
+    }
+    return copiesTarget && spec.cloneTargetIsValid && spec.cloneTargetSelector.isSupported() &&
+           spec.defined == QLatin1String("Targeted");
 }
 
 /// Why @p card can't become a copy by the server, empty when it can.
@@ -870,6 +880,73 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     return {};
 }
 
+/// `CloneTarget$ ParentTarget` and `CloneTarget$ Valid <selector>` (Clone): this link's own target is what is copied;
+/// the permanents that become the copy are the earlier link's targets, or every permanent the selector names (the
+/// target itself, which has nothing to become, is left out). Every permanent is checked before any changes, so a
+/// refusal changes nothing.
+QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+        return QStringLiteral("this effect needs a permanent as its target");
+    }
+    Server_Card *const copied = ctx.targetCard;
+    if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+        return reason;
+    }
+    if (ctx.isLeaving && ctx.isLeaving(copied)) {
+        return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
+    }
+    QList<Server_Card *> becomers;
+    if (spec.cloneTarget == QLatin1String("ParentTarget")) {
+        if (ctx.parentTargets.isEmpty()) {
+            return QStringLiteral("this effect needs a permanent as its target");
+        }
+        for (const EffectTarget &parent : ctx.parentTargets) {
+            if (!parent.card || !parent.card->getZone() || parent.card->getZone()->getName() != ZoneNames::TABLE) {
+                return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
+            }
+            if (parent.card == copied) {
+                if (spec.targetUnique) {
+                    return QStringLiteral("%1 is both targets; it needs two different permanents").arg(nameOf(copied));
+                }
+                continue; // a permanent that becomes a copy of itself changes nothing
+            }
+            becomers.append(parent.card);
+        }
+    } else {
+        for (Server_Player *player : ctx.players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card == copied) {
+                    continue;
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == ctx.sourcePermanent);
+                const rules::Match match = spec.cloneTargetSelector.matches(facts);
+                if (match == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 becomes a copy; copy by hand").arg(nameOf(card));
+                }
+                if (match == rules::Match::Yes) {
+                    becomers.append(card);
+                }
+            }
+        }
+    }
+    for (Server_Card *becomer : becomers) {
+        if (const QString reason = becomeCopyBlock(becomer); !reason.isEmpty()) {
+            return reason;
+        }
+        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+            return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
+        }
+    }
+    for (Server_Card *becomer : becomers) {
+        out.effects.append(std::make_shared<CloneEffect>(
+            becomer, qobject_cast<Server_Player *>(becomer->getZone()->getPlayer()), copied->getName(), spec));
+    }
+    return {};
+}
+
 /// `DefinedName$ <card name>`: tokens that are copies of the named card (CR 111.2), from its own script. Nothing is
 /// copied from a permanent, so no copy exceptions and no attacking tokens; the card must be in the script library.
 QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -1074,8 +1151,11 @@ public:
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
             return planRememberedCopy(spec, ctx, out);
         }
-        if (!spec.cloneTarget.isEmpty()) {
-            return planCloneTarget(spec, ctx, out);
+        if (spec.cloneTarget == QLatin1String("ParentTarget") || spec.cloneTargetIsValid) {
+            return planCloneOfTarget(spec, ctx, out);
+        }
+        if (!spec.cloneTarget.isEmpty() && spec.cloneTarget != QLatin1String("Self")) {
+            return planCloneTarget(spec, ctx, out); // `Self` is the plain form below: the source becomes the copy
         }
         // a targeted permanent (this link's own, or the one an earlier link chose)
         const bool targeted = (!spec.validTgts.isEmpty() && !spec.targetsController()) || inheritsTarget(spec);

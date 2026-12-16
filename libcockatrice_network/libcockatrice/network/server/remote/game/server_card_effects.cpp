@@ -3552,8 +3552,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const QString earlierRefusal = definedRefusal;
                         definedRefusal.clear();
                         named = definedPlayers(unless.payerText);
-                        const QString payerRefusal = definedRefusal;
+                        QString payerRefusal = definedRefusal;
                         definedRefusal = earlierRefusal;
+                        if (payerRefusal.isEmpty() &&
+                            rules::PlayerSpec::parse(unless.payerText).kind ==
+                                rules::PlayerSpec::Kind::RememberedPlayer &&
+                            rules::PlayerSpec::parse(unless.payerText).rememberedId < 0) {
+                            // L1a: a RepeatEach card whose controller the server never worked out names no payer.
+                            payerRefusal = QStringLiteral("can't tell who controls the card this effect is on; "
+                                                          "resolve it by hand");
+                        }
                         if (!payerRefusal.isEmpty()) {
                             // A payer that can't be worked out is a refusal, never a skipped question.
                             halted = true;

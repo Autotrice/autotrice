@@ -377,10 +377,9 @@ TEST_F(CloneTargetTest, OtherCloneTargetValuesStayManual)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *giant = put(players[1], "Test Giant");
     for (const char *line :
-         {"DB$ Clone | CloneTarget$ Self | ValidTgts$ Creature",
-          "DB$ Clone | CloneTarget$ ReplacedCard | ValidTgts$ Creature",
+         {"DB$ Clone | CloneTarget$ ReplacedCard | ValidTgts$ Creature",
           "DB$ Clone | CloneTarget$ Valid Creature.YouCtrl | Choices$ Creature | ValidTgts$ Creature",
-          "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilEndOfTurn",
+          "DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilYourNextTurn",
           "DB$ Clone | CloneTarget$ Targeted | Choices$ Creature | ValidTgts$ Creature | Duration$ "
           "UntilHostLeavesPlay"}) {
         EffectPlan plan;

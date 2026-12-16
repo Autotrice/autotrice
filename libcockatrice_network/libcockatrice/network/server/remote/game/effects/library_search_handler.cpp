@@ -864,9 +864,16 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     }
     // CHANGEZONE-V5: `DefinedPlayer$ Player` (each player), `Player.Opponent` / `Player.Other` and the like: each named
     // player searches their own library and answers their own prompt.
+    // J4a: "search target player's library": the caster searches the targeted player's library, unless Chooser$ names
+    // someone else (the library's owner then shuffles it).
+    const bool targetedLibrary = ctx.targeted && link.has(QStringLiteral("ValidTgts")) && definedPlayer.isEmpty() &&
+                                 !effecthandlers::targetedPlayers(ctx).isEmpty();
     return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
         Server_Player *chooser = nullptr;
         bool pending = false;
+        if (targetedLibrary && !link.has(QStringLiteral("Chooser"))) {
+            return planSearchBy(link, spec, inner, who, ctx.caster, out);
+        }
         if (const QString reason = effecthandlers::chooserOrAsk(link, inner, who, chooser, pending);
             !reason.isEmpty() || pending) {
             return reason;
