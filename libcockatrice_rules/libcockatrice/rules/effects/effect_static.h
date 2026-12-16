@@ -158,6 +158,9 @@ struct EffectStaticSpec
     /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
     /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
     bool remembersTriggered = false;
+    /// True when @ref rememberObjects is `TriggeredAttackerLKICopy`: the attacker of the attack trigger that made this
+    /// link.
+    bool remembersTriggeredAttacker = false;
     /// `RememberObjects$ Targeted` with no ValidTgts: the effect keeps the parent link's targets, so it is supported
     /// only behind a targeted link (the chain check adds `targets:none` when there is none).
     bool remembersParentTarget = false;

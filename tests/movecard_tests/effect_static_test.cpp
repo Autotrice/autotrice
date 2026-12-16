@@ -154,6 +154,9 @@ const char *kScripts[][2] = {
     {"mark", "Name:Test Mark\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
              "ThisTargetedCard | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
+    {"link", "Name:Test Link\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBFx\n"
+             "SVar:DBFx:DB$ Effect | RememberObjects$ ParentTarget | StaticAbilities$ Big | ForgetOnMoved$ Battlefield | Duration$ EndOfTurn\n"
+             "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
     {"pack", "Name:Test Pack\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | ConditionPresent$ "
              "Creature.YouCtrl | ConditionCompare$ GE2\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -195,7 +198,7 @@ std::string makeDeck()
     for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter",
                              "Test Vow",   "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",
                              "Test Boon",  "Test Gift",  "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",
-                             "Test Mark",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark", "Test Spark",
+                             "Test Mark",  "Test Link",  "Test Pack",  "Test Pack",  "Test Spark", "Test Spark", "Test Spark",
                              "Test Spark", "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
@@ -1111,4 +1114,38 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
                              "StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
+}
+
+TEST_F(EffectStaticTest, ParentTargetIsRememberedLikeTargetedOnALinkWithoutItsOwnTarget)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Link", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    GameEventStorage ges2;
+    game->recomputeStatics(ges2);
+    EXPECT_EQ(mine->getPT(), QString("5/5")); // the Pump's +1/+1 and the effect's +2/+2
+    EXPECT_EQ(other->getPT(), QString("2/2"));
+}
+
+TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
+{
+    const QMap<QString, QString> svars = {{"Big", "Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1"}};
+    auto parse = [&](const char *text) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(text), svars);
+    };
+    const auto parent = parse("DB$ Effect | RememberObjects$ ParentTarget | StaticAbilities$ Big");
+    EXPECT_TRUE(parent.supported()) << parent.reasons.join(",").toStdString();
+    EXPECT_TRUE(parent.remembersParentTarget);
+    // With a target of its own the link's target is not the parent's: stays refused.
+    EXPECT_TRUE(parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.RememberObjects.ParentTarget"));
+    const auto attacker = parse("DB$ Effect | RememberObjects$ TriggeredAttackerLKICopy | StaticAbilities$ Big");
+    EXPECT_TRUE(attacker.supported()) << attacker.reasons.join(",").toStdString();
+    EXPECT_TRUE(attacker.remembersTriggeredAttacker);
+    EXPECT_TRUE(parse("DB$ Effect | RememberObjects$ Targeted & Self | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.RememberObjects.Targeted & Self"));
 }

@@ -488,8 +488,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }
-    static const QSet<QString> rememberForms = {"Targeted",        "Self",          "Remembered", "RememberedCard",
-                                                "TriggeredPlayer", "TriggeredCard", "ChosenCard", "Imprinted"};
+    // F3-7: `ParentTarget` is the parent link's target, which `Targeted` already means on a link with no ValidTgts of
+    // its own. With its own ValidTgts it stays refused (the link's target is a different object from the parent's).
+    if (spec.rememberObjects == QLatin1String("ParentTarget") && !link.has(QStringLiteral("ValidTgts"))) {
+        spec.rememberObjects = QStringLiteral("Targeted");
+    }
+    spec.remembersTriggeredAttacker = spec.rememberObjects == QLatin1String("TriggeredAttackerLKICopy");
+    static const QSet<QString> rememberForms = {
+        "Targeted",      "Self",       "Remembered", "RememberedCard",          "TriggeredPlayer",
+        "TriggeredCard", "ChosenCard", "Imprinted",  "TriggeredAttackerLKICopy"};
     spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
