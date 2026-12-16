@@ -139,6 +139,16 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/CARDNAME> | UnlessPayer$ "
             "TriggeredCardController | UnlessSwitched$ True\n"},
+    // L1a: UnlessPayer$ Opponent: each opponent of the controller is asked in turn order until one pays.
+    {"opp", "Name:Test Opp\nManaCost:3 W\nTypes:Enchantment\n"
+            "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
+            "Opponent\n"},
+    // L1a: Remembered names players an earlier discard saw; none were remembered, so it can't be resolved.
+    {"rem", "Name:Test Rem\nManaCost:3 W\nTypes:Enchantment\n"
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
+            "Remembered\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -146,7 +156,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add"}) {
+    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -422,6 +432,81 @@ TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
     }
 }
 
+TEST(UnlessNonManaSupportTest, DefinedPayersAreReadForNonManaCosts)
+{
+    for (const char *payer :
+         {"Opponent", "Player.Opponent", "Remembered", "ChosenPlayer", "EnchantedController", "EnchantedPlayer",
+          "TriggeredTarget", "TriggeredDefendingPlayer", "TriggeredAttackerController"}) {
+        for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>", "Discard<1/Card>", "PayLife<2>"}) {
+            const UnlessSpec spec =
+                parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ " + payer).c_str());
+            EXPECT_TRUE(spec.isSupported()) << cost << " " << payer;
+            EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined) << cost << " " << payer;
+            EXPECT_EQ(spec.payerText, QString::fromLatin1(payer));
+        }
+        // A literal mana cost too.
+        EXPECT_EQ(parseUnless((std::string("DB$ Tap | UnlessCost$ 2 | UnlessPayer$ ") + payer).c_str()).payer,
+                  UnlessSpec::Payer::Defined)
+            << payer;
+    }
+}
+
+TEST(UnlessNonManaSupportTest, ADefinedPayerPaysThroughLinksNamingOnlyThatPlayer)
+{
+    const UnlessSpec spec = parseUnless("DB$ Tap | UnlessCost$ Return<1/Land> | UnlessPayer$ Opponent");
+    ASSERT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("DefinedPlayer")), QStringLiteral("Opponent"));
+    const QList<rules::ScriptAbility> links = spec.paymentLinks(2);
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links.first().param(QStringLiteral("DefinedPlayer")), QStringLiteral("RepeatEachPlayer:2"));
+}
+
+TEST(UnlessNonManaSupportTest, EveryPartKindCanBePaidByOneNamedPayer)
+{
+    rules::TriggerScope drawn;
+    drawn.hasTriggeredPlayer = true;
+    for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>", "Discard<1/Card>", "Discard<1/Hand>",
+                             "Sac<1/Creature>", "PayLife<2>", "DamageYou<2>", "Draw<1>"}) {
+        const UnlessSpec spec =
+            parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ Opponent").c_str());
+        ASSERT_TRUE(spec.isSupported()) << cost;
+        const QList<rules::ScriptAbility> links = spec.paymentLinks(3);
+        ASSERT_FALSE(links.isEmpty()) << cost;
+        for (const rules::ScriptAbility &link : links) {
+            EXPECT_TRUE(rules::checkAbilityLink(link, false, nullptr, drawn, false).isEmpty())
+                << cost << ": " << rules::checkAbilityLink(link, false, nullptr, drawn, false).join(',').toStdString();
+        }
+    }
+}
+
+TEST(UnlessNonManaSupportTest, PayerFormsThePlayerSpecDoesNotReadStayUnsupported)
+{
+    for (const char *payer : {"TriggeredSourceSAController", "TriggeredSourceController", "DefendingPlayer",
+                              "ThisTargetedController", "Nobody"}) {
+        const UnlessSpec spec =
+            parseUnless((std::string("DB$ Tap | UnlessCost$ Return<1/Land> | UnlessPayer$ ") + payer).c_str());
+        EXPECT_FALSE(spec.isSupported()) << payer;
+        EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("unless:payer:") + QString::fromLatin1(payer)}) << payer;
+    }
+}
+
+TEST(UnlessNonManaSupportTest, ADefinedPayerTheTriggerDoesNotRecordIsRefused)
+{
+    // A Drawn trigger knows the drawing player but not an attacker's controller, and ChosenPlayer needs a ChoosePlayer.
+    rules::TriggerScope drawn;
+    drawn.hasTriggeredPlayer = true;
+    const auto reasons = [&](const char *payer, bool chosen) {
+        return rules::checkAbilityLink(
+            rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | LifeAmount$ 1 | UnlessCost$ 2 | UnlessPayer$ %1")
+                                            .arg(QString::fromLatin1(payer))),
+            chosen, nullptr, drawn, false);
+    };
+    EXPECT_TRUE(reasons("Opponent", false).isEmpty());
+    EXPECT_FALSE(reasons("TriggeredAttackerController", false).isEmpty());
+    EXPECT_FALSE(reasons("ChosenPlayer", false).isEmpty());
+    EXPECT_TRUE(reasons("ChosenPlayer", true).isEmpty());
+}
+
 TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersStayUnsupported)
 {
     for (const char *payer : {"Targeted", "TargetedController", "Player"}) {
@@ -646,3 +731,72 @@ TEST_F(UnlessNonManaTest, DecliningAddCounterPutsNothingAndTheSwitchedEffectDoes
 }
 
 } // namespace
+
+TEST_F(UnlessNonManaTest, OpponentPayersAreAskedInTurnOrderUntilOnePaysAndPicksOnlyTheirOwnCards)
+{
+    startGame();
+    place(players[0], "Test Opp", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the watcher's own creature is never offered
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "turn order: the next seat first";
+    ASSERT_EQ(answer({1}), Response::RespOk); // the first opponent declines
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // the second pays
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId()) << "the payer picks";
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "only the payer's own creatures";
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "the declining opponent keeps their creature";
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(count(players[2], ZoneNames::HAND, "Test Bear"), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, OpponentPayersWhoCannotPayAreNotAskedAndTheEffectHappensWhenNobodyPays)
+{
+    startGame();
+    place(players[0], "Test Opp", ZoneNames::TABLE);
+    place(players[2], "Test Bear", ZoneNames::TABLE); // opponent 1 has no creature to return
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId()) << "the one who can't pay is skipped";
+    ASSERT_EQ(answer({1}), Response::RespOk); // declines
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(UnlessNonManaTest, ARememberedPayerNobodyRememberedIsRefusedNotSkipped)
+{
+    startGame();
+    place(players[0], "Test Rem", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    resolveCmd(players[0], offers(players[0])[0]);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "refused: nothing changed, the effect did not run free";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}

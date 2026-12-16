@@ -540,8 +540,10 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Player").isSupported())
         << "every player in turn pays mana only";
-    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player.Opponent").unsupported,
-              QStringList{QStringLiteral("unless:payer:Player.Opponent")});
+    // L1a: the opponents are a Defined payer now (asked in turn order); a form the player resolver doesn't read isn't.
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player.Opponent").payer, UnlessSpec::Payer::Defined);
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Nobody").unsupported,
+              QStringList{QStringLiteral("unless:payer:Nobody")});
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Targeted").isSupported())
         << "a targeted payer pays mana only";
     const rules::ScriptAbility stripped = UnlessSpec::stripped(

@@ -3531,9 +3531,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                       : nullptr;
                 }
                 QList<Server_Player *> payers;
-                if (unless.payer == rules::UnlessSpec::Payer::Any) {
+                if (unless.payer == rules::UnlessSpec::Payer::Any || unless.payer == rules::UnlessSpec::Payer::Defined) {
                     // UnlessPayer$ Player: any player may pay, asked in turn order from the active player (rule 101.4),
-                    // stopping at the first who pays.
+                    // stopping at the first who pays. L1a: a Defined payer is the players that form names, in the same
+                    // order (Opponent: each opponent in turn until one pays).
                     // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
                     // player who has conceded is skipped, so the next live player in turn order is asked first.
                     QList<int> seats = game->getSeatOrder();
@@ -3545,10 +3546,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             seats.append(p->getPlayerId());
                         }
                     }
+                    QList<Server_Player *> named = players;
+                    if (unless.payer == rules::UnlessSpec::Payer::Defined) {
+                        const QString earlierRefusal = definedRefusal;
+                        definedRefusal.clear();
+                        named = definedPlayers(unless.payerText);
+                        const QString payerRefusal = definedRefusal;
+                        definedRefusal = earlierRefusal;
+                        if (!payerRefusal.isEmpty()) {
+                            // A payer that can't be worked out is a refusal, never a skipped question.
+                            halted = true;
+                            const QString reason = payerRefusal;
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                              reason, QStringLiteral("resolve"));
+                            prompts.refusal = reason;
+                            return;
+                        }
+                    }
                     const int start = qMax(0, int(seats.indexOf(game->getActivePlayer())));
                     for (int i = 0; i < seats.size(); ++i) {
                         const int id = seats.at((start + i) % seats.size());
-                        for (Server_Player *p : std::as_const(players)) {
+                        for (Server_Player *p : std::as_const(named)) {
                             if (p->getPlayerId() == id) {
                                 payers.append(p);
                             }
@@ -3558,6 +3576,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     payers.append(singlePayer);
                 }
                 bool paid = false;
+                int paidBy = -1;
                 for (Server_Player *payer : std::as_const(payers)) {
                     if (payer->getConceded()) {
                         continue;
@@ -3797,13 +3816,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                     }
                     if (paid) {
+                        paidBy = payer->getPlayerId();
                         break;
                     }
                 }
                 if (paid && unless.hasPart) {
                     // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
-                    // whole cost is undone as one unit with the effect.
-                    for (const rules::ScriptAbility &payment : unless.paymentLinks()) {
+                    // whole cost is undone as one unit with the effect. L1a: a Defined payer names the one who paid, so
+                    // they pick and pay only their own cards.
+                    const int named = unless.payer == rules::UnlessSpec::Payer::Defined ? paidBy : -1;
+                    for (const rules::ScriptAbility &payment : unless.paymentLinks(named)) {
                         chain.append(payment);
                     }
                 }
