@@ -13,6 +13,7 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 
+#include <QRegularExpression>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -167,6 +168,10 @@ void noteActivation(Server_Player *player,
         0) {
         event.activationKinds.append(QStringLiteral("Loyalty"));
     }
+    static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
+    if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
+        event.activationKinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
+    }
     if (restriction.boast) {
         event.activationKinds.append(QStringLiteral("Boast"));
     }
@@ -285,7 +290,9 @@ QString crewCandidates(Server_Player *player,
         available += power;
     }
     if (available < needed) {
-        return QStringLiteral("your untapped creatures have total power %1; crewing needs %2").arg(available).arg(needed);
+        return QStringLiteral("your untapped creatures have total power %1; crewing needs %2")
+            .arg(available)
+            .arg(needed);
     }
     if (out.size() > 100) {
         return QStringLiteral("too many creatures to list; crew by hand");
@@ -310,10 +317,10 @@ AbilityActivation activateAbility(Server_Player *player,
 
 AbilityActivation activateAbilityImpl(Server_Player *player,
                                       const rules::CardScriptLibrary &library,
-                                  Server_Card *source,
-                                  int abilityIndex,
-                                  GameEventStorage &ges,
-                                  bool payCost)
+                                      Server_Card *source,
+                                      int abilityIndex,
+                                      GameEventStorage &ges,
+                                      bool payCost)
 {
     AbilityActivation result;
     std::optional<serverrules::BoardEvalScope> evalScope;
@@ -361,15 +368,16 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     if (!activationZoneAllows(ability, sourceZone)) {
         // Manual play still works; this only keeps an ability from being put on the stack from a zone it cannot use.
-        return refused(result,
-                       QStringLiteral("%1 can only be activated from %2")
-                           .arg(source->getName(),
-                                ability.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
-                                    ? QStringLiteral("the battlefield")
-                                    : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
-                       false);
+        return refused(
+            result,
+            QStringLiteral("%1 can only be activated from %2")
+                .arg(source->getName(), ability.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
+                                            ? QStringLiteral("the battlefield")
+                                            : ability.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
+            false);
     }
-    if (const QString forbidden = serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(), source, &ability);
+    if (const QString forbidden =
+            serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(), source, &ability);
         !forbidden.isEmpty()) {
         // CAST-RESTRICT: CantBeActivated. Manual play still works; only the automated activation is refused.
         return refused(result, forbidden, false);
@@ -388,18 +396,22 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                 board.sourceCounters = own.counters;
             }
             if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
-                return refused(result, QStringLiteral("%1 can't be activated now (its condition is not met)").arg(source->getName()),
-                               false);
+                return refused(
+                    result,
+                    QStringLiteral("%1 can't be activated now (its condition is not met)").arg(source->getName()),
+                    false);
             }
         }
     }
     const bool loyaltyAbility =
-        ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+        0;
     if (loyaltyAbility && source->getLoyaltyActCount(player->getGame()->getTurnEpoch()) >=
                               serverrules::loyaltyActivationLimit(player->getGame(), library, source)) {
         // One loyalty ability per planeswalker per turn (more with NumLoyaltyAct); manual play (moving the counters by
         // hand) still works.
-        return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()), false);
+        return refused(result, QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName()),
+                       false);
     }
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability);
     const int epoch = player->getGame()->getTurnEpoch();
@@ -454,9 +466,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             restriction.firstCombat && phase >= combat::FIRST_PHASE && player->getGame()->getExtraPhaseQueueSize() > 0;
     }
     if (restriction.blessing && !player->getGame()->hasCitysBlessing(player->getPlayerId())) {
-        return refused(result,
-                       QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
-                       false);
+        return refused(
+            result, QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
+            false);
     }
     rules::Cost loyaltyCost;
     bool loyaltyOnly = false;
@@ -469,7 +481,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // loyalty cost (a loyalty-only cost, or pay_cost); play by hand is untouched.
         if ((loyaltyOnly || payCost) && loyaltyCost.loyaltyDelta().has_value() && *loyaltyCost.loyaltyDelta() < 0 &&
             source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) +
-                    *loyaltyCost.loyaltyDelta() < 0) {
+                    *loyaltyCost.loyaltyDelta() <
+                0) {
             return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
                            false);
         }
@@ -499,16 +512,17 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
-                                                 stack->getCards().size(), 0,
-                                                 annotationFor(ability, source->getName()), true, ges, false,
-                                                 QString(), QString(), AbilityTokenMark{source, abilityIndex, -1});
+    Server_Card *token =
+        player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
+                                annotationFor(ability, source->getName()), true, ges, false, QString(), QString(),
+                                AbilityTokenMark{source, abilityIndex, -1});
     token->setActiveFace(source->getActiveFace());
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
     if (restriction.limit > 0 || restriction.boast) {
         source->addActivation(abilityIndex, epoch);
-        token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
+        token->setActivationCounted(true,
+                                    epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
     }
     if (restriction.exhaust) {
         source->exhaust(exhaustKey, token);
@@ -545,7 +559,8 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
                                          const QString &key,
                                          GameEventStorage &ges)
 {
-    gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(), key, {}, player);
+    gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(), key, {},
+                           player);
     AbilityActivation result;
     std::optional<serverrules::BoardEvalScope> evalScope;
     if (player && player->getGame()) {
@@ -575,7 +590,8 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
     }
-    if (const QString forbidden = serverrules::activationRefusal(game, library, player->getPlayerId(), source, &granted.line);
+    if (const QString forbidden =
+            serverrules::activationRefusal(game, library, player->getPlayerId(), source, &granted.line);
         !forbidden.isEmpty()) {
         return refused(result, forbidden, false);
     }
@@ -584,9 +600,9 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
     }
     if (restriction.blessing && !game->hasCitysBlessing(player->getPlayerId())) {
-        return refused(result,
-                       QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
-                       false);
+        return refused(
+            result, QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
+            false);
     }
     const QString grantToken = grantedAbilityToken(*granted.face, granted.svar);
     const int limitKey = grantedAbilityLimitKey(grantToken);
@@ -604,11 +620,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
     }
     evalScope.reset();
-    Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
-                                                 stack->getCards().size(), 0,
-                                                 annotationFor(granted.line, source->getName()), true, ges, false,
-                                                 QString(), QString(),
-                                                 AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
+    Server_Card *token =
+        player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
+                                annotationFor(granted.line, source->getName()), true, ges, false, QString(), QString(),
+                                AbilityTokenMark{source, rules::kGrantedAbilityOffer, -1});
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantToken);
     result.token = token;
@@ -714,7 +729,8 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
     }
     check.unsupported = true;
     if (!problems.isEmpty()) {
-        check.reason = QStringLiteral("a cycling line the server cannot run (%1)").arg(problems.join(QStringLiteral(", ")));
+        check.reason =
+            QStringLiteral("a cycling line the server cannot run (%1)").arg(problems.join(QStringLiteral(", ")));
     } else if (typeChoice > 0) {
         check.reason = QStringLiteral("this card has no such typecycling the server can run");
     } else {
