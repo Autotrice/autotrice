@@ -2926,6 +2926,10 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         if (drawLineMayApply(game, c.line, c.controller, drawer, count, !lines.isEmpty(), ctx, initialHandSize,
                              initialLibrarySize, deferred)) {
             if (c.bodyOk) {
+                // C1-9: `Number$ GE2` is a minimum on the whole instruction's original count.
+                if (c.chain && c.chain->number == QLatin1String("GE2") && count < 2) {
+                    continue;
+                }
                 // C1-9: "one or fewer cards in hand" is read for the line's controller as the draw happens.
                 if (c.chain && c.chain->handMax >= 0) {
                     const Server_CardZone *holderHand = c.controller->getZones().value(ZoneNames::HAND);
