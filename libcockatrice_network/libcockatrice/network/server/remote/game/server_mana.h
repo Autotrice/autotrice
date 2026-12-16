@@ -131,6 +131,9 @@ struct ManaRecord
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
+    /// The sacrificed permanent went to its owner's `Exile` or `Hand` instead (an `Exile<1/CARDNAME>` or
+    /// `Return<1/CARDNAME>` cost, not a sacrifice); empty: the graveyard.
+    QString leftTo;
     /// MANA-SAC: the cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or self.
     int sacrificedCardId = -1;
     ResolveUndoStep leftStep;

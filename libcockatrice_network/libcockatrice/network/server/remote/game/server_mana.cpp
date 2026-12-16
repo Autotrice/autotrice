@@ -927,8 +927,13 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::LeaveBattlefield;
+    const bool leavesElsewhere =
+        checked.record.leftTo == QLatin1String("Exile") || checked.record.leftTo == QLatin1String("Hand");
+    const QString leftZone = checked.record.leftTo == QLatin1String("Exile")  ? QString::fromLatin1(ZoneNames::EXILE)
+                             : checked.record.leftTo == QLatin1String("Hand") ? QString::fromLatin1(ZoneNames::HAND)
+                                                                              : QString::fromLatin1(ZoneNames::GRAVE);
     step.leftBattlefield.append(
-        effectsupport::snapshotCard(card, player->getPlayerId(), owner->getPlayerId(), ZoneNames::GRAVE, 0));
+        effectsupport::snapshotCard(card, player->getPlayerId(), owner->getPlayerId(), leftZone, 0));
     step.leftBattlefield.last().damage = card->getDamage();
     rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
     if (card->getFaceDown()) {
@@ -943,12 +948,16 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
                                              player->getPlayerId(), card->getId()});
         }
     }
-    game->noteSacrificed(card, player->getPlayerId());
+    if (!leavesElsewhere) {
+        game->noteSacrificed(card, player->getPlayerId());
+    }
     apply(checked, ges);
     runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
-    game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
+    if (!leavesElsewhere) {
+        game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts);
+    }
     Server_CardZone *ownerTable = owner->getZones().value(ZoneNames::TABLE);
-    Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE);
+    Server_CardZone *grave = owner->getZones().value(leftZone);
     if (owner != player) {
         effectsupport::moveCards(ges, player, table, {card}, ownerTable, 0);
     }
@@ -1195,11 +1204,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (!ownerProblem.isEmpty()) {
             return refused(ownerProblem, true);
         }
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
-                                       QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+        const QString selfDest = ability.selfDestination.isEmpty()                  ? QStringLiteral("Graveyard")
+                                 : ability.selfDestination == QLatin1String("Hand") ? QStringLiteral("Hand")
+                                                                                    : QStringLiteral("Exile");
+        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+            library, serverrules::livePlayers(game), card, player, owner, QStringLiteral("Battlefield"), selfDest);
         if (verdict.blocker || verdict.redirector) {
-            return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
+            return refused(QStringLiteral("%1 changes where it goes when it leaves; pay that cost by hand")
                                .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
                            true);
         }
@@ -1645,6 +1656,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         serverrules::canLoseLife(player) ? ability.lifeCost + ability.selfDamage + manaPlan.payment.life : 0;
     record.notTapped = !ability.taps;
     record.sacrificed = ability.sacrificesSelf || runsOut || sacrificedId >= 0;
+    if (ability.sacrificesSelf && !runsOut) {
+        record.leftTo = ability.selfDestination;
+    }
     // Sacrificing the source itself is the self-sacrifice path (nothing is left to untap on undo).
     record.sacrificedCardId = sacrificedId == card->getId() ? -1 : sacrificedId;
     if (tapPick) {
