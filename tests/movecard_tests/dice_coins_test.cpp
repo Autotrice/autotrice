@@ -21,8 +21,8 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -242,7 +242,6 @@ protected:
 
 } // namespace
 
-
 /// The rolls announced in @p ges, as `sides:value`.
 QStringList rollsIn(const GameEventStorage &ges)
 {
@@ -264,19 +263,27 @@ TEST_F(DiceCoinsTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:A,10-20:B")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSubAbilities$ 1-3:A,Else:B")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | WinSubAbility$ A | LoseSubAbility$ B")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | NoCall$ True | HeadsSubAbility$ A | TailsSubAbility$ B")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | WinSubAbility$ A | LoseSubAbility$ B")),
               QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | NoCall$ True | HeadsSubAbility$ A | TailsSubAbility$ B")),
+        QStringList{});
     // The shapes that stay manual, each with a reason code.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSVar$ | SubAbility$ A")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ 2 | Sides$ 6")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ X | Sides$ 6")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Modifier$ Y | ResultSubAbilities$ 1-14:A")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Modifier$ Y | ResultSubAbilities$ 1-14:A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSubAbilities$ x-y:A")).isEmpty());
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | FlipUntilYouLose$ True | WinSubAbility$ A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | Flipper$ Player | WinSubAbility$ A")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A")).isEmpty());
+    // L6a: a plain ValidTgts is read from the caster's arrow; one the spec can't evaluate stays manual.
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
+            .isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("RollDice")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("FlipCoin")), nullptr);
 }

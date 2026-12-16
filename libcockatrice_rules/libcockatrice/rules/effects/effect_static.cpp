@@ -915,6 +915,15 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("static:flash"));
             continue;
         }
+        // COST-EFFECT: `Mode$ ReduceCost` / `RaiseCost` hosted by an effect ("the next spell you cast this turn costs
+        // {2} less"). Priced by the server beside the printed statics (server_mana.cpp costChanges); judged by the
+        // same reader, so a form a printed static can't take stays manual here too.
+        if (CostModifier::isCostModifier(ability)) {
+            for (const QString &reason : CostModifier::staticReasons(ability, svars)) {
+                spec.reasons.append(QStringLiteral("static:") + ability.api + QLatin1Char(':') + reason);
+            }
+            continue;
+        }
         bool usable = false;
         bool anyReason = false;
         const PtStatic pt = PtStatic::parse(ability, svars);

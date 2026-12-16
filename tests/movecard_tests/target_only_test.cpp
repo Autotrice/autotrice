@@ -21,12 +21,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -35,16 +35,17 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
+// The global `RNG_Abstract *rng` this file assigns below is defined by the grouped movecard test build.
 class LowestRng : public RNG_Abstract
 {
 public:
-    unsigned int rand(int min, int) override
+    bool high = false; ///< true: every roll is the top of its range (a lost coin flip)
+    unsigned int rand(int min, int max) override
     {
-        return static_cast<unsigned int>(min);
+        return static_cast<unsigned int>(high ? max : min);
     }
 };
 
@@ -88,13 +89,23 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"pick", "Name:Test Pick\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
-    {"yard", "Name:Test Yard\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | SubAbility$ Back\nSVar:Back:DB$ ChangeZone | Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
+    {"pick", "Name:Test Pick\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | "
+             "SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
+    {"yard",
+     "Name:Test Yard\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard "
+     "| SubAbility$ Back\nSVar:Back:DB$ ChangeZone | Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
     {"alone", "Name:Test Alone\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature\n"},
-    {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | RememberObjects$ ThisTargetedCard | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ Remembered\n"},
+    {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | "
+               "RememberObjects$ ThisTargetedCard | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ Remembered\n"},
+    {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidTgts$ Opponent | NumDmg$ 3 | "
+              "ValidCards$ Creature | ValidDescription$ each creature target opponent controls.\n"},
+    {"raze", "Name:Test Raze\nManaCost:2 B\nTypes:Sorcery\nA:SP$ DestroyAll | ValidTgts$ Player | ValidCards$ Creature "
+             "| ValidDescription$ all creatures target player controls\n"},
+    {"flip", "Name:Test Flip\nManaCost:1 R\nTypes:Instant\nA:SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ "
+             "FlipWin | LoseSubAbility$ FlipLose\nSVar:FlipWin:DB$ Destroy | Defined$ Targeted\nSVar:FlipLose:DB$ "
+             "GainLife | Defined$ You | LifeAmount$ 5\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
-
 
 std::string makeDeck()
 {
@@ -103,6 +114,9 @@ std::string makeDeck()
     deck.addCard("Test Alone", "main");
     deck.addCard("Test Yard", "main");
     deck.addCard("Test Recall", "main");
+    deck.addCard("Test Sweep", "main");
+    deck.addCard("Test Raze", "main");
+    deck.addCard("Test Flip", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -265,15 +279,21 @@ TEST_F(TargetOnlyTest, SupportCheck)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature.YouCtrl")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Opponent | IsCurse$ True")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Opponent | IsCurse$ True")),
               QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")),
+        QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Graveyard")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Artifact | TgtZone$ Battlefield")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Stack")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ Targeted")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Graveyard")),
               QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Artifact | TgtZone$ Battlefield")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Stack")).isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ Targeted")),
+        QStringList{});
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TargetedController"))
                      .isEmpty());
@@ -283,13 +303,13 @@ TEST_F(TargetOnlyTest, SupportCheck)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Player | RememberObjects$ Targeted"))
             .isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ You | RememberObjects$ Targeted"))
-            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ You | RememberObjects$ Targeted"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature,Opponent | RememberObjects$ Targeted"))
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | Origin$ Graveyard")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | Origin$ Graveyard")).isEmpty());
 }
 
 TEST_F(TargetOnlyTest, NextLinkActsOnTheChosenTargetAndUndoIsOneUnit)
@@ -392,6 +412,113 @@ TEST_F(TargetOnlyTest, ALoneTargetOnlyIsNotAutomated)
     resolve(players[0], spell, ges);
     EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ DamageAll | ValidTgts$ Opponent | NumDmg$ 3 | ValidCards$ Creature")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ DamageAll | ValidTgts$ Player | NumDmg$ 2 | ValidPlayers$ "
+                                                    "Targeted | ValidCards$ Creature.TargetedPlayerCtrl")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Player | ValidCards$ Land")),
+              QStringList{});
+    // A card target ("destroy all Auras attached to target creature") is not a player target: it stays manual.
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ DestroyAll | ValidTgts$ Creature | ValidCards$ Creature.powerGTX"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ DamageAll | ValidTgts$ Creature | NumDmg$ 1 | ValidCards$ Creature"))
+            .isEmpty());
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A | LoseSubAbility$ B")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
+            .isEmpty());
+}
+
+TEST_F(TargetOnlyTest, DamageAllHurtsOnlyTheTargetedPlayersCreaturesAndUndoes)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[2], "Test Bear", ZoneNames::TABLE);
+    (void)mine;
+    (void)other;
+    Server_Card *spell = put(players[0], "Test Sweep", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+    (void)theirs;
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, DestroyAllTakesOnlyTheTargetedPlayersCreaturesAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Raze", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 2);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(TargetOnlyTest, DestroyAllAimedAtACardIsRefused)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Raze", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, WonFlipActsOnTheFlipsTarget)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flip", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[0]), 40);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, LostFlipRunsTheOtherBranchAndLeavesTheTargetAlone)
+{
+    testRng.high = true;
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flip", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(life(players[0]), 45);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
 }
 
 } // namespace

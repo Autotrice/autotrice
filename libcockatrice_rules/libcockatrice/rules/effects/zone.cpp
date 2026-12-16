@@ -1207,11 +1207,17 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             // J4b: `Chooser$ Targeted` is the target's own search: the own-library shapes (onto the battlefield,
             // tapped, top or bottom of the library) are read as for the caster's own search.
             const QString who = ability.param(QStringLiteral("Chooser")).trimmed();
-            const bool ownSearch = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer");
+            // J4c: `DefinedPlayer$ Targeted` ("each target player searches their library") says the same: each targeted
+            // player searches their own library (planLibrarySearch walks them in turn order).
+            const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+            const bool eachTargetSearches =
+                (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer")) && who.isEmpty();
+            const bool ownSearch =
+                who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") || eachTargetSearches;
             const bool otherZone =
                 to != QLatin1String("Hand") && to != QLatin1String("Graveyard") && to != QLatin1String("Exile") &&
                 !(ownSearch && (to == QLatin1String("Battlefield") || to == QLatin1String("Library")));
-            if (otherZone || ability.has(QStringLiteral("DefinedPlayer")) ||
+            if (otherZone || (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches) ||
                 ability.has(QStringLiteral("OriginAlternative")) || ability.has(QStringLiteral("RememberChanged")) ||
                 ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
                 ability.has(QStringLiteral("Reorder")) || (!ownSearch && ability.has(QStringLiteral("Tapped")))) {
