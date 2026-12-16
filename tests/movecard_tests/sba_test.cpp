@@ -4,11 +4,11 @@
  *  @ingroup Tests
  */
 
-#include "game/server_combat.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_counter.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
@@ -20,19 +20,18 @@
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
-#include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -40,7 +39,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
+#include <memory>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (sba_test is in grouped-tests.cmake).
 
@@ -110,9 +109,10 @@ const char *kScripts[][2] = {
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
-              "K:ETBReplacement:Copy:DBCopy:Optional\n"
-              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as a copy.\n"},
+    {"clone",
+     "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+     "K:ETBReplacement:Copy:DBCopy:Optional\n"
+     "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as a copy.\n"},
     {"walker", "Name:Test Walker\nManaCost:X\nTypes:Artifact Creature Construct\nPT:0/0\n"
                "K:etbCounter:P1P1:1\n"},
     {"vanilla", "Name:Test Vanilla Zero\nManaCost:0\nTypes:Creature Spirit\nPT:0/0\n"},
@@ -127,10 +127,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Legend", "Test Legend", "Test Legend",
-                             "Test Other Legend", "Test Mirror", "Test Aura", "Test Aura", "Test Curse", "Test Star",
-                             "Test Shifter", "Test Clone", "Test Walker", "Test Vanilla Zero", "Test Warden",
-                             "Test Warden", "Test Bestow", "Test Pyre Walker", "Test Blank Walker"}) {
+    for (const char *name :
+         {"Test Bear",         "Test Bear",    "Test Legend", "Test Legend",      "Test Legend",
+          "Test Other Legend", "Test Mirror",  "Test Aura",   "Test Aura",        "Test Curse",
+          "Test Star",         "Test Shifter", "Test Clone",  "Test Walker",      "Test Vanilla Zero",
+          "Test Warden",       "Test Warden",  "Test Bestow", "Test Pyre Walker", "Test Blank Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

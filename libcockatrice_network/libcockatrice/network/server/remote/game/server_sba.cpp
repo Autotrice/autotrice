@@ -294,9 +294,8 @@ int loyaltyCountersOf(const Server_Card *card)
 }
 
 /// CR 704.5i: face-up planeswalkers that had loyalty counters last pass and have none now.
-QList<QPair<Server_Player *, Server_Card *>> zeroLoyaltyWalkers(Server_Game *game,
-                                                                const rules::CardScriptLibrary &library,
-                                                                const SbaState &state)
+QList<QPair<Server_Player *, Server_Card *>>
+zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, const SbaState &state)
 {
     QList<QPair<Server_Player *, Server_Card *>> out;
     QList<QPair<Server_Player *, Server_Card *>> zeroed;
@@ -757,7 +756,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         QList<QPair<Server_Player *, Server_Card *>> walkers;
         if (!afterUndo) {
             for (const auto &entry : zeroLoyaltyWalkers(game, library, state)) {
-                const QString local = QStringLiteral("%1:%2").arg(entry.first->getPlayerId()).arg(entry.second->getId());
+                const QString local =
+                    QStringLiteral("%1:%2").arg(entry.first->getPlayerId()).arg(entry.second->getId());
                 if (!leftReasons.contains(local)) {
                     walkers.append(entry);
                 }
@@ -812,9 +812,9 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         serverrules::invalidateActiveEvalCache(game);
         record.casterPlayerId = !moved.isEmpty()          ? moved.first().controllerId
                                 : !movedWalkers.isEmpty() ? movedWalkers.first().controllerId
-                                : !movedAuras.isEmpty() ? movedAuras.first().controllerId
-                                : lethalController >= 0 ? lethalController
-                                                        : cancelController;
+                                : !movedAuras.isEmpty()   ? movedAuras.first().controllerId
+                                : lethalController >= 0   ? lethalController
+                                                          : cancelController;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;
