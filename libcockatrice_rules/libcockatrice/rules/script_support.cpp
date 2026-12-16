@@ -3168,6 +3168,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!AttachSpec::isStation(line)) {
                 entry.reasons.append(QStringLiteral("keyword:Station.shape"));
             }
+        } else if (line.trimmed() == QLatin1String("Soulbond")) {
+            // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
+            // (`DB$ Soulbond`), which the `T:` and effect checks judge. Any parameter is another shape.
+            entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Cascade")) {
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
