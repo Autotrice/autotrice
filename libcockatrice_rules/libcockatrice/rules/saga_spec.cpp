@@ -3,7 +3,7 @@
 namespace rules
 {
 
-SagaSpec SagaSpec::parse(const CardFace &face)
+SagaSpec SagaSpec::parse(const CardFace &face, const QStringList &grantedKeywords)
 {
     SagaSpec spec;
     int chapterLines = 0;
@@ -15,6 +15,11 @@ SagaSpec SagaSpec::parse(const CardFace &face)
         } else if (trimmed.startsWith(QLatin1String("Chapter:"))) {
             ++chapterLines;
             chapterValue = trimmed.mid(int(QStringLiteral("Chapter:").size()));
+        }
+    }
+    for (const QString &keyword : grantedKeywords) {
+        if (keyword.trimmed().compare(QLatin1String("Read ahead"), Qt::CaseInsensitive) == 0) {
+            spec.readAhead = true;
         }
     }
     if (chapterLines == 0) {
