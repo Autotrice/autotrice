@@ -549,6 +549,7 @@ set(MOVECARD_STANDARD_TESTS
   skip_phase_test
   soulbond_banding_test
   soulbond_pairing_test
+  spawner_refs_test
   special_cost_mana_test
   spell_cast_triggers_test
   spellcast_orderduplicates_test
