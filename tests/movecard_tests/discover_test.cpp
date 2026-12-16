@@ -355,7 +355,13 @@ TEST_F(DiscoverTest, CastTheFoundCardAndTheRestGoToTheBottom)
     const QList<int> before = library(players[0]);
     std::vector<std::string> names; // the top three, as the reveal should list them
     for (int i = 0; i < 3; ++i) {
-        names.push_back(players[0]->getZones().value(ZoneNames::DECK)->getCard(before[i])->getName().toStdString());
+        names.push_back(players[0]
+                            ->getZones()
+                            .value(ZoneNames::DECK)
+                            ->getCards()
+                            .at(i)
+                            ->getName()
+                            .toStdString()); // by position: the library is hidden
     }
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);

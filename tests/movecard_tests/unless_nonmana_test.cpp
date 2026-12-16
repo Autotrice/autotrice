@@ -54,6 +54,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -149,6 +150,12 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "Remembered\n"},
+    // L1a: RepeatEach over cards: each card's own controller is the payer for the link that hits them.
+    {"rec", "Name:Test Rec\nManaCost:3 W\nTypes:Enchantment\n"
+            "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigEach\n"
+            "SVar:TrigEach:DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\n"
+            "SVar:DBHit:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | UnlessCost$ PayLife<1> | "
+            "UnlessPayer$ RememberedController\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -156,7 +163,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem"}) {
+    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -449,6 +456,29 @@ TEST(UnlessNonManaSupportTest, DefinedPayersAreReadForNonManaCosts)
                   UnlessSpec::Payer::Defined)
             << payer;
     }
+}
+
+TEST(UnlessNonManaSupportTest, ARepeatEachCardsControllerIsAPayer)
+{
+    const QMap<QString, QString> svars{
+        {"DBA", "DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | UnlessCost$ PayLife<1> | "
+                "UnlessPayer$ RememberedController"}};
+    const auto plan = rules::RepeatEachPlan::parse(
+        rules::ScriptAbility::parse("DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBA"), svars);
+    ASSERT_TRUE(plan.isSupported()) << plan.reasons.join(",").toStdString();
+    // The support check reads no controller; each iteration names the card's own.
+    for (const auto &[id, expected] : {std::pair<int, const char *>{-1, "RepeatEachPlayer"},
+                                       std::pair<int, const char *>{2, "RepeatEachPlayer:2"}}) {
+        const auto chain = plan.instantiateCard(id);
+        ASSERT_EQ(chain.size(), 1);
+        EXPECT_EQ(chain.first().param(QStringLiteral("UnlessPayer")), QString::fromLatin1(expected));
+        const UnlessSpec spec = UnlessSpec::parse(chain.first());
+        EXPECT_TRUE(spec.isSupported());
+        EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined);
+        EXPECT_TRUE(rules::checkAbilityLink(chain.first(), false, nullptr, rules::TriggerScope(), false).isEmpty());
+    }
+    // Outside a RepeatEach over cards there is no such controller: it stays unsupported.
+    EXPECT_FALSE(parseUnless("DB$ Tap | UnlessCost$ PayLife<1> | UnlessPayer$ RememberedController").isSupported());
 }
 
 TEST(UnlessNonManaSupportTest, ADefinedPayerPaysThroughLinksNamingOnlyThatPlayer)
@@ -785,6 +815,38 @@ TEST_F(UnlessNonManaTest, OpponentPayersWhoCannotPayAreNotAskedAndTheEffectHappe
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life + 3);
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(UnlessNonManaTest, EachRepeatedCardsControllerPaysForTheirOwnCard)
+{
+    startGame(); // three players
+    place(players[0], "Test Rec", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    place(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life0 = lifeOf(players[0]);
+    const int life1 = lifeOf(players[1]);
+    const int life2 = lifeOf(players[2]);
+
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk); // the first bear's controller pays
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId()) << "each controller for their own";
+    ASSERT_EQ(answer({1}), Response::RespOk); // the second declines
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life0) << "never asked, never hit";
+    EXPECT_EQ(lifeOf(players[1]), life1 - 1) << "paid 1 life instead of losing 3";
+    EXPECT_EQ(lifeOf(players[2]), life2 - 3) << "declined: lost 3";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), life1);
+    EXPECT_EQ(lifeOf(players[2]), life2);
 }
 
 TEST_F(UnlessNonManaTest, ARememberedPayerNobodyRememberedIsRefusedNotSkipped)
