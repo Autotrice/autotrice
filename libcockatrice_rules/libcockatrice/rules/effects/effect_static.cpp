@@ -194,14 +194,24 @@ bool chainMentionsRemembered(const ScriptAbility &trigger,
     return false;
 }
 
-/// EFFECT-REMEMBERED: the modes whose `ValidCard$` is judged against the event's card, so the server can mark it as
-/// remembered. F3-10: SpellCast (the cast spell) and LandPlayed (the land) join them. Damage events judge other facts
-/// and stay manual.
+/// EFFECT-REMEMBERED: the modes whose trigger line judges the event's card (or, for Phase, its player) against the
+/// remembered set, so the server can mark it as remembered. F3-10: SpellCast (the cast spell), LandPlayed (the land),
+/// the DamageDone family (`ValidSource$` / `ValidTarget$`) and Phase (`ValidPlayer$`, a remembered player).
 bool marksRememberedSubject(const QString &mode)
 {
-    static const QSet<QString> modes = {"Attacks",     "AttackerBlocked", "AttackerUnblocked", "Blocks",
-                                        "ChangesZone", "SpellCast",       "LandPlayed"};
+    static const QSet<QString> modes = {
+        "Attacks",    "AttackerBlocked", "AttackerUnblocked", "Blocks",          "ChangesZone", "SpellCast",
+        "LandPlayed", "DamageDone",      "DamageDoneOnce",    "DamageDealtOnce", "Phase"};
     return modes.contains(mode);
+}
+
+/// The params of a @p mode trigger line that may name the remembered set.
+QStringList rememberedKeys(const QString &mode)
+{
+    if (mode.startsWith(QLatin1String("Damage"))) {
+        return {QStringLiteral("ValidSource"), QStringLiteral("ValidTarget")};
+    }
+    return {mode == QLatin1String("Phase") ? QStringLiteral("ValidPlayer") : QStringLiteral("ValidCard")};
 }
 
 } // namespace
@@ -240,9 +250,16 @@ bool effectTriggerRemembers(const QString &svarValue)
     if (isDelayedLine(line)) {
         return line.has(QStringLiteral("RememberObjects")) || line.has(QStringLiteral("RememberNumber"));
     }
-    const QString subject = line.param(QStringLiteral("ValidCard"));
-    return marksRememberedSubject(line.api) &&
-           (onlyIsRemembered(subject) || onlyIsRemembered(subject, QStringLiteral("Imprinted")));
+    if (!marksRememberedSubject(line.api)) {
+        return false;
+    }
+    for (const QString &key : rememberedKeys(line.api)) {
+        const QString subject = line.param(key);
+        if (onlyIsRemembered(subject) || onlyIsRemembered(subject, QStringLiteral("Imprinted"))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool effectTriggerOneOff(const QString &svarValue)
@@ -449,6 +466,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &line, const QM
         }());
         r.append(
             checkTriggerLine(scratch, trigger, link.has(QStringLiteral("RememberObjects")) || spec.rememberNumber));
+        // F3-10: a delayed trigger carries cards or a number, never a player.
+        if (TriggerSpec::parse(trigger).player == TriggerSpec::PlayerFilter::Remembered) {
+            r << QStringLiteral("delayed:Phase.ValidPlayer");
+        }
     }
     r.removeDuplicates();
     return spec;
@@ -533,7 +554,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     // FX-S4-PLAYER: `TriggeredPlayer` remembers the triggering event's player, not a card; ExileOnMoved/ForgetOnMoved
     // (a card leaving a zone) and a card target to carry forward (ValidTgts/Targeted) make no sense on it.
-    spec.remembersPlayer = spec.rememberObjects == QLatin1String("TriggeredPlayer");
+    // F3-10: `Targeted` on a link whose only target is a player remembers that player too ("that player's next
+    // untap step").
+    const TargetSpec rememberedTarget = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+    const bool remembersTargetedPlayer = spec.rememberObjects == QLatin1String("Targeted") &&
+                                         link.has(QStringLiteral("ValidTgts")) &&
+                                         rememberedTarget.players != TargetSpec::None && !rememberedTarget.hasCards &&
+                                         rememberedTarget.unsupported.isEmpty();
+    spec.remembersPlayer = spec.rememberObjects == QLatin1String("TriggeredPlayer") || remembersTargetedPlayer;
     if (spec.remembersPlayer &&
         (link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved")))) {
         spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
@@ -541,7 +569,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (spec.rememberObjects == QLatin1String("Targeted") || imprintsTargeted) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
             spec.remembersParentTarget = true; // the parent link's target is kept; the chain check needs one
-        } else if (TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+        } else if (rememberedTarget.players != TargetSpec::None && !remembersTargetedPlayer) {
             spec.reasons.append(QStringLiteral("valid:Player"));
         }
     } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
@@ -627,13 +655,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                               return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(other);
                           });
                 if (mentions) {
-                    refused =
-                        refused || !linkRemembers || spec.remembersPlayer || !marksRememberedSubject(trigger.api) ||
-                        !onlyIsRemembered(trigger.param(QStringLiteral("ValidCard")), held) ||
+                    // Every param that names the set must be one the event's subject is judged by, and say it only
+                    // as `IsRemembered`. A Phase trigger reads a remembered player, any other trigger a card.
+                    const QStringList keys = rememberedKeys(trigger.api);
+                    const bool badMention =
                         std::any_of(trigger.params.cbegin(), trigger.params.cend(), [&](const auto &pair) {
-                            return pair.first != QLatin1String("ValidCard") &&
-                                   pair.first != QLatin1String("TriggerDescription") && pair.second.contains(held);
+                            return pair.first != QLatin1String("TriggerDescription") && pair.second.contains(held) &&
+                                   (!keys.contains(pair.first) || !onlyIsRemembered(pair.second, held));
                         });
+                    refused = refused || !linkRemembers ||
+                              spec.remembersPlayer != (trigger.api == QLatin1String("Phase")) ||
+                              !marksRememberedSubject(trigger.api) || badMention;
                     if (trigger.api == QLatin1String("ChangesZone")) {
                         // Only leaving the battlefield. A remembered source would take the effect with it, and a
                         // static or replacement would need the set pruned as the card leaves.
