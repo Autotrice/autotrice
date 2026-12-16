@@ -98,7 +98,7 @@ const char *kScripts[][2] = {
     {"digrandom",
      "Name:Test Dig Random\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | "
      "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True\n"},
-    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | "
+    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Artifact | "
                 "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
     {"digremember",
      "Name:Test Dig Remember\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Exile | "
@@ -135,6 +135,9 @@ const char *kScripts[][2] = {
      "A:SP$ Pump | ValidTgts$ Player | SubAbility$ DBDig\n"
      "SVar:DBDig:DB$ DigUntil | Defined$ TargetedController | Valid$ Card.Land | FoundDestination$ Hand | "
      "RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
+    {"digwalker", "Name:Test Dig Jace\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | "
+                  "FoundDestination$ Battlefield | RevealedDestination$ Graveyard\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -145,11 +148,16 @@ std::string makeDeck(int unscripted = 0)
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name :
-         {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember", "Test Dig Land",
-          "Test Dig Two", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt", "Test Dig Shuffle",
-          "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order", "Test Dig Ctrl Order",
-          "Test Dig Ctrl Shuffle", "Test Dig Ctrl Player Tgt"}) {
+    for (const char *name : {"Test Dig Hand",         "Test Dig Field",
+                             "Test Dig Random",       "Test Dig None",
+                             "Test Dig Remember",     "Test Dig Land",
+                             "Test Dig Two",          "Test Dig Each",
+                             "Test Dig Opp",          "Test Dig Tapped",
+                             "Test Dig Tgt",          "Test Dig Shuffle",
+                             "Test Dig Ctrl Order",   "Test Dig Ctrl Order",
+                             "Test Dig Ctrl Order",   "Test Dig Ctrl Order",
+                             "Test Dig Ctrl Shuffle", "Test Dig Ctrl Player Tgt",
+                             "Test Dig Jace",         "Test Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -740,7 +748,7 @@ TEST_F(DigUntilTest, RandomOrderAsksNothingAndKeepsEveryCard)
 TEST_F(DigUntilTest, ARevealLongerThanTheCapStaysManual)
 {
     startGame();
-    Server_Card *spell = cast(players[0], "Test Dig None"); // no planeswalker: the whole library would be revealed
+    Server_Card *spell = cast(players[0], "Test Dig None"); // no artifact: the whole library would be revealed
     const QList<int> before = library(players[0]);
     ASSERT_GT(before.size(), 60);
     GameEventStorage ges;
@@ -934,6 +942,28 @@ TEST_F(DigUntilTest, DigOffersAnUncheckedLookedCardMarkedAndNeverTakesItAlone)
     EXPECT_EQ(marked, 1);
     EXPECT_NE(pick.prompt().text().find("not checked"), std::string::npos);
     EXPECT_EQ(library(players[0]), before);
+}
+
+// #1223 / #1224: a planeswalker found by a dig still enters; the server tells the players what is left by hand.
+TEST_F(DigUntilTest, ADugPlaneswalkerEntersTheBattlefieldInsteadOfRefusingTheReveal)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Jace");
+    cardAt(players[0], 2, QStringLiteral("Test Walker"));
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[2]), nullptr)
+        << "the found Test Walker should have entered";
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    EXPECT_NE(grave->getCard(before[0]), nullptr); // the rest goes where the script says
+    EXPECT_NE(grave->getCard(before[1]), nullptr);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_name(), "Test Walker");
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[2]), nullptr);
 }
 
 } // namespace
