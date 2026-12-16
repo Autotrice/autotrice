@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -43,7 +44,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// The global `RNG_Abstract *rng` is defined once for every movecard test in movecard_rng.cpp.
 namespace
 {
 
@@ -114,8 +115,9 @@ const char *kScripts[][2] = {
               "1\nSVar:Z:Count$Valid Creature.YouCtrl\n"},
     {"optional", "Name:Test Optional\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | MaxRepeat$ 2 | RepeatOptional$ True | "
                  "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 1\n"},
-    {"aimed", "Name:Test Aimed\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | MaxRepeat$ 2 | ValidTgts$ Player | "
-              "RepeatSubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 1\n"},
+    {"aimed", "Name:Test Aimed\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | MaxRepeat$ 3 | ValidTgts$ Creature | "
+              "RepeatSubAbility$ DBGrow\nSVar:DBGrow:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | "
+              "CounterNum$ 1\n"},
     {"inner", "Name:Test Inner\nManaCost:B\nTypes:Sorcery\nA:SP$ Repeat | MaxRepeat$ 2 | RepeatSubAbility$ "
               "DBHit\nSVar:DBHit:DB$ LoseLife | ValidTgts$ Player | LifeAmount$ 1\n"},
     {"huge", "Name:Test Huge\nManaCost:X B\nTypes:Sorcery\nA:SP$ Repeat | MaxRepeat$ X | RepeatSubAbility$ "
@@ -425,12 +427,49 @@ TEST_F(AlterRepeatTest, ConditionalAndTargetedShapesStayManual)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);
-    for (const char *name : {"Test Check", "Test Optional", "Test Aimed", "Test Inner"}) {
+    for (const char *name : {"Test Check", "Test Optional", "Test Inner"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         GameEventStorage ges;
         EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
         EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
+    }
+}
+
+TEST_F(AlterRepeatTest, TheRepeatsOwnTargetIsPickedOnceAndEveryPassUsesIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Aimed", p);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(p->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(p->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage arrowEvents;
+    ASSERT_EQ(p->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const auto counters = [&] { return bear->getCounter(bear->counterIdForType(QStringLiteral("P1P1"))); };
+    EXPECT_EQ(counters(), 3) << "three passes on the one target";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(counters(), 0);
+}
+
+TEST_F(AlterRepeatTest, StopConditionsStayManualWithAReason)
+{
+    startGame();
+    for (const char *name : {"Test Check", "Test Optional"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameEventStorage ges;
+        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk) << name;
     }
 }
 

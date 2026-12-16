@@ -4,7 +4,8 @@
 // "Do this N times" (`DB$ Repeat | RepeatSubAbility$ DBX | MaxRepeat$ N`): the RepeatSubAbility$ chain runs N times
 // in a row, N worked out once when the spell resolves (a literal, X paid, or a Count$ the server computes). The
 // conditional forms (RepeatCheckSVar$, RepeatPresent$, RepeatOptional$, RepeatDefined$) re-measure the board after
-// each pass and stay manual, as does a Repeat link with its own targets.
+// each pass and stay manual. A Repeat link's own ValidTgts$ is picked once, before the first pass, as a TargetOnly
+// link; the passes read it as Targeted.
 
 #include "../card_script.h"
 #include "../count_expr.h"
@@ -33,17 +34,28 @@ QString lineOf(const ScriptAbility &link, const QString &next)
     return line;
 }
 
+/// The TargetOnly link that stands in for the Repeat's own targets, ahead of the first pass.
+QString targetLineOf(const ScriptAbility &repeat, const QString &next)
+{
+    QString line = QStringLiteral("DB$ TargetOnly");
+    for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt"}) {
+        if (repeat.has(QString::fromLatin1(key))) {
+            line += QStringLiteral(" | ") + QString::fromLatin1(key) + QStringLiteral("$ ") +
+                    repeat.param(QString::fromLatin1(key));
+        }
+    }
+    return line + QStringLiteral(" | SubAbility$ ") + next;
+}
+
 QStringList checkRepeat(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static thread_local int nesting = 0;
     if (!svars) {
         return {QStringLiteral("param:Repeat.svars")};
     }
-    static const QSet<QString> allowed = {"RepeatSubAbility", "MaxRepeat", "Mandatory"};
+    static const QSet<QString> allowed = {"RepeatSubAbility", "MaxRepeat", "Mandatory", "ValidTgts",
+                                          "TargetMin",        "TargetMax", "TgtPrompt"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (ability.has(QStringLiteral("ValidTgts"))) {
-        reasons << QStringLiteral("targets:Repeat"); // the arrows would have to carry into every pass
-    }
     const QString max = ability.param(QStringLiteral("MaxRepeat")).trimmed();
     if (max.isEmpty()) {
         reasons << QStringLiteral("param:Repeat.MaxRepeat:missing");
@@ -83,13 +95,21 @@ QStringList checkRepeat(const ScriptAbility &ability, bool playerChosen, const Q
     CardFace twice;
     twice.svars = *svars;
     QStringList keys;
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        // the Repeat's own targets are picked once, before the first pass (effectsupport::repeatPasses)
+        keys << QStringLiteral("__RepeatTargets");
+    }
     for (int round = 0; round < 2; ++round) {
         for (int i = 0; i < pass.size(); ++i) {
             keys << QStringLiteral("__Repeat%1_%2").arg(round).arg(i);
         }
     }
-    for (int i = 0; i < keys.size(); ++i) {
-        const ScriptAbility &link = pass[i % pass.size()];
+    const int lead = ability.has(QStringLiteral("ValidTgts")) ? 1 : 0;
+    if (lead) {
+        twice.svars.insert(keys.first(), targetLineOf(ability, QStringLiteral("__Repeat0_0")));
+    }
+    for (int i = lead; i < keys.size(); ++i) {
+        const ScriptAbility &link = pass[(i - lead) % pass.size()];
         if (link.has(QStringLiteral("ValidTgts"))) {
             reasons << QStringLiteral("repeat:%1.ValidTgts").arg(link.api); // one arrow set per link, not per pass
         }
