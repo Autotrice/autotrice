@@ -108,7 +108,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Nothing: Forge's explicit no-op link (a choice branch that does nothing); the server skips it.
         {"Nothing", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
-        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes"}},
+        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction", "CanRepeatModes", "Pawprint"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
@@ -175,6 +175,29 @@ bool takesSeveralTargets(const QString &api)
            api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("ExchangeLife") ||
            api == QLatin1String("Goad") || api == QLatin1String("Protection") ||
            api == QLatin1String("ChangeZoneAll") || api == QLatin1String("Manifest");
+}
+
+/// A4: the player effects that act on each of several target players, one arrow per player ("two target players each
+/// draw a card"). Only a link whose `ValidTgts$` names players alone: one that may name a card stays one-target.
+bool eachTargetPlayer(const ScriptAbility &ability)
+{
+    if (ability.api != QLatin1String("Draw") && ability.api != QLatin1String("GainLife") &&
+        ability.api != QLatin1String("LoseLife") && ability.api != QLatin1String("Mill")) {
+        return false;
+    }
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.isSupported() && spec.players != TargetSpec::None && !spec.hasCards;
+}
+
+/// A4: a Charm's `Pawprint$` budget or a mode's weight: a plain positive integer, else 0.
+int pawprintWeight(const ScriptAbility &ability)
+{
+    bool ok = false;
+    const int weight = ability.param(QStringLiteral("Pawprint")).trimmed().toInt(&ok);
+    return ok && weight > 0 ? weight : 0;
 }
 
 /// The effects whose `Defined$` names cards (DefinedSpec) rather than players.
@@ -796,7 +819,7 @@ void checkParams(const ScriptAbility &ability,
             const bool dividedShield = ability.api == QLatin1String("PreventDamage") &&
                                        ability.has(QStringLiteral("DividedAsYouChoose")) &&
                                        ability.has(QStringLiteral("ValidTgts"));
-            if (!takesSeveralTargets(ability.api) && !dividedShield) {
+            if (!takesSeveralTargets(ability.api) && !dividedShield && !eachTargetPlayer(ability)) {
                 reasons.append(QStringLiteral("targets:many"));
                 continue;
             }
@@ -1889,6 +1912,12 @@ void checkChain(const CardFace &face,
                                     !ability.has(QStringLiteral("CanRepeatModes")))
                                  : chooser == QLatin1String("You");
         const ChainFlow before = flow;
+        // A4 Charm Pawprint: "choose up to N {P} worth of modes"; each mode carries its own weight. The caster's picks
+        // may not weigh more than the budget in all (server prompt). Only a spell's own modes carry it.
+        const bool pawprint = ability.api == QLatin1String("Charm") && ability.has(QStringLiteral("Pawprint"));
+        if (pawprint && (ability.kind != QLatin1String("SP") || pawprintWeight(ability) < 1)) {
+            reasons.append(QStringLiteral("param:Charm.Pawprint"));
+        }
         for (const QString &mode : modes) {
             const QString name = mode.trimmed();
             if (!face.svars.contains(name)) {
@@ -1906,6 +1935,12 @@ void checkChain(const CardFace &face,
                     reasons.append(modeCost.reasons);
                 }
                 modeLink = stripModeCost(modeLink);
+            }
+            if (pawprint) {
+                if (pawprintWeight(modeLink) < 1) {
+                    reasons.append(QStringLiteral("param:Charm.Pawprint"));
+                }
+                modeLink = stripModeCost(modeLink); // also drops the mode's Pawprint$
             }
             checkChain(face, modeLink, reasons, modeTargeted, modeChosen, modeFlow, depth + 1, triggerScope);
             if (flow.hand.isEmpty()) {
@@ -1951,7 +1986,7 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ImmediateTrigger")) {
         if (ability.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-            !flow.remembers) {
+            !flow.remembers && !readsStoredMemory(face)) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.ConditionDefined"));
         }
         const bool carriesSpellCmc =

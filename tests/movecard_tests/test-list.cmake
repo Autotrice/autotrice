@@ -148,6 +148,7 @@ set(MOVECARD_STANDARD_TESTS
   fight_keywords_test
   gain_control_newcontroller_test
   grant_static_abilities_test
+  graveyard_keyword_grant_test
   hiddenkeyword_test
   host_identity_test
   changezone_facedown_test
@@ -306,6 +307,7 @@ set(MOVECARD_STANDARD_TESTS
   exhaust_test
   evoke_test
   filter_mana_test
+  live_animate_pt_test
   lose_abilities_server_test
   make_card_seek_test
   mana_convert_validtgts_test
@@ -317,6 +319,7 @@ set(MOVECARD_STANDARD_TESTS
   miracle_test
   mobilizekw_test
   movecounter_extra_test
+  name_card_test
   noted_play_test
   object_identity_rest_test
   object_identity_test
@@ -581,6 +584,7 @@ set(MOVECARD_STANDARD_TESTS
   targeted_player_count_test
   targets_each_test
   targets_many_manifest_test
+  targets_many_pawprint_test
   targets_many_test
   targets_many_zone_all_test
   targets_none_attach_test

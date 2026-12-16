@@ -2035,12 +2035,14 @@ bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughnes
     quint64 toughnessTs = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            if (buff.setsPower && (!sawPower || (buff.timestamp == 0 ? powerTs == 0 : buff.timestamp >= powerTs))) {
+            // A6: a live count has no stored number; recomputePtStatics reads it off the board.
+            if (buff.setsPower && !buff.livePower &&
+                (!sawPower || (buff.timestamp == 0 ? powerTs == 0 : buff.timestamp >= powerTs))) {
                 power = buff.setPower;
                 sawPower = true;
                 powerTs = buff.timestamp;
             }
-            if (buff.setsToughness &&
+            if (buff.setsToughness && !buff.liveToughness &&
                 (!sawToughness || (buff.timestamp == 0 ? toughnessTs == 0 : buff.timestamp >= toughnessTs))) {
                 toughness = buff.setToughness;
                 sawToughness = true;
@@ -2090,8 +2092,8 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
         bool setsToughness = false;
         for (const EndOfTurnBuff &buff : getEotBuffs()) {
             if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-                setsPower = setsPower || buff.setsPower;
-                setsToughness = setsToughness || buff.setsToughness;
+                setsPower = setsPower || (buff.setsPower && !buff.livePower);
+                setsToughness = setsToughness || (buff.setsToughness && !buff.liveToughness);
             }
         }
         if (setsPower && setsToughness) {

@@ -81,9 +81,8 @@ public:
                            int _eventCmc,
                            QString _annotation)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
-          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent),
-          executeSvar(std::move(_executeSvar)), eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc),
-          annotation(std::move(_annotation))
+          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
+          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), annotation(std::move(_annotation))
     {
     }
 
@@ -152,7 +151,15 @@ public:
         }
         if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent")) ||
             link.has(QStringLiteral("ConditionCompare"))) {
-            if (!ctx.remembered || !ctx.remembered->produced) {
+            // F3-5: an earlier link of this resolve wins; with none, the source permanent's stored cards stand in.
+            QList<Server_Card *> remembered;
+            if (ctx.remembered && ctx.remembered->produced) {
+                remembered = ctx.remembered->cards;
+            } else if (const Server_Card *holder = ctx.sourcePermanent;
+                       holder && holder->isRememberedKnown() && holder->getZone() &&
+                       holder->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                remembered = holder->getRememberedCards();
+            } else {
                 return QStringLiteral("this reflexive trigger reads a remembered card from another resolve; "
                                       "resolve it by hand");
             }
@@ -163,7 +170,7 @@ public:
                     .arg(present);
             }
             int matched = 0;
-            for (const Server_Card *card : ctx.remembered->cards) {
+            for (const Server_Card *card : remembered) {
                 if (!card) {
                     continue;
                 }
@@ -236,9 +243,8 @@ public:
         const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
         const QString sourceName = ctx.spell->getName();
         const QString annotation =
-            (desc.isEmpty()
-                 ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
-                 : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
+            (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
+                            : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
         out.effects.append(std::make_shared<ImmediateTriggerEffect>(

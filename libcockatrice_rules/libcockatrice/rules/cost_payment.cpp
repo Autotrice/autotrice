@@ -734,7 +734,10 @@ ModeCostSpec ModeCostSpec::parse(const ScriptAbility &modeLink)
 ScriptAbility stripModeCost(const ScriptAbility &ability)
 {
     ScriptAbility stripped = ability;
-    stripped.params.removeIf([](const QPair<QString, QString> &p) { return p.first == QLatin1String("ModeCost"); });
+    // A Charm mode's Pawprint$ weight is read by the mode pick, not by the effect.
+    stripped.params.removeIf([](const QPair<QString, QString> &p) {
+        return p.first == QLatin1String("ModeCost") || p.first == QLatin1String("Pawprint");
+    });
     return stripped;
 }
 

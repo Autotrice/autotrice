@@ -80,14 +80,22 @@ struct KeywordRemoval
  * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by
  * the spell's damage step, which refuses to resolve a damaging spell that has it (by hand).
  *
+ * GRAVEYARD-KEYWORDS: `AffectedZone$ Graveyard | AddKeyword$ Unearth:<cost>` and
+ * `AddKeyword$ Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>` give the cards in a graveyard the keyword
+ * (`graveyard` is true). The server reads it through grantedGraveyardKeywordsOf when the card is unearthed or cast from
+ * the graveyard, and only while the grantor is on the battlefield. A bare `AddKeyword$ Flashback` is the
+ * play-permission reader's (PlayPermissionStatic); every other keyword (Scavenge, Embalm, Encore, Retrace, Dredge, a
+ * costed Flashback), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
+ *
  * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
  * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
  * trigger. Replicate on the stack has no reader and stays refused.
  */
 struct ZoneKeywordGrant
 {
-    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand or Stack
+    bool present = false;    ///< a Continuous static with AddKeyword$ and AffectedZone$ Hand, Stack or Graveyard
     bool stack = false;      ///< AffectedZone$ Stack (spells on the stack); false for Hand
+    bool graveyard = false;  ///< AffectedZone$ Graveyard (cards in a graveyard): the hand reader skips these
     ValidSelector affected;  ///< the cards in hand it names (`YouOwn`: their owner is the source's controller)
     QStringList keywords;    ///< each keyword as written, e.g. "Cycling:2 W"
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)

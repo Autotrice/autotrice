@@ -342,11 +342,13 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
         !ability.has(QStringLiteral("AddKeyword")) ||
         (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Hand") &&
-         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack"))) {
+         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack") &&
+         ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Graveyard"))) {
         return result;
     }
     result.present = true;
     result.stack = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Stack");
+    result.graveyard = ability.param(QStringLiteral("AffectedZone")).trimmed() == QLatin1String("Graveyard");
     static const QSet<QString> allowed = {"Affected", "AddKeyword", "AffectedZone", "EffectZone"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
@@ -379,6 +381,17 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability)
             // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
             if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
                 keyword != QLatin1String("Cascade") && !(affinity && mod.isSupported())) {
+                result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
+            }
+            continue;
+        }
+        if (result.graveyard) {
+            // GRAVEYARD-KEYWORDS: Unearth and Escape run from a granted keyword; `CardManaCost` is the card's own cost.
+            QString priced = keyword;
+            priced.replace(QStringLiteral("CardManaCost"), QStringLiteral("1"));
+            const AltCastSpec grave = AltCastSpec::parse(priced);
+            if (!keyword.contains(QLatin1Char(':')) || !grave.isSupported() ||
+                (grave.kind != AltCastSpec::Unearth && grave.kind != AltCastSpec::Escape)) {
                 result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
             }
             continue;

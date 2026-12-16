@@ -2249,7 +2249,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             }
             keys.append(pending.spec.options[index].key);
         }
-        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max) {
+        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max || !pending.spec.withinBudget(keys)) {
             return Response::RespContextError;
         }
     }
@@ -2546,6 +2546,10 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         refusal = QStringLiteral("split card: unearth the half you mean by hand");
     } else {
         spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
+        if (spec.kind == rules::AltCastSpec::None) {
+            // GRAVEYARD-KEYWORDS: an Unearth a battlefield static gives the card in the graveyard.
+            spec = grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Unearth);
+        }
         if (spec.kind == rules::AltCastSpec::None) {
             refusal = QStringLiteral("this card has no unearth the server can run");
             unsupported = false;
