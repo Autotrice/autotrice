@@ -4,6 +4,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
 class Server_Card;
@@ -49,6 +50,22 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
 GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
                                         const rules::CardScriptLibrary &library,
                                         const Server_Card *card);
+
+/**
+ * GRAVEYARD-KEYWORDS: the keywords the battlefield's `AffectedZone$ Graveyard` statics (`Unearth:<cost>`,
+ * `Escape:<cost> ExileFromGrave<..>`) give @p card while it is in a graveyard, or while it is a spell cast from one
+ * (the cast is priced then). `CardManaCost` is replaced by the card's own mana cost; a card with no payable cost gets
+ * nothing from such a grant. Computed on every call, never stored, so the grant ends the moment its source leaves.
+ */
+GrantedKeywords
+grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// GRAVEYARD-KEYWORDS: the first supported granted keyword of kind @p wanted that @p card has in a graveyard (kind None
+/// when there is none).
+rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const Server_Card *card,
+                                         rules::AltCastSpec::Kind wanted);
 
 /**
  * STACK-CONVOKE: the keywords (`Convoke`) the battlefield's `AffectedZone$ Stack` statics give @p card while it is a
