@@ -1283,6 +1283,76 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     return false;
 }
 
+/// C3b: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line whose body is `DB$ Mill | Defined$ <who> |
+/// NumCards$ <ReplaceCount$DamageAmount[/Twice]>` or `DB$ GainLife | Defined$ <who> | LifeAmount$ <the same>`, aimed at
+/// players. Sets @p out and returns true only when every key on the line and the body is understood.
+static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageBody &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone")) {
+        return false;
+    }
+    // `AlwaysReplace$` and `ExecuteMode$` are read here; the filter parser sees the rest.
+    ScriptAbility filterLine = r;
+    filterLine.params.clear();
+    for (const auto &[key, value] : r.params) {
+        if (key != QLatin1String("AlwaysReplace") && key != QLatin1String("ExecuteMode")) {
+            filterLine.params.append({key, value});
+        }
+    }
+    const QString execute = r.param(QStringLiteral("ExecuteMode")).trimmed();
+    const QString always = r.param(QStringLiteral("AlwaysReplace")).trimmed();
+    const QString prevention = r.param(QStringLiteral("PreventionEffect")).trimmed();
+    if ((!execute.isEmpty() && execute != QLatin1String("PerSource") && execute != QLatin1String("PerTarget")) ||
+        (!always.isEmpty() && always != QLatin1String("True")) ||
+        (!prevention.isEmpty() && prevention != QLatin1String("True"))) {
+        return false;
+    }
+    out.filter = parsePrevention(filterLine, true);
+    const ReplacementSpec::Prevention &f = out.filter;
+    if (!f.permanentSupported() || f.anyTarget || f.hasTargetCard ||
+        !(f.targetYou || f.targetPlayer || f.targetOpponent)) {
+        return false;
+    }
+    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    if (!body.isValid() || body.kind != QLatin1String("DB")) {
+        return false;
+    }
+    const bool mill = body.api == QLatin1String("Mill");
+    if (!mill && body.api != QLatin1String("GainLife")) {
+        return false;
+    }
+    static const QSet<QString> millKeys = {"Defined", "NumCards", "SpellDescription", "StackDescription"};
+    static const QSet<QString> gainKeys = {"Defined", "LifeAmount", "SpellDescription", "StackDescription"};
+    if (!onlyKeys(body, mill ? millKeys : gainKeys)) {
+        return false;
+    }
+    const QString who = body.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (who == QLatin1String("ReplacedTarget")) {
+        out.who = ReplacementSpec::DamageBody::Victim;
+    } else if (who == QLatin1String("You")) {
+        out.who = ReplacementSpec::DamageBody::You;
+    } else if (who == QLatin1String("Opponent") && mill) {
+        out.who = ReplacementSpec::DamageBody::Opponents;
+    } else {
+        return false;
+    }
+    QString amount = body.param(QString::fromLatin1(mill ? "NumCards" : "LifeAmount")).trimmed();
+    if (!amount.startsWith(QLatin1String("ReplaceCount$"))) {
+        amount = face.svars.value(amount).trimmed();
+    }
+    if (amount == QLatin1String("ReplaceCount$DamageAmount")) {
+        out.multiplier = 1;
+    } else if (amount == QLatin1String("ReplaceCount$DamageAmount/Twice")) {
+        out.multiplier = 2;
+    } else {
+        return false;
+    }
+    out.api = mill ? ReplacementSpec::DamageBody::Mill : ReplacementSpec::DamageBody::GainLife;
+    out.prevention = prevention == QLatin1String("True");
+    out.alwaysReplace = always == QLatin1String("True");
+    return true;
+}
+
 /// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
 /// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
@@ -1518,6 +1588,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (parseDamageAmount(face, line, spec.damageAmount)) {
         spec.kind = DamageAmountLine;
+        return spec;
+    }
+
+    if (parseDamageBody(face, line, spec.damageBody)) {
+        spec.kind = DamageBodyLine;
         return spec;
     }
 

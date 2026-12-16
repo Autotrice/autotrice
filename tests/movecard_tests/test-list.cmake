@@ -123,6 +123,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_target_test
   damage_blocker_lki_test
   damage_replace_effect_test
+  damage_runchain_test
   delayed_trigger_number_test
   dice_coins_upkeep_test
   dice_modifiers_test

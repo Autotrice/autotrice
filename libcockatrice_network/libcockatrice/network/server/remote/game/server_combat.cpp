@@ -2195,6 +2195,100 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
+    // C3b: assignments whose damage a `ReplaceWith$ Mill/GainLife` line replaces ("that many cards"), planned
+    // before anything changes: the players the body works on are fixed here and any cards it would mill must go
+    // to the graveyard unhindered.
+    struct BodyPlan
+    {
+        effectsupport::DamageBodyHit hit;
+        QList<Server_Player *> targets;
+        int amount = 0;
+    };
+    QMap<int, BodyPlan> bodies;
+    {
+        QMap<int, int> milledSoFar;
+        bool fogged = false;
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            fogged = fogged || buff.combatFog;
+        }
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        for (int i = 0; i < plan.assignment_size(); ++i) {
+            const CombatAssignment &a = plan.assignment(i);
+            Server_Player *victim = findLivePlayer(game, a.target_player_id());
+            Server_Player *controller = findLivePlayer(game, a.source_player_id());
+            const Server_Card *source = tableCard(game, a.source_player_id(), a.source_card_id());
+            if (a.amount() <= 0 || !victim || !controller || !source || a.target_card_id() != -1) {
+                continue;
+            }
+            effectsupport::DamageBodyHit hit = effectsupport::damageBody(
+                game, library, source, controller->getPlayerId(), victim, nullptr, a.amount(), true);
+            if (!hit.refusal.isEmpty()) {
+                return hit.refusal;
+            }
+            if (!hit.holder) {
+                continue;
+            }
+            const auto refuse = [&](const QString &reason) {
+                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), hit.holder->getName(), {},
+                                  QStringLiteral("DamageDone"), reason, QStringLiteral("combat"));
+                return reason;
+            };
+            if (redirects.contains(i) || a.poison() || a.commander()) {
+                return refuse(QStringLiteral("%1 replaces this damage and another effect also changes it; "
+                                             "send the damage by hand")
+                                  .arg(hit.holder->getName()));
+            }
+            if (fogged) {
+                return refuse(QStringLiteral("%1 replaces this damage and it is also prevented; "
+                                             "send the damage by hand")
+                                  .arg(hit.holder->getName()));
+            }
+            BodyPlan body;
+            body.amount = a.amount() * hit.body.multiplier;
+            using Who = rules::ReplacementSpec::DamageBody;
+            if (hit.body.who == Who::Victim) {
+                body.targets.append(victim);
+            } else if (hit.body.who == Who::You) {
+                body.targets.append(hit.holderController);
+            } else {
+                for (Server_Player *p : players) {
+                    if (p != hit.holderController) {
+                        body.targets.append(p);
+                    }
+                }
+            }
+            for (Server_Player *p : body.targets) {
+                if (hit.body.api == rules::ReplacementSpec::DamageBody::GainLife) {
+                    if (!p->hasLifeCounter()) {
+                        return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
+                    }
+                    if (const Server_Card *replacer =
+                            effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::LifeGainEvent)) {
+                        return refuse(QStringLiteral("%1 changes how life is gained; send the damage by hand")
+                                          .arg(nameOf(replacer)));
+                    }
+                    continue;
+                }
+                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                const int already = milledSoFar.value(p->getPlayerId());
+                const int size = deck ? int(deck->getCards().size()) : 0;
+                const int taken = qMax(0, qMin(body.amount, size - already));
+                for (int c = 0; c < taken; ++c) {
+                    const effectsupport::MoveVerdict verdict =
+                        effectsupport::moveVerdict(library, players, deck->getCards().at(already + c), p, p,
+                                                   QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                    if (const Server_Card *replacer = verdict.blocker ? verdict.blocker : verdict.redirector) {
+                        return refuse(QStringLiteral("%1 changes where milled cards go; send the damage by hand")
+                                          .arg(nameOf(replacer)));
+                    }
+                }
+                milledSoFar[p->getPlayerId()] = already + taken;
+            }
+            body.hit = hit;
+            bodies.insert(i, body);
+        }
+    }
+
     CombatState &state = game->getCombat();
     const StepInfo info = stepOf(game, library);
     // Said before anything moves, so creatures that die are still named.
@@ -2340,6 +2434,49 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (amount <= 0) {
                 continue;
             }
+        }
+        // C3b: the damage is replaced (planned above): it is not dealt, so no damage event, lifelink or poison.
+        if (const auto body = bodies.constFind(assignmentIndex); body != bodies.cend()) {
+            using Body = rules::ReplacementSpec::DamageBody;
+            QStringList told;
+            for (Server_Player *p : body->targets) {
+                if (body->hit.body.api == Body::GainLife) {
+                    ResolveUndoStep gain;
+                    mutators::changeLife(p, ges, body->amount, &gain);
+                    record.steps.append(gain);
+                    told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
+                    continue;
+                }
+                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                if (!deck || !grave) {
+                    continue;
+                }
+                const int n = qMin(body->amount, int(deck->getCards().size()));
+                ResolveUndoStep undoStep;
+                undoStep.kind = ResolveUndoStep::Mill;
+                undoStep.playerId = p->getPlayerId();
+                for (int c = 0; c < n; ++c) {
+                    Server_Card *milled = deck->getCards().at(0);
+                    CardToMove top;
+                    top.set_card_id(0); // the library is addressed by position, not card id
+                    const int milledId = milled->getId();
+                    if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                        break;
+                    }
+                    undoStep.milledCardIds.append(milledId);
+                }
+                if (!undoStep.milledCardIds.isEmpty()) {
+                    record.steps.append(undoStep);
+                }
+                told.append(
+                    QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(undoStep.milledCardIds.size()));
+            }
+            summary += QStringLiteral("; %1 replaces %2's %3 damage: %4")
+                           .arg(body->hit.holder->getName(), victim->getPlayerName())
+                           .arg(a.amount())
+                           .arg(told.join(QStringLiteral(", ")));
+            continue;
         }
         if (targetCardId != -1) {
             Server_Card *target = tableCard(game, targetPlayerId, targetCardId);
@@ -2907,6 +3044,20 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
             }
         }
+        if (step.kind == ResolveUndoStep::Mill) {
+            // C3b: cards a replaced damage milled must still be in the graveyard.
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            Server_CardZone *grave = p ? p->getZones().value(ZoneNames::GRAVE) : nullptr;
+            if (!grave || !p->getZones().value(ZoneNames::DECK)) {
+                return QStringLiteral("an affected player is no longer in the game");
+            }
+            for (int cardId : step.milledCardIds) {
+                if (!grave->getCard(cardId)) {
+                    return QStringLiteral("a card milled from %1's library is no longer in their graveyard")
+                        .arg(p->getPlayerName());
+                }
+            }
+        }
         if (step.kind == ResolveUndoStep::CreateTokens) {
             Server_Player *p = findLivePlayer(game, step.playerId);
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -2961,6 +3112,18 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                     (void)mutators::setCardCounter(ges, p->getPlayerId(), table, held, step.counterId, step.counterType,
                                                    qMax(0, held->getCounter(step.counterId) - step.delta), nullptr,
                                                    false);
+                }
+                break;
+            }
+            case ResolveUndoStep::Mill: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *grave = p ? p->getZones().value(ZoneNames::GRAVE) : nullptr;
+                Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+                // Last milled goes back first, so the first milled card ends up on top again.
+                for (int k = step.milledCardIds.size() - 1; grave && deck && k >= 0; --k) {
+                    CardToMove ret;
+                    ret.set_card_id(step.milledCardIds.at(k));
+                    mutators::moveCard(p, ges, grave, {&ret}, deck, 0, 0, false);
                 }
                 break;
             }

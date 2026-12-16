@@ -1144,6 +1144,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     (!appliesDamageAmount && (spec.kind == rules::ReplacementSpec::DamageAmountLine ||
                                               spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
                                               spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine)) ||
+                    // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
+                    spec.kind == rules::ReplacementSpec::DamageBodyLine ||
                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
@@ -2418,6 +2420,94 @@ DamageRedirect damageRedirect(Server_Game *game,
         const Server_Card *holder = out.holder;
         out = {};
         refuse(holder, QStringLiteral("%1 redirects this damage and another effect also changes it; "
+                                      "the damaged player picks the order, so deal it by hand")
+                           .arg(holder->getName()));
+    }
+    return out;
+}
+
+DamageBodyHit damageBody(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const Server_Card *source,
+                         int sourceControllerId,
+                         const Server_Player *victim,
+                         const Server_Card *victimCard,
+                         int amount,
+                         bool combat)
+{
+    DamageBodyHit out;
+    if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+        return out;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        serverrules::ensureReplacementIndex(*cache);
+        if ((cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
+            return out;
+        }
+    }
+    const auto refuse = [&](const Server_Card *holder, const QString &reason) {
+        gaplog::recordGap(game, QStringLiteral("refused:damage-body"), holder ? holder->getName() : QString(), {},
+                          QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
+        out = {};
+        out.refusal = reason;
+    };
+    int hits = 0;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+            if (!printed || printed->replacements.isEmpty() || holder->getFaceDown() || holder->isOfferedTrigger() ||
+                !serverrules::exists(holder)) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
+                    !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    game->getCombat())) {
+                    continue;
+                }
+                ++hits;
+                out.holder = holder;
+                out.holderController = holderPlayer;
+                out.body = spec.damageBody;
+            }
+        }
+    }
+    if (hits == 0) {
+        return out;
+    }
+    const Server_Card *holder = out.holder;
+    if (hits > 1) {
+        refuse(nullptr, QStringLiteral("several permanents would replace this damage (%1 and another); "
+                                       "the damaged player picks the order, so deal it by hand")
+                            .arg(holder->getName()));
+        return out;
+    }
+    if (victimCard) {
+        refuse(holder, QStringLiteral("%1 replaces damage to a permanent; deal it by hand").arg(holder->getName()));
+        return out;
+    }
+    if (out.body.prevention && damageCantBePrevented(game, library, source, sourceControllerId, combat)) {
+        refuse(holder, QStringLiteral("%1 replaces this damage but it can't be prevented; deal it by hand")
+                           .arg(holder->getName()));
+        return out;
+    }
+    // Other effects on the same damage are ordered by the damaged player (CR 616.1): only damage nothing else
+    // would change gets the body, and then the body takes all of it.
+    int stopped = 0;
+    int shieldUsed = 0;
+    const int shield = game->preventShieldOf(victim->getPlayerId(), -1, source);
+    if (effectPreventsDamage(game, library, source, sourceControllerId, victim, nullptr, amount, combat, nullptr) ||
+        replacedDamageAmount(game, library, source, sourceControllerId, victim, nullptr, amount, combat, &stopped,
+                             nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
+        stopped > 0 || shieldUsed > 0) {
+        refuse(holder, QStringLiteral("%1 replaces this damage and another effect also changes it; "
                                       "the damaged player picks the order, so deal it by hand")
                            .arg(holder->getName()));
     }
