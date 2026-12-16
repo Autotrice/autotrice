@@ -210,253 +210,506 @@ void recomputePtStatics(Server_Game *game,
                     continue;
                 }
                 for (const Server_Card *card : table->getCards()) {
-                    const rules::CardFace *face =
-                        (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
+                    const rules::CardFace *face = (card->getFaceDown() || !serverrules::exists(card))
+                                                      ? nullptr
+                                                      : serverrules::faceOf(library, card);
                     if (face) {
                         visitStaticCard(player, card, face);
                     }
                 }
             }
         }
-    // GRANT-STATIC: a static another permanent grants is the receiver's own (its "Self" and "You" are the receiver's);
-    // the grantor's face holds the SVars the line names, and its timestamp is max(receiver, grantor) (CR 613.7a).
-    if (!grantors.isEmpty()) {
-        for (Server_Player *player : players) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *card : table->getCards()) {
-                if (card->getFaceDown() || !serverrules::exists(card)) {
+        // GRANT-STATIC: a static another permanent grants is the receiver's own (its "Self" and "You" are the
+        // receiver's); the grantor's face holds the SVars the line names, and its timestamp is max(receiver, grantor)
+        // (CR 613.7a).
+        if (!grantors.isEmpty()) {
+            for (Server_Player *player : players) {
+                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                if (!table) {
                     continue;
                 }
-                const AbilityLoss receiverLoss = abilityLossOf(game, library, card);
-                ContinuousWalk walk(game, library, card);
-                for (const Grantor &grantor : grantors) {
-                    const quint64 stamp = (card->getTimestamp() && grantor.source->getTimestamp())
-                                              ? qMax(card->getTimestamp(), grantor.source->getTimestamp())
-                                              : 0;
-                    const GrantedSurvival survival = grantedSurvives(receiverLoss, stamp);
-                    if (survival == GrantedSurvival::Lost) {
+                for (const Server_Card *card : table->getCards()) {
+                    if (card->getFaceDown() || !serverrules::exists(card)) {
                         continue;
                     }
-                    const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
-                    bool uncertainGrant = grantor.uncertain || survival == GrantedSurvival::Unknown;
-                    if (grantor.grant.condition.conditional) {
-                        const rules::Match gate = walk.gate(outer, grantor.grant.condition);
-                        if (gate == rules::Match::No) {
+                    const AbilityLoss receiverLoss = abilityLossOf(game, library, card);
+                    ContinuousWalk walk(game, library, card);
+                    for (const Grantor &grantor : grantors) {
+                        const quint64 stamp = (card->getTimestamp() && grantor.source->getTimestamp())
+                                                  ? qMax(card->getTimestamp(), grantor.source->getTimestamp())
+                                                  : 0;
+                        const GrantedSurvival survival = grantedSurvives(receiverLoss, stamp);
+                        if (survival == GrantedSurvival::Lost) {
                             continue;
                         }
-                        uncertainGrant = uncertainGrant || gate == rules::Match::Unknown;
-                    }
-                    const rules::Match match = walk.affects(outer, grantor.grant.affected);
-                    if (match == rules::Match::No) {
-                        continue;
-                    }
-                    uncertainGrant = uncertainGrant || match == rules::Match::Unknown;
-                    for (const QString &name : grantor.grant.statics) {
-                        holders.append({player,
-                                        card,
-                                        grantor.face,
-                                        {rules::ScriptAbility::parse(grantor.face->svars.value(name))},
-                                        nullptr,
-                                        uncertainGrant,
-                                        stamp});
+                        const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line,
+                                                     nullptr};
+                        bool uncertainGrant = grantor.uncertain || survival == GrantedSurvival::Unknown;
+                        if (grantor.grant.condition.conditional) {
+                            const rules::Match gate = walk.gate(outer, grantor.grant.condition);
+                            if (gate == rules::Match::No) {
+                                continue;
+                            }
+                            uncertainGrant = uncertainGrant || gate == rules::Match::Unknown;
+                        }
+                        const rules::Match match = walk.affects(outer, grantor.grant.affected);
+                        if (match == rules::Match::No) {
+                            continue;
+                        }
+                        uncertainGrant = uncertainGrant || match == rules::Match::Unknown;
+                        for (const QString &name : grantor.grant.statics) {
+                            holders.append({player,
+                                            card,
+                                            grantor.face,
+                                            {rules::ScriptAbility::parse(grantor.face->svars.value(name))},
+                                            nullptr,
+                                            uncertainGrant,
+                                            stamp});
+                        }
                     }
                 }
             }
         }
-    }
-    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
-    for (const serverrules::EffectStaticSource &effect : effectSources) {
-        holders.append(
-            {effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, effect.timestamp});
-    }
+        const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+        for (const serverrules::EffectStaticSource &effect : effectSources) {
+            holders.append(
+                {effect.controller, effect.card, effect.face, {effect.ability}, &effect, false, effect.timestamp});
+        }
 
-    QList<Source> sources;
-    {
-        for (const Holder &holder : holders) {
-            Server_Player *player = holder.player;
-            const Server_Card *card = holder.card;
-            const rules::CardFace *face = holder.face;
-            Source source{card, player, {}, holder.effect, holder.timestamp};
-            std::optional<rules::BoardView> board;
-            for (const rules::ScriptAbility &ability : holder.statics) {
-                Resolved resolved{rules::cachedPtStatic(*face, ability)};
-                resolved.known = !holder.uncertain;
-                if (resolved.ptStatic.kind == rules::PtStatic::None ||
-                    resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
-                    continue;
-                }
-                // SET-PT-STATION: a static that sets base P/T (Set) is gated and counted like one that adds.
-                const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
-                                      resolved.ptStatic.kind == rules::PtStatic::Set;
-                const bool gated = onOthers && resolved.ptStatic.condition.conditional;
-                const bool needsSourceCount = onOthers && usesSourceCount(resolved.ptStatic);
-                if (gated && !needsSourceCount &&
-                    !serverrules::conditionNeedsSource(resolved.ptStatic.condition, face->svars)) {
-                    const rules::StaticCondition &condition = resolved.ptStatic.condition;
-                    const std::shared_ptr<const rules::BoardView> sharedBoard =
-                        serverrules::buildBoardShared(players, library, player, nullptr, typesMutable,
-                                                      serverrules::conditionReadsKeywords(condition, face->svars));
-                    const rules::Match gate = condition.evaluate(condition.measure(*sharedBoard, face->svars));
-                    if (gate == rules::Match::No) {
+        QList<Source> sources;
+        {
+            for (const Holder &holder : holders) {
+                Server_Player *player = holder.player;
+                const Server_Card *card = holder.card;
+                const rules::CardFace *face = holder.face;
+                Source source{card, player, {}, holder.effect, holder.timestamp};
+                std::optional<rules::BoardView> board;
+                for (const rules::ScriptAbility &ability : holder.statics) {
+                    Resolved resolved{rules::cachedPtStatic(*face, ability)};
+                    resolved.known = !holder.uncertain;
+                    if (resolved.ptStatic.kind == rules::PtStatic::None ||
+                        resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
                         continue;
                     }
-                    if (gate == rules::Match::Unknown) {
-                        resolved.known = false;
-                    }
-                } else {
-                    if (gated || needsSourceCount) {
-                        if (!board) {
-                            board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                            populateSourceBoard(*board, players, library, player, card, true);
-                        }
-                    }
-                    if (gated) {
-                        // The gate is read from the board every call. No: the static does nothing. Unknown: the
-                        // cards it might touch stay manual.
+                    // SET-PT-STATION: a static that sets base P/T (Set) is gated and counted like one that adds.
+                    const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
+                                          resolved.ptStatic.kind == rules::PtStatic::Set;
+                    const bool gated = onOthers && resolved.ptStatic.condition.conditional;
+                    const bool needsSourceCount = onOthers && usesSourceCount(resolved.ptStatic);
+                    if (gated && !needsSourceCount &&
+                        !serverrules::conditionNeedsSource(resolved.ptStatic.condition, face->svars)) {
                         const rules::StaticCondition &condition = resolved.ptStatic.condition;
-                        const rules::Match gate = condition.evaluate(condition.measure(*board, face->svars));
+                        const std::shared_ptr<const rules::BoardView> sharedBoard =
+                            serverrules::buildBoardShared(players, library, player, nullptr, typesMutable,
+                                                          serverrules::conditionReadsKeywords(condition, face->svars));
+                        const rules::Match gate = condition.evaluate(condition.measure(*sharedBoard, face->svars));
                         if (gate == rules::Match::No) {
                             continue;
                         }
                         if (gate == rules::Match::Unknown) {
                             resolved.known = false;
                         }
-                    }
-                }
-                if (onOthers && usesSourceCount(resolved.ptStatic)) {
-                    // A per-affected-card amount is worked out below, with each affected card as its own source.
-                    const auto power = resolved.ptStatic.power.perAffected ? std::optional<int>(0)
-                                                                           : resolved.ptStatic.power.evaluate(*board);
-                    const auto toughness = resolved.ptStatic.toughness.perAffected
-                                               ? std::optional<int>(0)
-                                               : resolved.ptStatic.toughness.evaluate(*board);
-                    resolved.known = resolved.known && power && toughness;
-                    resolved.power = power.value_or(0);
-                    resolved.toughness = toughness.value_or(0);
-                } else {
-                    resolved.power = resolved.ptStatic.power.constant;
-                    resolved.toughness = resolved.ptStatic.toughness.constant;
-                }
-                source.hasSet = source.hasSet || (resolved.ptStatic.kind == rules::PtStatic::Set);
-                source.hasNonSet = source.hasNonSet || (resolved.ptStatic.kind != rules::PtStatic::Set);
-                source.readsKeywords =
-                    source.readsKeywords || !resolved.ptStatic.affected.keywordsRead().isEmpty();
-                source.statics.append(resolved);
-            }
-            if (!source.statics.isEmpty()) {
-                sources.append(source);
-            }
-        }
-    }
-
-    // Work everything out before sending anything, so the events can't change what is being read.
-    for (Server_Player *player : players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (Server_Card *card : table->getCards()) {
-            if (card->getPtOverride() || !serverrules::exists(card)) {
-                continue; // PHASING: a phased-out permanent's P/T is left as it was
-            }
-            int power = 0;
-            int toughness = 0;
-            // KW-MORPH (CR 708.2a): a face-down permanent is a 2/2 with no text, whatever its front says; statics,
-            // counters and buffs still apply on top of that base. Its face is not read.
-            const bool faceDown = card->getFaceDown();
-            const rules::CardFace *printed = faceDown ? nullptr : serverrules::printedFaceOf(library, card);
-            const rules::CardFace *face = faceDown ? nullptr : serverrules::faceOf(library, card);
-            const AbilityLoss loss = faceDown ? AbilityLoss{} : abilityLossOf(game, library, card);
-            bool unknownCdaRemoval = false;
-            if (loss.kind == AbilityLossKind::Unknown && printed) {
-                for (const rules::ScriptAbility &ability : printed->statics) {
-                    const rules::PtStatic ptStatic = rules::cachedPtStatic(*printed, ability);
-                    if (ptStatic.defining || ptStatic.kind == rules::PtStatic::Cda) {
-                        unknownCdaRemoval = true;
-                        break;
-                    }
-                }
-            }
-            if (unknownCdaRemoval) {
-                if (uncertain) {
-                    uncertain->insert(card);
-                }
-                const QString restore = printedPtToRestore(card, *printed);
-                if (!restore.isEmpty()) {
-                    updates.append({player, card, restore});
-                }
-                continue;
-            }
-            bool hasCda = false;
-            if (face) {
-                // Layer 7a: a characteristic-defining static sets the card's own base P/T.
-                QList<rules::PtStatic> cdas;
-                bool manualCda = false;
-                for (const rules::ScriptAbility &ability : face->statics) {
-                    const rules::PtStatic ptStatic = rules::cachedPtStatic(*face, ability);
-                    if (ptStatic.kind == rules::PtStatic::Cda) {
-                        cdas.append(ptStatic);
-                    } else if (ptStatic.kind != rules::PtStatic::None && ptStatic.defining) {
-                        manualCda = true;
-                    }
-                }
-                hasCda = !cdas.isEmpty() || manualCda;
-                if (hasCda) {
-                    std::optional<int> setPower;
-                    std::optional<int> setToughness;
-                    bool setsPower = false;
-                    bool setsToughness = false;
-                    bool unknown = false;
-                    std::optional<rules::BoardView> board;
-                    for (const rules::PtStatic &cda : cdas) {
-                        // CDA-CONDITION: a gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
-                        // while its gate fails, so two mutually exclusive lines don't look like a double-set.
-                        if (!board && (usesCount(cda) || cda.condition.conditional)) {
-                            board = serverrules::buildBoard(players, library, player, card, typesMutable);
-                            populateSourceBoard(*board, players, library, player, card, false);
-                        }
-                        const rules::BoardView empty;
-                        const rules::BoardView &view = board ? *board : empty;
-                        if (cda.condition.conditional) {
-                            const rules::Match gate = cda.condition.evaluate(cda.condition.measure(view, face->svars));
-                            if (gate == rules::Match::No) {
-                                continue; // this line's gate failed: it sets nothing
+                    } else {
+                        if (gated || needsSourceCount) {
+                            if (!board) {
+                                board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                                populateSourceBoard(*board, players, library, player, card, true);
                             }
-                            if (gate == rules::Match::Unknown) {
-                                unknown = true;
+                        }
+                        if (gated) {
+                            // The gate is read from the board every call. No: the static does nothing. Unknown: the
+                            // cards it might touch stay manual.
+                            const rules::StaticCondition &condition = resolved.ptStatic.condition;
+                            const rules::Match gate = condition.evaluate(condition.measure(*board, face->svars));
+                            if (gate == rules::Match::No) {
                                 continue;
                             }
-                        }
-                        if (cda.setsPower) {
-                            manualCda = manualCda || setsPower; // the same side set twice
-                            setsPower = true;
-                            setPower = cda.power.evaluate(view);
-                            unknown = unknown || !setPower;
-                        }
-                        if (cda.setsToughness) {
-                            manualCda = manualCda || setsToughness;
-                            setsToughness = true;
-                            setToughness = cda.toughness.evaluate(view);
-                            unknown = unknown || !setToughness;
+                            if (gate == rules::Match::Unknown) {
+                                resolved.known = false;
+                            }
                         }
                     }
-                    // The side no static sets is the printed one, which has to be a plain number.
-                    QString powerSide;
-                    QString toughnessSide;
-                    const bool split = rules::splitPT(face->pt, powerSide, toughnessSide);
-                    if (!setsPower) {
-                        manualCda = manualCda || !split || !rules::parsePTSide(powerSide, power);
+                    if (onOthers && usesSourceCount(resolved.ptStatic)) {
+                        // A per-affected-card amount is worked out below, with each affected card as its own source.
+                        const auto power = resolved.ptStatic.power.perAffected
+                                               ? std::optional<int>(0)
+                                               : resolved.ptStatic.power.evaluate(*board);
+                        const auto toughness = resolved.ptStatic.toughness.perAffected
+                                                   ? std::optional<int>(0)
+                                                   : resolved.ptStatic.toughness.evaluate(*board);
+                        resolved.known = resolved.known && power && toughness;
+                        resolved.power = power.value_or(0);
+                        resolved.toughness = toughness.value_or(0);
+                    } else {
+                        resolved.power = resolved.ptStatic.power.constant;
+                        resolved.toughness = resolved.ptStatic.toughness.constant;
                     }
-                    if (!setsToughness) {
-                        manualCda = manualCda || !split || !rules::parsePTSide(toughnessSide, toughness);
-                    }
-                    if (manualCda || unknown) {
-                        if (uncertain) {
-                            uncertain->insert(card);
+                    source.hasSet = source.hasSet || (resolved.ptStatic.kind == rules::PtStatic::Set);
+                    source.hasNonSet = source.hasNonSet || (resolved.ptStatic.kind != rules::PtStatic::Set);
+                    source.readsKeywords = source.readsKeywords || !resolved.ptStatic.affected.keywordsRead().isEmpty();
+                    source.statics.append(resolved);
+                }
+                if (!source.statics.isEmpty()) {
+                    sources.append(source);
+                }
+            }
+        }
+
+        // Work everything out before sending anything, so the events can't change what is being read.
+        for (Server_Player *player : players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (!table) {
+                continue;
+            }
+            for (Server_Card *card : table->getCards()) {
+                if (card->getPtOverride() || !serverrules::exists(card)) {
+                    continue; // PHASING: a phased-out permanent's P/T is left as it was
+                }
+                int power = 0;
+                int toughness = 0;
+                // KW-MORPH (CR 708.2a): a face-down permanent is a 2/2 with no text, whatever its front says; statics,
+                // counters and buffs still apply on top of that base. Its face is not read.
+                const bool faceDown = card->getFaceDown();
+                const rules::CardFace *printed = faceDown ? nullptr : serverrules::printedFaceOf(library, card);
+                const rules::CardFace *face = faceDown ? nullptr : serverrules::faceOf(library, card);
+                const AbilityLoss loss = faceDown ? AbilityLoss{} : abilityLossOf(game, library, card);
+                bool unknownCdaRemoval = false;
+                if (loss.kind == AbilityLossKind::Unknown && printed) {
+                    for (const rules::ScriptAbility &ability : printed->statics) {
+                        const rules::PtStatic ptStatic = rules::cachedPtStatic(*printed, ability);
+                        if (ptStatic.defining || ptStatic.kind == rules::PtStatic::Cda) {
+                            unknownCdaRemoval = true;
+                            break;
                         }
+                    }
+                }
+                if (unknownCdaRemoval) {
+                    if (uncertain) {
+                        uncertain->insert(card);
+                    }
+                    const QString restore = printedPtToRestore(card, *printed);
+                    if (!restore.isEmpty()) {
+                        updates.append({player, card, restore});
+                    }
+                    continue;
+                }
+                bool hasCda = false;
+                if (face) {
+                    // Layer 7a: a characteristic-defining static sets the card's own base P/T.
+                    QList<rules::PtStatic> cdas;
+                    bool manualCda = false;
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        const rules::PtStatic ptStatic = rules::cachedPtStatic(*face, ability);
+                        if (ptStatic.kind == rules::PtStatic::Cda) {
+                            cdas.append(ptStatic);
+                        } else if (ptStatic.kind != rules::PtStatic::None && ptStatic.defining) {
+                            manualCda = true;
+                        }
+                    }
+                    hasCda = !cdas.isEmpty() || manualCda;
+                    if (hasCda) {
+                        std::optional<int> setPower;
+                        std::optional<int> setToughness;
+                        bool setsPower = false;
+                        bool setsToughness = false;
+                        bool unknown = false;
+                        std::optional<rules::BoardView> board;
+                        for (const rules::PtStatic &cda : cdas) {
+                            // CDA-CONDITION: a gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
+                            // while its gate fails, so two mutually exclusive lines don't look like a double-set.
+                            if (!board && (usesCount(cda) || cda.condition.conditional)) {
+                                board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                                populateSourceBoard(*board, players, library, player, card, false);
+                            }
+                            const rules::BoardView empty;
+                            const rules::BoardView &view = board ? *board : empty;
+                            if (cda.condition.conditional) {
+                                const rules::Match gate =
+                                    cda.condition.evaluate(cda.condition.measure(view, face->svars));
+                                if (gate == rules::Match::No) {
+                                    continue; // this line's gate failed: it sets nothing
+                                }
+                                if (gate == rules::Match::Unknown) {
+                                    unknown = true;
+                                    continue;
+                                }
+                            }
+                            if (cda.setsPower) {
+                                manualCda = manualCda || setsPower; // the same side set twice
+                                setsPower = true;
+                                setPower = cda.power.evaluate(view);
+                                unknown = unknown || !setPower;
+                            }
+                            if (cda.setsToughness) {
+                                manualCda = manualCda || setsToughness;
+                                setsToughness = true;
+                                setToughness = cda.toughness.evaluate(view);
+                                unknown = unknown || !setToughness;
+                            }
+                        }
+                        // The side no static sets is the printed one, which has to be a plain number.
+                        QString powerSide;
+                        QString toughnessSide;
+                        const bool split = rules::splitPT(face->pt, powerSide, toughnessSide);
+                        if (!setsPower) {
+                            manualCda = manualCda || !split || !rules::parsePTSide(powerSide, power);
+                        }
+                        if (!setsToughness) {
+                            manualCda = manualCda || !split || !rules::parsePTSide(toughnessSide, toughness);
+                        }
+                        if (manualCda || unknown) {
+                            if (uncertain) {
+                                uncertain->insert(card);
+                            }
+                            // Don't leave a stale number on a card the server can no longer work out.
+                            const QString printed = printedPtToRestore(card, *face);
+                            if (!printed.isEmpty()) {
+                                updates.append({player, card, printed});
+                            }
+                            continue;
+                        }
+                        power = setsPower ? *setPower : power;
+                        toughness = setsToughness ? *setToughness : toughness;
+                    }
+                }
+                const auto factsFor = [&](const Source &source) {
+                    rules::CardFacts facts =
+                        serverrules::factsOf(library, card, source.controller == player, source.card == card,
+                                             source.card->getParentCard() == card, source.card, source.readsKeywords);
+                    if (source.effect) {
+                        serverrules::markRemembered(facts, *source.effect, card);
+                    }
+                    facts.typesMutable = typesMutable;
+                    return facts;
+                };
+                // The base before layer 7b: characteristic-defining, the face-down 2/2 (KW-MORPH, CR 708.2a) or
+                // printed.
+                bool haveBase = hasCda;
+                if (faceDown) {
+                    power = 2;
+                    toughness = 2;
+                    haveBase = true;
+                } else if (!hasCda) {
+                    // A script token created with its own size (`TokenPower$ X`) was given that size as its base, which
+                    // differs from the token script's printed P/T. Use it only then; any other card or token keeps the
+                    // script's base.
+                    haveBase = serverrules::basePtOf(library, card, power, toughness);
+                    int createdPower = 0;
+                    int createdToughness = 0;
+                    if (haveBase && !card->getTokenScript().isEmpty() && card->getDestroyOnZoneChange() &&
+                        rules::parsePT(card->getBasePT(), createdPower, createdToughness) &&
+                        (createdPower != power || createdToughness != toughness)) {
+                        power = createdPower;
+                        toughness = createdToughness;
+                    }
+                }
+                // Layer 7b (CR 613.7): base P/T setters (statics and until-end-of-turn Animate buffs) are ordered by
+                // timestamp; ties or missing stamps stay manual when the result would differ.
+                struct Layer7bSetter
+                {
+                    quint64 timestamp = 0;
+                    bool setsPower = false;
+                    int power = 0;
+                    bool setsToughness = false;
+                    int toughness = 0;
+                };
+                QList<Layer7bSetter> setters;
+                bool setManual = false;
+                bool manualCdaClash = false;
+                for (const Source &source : sources) {
+                    if (!source.hasSet) {
+                        continue;
+                    }
+                    const rules::CardFacts facts = factsFor(source);
+                    for (const Resolved &resolved : source.statics) {
+                        if (resolved.ptStatic.kind != rules::PtStatic::Set) {
+                            continue;
+                        }
+                        const rules::Match match = resolved.ptStatic.affected.matches(facts);
+                        if (match == rules::Match::No) {
+                            continue;
+                        }
+                        if (match != rules::Match::Yes || !resolved.known) {
+                            setManual = true;
+                            continue;
+                        }
+                        setters.append({source.timestamp, resolved.ptStatic.setsPower, resolved.power,
+                                        resolved.ptStatic.setsToughness, resolved.toughness});
+                    }
+                }
+                // A6: a live count (an Animate's `staticAbilities$` SetPower$ X) is read off the board, with this card
+                // as its source, on every pass. A characteristic-defining one is layer 7a and applied under the setters
+                // below.
+                std::optional<int> ctrlPower;
+                std::optional<int> ctrlToughness;
+                bool liveCdaSet = false;
+                std::optional<rules::BoardView> liveBoard;
+                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                    if (buff.setsPT && buff.targetPlayerId == player->getPlayerId() &&
+                        buff.targetCardId == card->getId()) {
+                        int buffPower = buff.setPower;
+                        int buffToughness = buff.setToughness;
+                        if (buff.livePower || buff.liveToughness) {
+                            if (!liveBoard) {
+                                liveBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
+                                populateSourceBoard(*liveBoard, players, library, player, card, true);
+                            }
+                            const std::optional<int> livePower = buff.livePower && buff.livePowerExpr
+                                                                     ? buff.livePowerExpr->evaluate(*liveBoard)
+                                                                     : std::nullopt;
+                            const std::optional<int> liveToughness = buff.liveToughness && buff.liveToughnessExpr
+                                                                         ? buff.liveToughnessExpr->evaluate(*liveBoard)
+                                                                         : std::nullopt;
+                            if ((buff.livePower && !livePower) || (buff.liveToughness && !liveToughness)) {
+                                setManual = true; // a count the server can't work out leaves the card to the players
+                                continue;
+                            }
+                            buffPower = livePower.value_or(buffPower);
+                            buffToughness = liveToughness.value_or(buffToughness);
+                        }
+                        if (buff.liveCda) {
+                            manualCdaClash = manualCdaClash || liveCdaSet;
+                            liveCdaSet = true;
+                            ctrlPower = buffPower;
+                            ctrlToughness = buffToughness;
+                            continue;
+                        }
+                        setters.append({buff.timestamp, buff.setsPower, buffPower, buff.setsToughness, buffToughness});
+                    }
+                }
+                if (manualCdaClash || (liveCdaSet && hasCda)) {
+                    setManual = true; // two characteristic-defining lines: which one wins is not decided here
+                } else if (liveCdaSet && !faceDown) {
+                    power = *ctrlPower;
+                    toughness = *ctrlToughness;
+                    haveBase = true;
+                }
+                auto resolveSetSide = [&](bool isPower, int &out) -> bool {
+                    bool any = false;
+                    bool allEqual = true;
+                    bool missingStamp = false;
+                    int firstVal = 0;
+                    quint64 maxTs = 0;
+                    std::optional<int> bestVal;
+                    bool tiedAtMax = false;
+                    for (const Layer7bSetter &s : setters) {
+                        const bool sets = isPower ? s.setsPower : s.setsToughness;
+                        if (!sets) {
+                            continue;
+                        }
+                        const int val = isPower ? s.power : s.toughness;
+                        if (!any) {
+                            any = true;
+                            firstVal = val;
+                        } else if (val != firstVal) {
+                            allEqual = false;
+                        }
+                        if (s.timestamp == 0) {
+                            missingStamp = true;
+                            continue;
+                        }
+                        if (s.timestamp > maxTs) {
+                            maxTs = s.timestamp;
+                            bestVal = val;
+                            tiedAtMax = false;
+                        } else if (s.timestamp == maxTs && bestVal && *bestVal != val) {
+                            tiedAtMax = true;
+                        }
+                    }
+                    if (!any) {
+                        return false;
+                    }
+                    if (allEqual) {
+                        out = firstVal;
+                        return true;
+                    }
+                    if (missingStamp || tiedAtMax || !bestVal) {
+                        setManual = true;
+                        return false;
+                    }
+                    out = *bestVal;
+                    return true;
+                };
+                const bool setPower = resolveSetSide(true, power);
+                const bool setToughness = resolveSetSide(false, toughness);
+                haveBase = haveBase || (setPower && setToughness);
+                if (!haveBase) {
+                    if (!setManual && face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
+                        // The animation ended: the permanent has no P/T of its own again.
+                        updates.append({player, card, QString()});
+                        continue;
+                    }
+                    if (uncertain) {
+                        uncertain->insert(card);
+                    }
+                    continue;
+                }
+                const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
+                bool manual = setManual;
+                // A per-affected-card amount reads this card's own counters, colours and mana symbols, and "Other" /
+                // "Self" from it, while "You" / "YouCtrl" / "OppCtrl" still mean the static holder's controller (CR
+                // 109.5).
+                QHash<const Server_Player *, rules::BoardView> affectedBoards;
+                for (const Source &source : sources) {
+                    if (!source.hasNonSet) {
+                        continue;
+                    }
+                    const rules::CardFacts facts = factsFor(source);
+                    for (const Resolved &resolved : source.statics) {
+                        if (resolved.ptStatic.kind == rules::PtStatic::Set) {
+                            continue; // applied above
+                        }
+                        const rules::Match match = resolved.ptStatic.affected.matches(facts);
+                        if (match == rules::Match::No) {
+                            continue;
+                        }
+                        if (resolved.ptStatic.kind == rules::PtStatic::Additive && resolved.known &&
+                            match == rules::Match::Yes) {
+                            int addPower = resolved.power;
+                            int addToughness = resolved.toughness;
+                            if (usesAffectedCount(resolved.ptStatic)) {
+                                if (faceDown) {
+                                    manual = true; // a face-down card's counters/colours/mana cost can't be counted
+                                    continue;
+                                }
+                                auto boardIt = affectedBoards.find(source.controller);
+                                if (boardIt == affectedBoards.end()) {
+                                    rules::BoardView board = serverrules::buildBoard(
+                                        players, library, source.controller, card, typesMutable);
+                                    const rules::CardFacts own =
+                                        serverrules::factsOf(library, card, source.controller == player, true);
+                                    board.sourceCard = own;
+                                    if (own.countersKnown) {
+                                        board.sourceCounters = own.counters;
+                                    }
+                                    boardIt = affectedBoards.insert(source.controller, std::move(board));
+                                }
+                                const std::optional<int> perPower = resolved.ptStatic.power.perAffected
+                                                                        ? resolved.ptStatic.power.evaluate(*boardIt)
+                                                                        : std::optional<int>(addPower);
+                                const std::optional<int> perToughness =
+                                    resolved.ptStatic.toughness.perAffected
+                                        ? resolved.ptStatic.toughness.evaluate(*boardIt)
+                                        : std::optional<int>(addToughness);
+                                if (!perPower || !perToughness) {
+                                    manual = true; // this card's own count can't be known
+                                    continue;
+                                }
+                                addPower = *perPower;
+                                addToughness = *perToughness;
+                            }
+                            power += addPower;
+                            toughness += addToughness;
+                        } else {
+                            manual = true; // a static the server can't evaluate, or can't tell applies
+                        }
+                    }
+                }
+                if (manual) {
+                    if (uncertain) {
+                        uncertain->insert(card);
+                    }
+                    if (hasCda) {
                         // Don't leave a stale number on a card the server can no longer work out.
                         const QString printed = printedPtToRestore(card, *face);
                         if (!printed.isEmpty()) {
@@ -464,246 +717,42 @@ void recomputePtStatics(Server_Game *game,
                         }
                         continue;
                     }
-                    power = setsPower ? *setPower : power;
-                    toughness = setsToughness ? *setToughness : toughness;
-                }
-            }
-            const auto factsFor = [&](const Source &source) {
-                rules::CardFacts facts =
-                    serverrules::factsOf(library, card, source.controller == player, source.card == card,
-                                         source.card->getParentCard() == card, source.card, source.readsKeywords);
-                if (source.effect) {
-                    serverrules::markRemembered(facts, *source.effect, card);
-                }
-                facts.typesMutable = typesMutable;
-                return facts;
-            };
-            // The base before layer 7b: characteristic-defining, the face-down 2/2 (KW-MORPH, CR 708.2a) or printed.
-            bool haveBase = hasCda;
-            if (faceDown) {
-                power = 2;
-                toughness = 2;
-                haveBase = true;
-            } else if (!hasCda) {
-                // A script token created with its own size (`TokenPower$ X`) was given that size as its base, which
-                // differs from the token script's printed P/T. Use it only then; any other card or token keeps the
-                // script's base.
-                haveBase = serverrules::basePtOf(library, card, power, toughness);
-                int createdPower = 0;
-                int createdToughness = 0;
-                if (haveBase && !card->getTokenScript().isEmpty() && card->getDestroyOnZoneChange() &&
-                    rules::parsePT(card->getBasePT(), createdPower, createdToughness) &&
-                    (createdPower != power || createdToughness != toughness)) {
-                    power = createdPower;
-                    toughness = createdToughness;
-                }
-            }
-            // Layer 7b (CR 613.7): base P/T setters (statics and until-end-of-turn Animate buffs) are ordered by
-            // timestamp; ties or missing stamps stay manual when the result would differ.
-            struct Layer7bSetter
-            {
-                quint64 timestamp = 0;
-                bool setsPower = false;
-                int power = 0;
-                bool setsToughness = false;
-                int toughness = 0;
-            };
-            QList<Layer7bSetter> setters;
-            bool setManual = false;
-            for (const Source &source : sources) {
-                if (!source.hasSet) {
-                    continue;
-                }
-                const rules::CardFacts facts = factsFor(source);
-                for (const Resolved &resolved : source.statics) {
-                    if (resolved.ptStatic.kind != rules::PtStatic::Set) {
-                        continue;
-                    }
-                    const rules::Match match = resolved.ptStatic.affected.matches(facts);
-                    if (match == rules::Match::No) {
-                        continue;
-                    }
-                    if (match != rules::Match::Yes || !resolved.known) {
-                        setManual = true;
-                        continue;
-                    }
-                    setters.append({source.timestamp, resolved.ptStatic.setsPower, resolved.power,
-                                    resolved.ptStatic.setsToughness, resolved.toughness});
-                }
-            }
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                if (buff.setsPT && buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == card->getId()) {
-                    setters.append(
-                        {buff.timestamp, buff.setsPower, buff.setPower, buff.setsToughness, buff.setToughness});
-                }
-            }
-            auto resolveSetSide = [&](bool isPower, int &out) -> bool {
-                bool any = false;
-                bool allEqual = true;
-                bool missingStamp = false;
-                int firstVal = 0;
-                quint64 maxTs = 0;
-                std::optional<int> bestVal;
-                bool tiedAtMax = false;
-                for (const Layer7bSetter &s : setters) {
-                    const bool sets = isPower ? s.setsPower : s.setsToughness;
-                    if (!sets) {
-                        continue;
-                    }
-                    const int val = isPower ? s.power : s.toughness;
-                    if (!any) {
-                        any = true;
-                        firstVal = val;
-                    } else if (val != firstVal) {
-                        allEqual = false;
-                    }
-                    if (s.timestamp == 0) {
-                        missingStamp = true;
-                        continue;
-                    }
-                    if (s.timestamp > maxTs) {
-                        maxTs = s.timestamp;
-                        bestVal = val;
-                        tiedAtMax = false;
-                    } else if (s.timestamp == maxTs && bestVal && *bestVal != val) {
-                        tiedAtMax = true;
-                    }
-                }
-                if (!any) {
-                    return false;
-                }
-                if (allEqual) {
-                    out = firstVal;
-                    return true;
-                }
-                if (missingStamp || tiedAtMax || !bestVal) {
-                    setManual = true;
-                    return false;
-                }
-                out = *bestVal;
-                return true;
-            };
-            const bool setPower = resolveSetSide(true, power);
-            const bool setToughness = resolveSetSide(false, toughness);
-            haveBase = haveBase || (setPower && setToughness);
-            if (!haveBase) {
-                if (!setManual && face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
-                    // The animation ended: the permanent has no P/T of its own again.
-                    updates.append({player, card, QString()});
-                    continue;
-                }
-                if (uncertain) {
-                    uncertain->insert(card);
-                }
-                continue;
-            }
-            const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
-            bool manual = setManual;
-            // A per-affected-card amount reads this card's own counters, colours and mana symbols, and "Other" / "Self"
-            // from it, while "You" / "YouCtrl" / "OppCtrl" still mean the static holder's controller (CR 109.5).
-            QHash<const Server_Player *, rules::BoardView> affectedBoards;
-            for (const Source &source : sources) {
-                if (!source.hasNonSet) {
-                    continue;
-                }
-                const rules::CardFacts facts = factsFor(source);
-                for (const Resolved &resolved : source.statics) {
-                    if (resolved.ptStatic.kind == rules::PtStatic::Set) {
-                        continue; // applied above
-                    }
-                    const rules::Match match = resolved.ptStatic.affected.matches(facts);
-                    if (match == rules::Match::No) {
-                        continue;
-                    }
-                    if (resolved.ptStatic.kind == rules::PtStatic::Additive && resolved.known &&
-                        match == rules::Match::Yes) {
-                        int addPower = resolved.power;
-                        int addToughness = resolved.toughness;
-                        if (usesAffectedCount(resolved.ptStatic)) {
-                            if (faceDown) {
-                                manual = true; // a face-down card's counters/colours/mana cost can't be counted
-                                continue;
-                            }
-                            auto boardIt = affectedBoards.find(source.controller);
-                            if (boardIt == affectedBoards.end()) {
-                                rules::BoardView board =
-                                    serverrules::buildBoard(players, library, source.controller, card, typesMutable);
-                                const rules::CardFacts own =
-                                    serverrules::factsOf(library, card, source.controller == player, true);
-                                board.sourceCard = own;
-                                if (own.countersKnown) {
-                                    board.sourceCounters = own.counters;
-                                }
-                                boardIt = affectedBoards.insert(source.controller, std::move(board));
-                            }
-                            const std::optional<int> perPower = resolved.ptStatic.power.perAffected
-                                                                    ? resolved.ptStatic.power.evaluate(*boardIt)
-                                                                    : std::optional<int>(addPower);
-                            const std::optional<int> perToughness = resolved.ptStatic.toughness.perAffected
-                                                                        ? resolved.ptStatic.toughness.evaluate(*boardIt)
-                                                                        : std::optional<int>(addToughness);
-                            if (!perPower || !perToughness) {
-                                manual = true; // this card's own count can't be known
-                                continue;
-                            }
-                            addPower = *perPower;
-                            addToughness = *perToughness;
-                        }
-                        power += addPower;
-                        toughness += addToughness;
-                    } else {
-                        manual = true; // a static the server can't evaluate, or can't tell applies
-                    }
-                }
-            }
-            if (manual) {
-                if (uncertain) {
-                    uncertain->insert(card);
-                }
-                if (hasCda) {
-                    // Don't leave a stale number on a card the server can no longer work out.
-                    const QString printed = printedPtToRestore(card, *face);
-                    if (!printed.isEmpty()) {
-                        updates.append({player, card, printed});
+                    // Never computed: show the base rather than a blank. Otherwise keep the last number.
+                    if (card->getPT().isEmpty()) {
+                        updates.append({player, card, base});
                     }
                     continue;
                 }
-                // Never computed: show the base rather than a blank. Otherwise keep the last number.
-                if (card->getPT().isEmpty()) {
-                    updates.append({player, card, base});
+                // Layer 7c: +1/+1 and -1/-1 counters.
+                // Only counters registered by name count; an old client's plain ids 100/101 never did.
+                int counterDelta = 0;
+                for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+                    const QString type = card->getCounterType(it.key());
+                    if (type == QLatin1String("+1/+1")) {
+                        counterDelta += it.value();
+                    } else if (type == QLatin1String("-1/-1")) {
+                        counterDelta -= it.value();
+                    }
                 }
-                continue;
-            }
-            // Layer 7c: +1/+1 and -1/-1 counters.
-            // Only counters registered by name count; an old client's plain ids 100/101 never did.
-            int counterDelta = 0;
-            for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
-                const QString type = card->getCounterType(it.key());
-                if (type == QLatin1String("+1/+1")) {
-                    counterDelta += it.value();
-                } else if (type == QLatin1String("-1/-1")) {
-                    counterDelta -= it.value();
+                power += counterDelta;
+                toughness += counterDelta;
+                // Layer 7c: until-end-of-turn buffs from Pump and PumpAll come after every static.
+                int eotPower = 0;
+                int eotToughness = 0;
+                game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
+                power += eotPower;
+                toughness += eotToughness;
+                // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches
+                // cancel.
+                if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
+                    qSwap(power, toughness);
                 }
-            }
-            power += counterDelta;
-            toughness += counterDelta;
-            // Layer 7c: until-end-of-turn buffs from Pump and PumpAll come after every static.
-            int eotPower = 0;
-            int eotToughness = 0;
-            game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
-            power += eotPower;
-            toughness += eotToughness;
-            // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches
-            // cancel.
-            if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
-                qSwap(power, toughness);
-            }
-            const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);
-            if (value != card->getPT()) {
-                updates.append({player, card, value});
+                const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);
+                if (value != card->getPT()) {
+                    updates.append({player, card, value});
+                }
             }
         }
-    }
     } // end read-only BoardEvalScope before applying updates
 
     if (!updates.isEmpty()) {

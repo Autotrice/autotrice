@@ -60,6 +60,13 @@ struct AnimateSpec
     int addPower = 0;
     int addToughness = 0;
     bool addsPtStatic = false;
+    /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
+    /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
+    bool livePt = false;
+    bool livePower = false;
+    bool liveToughness = false;
+    /// The live line is `CharacteristicDefining$ True`: layer 7a, so any base P/T another effect sets beats it.
+    bool livePtCda = false;
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
