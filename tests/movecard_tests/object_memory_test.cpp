@@ -171,14 +171,26 @@ const char *kReadScripts[][2] = {
                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | "
                   "Execute$ TrigBin | TriggerDescription$ When it leaves.\n"
                   "SVar:TrigBin:DB$ ChangeZone | Defined$ Imprinted | Origin$ Exile | Destination$ Graveyard\n"},
+    // F3-11: ConditionDefined$ RememberedLKI reads the remembered cards like Remembered
+    {"lkigater", "Name:Test LkiGater\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                 "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ RememberedLKI | ConditionPresent$ Card\n"
+                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ RememberedLKI | "
+                 "ConditionPresent$ Land\n"
+                 "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ RememberedLKI | "
+                 "ConditionPresent$ Card.YouCtrl\n"
+                 "A:AB$ ImmediateTrigger | Cost$ 0 | ConditionDefined$ RememberedLKI | ConditionPresent$ Card | "
+                 "Execute$ DBGain\n"
+                 "SVar:DBGain:DB$ GainLife | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener",
-                             "Test Reflexer", "Test Warden", "Test Gater", "Test Gater", "Test Mixer", "Test Reader",
-                             "Test Binner", "Test Recaller", "Test Echoer", "Test Leaver", "Test Imprinter"}) {
+    for (const char *name :
+         {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener", "Test Reflexer", "Test Warden",
+          "Test Gater", "Test Gater", "Test Mixer", "Test Reader", "Test Binner", "Test Recaller", "Test Echoer",
+          "Test LkiGater", "Test Leaver", "Test Imprinter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -1159,6 +1171,78 @@ TEST_F(ObjectMemoryTest, DepartedMemoryIsOnlyReadAtTheCountOfItsOwnLeaving)
     EXPECT_EQ(view->cards.size(), 1);
     EXPECT_FALSE(source->departedMemoryAt(leavingCount + 1).has_value());
     EXPECT_FALSE(source->departedMemoryAt(-1).has_value());
+}
+
+// F3-11
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIReadsTheStoredCards)
+{
+    const rules::FaceSupport support = supportOfScript(kReadScripts[9][1]);
+    ASSERT_EQ(support.abilities.size(), 5);
+    EXPECT_TRUE(support.abilities[1].supported);
+    EXPECT_TRUE(support.abilities[2].supported);
+    EXPECT_FALSE(support.abilities[3].supported); // control is last-known state the server does not keep
+    EXPECT_TRUE(support.abilities[4].supported);
+    startGame();
+    Server_Card *source = put(players[0], "Test LkiGater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKISelectorThatFailsSkipsTheLink)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test LkiGater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before); // the drawn card is no land
+}
+
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIOnControlStaysManual)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test LkiGater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    activateAndResolve(source, 3, ges2); // a manual ability: the server applies nothing
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedLKIOnUnknownMemoryRefuses)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test LkiGater");
+    ASSERT_NE(source, nullptr);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    EXPECT_EQ(activateAndResolve(source, 1, ges), Response::RespContextError);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ObjectMemoryTest, ImmediateTriggerRememberedLKIGateOffersTheTrigger)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test LkiGater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 4, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(reflexiveTriggers(), 1);
 }
 
 } // namespace
