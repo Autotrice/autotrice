@@ -29,6 +29,11 @@ struct ChooseSpec
     QStringList reasons;    ///< why the choice can't be automated (`choose:<why>`); empty when it can
     bool anyNumber = false; ///< `OrColors$ True`: one to five colours, stored together (comma separated)
     bool random = false;    ///< `Random$ True`: the game picks one colour, nobody is asked
+    /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
+    bool open = false;
+    QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
+    QString promptText;       ///< N1: `SelectPrompt$`; empty for the default text
+    QString validDescription; ///< N1: `ValidDescription$`, shown after the default text
 
     /// @p creatureTypes is the library's CardScriptLibrary::creatureTypes(), read from the Forge cardsfolder; a
     /// `Type$ Creature` choice with an empty list can't be offered and reports `choose:creature-types-unavailable`.
@@ -120,6 +125,31 @@ struct ChooseNumberSpec
     /// server evaluates and reads no target; without them it is refused as `choosenumber:bounds`.
     static ChooseNumberSpec parse(const ScriptAbility &link, const QMap<QString, QString> *svars = nullptr);
 };
+
+class CardScriptLibrary;
+
+/// N1: true when @p filter is made only of type words and `non` type words joined by `.`, `+` and `,`
+/// (`Card.nonLand`, `Creature`, `Card.nonBasic+nonLand`). Anything else (`cmcEQX`) is not read here.
+bool nameFilterSupported(const QString &filter);
+
+/// N1: true when a face with the type line @p types passes @p filter (see nameFilterSupported).
+bool nameFilterMatches(const QString &filter, const QString &types);
+
+/// N1: what a typed card name turned into.
+struct NamedCardResult
+{
+    enum Status
+    {
+        Ok,
+        Unknown,  ///< no card of that name in the library (or the joined name of a split card)
+        Forbidden ///< a card, but the filter does not allow it
+    } status = Unknown;
+    QString name; ///< the face's own name, set when Ok
+};
+
+/// N1: looks @p typed up in @p library (case and accents folded), takes the matching face's own name (one half of a
+/// split card, either face of a double-faced card) and checks @p filter against that face's types.
+NamedCardResult resolveTypedCardName(const CardScriptLibrary &library, const QString &typed, const QString &filter);
 
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);

@@ -97,6 +97,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -2226,6 +2227,22 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         if (sum != pending.spec.total) {
             return Response::RespContextError;
         }
+    } else if (pending.spec.kind == PromptSpec::PickText) {
+        // N1: one typed card name. It is looked up in the library and stored as that card's own name; an unknown or
+        // disallowed name changes nothing and leaves the prompt open.
+        const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+        if (!library || !cmd.has_text() || cmd.option_size() != 0 || cmd.amount_size() != 0) {
+            return Response::RespContextError;
+        }
+        const rules::NamedCardResult named =
+            rules::resolveTypedCardName(*library, QString::fromStdString(cmd.text()), pending.spec.nameFilter);
+        if (named.status == rules::NamedCardResult::Unknown) {
+            return Response::RespNameNotFound;
+        }
+        if (named.status != rules::NamedCardResult::Ok) {
+            return Response::RespContextError;
+        }
+        keys.append(named.name);
     } else if (pending.spec.kind == PromptSpec::PickAmounts) {
         // One amount per option, each in [0, option.max], sum in [min, max].
         if (cmd.amount_size() != pending.spec.options.size()) {
