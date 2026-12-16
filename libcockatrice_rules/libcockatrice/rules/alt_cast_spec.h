@@ -95,8 +95,8 @@ struct AltCastSpec
 /// the gate from the card; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasEvokedCondition(const ScriptAbility &link);
 
-/// STATIC-OPTIONAL-COST: how a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if this
-/// spell's additional cost was paid"). Unreadable: any other shape.
+/// STATIC-OPTIONAL-COST: how a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if
+/// this spell's additional cost was paid"). Unreadable: any other shape.
 enum class OptionalPaidGate
 {
     None,
