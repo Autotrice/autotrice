@@ -211,11 +211,9 @@ public:
             out.counts = false; // the choice alone changes nothing on the board, and nothing outlives the resolve
             return {};
         }
-        if (!spec.options.contains(value)) {
-            return QStringLiteral("the %1 chosen is not on offer; choose by hand")
-                .arg(isName    ? QStringLiteral("name")
-                     : isColor ? QStringLiteral("color")
-                               : QStringLiteral("type"));
+        // A name must be on the list; a colour answer may be several colours joined (OrColors$), checked above.
+        if (isName && !spec.options.contains(value)) {
+            return QStringLiteral("the name chosen is not on offer; choose by hand");
         }
         out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value, isName));
         return {};
