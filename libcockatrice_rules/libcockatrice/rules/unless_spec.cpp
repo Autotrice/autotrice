@@ -153,7 +153,13 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // `Mandatory <part>` is the same part, paid without a question when the payer can.
     Cost partCost = spec.cost;
     const bool mandatoryWord = partCost.unknownTokens.contains(QStringLiteral("Mandatory"));
-    if (mandatoryWord && link.has(QStringLiteral("UnlessTriggerCost"))) {
+    // L1b: an energy cost on any link may say `Mandatory` too: it is paid without a question when the payer has it.
+    QList<CostPart> realParts = partCost.parts;
+    realParts.removeIf([](const CostPart &each) { return each.raw == QLatin1String("Mandatory"); });
+    const bool energyOnly = realParts.size() == 1 && realParts.first().kind == QLatin1String("PayEnergy") &&
+                            partCost.mana.isEmpty() &&
+                            partCost.unknownTokens == QStringList{QStringLiteral("Mandatory")};
+    if (mandatoryWord && (link.has(QStringLiteral("UnlessTriggerCost")) || energyOnly)) {
         partCost.unknownTokens.removeAll(QStringLiteral("Mandatory"));
         partCost.parts.removeIf([](const CostPart &each) { return each.raw == QLatin1String("Mandatory"); });
     }
@@ -177,11 +183,15 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     QString freeX;
     const bool ownTriggerCost = link.has(QStringLiteral("UnlessTriggerCost"));
     for (const CostPart &each : partCost.parts) {
-        if (!ownTriggerCost && (several || UnlessSpec::isVariableAmount(each))) {
+        // L1b: a lone energy part on an ordinary link may name an SVar amount the server works out (`PayEnergy<X>`,
+        // a chosen or counted number); a paid X is only asked for a trigger's own cost.
+        const bool freeAmount = UnlessSpec::isVariableAmount(each) && svars &&
+                                svars->value(each.amountText).trimmed() == QLatin1String("Count$xPaid");
+        const bool energyAmount = !several && each.kind == QLatin1String("PayEnergy") && !freeAmount;
+        if (!ownTriggerCost && ((several || UnlessSpec::isVariableAmount(each)) && !energyAmount)) {
             partsPayable = false; // only a trigger's own cost is asked as one whole cost (G9c)
         }
-        if (UnlessSpec::isVariableAmount(each) && svars &&
-            svars->value(each.amountText).trimmed() == QLatin1String("Count$xPaid")) {
+        if (freeAmount) {
             if (!freeX.isEmpty() && freeX != each.amountText) {
                 partsPayable = false; // two different paid X's can't be told apart: stays manual
             }

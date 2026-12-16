@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
@@ -156,6 +157,16 @@ const char *kScripts[][2] = {
             "SVar:TrigEach:DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\n"
             "SVar:DBHit:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | UnlessCost$ PayLife<1> | "
             "UnlessPayer$ RememberedController\n"},
+    // L1b: PayEnergy<X> with the amount counted from an SVar, and Mandatory PayEnergy<N>, on an ordinary link.
+    {"nvar", "Name:Test Nvar\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ PayEnergy<X> | UnlessPayer$ You | "
+             "UnlessSwitched$ True\n"
+             "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"nman", "Name:Test Nman\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Mandatory PayEnergy<2> | UnlessPayer$ You | "
+             "UnlessSwitched$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -163,7 +174,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec"}) {
+    for (const char *name : {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Rem", "Test Rec",
+                             "Test Nvar", "Test Nman"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -366,6 +378,37 @@ protected:
         const Response::ResponseCode code = responder->cmdPromptResponse(response, rc2, ges);
         ges.sendToGame(game);
         return code;
+    }
+
+    /// Gives @p p an "Energy" counter holding @p amount.
+    void giveEnergy(Server_Player *p, int amount)
+    {
+        Command_CreateCounter create;
+        create.set_counter_name("Energy");
+        create.mutable_counter_color()->set_r(1);
+        create.mutable_counter_color()->set_g(1);
+        create.mutable_counter_color()->set_b(1);
+        create.set_radius(20);
+        ResponseContainer rc2(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdCreateCounter(create, rc2, ges), Response::RespOk);
+        ASSERT_TRUE(p->getCounters().value(energyId(p))->setCount(amount));
+    }
+
+    static int energyId(Server_Player *p)
+    {
+        for (const Server_Counter *counter : p->getCounters()) {
+            if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
+                return counter->getId();
+            }
+        }
+        return -1;
+    }
+
+    static int energyOf(Server_Player *p)
+    {
+        const int id = energyId(p);
+        return id < 0 ? 0 : p->getCounters().value(id)->getCount();
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -861,4 +904,148 @@ TEST_F(UnlessNonManaTest, ARememberedPayerNobodyRememberedIsRefusedNotSkipped)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life) << "refused: nothing changed, the effect did not run free";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+// ---- L1b: energy unless costs ---------------------------------------------------------------------------------
+
+namespace
+{
+const QMap<QString, QString> kEnergySvars{{"X", "Count$Valid Creature.YouCtrl"},
+                                          {"Y", "Count$ChosenNumber"},
+                                          {"N", "Targeted$CardManaCost"},
+                                          {"P", "Count$xPaid"}};
+
+UnlessSpec parseEnergy(const char *text)
+{
+    return UnlessSpec::parse(rules::ScriptAbility::parse(QString::fromLatin1(text)), &kEnergySvars);
+}
+} // namespace
+
+TEST(UnlessEnergySupportTest, AnSvarAmountOnAnOrdinaryLinkIsAPart)
+{
+    for (const char *amount : {"X", "Y", "N"}) {
+        const UnlessSpec spec = parseEnergy(
+            (std::string("DB$ Pump | UnlessCost$ PayEnergy<") + amount + "> | UnlessPayer$ You | UnlessSwitched$ True")
+                .c_str());
+        EXPECT_TRUE(spec.isSupported()) << amount << spec.unsupported.join(',').toStdString();
+        EXPECT_TRUE(spec.hasPart) << amount;
+        EXPECT_FALSE(spec.mandatory) << amount;
+        EXPECT_TRUE(UnlessSpec::isVariableAmount(spec.part)) << amount;
+        EXPECT_EQ(spec.part.kind, QStringLiteral("PayEnergy"));
+        EXPECT_EQ(spec.part.amountText, QString::fromLatin1(amount));
+    }
+}
+
+TEST(UnlessEnergySupportTest, MandatoryEnergyIsPaidWithoutAsking)
+{
+    for (const char *amount : {"X", "Y", "2"}) {
+        const UnlessSpec spec = parseEnergy((std::string("DB$ Token | UnlessCost$ Mandatory PayEnergy<") + amount +
+                                             "> | UnlessPayer$ You | UnlessSwitched$ True")
+                                                .c_str());
+        EXPECT_TRUE(spec.isSupported()) << amount << spec.unsupported.join(',').toStdString();
+        EXPECT_TRUE(spec.hasPart) << amount;
+        EXPECT_TRUE(spec.mandatory) << amount;
+    }
+}
+
+TEST(UnlessEnergySupportTest, UnreadableEnergyAmountsKeepTheirReason)
+{
+    // No SVar to read, a paid X (only a trigger's own cost asks it), and energy mixed with mana or another part.
+    const auto reasons = [](const char *cost) {
+        return parseEnergy((std::string("DB$ Pump | UnlessCost$ ") + cost + " | UnlessPayer$ You").c_str()).unsupported;
+    };
+    EXPECT_EQ(reasons("PayEnergy<Z>"), QStringList{QStringLiteral("unless:cost:PayEnergy<Z>")});
+    EXPECT_EQ(reasons("PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:PayEnergy<P>")});
+    EXPECT_EQ(reasons("Mandatory PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:Mandatory PayEnergy<P>")});
+    EXPECT_FALSE(reasons("PayEnergy<X> PayLife<2>").isEmpty());
+    EXPECT_FALSE(reasons("1 PayEnergy<X>").isEmpty());
+    // Mandatory is not read for another kind of cost on an ordinary link.
+    EXPECT_FALSE(reasons("Mandatory PayLife<2>").isEmpty());
+}
+
+TEST_F(UnlessNonManaTest, PayingCountedEnergyTakesItAndTheSwitchedEffectHappens)
+{
+    startGame();
+    place(players[0], "Test Nvar", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // X = 2
+    giveEnergy(players[0], 3);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 3) << "switched: paying lets the effect happen";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(energyOf(players[0]), 3) << "one undo unit";
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, DecliningCountedEnergyKeepsItAndTheSwitchedEffectDoesNotHappen)
+{
+    startGame();
+    place(players[0], "Test Nvar", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    giveEnergy(players[0], 3);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({1}), Response::RespOk);
+    EXPECT_EQ(energyOf(players[0]), 3);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, CountedEnergyTheyCannotAffordIsNotAskedAndTheSwitchedEffectDoesNotHappen)
+{
+    startGame();
+    place(players[0], "Test Nvar", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // X = 2
+    giveEnergy(players[0], 1);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, MandatoryEnergyIsPaidWithoutAskingAndUndoes)
+{
+    startGame();
+    place(players[0], "Test Nman", ZoneNames::TABLE);
+    giveEnergy(players[0], 3);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a payable Mandatory cost isn't asked";
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(energyOf(players[0]), 3);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, MandatoryEnergyThePayerLacksMeansTheSwitchedEffectDoesNotHappen)
+{
+    startGame();
+    place(players[0], "Test Nman", ZoneNames::TABLE);
+    giveEnergy(players[0], 1); // needs 2
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
 }
