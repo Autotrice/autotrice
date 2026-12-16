@@ -4,6 +4,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -48,4 +49,70 @@ TEST(ReducecostFormsSpecTest, ConditionedAmountIsSupported)
         reasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1 | CheckSVar$ X | "
                 "SVarCompare$ GE1")
             .isEmpty());
+}
+
+TEST(ReducecostFormsSpecTest, OnlyFirstSpellStaysManual)
+{
+    // "The first <kind> spell you cast each turn": the server keeps no per-turn cast count for it, so pricing every
+    // spell would over-reduce.
+    const char *line =
+        "Mode$ ReduceCost | ValidCard$ Artifact | Activator$ You | Type$ Spell | OnlyFirstSpell$ True | Amount$ 1";
+    EXPECT_EQ(reasons(line), QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
+    EXPECT_FALSE(mod(line).isSupported());
+}
+
+TEST(ReducecostFormsSpecTest, StaticReasonsMatchWhatTheFaceCheckReports)
+{
+    for (const char *line :
+         {"Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ 1",
+          "Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Buyback | Activator$ You | Amount$ 2",
+          "Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Player.Enchanted | Amount$ 1",
+          "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$ Spell.Blue"}) {
+        QStringList expected;
+        for (const QString &why : CostModifier::staticReasons(ScriptAbility::parse(QString::fromLatin1(line)))) {
+            expected.append(QStringLiteral("static:") +
+                            (QString::fromLatin1(line).contains("RaiseCost") ? "RaiseCost" : "ReduceCost") + ":" + why);
+        }
+        EXPECT_EQ(reasons(line), expected) << line;
+    }
+}
+
+namespace
+{
+QStringList effectReasons(const QString &staticLine, const QMap<QString, QString> &extra = {})
+{
+    QMap<QString, QString> svars = extra;
+    svars.insert("Cheap", staticLine);
+    const EffectStaticSpec spec =
+        EffectStaticSpec::parse(ScriptAbility::parse("SP$ Effect | StaticAbilities$ Cheap | Duration$ EOT"), svars);
+    return spec.reasons;
+}
+} // namespace
+
+TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsAreSupportedLikePrintedOnes)
+{
+    // Was refused as `static:mode.ReduceCost` whatever the line said.
+    EXPECT_TRUE(
+        effectReasons("Mode$ ReduceCost | ValidCard$ Creature | Type$ Spell | Activator$ You | Amount$ 1").isEmpty());
+    EXPECT_TRUE(
+        effectReasons("Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 2").isEmpty());
+    EXPECT_TRUE(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
+                              {{"X", "Count$ValidGraveyard Creature.YouOwn"}})
+                    .isEmpty());
+    EXPECT_TRUE(effectReasons(
+                    "Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Color$ W U B R G | Amount$ 1")
+                    .isEmpty());
+}
+
+TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
+{
+    EXPECT_EQ(
+        effectReasons("Mode$ ReduceCost | ValidCard$ Artifact | Type$ Spell | Activator$ You | OnlyFirstSpell$ True | "
+                      "Amount$ 1"),
+        QStringList{"static:ReduceCost:cond:OnlyFirstSpell"});
+    EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.Dash | Activator$ You | Amount$ 2"),
+              QStringList{"static:ReduceCost:validSpell:Spell.Dash"});
+    EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
+                            {{"X", "Count$ValidLibrary Dragon.YouOwn"}}),
+              QStringList{"static:ReduceCost:amount:X"});
 }
