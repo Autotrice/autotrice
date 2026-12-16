@@ -1,6 +1,5 @@
-#include "static_checks.h"
-
 #include "../cost_modifier.h"
+#include "static_checks.h"
 
 namespace rules
 {
@@ -13,15 +12,7 @@ bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStri
     // COST-S1: ReduceCost / RaiseCost are priced by the server when it plans a payment (CostPayer); one it can
     // read is supported, one it can't stays manual with the part that is unreadable.
     if (CostModifier::isCostModifier(ability)) {
-        const CostModifier mod = CostModifier::parse(ability, face.svars);
-        QStringList why = mod.reasons;
-        if (mod.activator == CostModifier::Activator::Other) {
-            why.append(QStringLiteral("activator:") + mod.activatorText);
-        }
-        if (mod.applies == CostModifier::Applies::Spell && !mod.validSpell.isEmpty()) {
-            why.append(QStringLiteral("validSpell:") + mod.validSpell);
-        }
-        why.removeDuplicates();
+        const QStringList why = CostModifier::staticReasons(ability, face.svars);
         if (why.isEmpty()) {
             return true;
         }

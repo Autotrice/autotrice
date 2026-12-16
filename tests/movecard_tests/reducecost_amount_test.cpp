@@ -45,6 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// (grouped suite: its RNG_Abstract *rng comes from the shared test main)
 
 namespace
 {
@@ -118,6 +119,12 @@ const char *kScripts[][2] = {
     {"oiled", "Name:Test Oiled\nManaCost:1\nTypes:Creature Phyrexian\nPT:3/3\n"
               "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ X\n"
               "SVar:X:Count$CardPower\n"},
+    // COST-EFFECT: an Effect hosting the cost statics (Boon: the next creature costs {1} less this turn; Tax:
+    // opponents' spells cost {1} more; Once: only the first spell, which the server can't count yet).
+    {"boon", "Name:Test Boon\nManaCost:U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Cheap | Duration$ EOT\n"
+             "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Creature | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"tax", "Name:Test Tax\nManaCost:U\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Dear | Duration$ EOT\n"
+            "SVar:Dear:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 2\n"},
     {"fastforward", "Name:Test Fast Forward\nManaCost:3 R\nTypes:Sorcery\n"
                     "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                     "SVar:X:PlayerCountPropertyYou$OpponentsAttackedThisTurn\n"},
@@ -131,7 +138,7 @@ std::string makeDeck(bool withBanner)
         deck.addCard("Test Leader", "main");
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Font", "Test Unbound", "Test Husk", "Test Dismissal",
-                             "Test Rock", "Test Oiled", "Test Fast Forward"}) {
+                             "Test Rock", "Test Oiled", "Test Fast Forward", "Test Boon", "Test Tax"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -414,6 +421,49 @@ TEST_F(ReduceCostAmountTest, BattlefieldAndYourHandAreCountedTogether)
     }
     const int generic = qMax(0, 4 - artifacts);
     EXPECT_EQ(priced(p, spell), generic == 0 ? std::string("U") : std::to_string(generic) + " U");
+}
+
+static Response::ResponseCode resolveCard(Server_Player *player, const Server_Card *card)
+{
+    Command_ResolveCard cmd;
+    cmd.set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdResolveCard(cmd, rc, ges);
+}
+
+static Response::ResponseCode undoResolve(Server_Player *player)
+{
+    Command_UndoResolve cmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdUndoResolve(cmd, rc, ges);
+}
+
+TEST_F(ReduceCostAmountTest, AnEffectsReduceCostPricesItsControllersSpellsUntilUndone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *other = players[1];
+    EXPECT_EQ(priced(p, put(p, "Test Bear", ZoneNames::STACK)), "1 G");
+    ASSERT_EQ(resolveCard(p, put(p, "Test Boon", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(priced(p, put(p, "Test Bear", ZoneNames::STACK)), "G");
+    // Only creature spells, and only its controller's.
+    EXPECT_EQ(priced(p, put(p, "Test Charm", ZoneNames::STACK)), "5 W");
+    EXPECT_EQ(priced(other, put(other, "Test Bear", ZoneNames::STACK)), "1 G");
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(priced(p, put(p, "Test Bear", ZoneNames::STACK)), "1 G");
+}
+
+TEST_F(ReduceCostAmountTest, AnEffectsRaiseCostTaxesOpponentsOnly)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *other = players[1];
+    ASSERT_EQ(resolveCard(p, put(p, "Test Tax", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(priced(other, put(other, "Test Bear", ZoneNames::STACK)), "3 G");
+    EXPECT_EQ(priced(p, put(p, "Test Bear", ZoneNames::STACK)), "1 G");
 }
 
 TEST_F(ReduceCostAmountTest, TheSourcesOwnPowerIsRead)

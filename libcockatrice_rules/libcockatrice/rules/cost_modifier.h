@@ -48,8 +48,8 @@ struct CostModifier
     QString activatorText;
     ValidSelector validCard; ///< `ValidCard$`; every card when absent
     QString validCardText;
-    QString validSpell;    ///< `ValidSpell$` as written (`Activated.Equip`)
-    QString affectedZone;  ///< `AffectedZone$` as written; empty means the default
+    QString validSpell;   ///< `ValidSpell$` as written (`Activated.Equip`)
+    QString affectedZone; ///< `AffectedZone$` as written; empty means the default
     /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
     /// extra generic mana. Always 0 when amountReason is set.
     int amount = 0;
@@ -65,7 +65,8 @@ struct CostModifier
         None,
         CommanderCasts,      ///< `Count$CommanderCastFromCommandZone`: earlier casts of the commander being priced
         TotalCommanderCasts, ///< `Count$TotalCommanderCastFromCommandZone`: casts of all your commanders
-        OpponentsAttacked,   ///< `PlayerCountPropertyYou$OpponentsAttackedThisTurn`: distinct opponents your creatures attacked
+        OpponentsAttacked,   ///< `PlayerCountPropertyYou$OpponentsAttackedThisTurn`: distinct opponents your creatures
+                             ///< attacked
         Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
     };
     Tally tally = Tally::None;
@@ -101,6 +102,11 @@ struct CostModifier
     static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
     static bool isCostModifier(const ScriptAbility &ability);
 
+    /// Everything that keeps a ReduceCost/RaiseCost static manual: parse() reasons, an activator the server can't read
+    /// and a `ValidSpell$` filter on a spell. Empty when the server prices it. Shared by a printed static and the
+    /// static a `DB$ Effect` hosts, so the two are judged alike.
+    static QStringList staticReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+
     /// REDUCE-COST: an activated ability's own `ReduceCost$ X` (an integer, or an SVar naming a count such as
     /// `Count$Valid Creature.Legendary+YouCtrl`): this ability costs that much generic mana less. Empty
     /// (no reasons, amount 0) when the ability has no such param; reasons when it can't be read (counts of the
@@ -108,8 +114,8 @@ struct CostModifier
     static CostModifier fromAbilityParam(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
     /// KW-AFFINITY: `Affinity:<Valid>[:description]` (CR 702.41): this spell costs {1} less for each matching permanent
-    /// its caster controls. A counted generic reduction (the usual floor at zero applies). @p isAffinity tells whether the
-    /// line is an Affinity keyword at all. Reasons when the type selector is not understood.
+    /// its caster controls. A counted generic reduction (the usual floor at zero applies). @p isAffinity tells whether
+    /// the line is an Affinity keyword at all. Reasons when the type selector is not understood.
     static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
 
     /// CAST-AFFINITY: `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
