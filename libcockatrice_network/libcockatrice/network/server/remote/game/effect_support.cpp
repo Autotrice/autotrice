@@ -1755,7 +1755,16 @@ int usePreventShields(Server_Game *game,
 void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids)
 {
     for (int id : ids) {
-        const Server_Card *card = library ? library->getCard(id) : nullptr;
+        // The library is a hidden zone, where getCard() takes a position, not an id.
+        const Server_Card *card = nullptr;
+        if (library) {
+            for (const Server_Card *candidate : library->getCards()) {
+                if (candidate->getId() == id) {
+                    card = candidate;
+                    break;
+                }
+            }
+        }
         if (!card) {
             continue;
         }
