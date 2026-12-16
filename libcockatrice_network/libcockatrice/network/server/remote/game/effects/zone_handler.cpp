@@ -1368,10 +1368,11 @@ public:
             !effecthandlers::targetedPlayers(ctx).isEmpty()) {
             const rules::TargetSpec aimed = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true);
             const rules::ZoneMoveSpec::Zone from = spec.origins.first();
-            playerPick = aimed.players != rules::TargetSpec::None && !aimed.hasCards &&
-                         (from == rules::ZoneMoveSpec::Zone::Hand || from == rules::ZoneMoveSpec::Zone::Graveyard ||
-                          from == rules::ZoneMoveSpec::Zone::Library || // J4a: the caster searches that player's library
-                          (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
+            playerPick =
+                aimed.players != rules::TargetSpec::None && !aimed.hasCards &&
+                (from == rules::ZoneMoveSpec::Zone::Hand || from == rules::ZoneMoveSpec::Zone::Graveyard ||
+                 from == rules::ZoneMoveSpec::Zone::Library || // J4a: the caster searches that player's library
+                 (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
         }
         const bool picking = !ctx.targeted || playerPick;
         // ZONE-EXILE-PICK: an untargeted hidden pick from the caster's exile reads ForgetChanged$ itself (planChosen).

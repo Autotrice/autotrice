@@ -19,11 +19,11 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -260,7 +260,11 @@ static Event_PromptRequest requestOf(const GameEventStorage &ges)
 }
 
 /// Answers the caster's search prompt with the first @p n options (the prompt may offer more). Nobody else may answer.
-static void pickFirst(ChangezoneChangenumTest *, Server_Player *caster, Server_Player *other, const Event_PromptRequest &request, int n)
+static void pickFirst(ChangezoneChangenumTest *,
+                      Server_Player *caster,
+                      Server_Player *other,
+                      const Event_PromptRequest &request,
+                      int n)
 {
     Command_PromptResponse reply;
     reply.set_prompt_id(request.prompt().prompt_id());
