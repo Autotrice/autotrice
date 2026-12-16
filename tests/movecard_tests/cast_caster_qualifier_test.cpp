@@ -64,7 +64,6 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
@@ -164,7 +163,8 @@ TEST(CasterQualifierParser, ReadsPlayerWordQualifiersAndRefusesComplexOnes)
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.EnchantedBy").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.IsRemembered").isEmpty());
     // I1: read now (the server checks the caster's declared attacks this turn); not for activations or Player.
-    EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.attackedWithCreaturesThisTurn").isEmpty());
+    EXPECT_TRUE(
+        reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.attackedWithCreaturesThisTurn").isEmpty());
     // W23-1: read now (the server compares the caster's creatures with the controller's).
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.withMoreCreaturesThanYou").isEmpty());

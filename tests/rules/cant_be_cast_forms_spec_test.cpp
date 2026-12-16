@@ -27,7 +27,8 @@ TEST(CantBeCastFormsSpecTest, OpponentWhoAttackedIsRead)
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.casterAttackedThisTurn);
     EXPECT_EQ(s.who, ValidSelector::PlayerWord::Opponent);
-    EXPECT_TRUE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.attackedWithCreaturesThisTurn").isEmpty());
+    EXPECT_TRUE(
+        reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.attackedWithCreaturesThisTurn").isEmpty());
 }
 
 TEST(CantBeCastFormsSpecTest, YouWhoAttackedIsRead)
@@ -46,8 +47,10 @@ TEST(CantBeCastFormsSpecTest, PlainCasterDoesNotSetTheAttackFlag)
 TEST(CantBeCastFormsSpecTest, UnreadableAttackQualifiersStayManual)
 {
     // Player word has no controller side, activations are not read, and the other attack words stay manual.
-    EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedWithCreaturesThisTurn").isEmpty());
-    EXPECT_FALSE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Opponent.attackedWithCreaturesThisTurn").isEmpty());
+    EXPECT_FALSE(
+        reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedWithCreaturesThisTurn").isEmpty());
+    EXPECT_FALSE(reasons("Mode$ CantBeActivated | ValidCard$ Card | Activator$ Opponent.attackedWithCreaturesThisTurn")
+                     .isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());
     EXPECT_FALSE(reasons("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.EnchantedBy").isEmpty());
 }

@@ -151,7 +151,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
                            word == QLatin1String("withMoreEnchantmentsThanYou")) {
                     out.qualifier = CasterQualifier::MoreEnchantments;
                 } else if (i == 1 && out.kind == CantBeCast &&
-                           (out.who == ValidSelector::PlayerWord::Opponent || out.who == ValidSelector::PlayerWord::You) &&
+                           (out.who == ValidSelector::PlayerWord::Opponent ||
+                            out.who == ValidSelector::PlayerWord::You) &&
                            word == QLatin1String("attackedWithCreaturesThisTurn")) {
                     out.casterAttackedThisTurn = true;
                 } else {

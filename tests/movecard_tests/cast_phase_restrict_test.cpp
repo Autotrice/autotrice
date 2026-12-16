@@ -63,7 +63,6 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
@@ -123,16 +122,18 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"silence", "Name:Combat Silence\nManaCost:2\nTypes:Enchantment\n"
-                "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent | Phases$ BeginCombat->EndCombat | Description$ Your opponents can't cast spells during combat.\n"},
+                "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent | Phases$ BeginCombat->EndCombat | "
+                "Description$ Your opponents can't cast spells during combat.\n"},
     {"arbiter", "Name:Attack Arbiter\nManaCost:2\nTypes:Enchantment\n"
-                "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.attackedWithCreaturesThisTurn | Description$ Each opponent who attacked with a creature this turn can't cast spells.\n"},
+                "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.attackedWithCreaturesThisTurn | Description$ "
+                "Each opponent who attacked with a creature this turn can't cast spells.\n"},
     {"teferi", "Name:Sorcery Lock\nManaCost:2\nTypes:Enchantment\n"
-               "S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent | Description$ Each opponent can cast spells only any time they could cast a sorcery.\n"},
+               "S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent | Description$ Each "
+               "opponent can cast spells only any time they could cast a sorcery.\n"},
 };
 
 std::string makeDeck()
