@@ -681,6 +681,7 @@ set(MOVECARD_STANDARD_TESTS
   vote_counts_test
   vote_test
   w23_8_storesvar_test
+  ward_costs_test
   wheels_test
   x_paid_test
   yarus_faceup_return_test

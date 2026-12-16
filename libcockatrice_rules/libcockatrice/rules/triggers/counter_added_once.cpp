@@ -27,12 +27,39 @@ QString serverCounterType(const QString &forge)
     return lower;
 }
 
+/// Counters only go on permanents on the battlefield, so `.inRealZoneBattlefield` says nothing more: it is dropped from
+/// each comma alternative of @p text. With @p dropPlayers a `Player` alternative goes too (counters on players are not
+/// tracked). Shared by ValidCard$ (CounterAddedOnce) and ValidObject$ (CounterPlayerAddedAll).
+QStringList battlefieldAlternatives(const QString &text, bool dropPlayers)
+{
+    QStringList kept;
+    for (QString alt : text.trimmed().split(QLatin1Char(','))) {
+        alt = alt.trimmed();
+        if (alt.isEmpty() ||
+            (dropPlayers && (alt == QLatin1String("Player") || alt.startsWith(QLatin1String("Player."))))) {
+            continue;
+        }
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        if (dot >= 0) {
+            QStringList quals = alt.mid(dot + 1).split(QLatin1Char('+'));
+            quals.removeAll(QStringLiteral("inRealZoneBattlefield"));
+            alt = alt.left(dot);
+            if (!quals.isEmpty()) {
+                alt += QLatin1Char('.') + quals.join(QLatin1Char('+'));
+            }
+        }
+        kept.append(alt);
+    }
+    return kept;
+}
+
 void parseCounterAddedOnce(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::CounterAddedOnce;
     eventparams::checkParams(trigger, spec, QStringLiteral("CounterAddedOnce"),
                              {"ValidCard", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    const QString written = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    const QString valid = battlefieldAlternatives(written, false).join(QLatin1Char(','));
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
         eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
@@ -63,24 +90,7 @@ void parseCounterPlayerAddedAll(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.event = TriggerSpec::Event::CounterAddedOnce;
     eventparams::checkParams(trigger, spec, QStringLiteral("CounterPlayerAddedAll"),
                              {"ValidObject", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
-    QStringList kept;
-    const QStringList alternatives = trigger.param(QStringLiteral("ValidObject")).trimmed().split(QLatin1Char(','));
-    for (QString alt : alternatives) {
-        alt = alt.trimmed();
-        if (alt.isEmpty() || alt == QLatin1String("Player") || alt.startsWith(QLatin1String("Player."))) {
-            continue;
-        }
-        const int dot = alt.indexOf(QLatin1Char('.'));
-        if (dot >= 0) {
-            QStringList quals = alt.mid(dot + 1).split(QLatin1Char('+'));
-            quals.removeAll(QStringLiteral("inRealZoneBattlefield"));
-            alt = alt.left(dot);
-            if (!quals.isEmpty()) {
-                alt += QLatin1Char('.') + quals.join(QLatin1Char('+'));
-            }
-        }
-        kept.append(alt);
-    }
+    const QStringList kept = battlefieldAlternatives(trigger.param(QStringLiteral("ValidObject")), true);
     if (kept.isEmpty()) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidObject.") +
                                 trigger.param(QStringLiteral("ValidObject")).trimmed());
