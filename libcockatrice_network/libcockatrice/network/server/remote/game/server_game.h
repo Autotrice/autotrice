@@ -564,6 +564,9 @@ public:
     /// Remembers that @p card was tapped for mana by @p playerId, adding the letters @p produced. Nothing when
     /// automation is off.
     void noteTappedForMana(QObject *card, int playerId, const QString &produced);
+    /// Remembers that the player @p playerId became the target of a spell or ability @p sourceCard on a stack that
+    /// @p sourceControllerId controls (BecomesTarget with `ValidTarget$ You`). Nothing when automation is off.
+    void noteTargetedPlayer(int playerId, int sourceControllerId, QObject *sourceCard);
     /// Remembers an event that happened to a player (drew a card, gained or lost life). Nothing when automation is off.
     void notePlayerEvent(rules::TriggerSpec::Event kind, int playerId, int amount = -1);
     /// CR 700.14: records @p amount mana spent by @p playerId to cast a spell this turn and notes ManaExpend.

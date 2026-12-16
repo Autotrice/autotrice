@@ -184,7 +184,8 @@ struct TriggerSpec
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
     bool hasTargetsValid = false;
-    /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other target.
+    /// SpellCast triggers: `IsSingleTarget$ True` (with TargetsValid$): offered only when the spell can have no other
+    /// target.
     bool singleTarget = false;
     QString
         activationKind; ///< AbilityActivated: `ValidSA$ Activated.<kind>` ("Loyalty", "Boast", "PowerUp"); empty: any
@@ -200,6 +201,13 @@ struct TriggerSpec
     /// BecomesTarget triggers: `ValidSource$ Spell[.YouCtrl|.OppCtrl]`, the source must be a spell, not an ability
     /// (TriggerContext::sourceIsSpell).
     bool sourceSpellOnly = false;
+    /// BecomesTarget triggers: `ValidTarget$` names players too (`You`, `Opponent`, `Player`); which ones. A player
+    /// that is targeted (TriggerContext::targetIsPlayer) is judged by this filter alone.
+    bool targetsPlayers = false;
+    PlayerFilter targetPlayerFilter = PlayerFilter::Any;
+    /// BecomesTarget triggers: `ValidTarget$` names cards (false for `You` alone, so a targeted permanent never
+    /// matches).
+    bool targetsCards = true;
     /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with
     /// activePlayer.
     enum class TurnFilter
