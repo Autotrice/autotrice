@@ -1972,6 +1972,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!faceDown) {
         card->setPtOverride(false);
     }
+    card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
