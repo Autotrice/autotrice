@@ -108,16 +108,19 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
     {"aura", "Name:Test Wall\nManaCost:2 W\nTypes:Enchantment\n"},
-    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | TargetMax$ X\nSVar:X:Count$xPaid\n"},
+    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | "
+             "TargetMax$ X\nSVar:X:Count$xPaid\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
-    {"dump", "Name:Test Dump\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Discard | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | "
-             "Mode$ Hand\n"},
+    {"dump",
+     "Name:Test Dump\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Discard | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | "
+     "Mode$ Hand\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Tear Asunder", "Comet Storm", "Into the Flood Maw", "Test Zero", "Test Zero", "Test Dump"}) {
+    for (const char *name :
+         {"Tear Asunder", "Comet Storm", "Into the Flood Maw", "Test Zero", "Test Zero", "Test Dump"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
