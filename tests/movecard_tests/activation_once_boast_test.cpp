@@ -1,6 +1,8 @@
 /** @file activation_once_boast_test.cpp
  *  @brief `Boast$`, `GameActivationLimit$ 1` and `ActivationPhases$` / `ActivationFirstCombat$` on activated abilities.
  *         The sample cards carry their Forge scripts; the "Test" cards are made up.
+ *         Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group; undo of these
+ *         activations is covered by the undo suites (activation_undo_triggers_test).
  *  @ingroup Tests
  */
 
