@@ -1380,10 +1380,12 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
     const QString &origin = spell ? spell->getCastFromZone() : QString();
-    // The same spells the cast event covers: cast from the caster's own hand or command zone, face up, not an offer.
+    // The same spells the cast event covers: cast from the caster's own hand, command zone, graveyard, library or
+    // exile, face up, not an offer.
     if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
-        (origin != ZoneNames::HAND && origin != ZoneNames::COMMAND) || spell->getFaceDown() ||
-        spell->getDestroyOnZoneChange() || spell->isOfferedTrigger()) {
+        (origin != ZoneNames::HAND && origin != ZoneNames::COMMAND && origin != ZoneNames::GRAVE &&
+         origin != ZoneNames::DECK && origin != ZoneNames::EXILE) ||
+        spell->getFaceDown() || spell->getDestroyOnZoneChange() || spell->isOfferedTrigger()) {
         return;
     }
     serverrules::BoardEvalScope evalScope(this, *library);
