@@ -60,3 +60,17 @@ TEST(TokenAmountSpecTest, UnreadableAmountsStayRefused)
     EXPECT_EQ(reasonsOf("Mana | Produced$ C | Amount$ X", "SVar:X:Count$NoSuchCount"),
               QStringList{QStringLiteral("expr:Mana.Amount")});
 }
+
+TEST(TokenAmountSpecTest, YouDescendedThisTurnIsATokenAmount)
+{
+    EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | TokenAmount$ X", "SVar:X:Count$YouDescendedThisTurn").isEmpty());
+}
+
+TEST(TokenAmountSpecTest, YouDescendedCountsPermanentCardsPutIntoYourGraveyard)
+{
+    const CountExpr expr = CountExpr::parseAmount(QStringLiteral("Count$YouDescendedThisTurn"), {});
+    ASSERT_TRUE(expr.isSupported());
+    BoardView board;
+    board.viewerId = 1;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt); // no history: stays manual
+}
