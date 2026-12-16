@@ -8775,6 +8775,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         Server_Card *returning = casterGrave->getCard(spellNowId);
         {
             const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+            const Server_AbstractPlayer::RestoringSpell restoring(caster); // G6: an undo is not a second cast
             mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
         }
         // Coming back from another player's zone gives the card a new id.
