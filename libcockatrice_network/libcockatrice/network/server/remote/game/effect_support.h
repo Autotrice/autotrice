@@ -533,6 +533,8 @@ struct DrawOutcome
     const Server_Card *body = nullptr;             ///< run this permanent's body once
     const Server_Player *bodyController = nullptr; ///< "You" for that body
     int lineIndex = -1;                            ///< index in the face's replacements
+    /// C1-7: `Optional$ True`: the resolver asks bodyController first; "no" makes this one a plain draw of one card.
+    bool optional = false;
 };
 
 struct DrawReplacementPlan

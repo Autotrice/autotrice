@@ -5426,18 +5426,36 @@ QString runResolveSegment(SegmentContext &seg,
                                           QStringLiteral("resolve"));
                         return reason;
                     }
+                    // C1-7: "you may": the decider is asked once per replaced draw, in order, before the body is
+                    // planned. "No" is a real draw (the line is used up for it, and only one body line can apply).
+                    if (outcome.optional) {
+                        PromptSpec may;
+                        may.kind = PromptSpec::Confirm;
+                        may.responderId = bodyController->getPlayerId();
+                        may.text =
+                            QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard));
+                        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                                       {QStringLiteral("no"), QStringLiteral("No")}};
+                        QStringList mayKeys;
+                        if (!handlerContext.ask(may, mayKeys)) {
+                            return prompts.refusal; // empty when the cursor holds the question
+                        }
+                        if (mayKeys.value(0) != QLatin1String("yes")) {
+                            planDraw(1);
+                            continue;
+                        }
+                    }
                     const rules::ReplacementSpec bodySpec =
                         rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
                     effecthandlers::ReplacementBodyRequest request{handlerContext, bodyCard, bodyController, p,
                                                                    *bodyFace,      bodySpec};
                     // C1-6: a Dig body reads the real top of the library, so it needs the plan to leave it alone.
-                    request.libraryChangedBefore = milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() ||
-                                                   libraryBodyRan.contains(p);
-                    static const QSet<QString> libraryApis = {
-                        "Draw",          "Mill",          "Dig",
-                        "DigUntil",      "DigMultiple",   "Scry",
-                        "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
-                        "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
+                    request.libraryChangedBefore =
+                        milledSoFar.value(p) > 0 || !plannedDrawn.value(p).isEmpty() || libraryBodyRan.contains(p);
+                    static const QSet<QString> libraryApis = {"Draw",          "Mill",          "Dig",
+                                                              "DigUntil",      "DigMultiple",   "Scry",
+                                                              "Surveil",       "Shuffle",       "RearrangeTopOfLibrary",
+                                                              "ChangeZoneAll", "PeekAndReveal", "RevealHand"};
                     const auto touchesLibrary = [&](const rules::ScriptAbility &other) {
                         return libraryApis.contains(other.api) ||
                                other.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) ||
