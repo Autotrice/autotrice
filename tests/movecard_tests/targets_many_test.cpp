@@ -38,6 +38,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -108,14 +110,19 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
     {"aura", "Name:Test Wall\nManaCost:2 W\nTypes:Enchantment\n"},
-    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | TargetMax$ X\nSVar:X:Count$xPaid\n"},
+    {"zero", "Name:Test Zero\nManaCost:X U\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature | TargetMin$ X | "
+             "TargetMax$ X\nSVar:X:Count$xPaid\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"dump",
+     "Name:Test Dump\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Discard | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | "
+     "Mode$ Hand\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Tear Asunder", "Comet Storm", "Into the Flood Maw", "Test Zero", "Test Zero"}) {
+    for (const char *name :
+         {"Tear Asunder", "Comet Storm", "Into the Flood Maw", "Test Zero", "Test Zero", "Test Dump"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -442,6 +449,55 @@ TEST_F(TargetsManyTest, AnAmountThatWorksOutToZeroTargetsDoesNothingAndIsNotAFiz
     GameEventStorage ok;
     ASSERT_EQ(resolve(players[0], second, ok), Response::RespOk) << refusalOf(ok).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+// L6b: "up to two target players each discard their hand": one arrow per player, one undo.
+TEST_F(TargetsManyTest, DiscardTakesSeveralTargetPlayersAndUndoes)
+{
+    startGame();
+    EXPECT_EQ(reasonsOf(server.library, "Test Dump"), QStringList{});
+    const auto handSize = [](Server_Player *p) { return p->getZones().value(ZoneNames::HAND)->getCards().size(); };
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    put(players[2], "Test Golem", ZoneNames::HAND);
+    const int before1 = handSize(players[1]);
+    const int before2 = handSize(players[2]);
+    ASSERT_GT(before1, 0);
+    ASSERT_GT(before2, 0);
+    Server_Card *spell = put(players[0], "Test Dump", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[1]), 0);
+    EXPECT_EQ(handSize(players[2]), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), before1);
+    EXPECT_EQ(handSize(players[2]), before2);
+}
+
+TEST_F(TargetsManyTest, DiscardWithOneTargetPlayerLeavesTheOtherHandAlone)
+{
+    startGame();
+    const auto handSize = [](Server_Player *p) { return p->getZones().value(ZoneNames::HAND)->getCards().size(); };
+    put(players[2], "Test Golem", ZoneNames::HAND);
+    const int other = handSize(players[2]);
+    Server_Card *spell = put(players[0], "Test Dump", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[1]), 0);
+    EXPECT_EQ(handSize(players[2]), other);
+}
+
+TEST_F(TargetsManyTest, DiscardTargetingACardStaysRefused)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Dump", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 } // namespace

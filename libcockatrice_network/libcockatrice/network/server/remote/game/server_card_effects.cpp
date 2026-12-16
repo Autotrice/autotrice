@@ -877,7 +877,7 @@ bool isMultiTargetBuiltin(const QString &api)
     return api == QLatin1String("DealDamage") || api == QLatin1String("Destroy") ||
            api == QLatin1String("ChangeZone") || api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
            api == QLatin1String("RemoveCounter") || api == QLatin1String("Draw") || api == QLatin1String("GainLife") ||
-           api == QLatin1String("LoseLife") || api == QLatin1String("Mill");
+           api == QLatin1String("LoseLife") || api == QLatin1String("Mill") || api == QLatin1String("Discard");
 }
 
 /// The range of targets @p link takes: `TargetMin$` (default 1) and `TargetMax$` (default 1), as the rules
