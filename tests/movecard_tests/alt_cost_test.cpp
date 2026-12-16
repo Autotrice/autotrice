@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -100,6 +101,10 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
+    // PayLife<X>: a made-up sorcery whose X is paid as life and read by the effect.
+    {"deluge", "Name:Test Deluge\nManaCost:2 B\nTypes:Sorcery\nA:SP$ PumpAll | Cost$ 2 B PayLife<X> | ValidCards$ "
+               "Creature | NumAtt$ -X | NumDef$ -X | SpellDescription$ All creatures get -X/-X until end of turn.\n"
+               "SVar:X:Count$xPaid\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"life", "Name:Test Life\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
     {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0 | Condition$ NotPlayerTurn\nA:SP$ Draw | NumCards$ 1\n"},
@@ -132,7 +137,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
+    for (const char *name : {"Test Bear", "Test Deluge", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Reveal Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -168,6 +173,7 @@ struct Pay
     int kicks = -1; ///< times kicked; negative sends none
     bool alt = false;
     bool buyback = false;
+    int x = -1; ///< announced X; negative sends none
     bool hasPayment = false;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
     QList<int> sources;          ///< card ids to tap (ability 0)
@@ -320,6 +326,9 @@ protected:
         cmd.set_preview(p.preview);
         if (p.kicks >= 0) {
             cmd.set_kicks(p.kicks);
+        }
+        if (p.x >= 0) {
+            cmd.set_x(p.x);
         }
         if (p.buyback) {
             cmd.set_buyback(true);
@@ -725,6 +734,76 @@ TEST_F(AltCostTest, LifeCostIsPaidAndUndone)
     EXPECT_EQ(p->getLifeTotal(), life - 3);
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+TEST_F(AltCostTest, PayLifeXPricesXLifeAndIsNotLeftManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Deluge", p);
+    GameEventStorage ges;
+    Paid preview = pay(p, spell, ges, Pay{.preview = true, .x = 2});
+    ASSERT_TRUE(preview.hasResponse);
+    for (const std::string &reason : preview.response.reasons()) {
+        EXPECT_NE(reason, "cost:PayLife") << "PayLife<X> must be priced, not left manual";
+    }
+    EXPECT_EQ(preview.response.life(), 2) << "X life is the price when X is 2";
+}
+
+TEST_F(AltCostTest, PayLifeXIsPaidSetsXAndUndoReturnsTheLife)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Deluge", p);
+    setPool(p, "b", 3);
+    const int life = p->getLifeTotal();
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.x = 3, .hasPayment = true, .b = 3});
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(p->getLifeTotal(), life - 3);
+    EXPECT_EQ(spell->getXPaid(), 3) << "the effect reads the announced X";
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+TEST_F(AltCostTest, PayLifeXAboveTheLifeTotalIsRefusedAndChangesNothing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Deluge", p);
+    setPool(p, "b", 1);
+    const int life = p->getLifeTotal();
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.x = life + 1, .hasPayment = true, .b = 1});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_EQ(p->getLifeTotal(), life);
+    EXPECT_LE(spell->getXPaid(), 0) << "X was not set";
+}
+
+TEST_F(AltCostTest, PayLifeXCanBeZero)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Deluge", p);
+    setPool(p, "b", 1);
+    const int life = p->getLifeTotal();
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.x = 0, .hasPayment = true, .b = 1});
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(p->getLifeTotal(), life);
+}
+
+TEST_F(AltCostTest, PayLifeXWithoutAnAnnouncedXAsksForIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    CAST(spell, "Test Deluge", p);
+    const int life = p->getLifeTotal();
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges);
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("the cost has X"));
+    EXPECT_EQ(p->getLifeTotal(), life) << "cancelling pays nothing";
 }
 
 TEST_F(AltCostTest, ConditionNamedByTheTurnIsRead)

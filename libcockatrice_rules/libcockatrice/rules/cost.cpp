@@ -301,9 +301,27 @@ const CostPart *Cost::part(const QString &kind) const
     return nullptr;
 }
 
+int Cost::lifeXCount() const
+{
+    int n = 0;
+    for (const CostPart &p : parts) {
+        if (p.kind == QLatin1String("PayLife") && p.amountIsX) {
+            ++n;
+        }
+    }
+    return n;
+}
+
 Cost Cost::withX(int x) const
 {
     Cost out = *this;
+    for (CostPart &p : out.parts) {
+        if (p.kind == QLatin1String("PayLife") && p.amountIsX) {
+            p.amountIsX = false;
+            p.amount = qMax(0, x);
+            p.amountText = QString::number(p.amount);
+        }
+    }
     for (ManaShard &s : out.mana.shards) {
         if (s.kind == ManaShard::X) {
             s.kind = ManaShard::Generic;
