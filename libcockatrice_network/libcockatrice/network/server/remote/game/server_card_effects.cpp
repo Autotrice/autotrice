@@ -3641,6 +3641,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
                     } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
                         keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
+                    } else if (unless.mandatory) {
+                        keys = QStringList{QStringLiteral("pay")}; // G9b: `Mandatory <part>` that can be paid is paid
                     } else if (!ask(spec, keys)) {
                         return;
                     }

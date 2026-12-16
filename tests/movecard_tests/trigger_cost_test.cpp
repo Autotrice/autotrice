@@ -20,6 +20,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -115,6 +116,10 @@ const char *kScripts[][2] = {
     COST_WATCHER("selfsac", "Test Selfsac", "Sac<1/CARDNAME>", ""),
     COST_WATCHER("energy", "Test Energy", "PayEnergy<2>", ""),
     COST_WATCHER("free", "Test Free", "0", ""),
+    COST_WATCHER("draw", "Test Draw", "Draw<1/You>", ""),
+    COST_WATCHER("mand", "Test Mand", "Mandatory Sac<1/CARDNAME>", ""),
+    COST_WATCHER("nick", "Test Nick", "Sac<1/NICKNAME>", ""),
+    COST_WATCHER("xenergy", "Test Xenergy", "PayEnergy<X>", ""),
     {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
@@ -125,7 +130,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Mana", "Test Sac", "Test Disc", "Test Life", "Test Exile", "Test Sub", "Test Ret",
-                             "Test Both", "Test Selfsac", "Test Energy", "Test Free", "Test Saga"}) {
+                             "Test Both", "Test Selfsac", "Test Energy", "Test Free", "Test Draw", "Test Mand",
+                             "Test Nick", "Test Xenergy", "Test Saga"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -342,6 +348,45 @@ protected:
             }
         }
         return result;
+    }
+
+    /// Gives @p p an "Energy" counter holding @p amount.
+    void giveEnergy(Server_Player *p, int amount)
+    {
+        Command_CreateCounter create;
+        create.set_counter_name("Energy");
+        create.mutable_counter_color()->set_r(1);
+        create.mutable_counter_color()->set_g(1);
+        create.mutable_counter_color()->set_b(1);
+        create.set_radius(20);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdCreateCounter(create, rc, ges), Response::RespOk);
+        ASSERT_TRUE(p->getCounters().value(energyId(p))->setCount(amount));
+    }
+
+    static int energyId(Server_Player *p)
+    {
+        for (const Server_Counter *counter : p->getCounters()) {
+            if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
+                return counter->getId();
+            }
+        }
+        return -1;
+    }
+
+    int energyOf(Server_Player *p) const
+    {
+        const int id = energyId(p);
+        return id < 0 ? 0 : p->getCounters().value(id)->getCount();
+    }
+
+    void undoOne()
+    {
+        Command_UndoResolve undo;
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, ges), Response::RespOk);
     }
 
     /// The watcher is on the table with the trigger offered: player 1 drew, so player 0 holds the offer.
@@ -643,7 +688,7 @@ TEST_F(TriggerCostTest, ChapterWithACostDiscardsWhenPaid)
     EXPECT_EQ(lifeOf(players[0]), life + 5);
 }
 
-TEST_F(TriggerCostTest, FreeCostRunsWithoutAskingAndSelfCostsAreNotAutomated)
+TEST_F(TriggerCostTest, FreeCostRunsWithoutAsking)
 {
     startGame();
     watcher(QStringLiteral("Test Free"));
@@ -651,6 +696,134 @@ TEST_F(TriggerCostTest, FreeCostRunsWithoutAskingAndSelfCostsAreNotAutomated)
     ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life + 5) << "Cost$ 0 charges nothing";
+}
+
+TEST_F(TriggerCostTest, EnergyCostIsPaidThenRunsTheChainAndUndoes)
+{
+    startGame();
+    giveEnergy(players[0], 3);
+    watcher(QStringLiteral("Test Energy"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(energyOf(players[0]), 3);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningTheEnergyCostKeepsTheEnergy)
+{
+    startGame();
+    giveEnergy(players[0], 3);
+    watcher(QStringLiteral("Test Energy"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(energyOf(players[0]), 3);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, EnergyNobodyCanPayAsksNothing)
+{
+    startGame();
+    giveEnergy(players[0], 1); // needs 2
+    watcher(QStringLiteral("Test Energy"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DrawCostDrawsThenRunsTheChainAndUndoes)
+{
+    startGame();
+    watcher(QStringLiteral("Test Draw"));
+    const int life = lifeOf(players[0]);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    RESOLVE_PAYING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand + 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningTheDrawDrawsNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Draw"));
+    const int life = lifeOf(players[0]);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    RESOLVE_DECLINING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ADrawFromAnEmptyLibraryAsksNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Draw"));
+    while (!zone(players[0], ZoneNames::DECK)->getCards().isEmpty()) {
+        place(players[0], zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), ZoneNames::GRAVE);
+    }
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, SelfSacrificeCostSacrificesTheSourceThenRunsTheChainAndUndoes)
+{
+    startGame();
+    watcher(QStringLiteral("Test Selfsac"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Selfsac")), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Selfsac")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Selfsac")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningTheSelfSacrificeKeepsTheSource)
+{
+    startGame();
+    watcher(QStringLiteral("Test Nick")); // NICKNAME reads the same as CARDNAME
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Nick")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ASourceThatLeftCannotBeSacrificedAndNothingIsAsked)
+{
+    startGame();
+    Server_Card *source = watcher(QStringLiteral("Test Selfsac"));
+    ASSERT_EQ(moveCmd(players[0], source, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    if (offers(players[0]).isEmpty()) {
+        return; // the offer left with its source: nothing can be paid or asked
+    }
+    resolveCmd(players[0], offers(players[0])[0]);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, AMandatorySacrificeIsPaidWithoutAQuestionAndUndoes)
+{
+    startGame();
+    watcher(QStringLiteral("Test Mand"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "mandatory: no question";
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Mand")), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Mand")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Mand")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
 }
 
 TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
@@ -674,10 +847,12 @@ TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
     EXPECT_TRUE(reasonsOf("Test Disc").isEmpty()) << reasonsOf("Test Disc").join(",").toStdString();
     EXPECT_TRUE(reasonsOf("Test Mana").isEmpty());
     EXPECT_TRUE(reasonsOf("Test Free").isEmpty());
-    EXPECT_TRUE(reasonsOf("Test Selfsac").contains(QStringLiteral("trigger-cost:Sac<1/CARDNAME>")))
-        << reasonsOf("Test Selfsac").join(",").toStdString();
-    EXPECT_TRUE(reasonsOf("Test Energy").contains(QStringLiteral("trigger-cost:PayEnergy<2>")))
-        << reasonsOf("Test Energy").join(",").toStdString();
+    // G9b: the source's own sacrifice, energy, draw and a mandatory sacrifice are paid now.
+    for (const char *name : {"Test Selfsac", "Test Nick", "Test Energy", "Test Draw", "Test Mand"}) {
+        EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(",").toStdString();
+    }
+    EXPECT_TRUE(reasonsOf("Test Xenergy").contains(QStringLiteral("trigger-cost:PayEnergy<X>")))
+        << reasonsOf("Test Xenergy").join(",").toStdString();
 }
 
 } // namespace
