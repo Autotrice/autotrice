@@ -66,6 +66,11 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
         case Kind::Equipped:
             return one(ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr);
         case Kind::Triggered:
+            // A leave trigger (it dies) has no entered permanent: its TriggeredCard is the card where it went, while it
+            // is still there (CR 400.7). The support check only lets a selector through that reads what it keeps.
+            if (!ctx.triggeredCard && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                return one(ctx.spell->getOfferedEvent().newCardPtr());
+            }
             return one(ctx.triggeredCard);
         case Kind::TriggeredNew:
         case Kind::TriggeredAttacker:
