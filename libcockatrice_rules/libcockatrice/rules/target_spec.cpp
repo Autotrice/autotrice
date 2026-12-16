@@ -133,6 +133,49 @@ QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString,
     return reasons;
 }
 
+TargetZones TargetZones::parse(const ScriptAbility &ability)
+{
+    TargetZones out;
+    if (!ability.has(QStringLiteral("TgtZone")) || !ability.has(QStringLiteral("ValidTgts"))) {
+        return out;
+    }
+    out.written = true;
+    static const QStringList known = {QStringLiteral("Battlefield"), QStringLiteral("Graveyard"),
+                                      QStringLiteral("Exile"), QStringLiteral("Stack")};
+    for (const QString &raw : ability.param(QStringLiteral("TgtZone")).split(QLatin1Char(','))) {
+        const QString zone = raw.trimmed();
+        if (known.contains(zone)) {
+            if (!out.zones.contains(zone)) {
+                out.zones.append(zone);
+            }
+        } else {
+            out.unsupported.append(zone);
+        }
+    }
+    return out;
+}
+
+bool targetZonesSupported(const ScriptAbility &ability)
+{
+    const TargetZones read = TargetZones::parse(ability);
+    if (!read.written) {
+        return ability.has(QStringLiteral("TgtZone")) && !ability.has(QStringLiteral("ValidTgts")) &&
+               (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter") ||
+                ability.api == QLatin1String("AddOrRemoveCounter"));
+    }
+    if (!read.unsupported.isEmpty() || read.zones.isEmpty()) {
+        return false;
+    }
+    if (ability.api == QLatin1String("Counter")) {
+        return read.zones == QStringList{QStringLiteral("Stack")} && ability.has(QStringLiteral("TargetType"));
+    }
+    if (ability.api == QLatin1String("PutCounter") || ability.api == QLatin1String("RemoveCounter") ||
+        ability.api == QLatin1String("AddOrRemoveCounter")) {
+        return !read.has(QStringLiteral("Stack"));
+    }
+    return false;
+}
+
 bool mayTakeSeveralTargets(const ScriptAbility &ability)
 {
     const QString max = ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed();
