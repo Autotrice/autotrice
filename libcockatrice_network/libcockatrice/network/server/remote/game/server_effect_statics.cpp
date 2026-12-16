@@ -89,7 +89,10 @@ bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
 
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card)
 {
-    if (source.remembers) {
+    if (source.remembers && source.imprints) {
+        facts.imprintedKnown = true;
+        facts.isImprinted = source.remembered.contains(card);
+    } else if (source.remembers) {
         facts.rememberedKnown = true;
         facts.isRemembered = source.remembered.contains(card);
     }
@@ -111,18 +114,19 @@ void markTriggerRemembered(rules::CardFacts &facts,
         if (entry.id != effectId || !entry.remembers) {
             continue;
         }
-        facts.rememberedKnown = true;
-        facts.isRemembered = false;
+        bool &known = entry.imprints ? facts.imprintedKnown : facts.rememberedKnown;
+        bool &is = entry.imprints ? facts.isImprinted : facts.isRemembered;
+        known = true;
+        is = false;
         for (const RememberedObject &object : entry.remembered) {
             // One zone change since it was remembered: this move (a token is destroyed before its count moves on).
             // An event that moves nothing (an attack, a block) names no origin: the card is where it is now.
             const QString zone = !originZone.isEmpty()           ? originZone
                                  : subject && subject->getZone() ? subject->getZone()->getName()
                                                                  : QString();
-            facts.isRemembered =
-                facts.isRemembered || (subject && object.card == subject &&
-                                       !(object.recorded && object.object.isNull()) && object.zone == zone &&
-                                       (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
+            is = is || (subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
+                        object.zone == zone &&
+                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
         }
         return;
     }
@@ -187,6 +191,7 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
                     source.rememberedPlayers.append(playerId);
                 }
             }
+            source.imprints = entry.imprints;
             sources.append(source);
         }
     }
@@ -347,7 +352,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                                                                              : "destroyed";
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
-                               : duty.when() == EndStepDuty::When::YourUpkeep ? "at your next upkeep"
+                               : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
                                                                               : "at the beginning of the next end step";
             lines.append(
                 QStringLiteral("%1: %2 (from %3) is %4 %5")

@@ -467,7 +467,11 @@ public:
             entry.duration = serverrules::Duration::endOfCombat();
         }
         entry.oneOff = spec.oneOff;
-        if (spec.rememberObjects.isEmpty()) {
+        // F3-9: `ImprintCards$` keeps its cards the way `RememberObjects$` does, read as `IsImprinted` (the spec
+        // refuses a link that does both).
+        const QString form = spec.imprintObjects.isEmpty() ? spec.rememberObjects : spec.imprintObjects;
+        entry.imprints = !spec.imprintObjects.isEmpty();
+        if (form.isEmpty()) {
             auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);
             plain->setStackable(spec.stackable);
             out.effects.append(plain);
@@ -488,7 +492,7 @@ public:
 
         // FX-S4: which cards the effect remembers.
         QList<Server_Card *> cards;
-        if (spec.rememberObjects == QLatin1String("Targeted")) {
+        if (form == QLatin1String("Targeted")) {
             // No ValidTgts of its own: the parent link's targets (F1).
             const QList<EffectTarget> &named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
             if (named.isEmpty()) {
@@ -554,19 +558,19 @@ public:
                                       "apply it by hand");
             }
             cards.append(attacker);
-        } else if (spec.rememberObjects == QLatin1String("Self")) {
+        } else if (form == QLatin1String("Self")) {
             Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
                 return QStringLiteral("the permanent this effect remembers has left the battlefield; apply it by hand");
             }
             cards.append(self);
-        } else if (spec.rememberObjects == QLatin1String("ChosenCard")) {
+        } else if (form == QLatin1String("ChosenCard")) {
             // The card a ChooseCard link of this resolve picked; a choice of an earlier resolve is not this one's.
             if (!ctx.remembered || !ctx.remembered->chosenProduced) {
                 return QStringLiteral("no card was chosen for this effect to remember; apply it by hand");
             }
             cards = ctx.remembered->chosen;
-        } else if (spec.rememberObjects == QLatin1String("Imprinted")) {
+        } else if (form == QLatin1String("Imprinted")) {
             // What the links before this one imprinted, beside what the source already had.
             if (ctx.sourcePermanent) {
                 cards = ctx.sourcePermanent->getImprintedCards();
