@@ -1,6 +1,7 @@
-/** @file effect_static_remember_player_test.cpp
+/** @file effect_static_remember_combat_test.cpp
  *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`, FX-S4-PLAYER)
- *         and a combat static that reads it back as `ControlledBy Remembered`. Made-up cards.
+ *         and a combat static that reads it back as `ControlledBy Remembered`; F3-10: an effect's `SpellCast` and
+ *         `LandPlayed` triggers that name `ValidCard$ ...IsRemembered`. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -25,9 +26,9 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -37,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -99,12 +101,19 @@ const char *kScripts[][2] = {
                 "SVar:TrigRemember:DB$ Effect | RememberObjects$ TriggeredPlayer | StaticAbilities$ STCantAttack\n"
                 "SVar:STCantAttack:Mode$ CantAttack | ValidCard$ Creature.ControlledBy Remembered\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"test land", "Name:Test Land\nTypes:Land\n"},
+    // F3-10: the effect's source; its trigger lines are read by the effect entries the tests add by hand.
+    {"test source", "Name:Test Source\nManaCost:1\nTypes:Artifact\n"
+                    "SVar:Cast:Mode$ SpellCast | ValidCard$ Card.IsRemembered | ValidActivatingPlayer$ You | Execute$ "
+                    "Heal\n"
+                    "SVar:Play:Mode$ LandPlayed | ValidCard$ Land.IsRemembered | Execute$ Heal\n"
+                    "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Watcher", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Watcher", "Test Bear", "Test Bear", "Test Land", "Test Land", "Test Source"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -294,4 +303,91 @@ TEST_F(EffectStaticRememberPlayerTest, UndoDropsTheRememberedPlayerRestriction)
     GameEventStorage undoGes;
     ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+namespace
+{
+/// Adds an effect entry that remembers @p remembered and carries the source's trigger lines @p triggers.
+int addTriggerEffect(Server_Game *game, const Server_Card *source, const QStringList &triggers, Server_Card *remembered)
+{
+    EffectStatic entry;
+    entry.controllerId = 0;
+    entry.sourcePlayerId = 0;
+    entry.sourceCardId = source->getId();
+    entry.triggers = triggers;
+    entry.remembers = true;
+    entry.remembered.append(recordObject(remembered));
+    return game->addEffectStatic(entry);
+}
+} // namespace
+
+TEST_F(EffectStaticRememberPlayerTest, SupportCheckForSpellCastAndLandPlayedOnTheRememberedCard)
+{
+    const QMap<QString, QString> svars{{"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"}};
+    const auto reasons = [&svars](const QString &trigger) {
+        QMap<QString, QString> all = svars;
+        all.insert("T", trigger);
+        return rules::EffectStaticSpec::parse(
+                   rules::ScriptAbility::parse(
+                       "DB$ Effect | Triggers$ T | RememberObjects$ Targeted | ValidTgts$ Card"),
+                   all)
+            .reasons;
+    };
+    EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.IsRemembered | ValidActivatingPlayer$ You | Execute$ Heal")
+                    .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ LandPlayed | ValidCard$ Land.IsRemembered | Execute$ Heal").isEmpty());
+    // Still refused: the set read outside `ValidCard$`, a player trigger, and damage events.
+    EXPECT_TRUE(
+        reasons("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.IsRemembered | Execute$ Heal")
+            .contains("trigger:remembered"));
+    EXPECT_TRUE(reasons("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal")
+                    .contains("trigger:remembered"));
+    EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal")
+                    .contains("trigger:remembered"));
+}
+
+TEST_F(EffectStaticRememberPlayerTest, CastingTheRememberedCardOffersTheTrigger)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::EXILE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::EXILE);
+    ASSERT_NE(kept, nullptr);
+    ASSERT_NE(other, nullptr);
+    addTriggerEffect(game, source, {"Cast"}, kept);
+
+    auto cast = [&](Server_Card *card) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(0);
+        cmd->set_start_zone(ZoneNames::EXILE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(0);
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    };
+    cast(other);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "a card the effect did not remember";
+    cast(kept);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the remembered card, cast from exile";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, PlayingTheRememberedLandOffersTheTrigger)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    Server_Card *kept = put(players[0], "Test Land", ZoneNames::HAND);
+    Server_Card *other = put(players[0], "Test Land", ZoneNames::HAND);
+    ASSERT_NE(kept, nullptr);
+    ASSERT_NE(other, nullptr);
+    addTriggerEffect(game, source, {"Play"}, kept);
+
+    enter(players[0], other);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "a land the effect did not remember";
+    enter(players[0], kept);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the remembered land";
 }
