@@ -3531,7 +3531,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                       : nullptr;
                 }
                 QList<Server_Player *> payers;
-                if (unless.payer == rules::UnlessSpec::Payer::Any || unless.payer == rules::UnlessSpec::Payer::Defined) {
+                if (unless.payer == rules::UnlessSpec::Payer::Any ||
+                    unless.payer == rules::UnlessSpec::Payer::Defined) {
                     // UnlessPayer$ Player: any player may pay, asked in turn order from the active player (rule 101.4),
                     // stopping at the first who pays. L1a: a Defined payer is the players that form names, in the same
                     // order (Opponent: each opponent in turn until one pays).
