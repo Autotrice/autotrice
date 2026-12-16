@@ -2637,9 +2637,12 @@ void considerCostStatic(CostChanges &out,
     if (s.api == QLatin1String("OptionalCost")) {
         // STATIC-OPTIONAL-COST: "you may pay N life; <colour> costs {C} less if you did" (Defiler cycle). Whether the
         // life is paid is the payer's choice, so a spell the static covers is not priced automatically.
-        // Its own EffectZone (default the battlefield); a spell's own "additional cost" static says `EffectZone$ All`.
+        // Its own EffectZone (default the battlefield); a spell's own "additional cost" static (ValidCard$ Card.Self)
+        // works from the stack and the hand, so without an EffectZone it counts as `EffectZone$ All`.
         const QString optionalZone = s.has(QStringLiteral("EffectZone"))
                                          ? s.param(QStringLiteral("EffectZone")).trimmed()
+                                     : s.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")
+                                         ? QStringLiteral("All")
                                          : QStringLiteral("Battlefield");
         if (forAbility || controller != caster || !zoneListHas(optionalZone, sourceZone)) {
             return;

@@ -111,6 +111,9 @@ const char *kScripts[][2] = {
     {"counter", "Name:Test Counted\nManaCost:G\nTypes:Instant\n"
                 "S:Mode$ OptionalCost | EffectZone$ All | ValidCard$ Card.Self | ValidSA$ Spell | Cost$ 2 R\n"
                 "A:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$OptionalGenericCostPaid.5.2\n"},
+    {"nozone", "Name:Test NoZone\nManaCost:G\nTypes:Instant\n"
+               "S:Mode$ OptionalCost | ValidCard$ Card.Self | ValidSA$ Spell | Cost$ 2 R\n"
+               "A:SP$ GainLife | LifeAmount$ 1\n"},
     {"plain", "Name:Test Plain\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
 };
@@ -121,8 +124,8 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name :
-         {"Test Defiler", "Test Giant", "Test Leader", "Test Bolt", "Test Gainer", "Test Counted", "Test Plain"}) {
+    for (const char *name : {"Test Defiler", "Test Giant", "Test Leader", "Test Bolt", "Test Gainer", "Test Counted",
+                             "Test NoZone", "Test Plain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -479,6 +482,19 @@ TEST_F(StaticOptionalCostTest, OwnAdditionalCostKeepsAutoPayOffAndManualPaymentU
     // A spell without an additional cost is still priced automatically.
     Server_Card *plain = put(p, "Test Plain", ZoneNames::STACK);
     EXPECT_EQ(pay(p, plain, ges).response.status(), Response_PayCost::FORCED);
+}
+
+TEST_F(StaticOptionalCostTest, OwnAdditionalCostWithoutEffectZoneKeepsAutoPayOff)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test NoZone", ZoneNames::STACK);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(paid.response.status(), Response_PayCost::NEEDS_CHOICE);
+    EXPECT_EQ(pool(p, "g"), 1);
 }
 
 TEST_F(StaticOptionalCostTest, ResolveAsksAndRunsTheGatedLinksByTheAnswer)
