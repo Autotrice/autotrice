@@ -460,3 +460,30 @@ TEST(ValidSelectorTargeted, TargetedPlayerOwnReadsTheOwner)
     bear.ownedByTarget = true;
     EXPECT_EQ(test("Creature.TargetedPlayerOwn", bear), Match::Yes);
 }
+
+// J5b: X / Y comparisons read through one value lookup; an unknown value is never read as 0.
+TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
+{
+    const QMap<QString, QString> svars{{"Y", "Count$xPaid"}};
+    ValidSelector le = ValidSelector::parse("Creature.cmcLEY", true, true, false, true);
+    ASSERT_TRUE(le.isSupported());
+    EXPECT_EQ(le.xVar, QString("Y"));
+    EXPECT_EQ(le.matches(creature(1, 1, 3)), Match::Unknown);
+    le.bindX(3);
+    EXPECT_EQ(le.matches(creature(1, 1, 3)), Match::Yes);
+    EXPECT_EQ(le.matches(creature(1, 1, 4)), Match::No);
+
+    ValidSelector eq = ValidSelector::parse("Creature.cmcEQY", true, true, false, true);
+    eq.bindX(0);
+    EXPECT_EQ(eq.matches(creature(1, 1, 0)), Match::Yes);
+    EXPECT_EQ(eq.matches(creature(1, 1, 2)), Match::No);
+
+    ValidSelector pw = ValidSelector::parse("Creature.powerLEX");
+    pw.bindX(2);
+    EXPECT_EQ(pw.matches(creature(2, 5, 9)), Match::Yes);
+    EXPECT_EQ(pw.matches(creature(3, 5, 9)), Match::No);
+
+    EXPECT_TRUE(ValidSelector::unsupportedWithSVars("Creature.cmcEQY", &svars).isEmpty());
+    EXPECT_FALSE(ValidSelector::unsupportedWithSVars("Creature.cmcEQY", nullptr).isEmpty());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQY", true, false).isSupported());
+}

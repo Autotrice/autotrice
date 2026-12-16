@@ -730,7 +730,7 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
 
 QStringList ValidSelector::unsupportedWithSVars(const QString &text, const QMap<QString, QString> *svars)
 {
-    const ValidSelector selector = parse(text, true, false, false, true);
+    const ValidSelector selector = parse(text, true, true, false, true);
     QStringList out = selector.unsupported;
     if (out.isEmpty() && selector.usesX() &&
         (!svars || !svars->contains(selector.xVar) || !CountExpr::parseAmount(selector.xVar, *svars).isSupported())) {
