@@ -981,6 +981,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
                     event.subject = card;
+                    event.originZone = origin; // F3-10: where the spell was cast from
                     event.name = card->getName();
                     event.activeFace = card->getActiveFace();
                     event.providerId = card->getProviderId();
