@@ -208,8 +208,8 @@ std::string makeDeck()
          {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
           "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
           "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Link",    "Test Imprint",
-          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark", "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
-          "Test Spark", "Test Roam",  "Test Muzzle"}) {
+          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark", "Test Spark", "Test Spark",   "Test Spark",
+          "Test Spark", "Test Spark", "Test Roam",  "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
