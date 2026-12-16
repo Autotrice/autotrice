@@ -662,6 +662,25 @@ CardScript CardScript::parse(const QString &text)
         face.svars.insert(QStringLiteral("ExploitSac"),
                           QStringLiteral("DB$ Sacrifice | SacValid$ Creature | Optional$ True | Exploit$ True"));
     }
+    // E5 KW-SOULBOND (CR 702.95): a bare `K:Soulbond` is two "you may pair" triggers: this creature enters (pick an
+    // unpaired creature you control), and another creature you control enters (pair with it). The resolve checks the
+    // pair is still legal. Any parameter is another shape and stays manual (checkKeywords).
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Soulbond")) ||
+            face.svars.contains(QStringLiteral("SoulbondSelf"))) {
+            continue;
+        }
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+            "Execute$ SoulbondSelf | TriggerDescription$ Soulbond (You may pair this creature with another unpaired "
+            "creature when either enters.)")));
+        face.triggers.append(ScriptAbility::parse(QStringLiteral(
+            "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+            "TriggerZones$ Battlefield | Execute$ SoulbondOther | TriggerDescription$ Soulbond (You may pair this "
+            "creature with another unpaired creature when either enters.)")));
+        face.svars.insert(QStringLiteral("SoulbondSelf"), QStringLiteral("DB$ Soulbond | Pair$ Pick"));
+        face.svars.insert(QStringLiteral("SoulbondOther"), QStringLiteral("DB$ Soulbond | Pair$ Entering"));
+    }
     // KW-FABRICATE (CR 702.123): `K:Fabricate:<N>` (integer N >= 1) is "when this permanent enters, put N +1/+1
     // counters on it or create N 1/1 colorless Servo artifact creature tokens", a choice made by its controller.
     // Written as the enters trigger and the GenericChoice it stands for; anything else is left for checkKeywords.

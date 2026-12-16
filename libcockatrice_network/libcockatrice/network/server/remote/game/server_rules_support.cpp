@@ -1676,7 +1676,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.isSource = isSource;
     facts.sourceAttachedTo = sourceAttachedTo;
     // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
-    if (const Server_Card *partner = card->getPairedWith()) {
+    if (const Server_Card *partner = card->getPairedWith() ? livePartnerOf(library, card) : nullptr) {
         facts.paired = true;
         facts.pairedWithSource = source && partner == source;
     }
@@ -1990,6 +1990,30 @@ RefCardsScope::~RefCardsScope()
 const RefCardsScope *RefCardsScope::current()
 {
     return activeRefCards;
+}
+
+Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    Server_Card *partner = card ? card->getPairedWith() : nullptr;
+    if (!partner || partner->getPairedWith() != card || !card->getZone() || !partner->getZone() ||
+        card->getZone() != partner->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return nullptr; // the pair is recorded on both sides, on one battlefield (a move or control change ends it)
+    }
+    // The partner's own facts read the pair too; the guard stops that from asking this again.
+    thread_local bool checking = false;
+    if (checking) {
+        return partner;
+    }
+    checking = true;
+    bool bothCreatures = true;
+    for (const Server_Card *c : {card, static_cast<const Server_Card *>(partner)}) {
+        const rules::CardFacts facts = factsOf(library, c, true, false, false, nullptr, false);
+        if (facts.typesKnown && !facts.types.contains(QStringLiteral("Creature"))) {
+            bothCreatures = false; // stopped being a creature: the pair ends
+        }
+    }
+    checking = false;
+    return bothCreatures ? partner : nullptr;
 }
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,

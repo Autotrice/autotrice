@@ -8,6 +8,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_phasing.h"
 #include "game/server_player.h"
@@ -33,6 +34,8 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/memory_spec.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -127,11 +130,29 @@ const char *kScripts[][2] = {
                  "SVar:X:Remembered$Amount\n"},
 };
 
+// F3-5: ability 0 remembers the card it draws; ability 1 or 2 reads it back.
+const char *kReadScripts[][2] = {
+    {"warden", "Name:Test Warden\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+               "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
+               "A:AB$ Tap | Cost$ 0 | Defined$ Remembered\n"},
+    {"gater", "Name:Test Gater\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+              "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
+    // the writer is manual (a discard the server cannot choose), so the reader is manual too
+    {"mixer", "Name:Test Mixer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+              "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
+              "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
+              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
+    // nothing on the face remembers
+    {"reader", "Name:Test Reader\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener", "Test Reflexer"}) {
+    for (const char *name : {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener",
+                             "Test Reflexer", "Test Warden", "Test Gater", "Test Gater", "Test Mixer", "Test Reader"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -155,6 +176,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[path, text] : kReadScripts) {
             server.library.addScript(path, text);
         }
         server.library.addTokenScript("w_1_1_test", "Name:Test Token\nManaCost:no cost\nColors:white\n"
@@ -263,6 +287,32 @@ protected:
         }
         Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
         return resolve(players[0], token, ges);
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    static int countIn(Server_Player *player, const char *zoneName, const QString &name)
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(player, zoneName)->getCards()) {
+            n += card->getName() == name ? 1 : 0;
+        }
+        return n;
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -677,6 +727,180 @@ TEST_F(ObjectMemoryTest, RefusedReflexiveOfferMarksTheMemoryUnknown)
     EXPECT_EQ(resolve(players[0], offer, ges), Response::RespContextError);
     EXPECT_TRUE(source->isRememberedMissed());
     EXPECT_FALSE(source->isRememberedKnown());
+}
+
+// F3-5: reading it back.
+rules::FaceSupport supportOfScript(const char *text)
+{
+    return rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(text)).faces.first());
+}
+
+TEST_F(ObjectMemoryTest, ReaderOnAFaceThatRemembersElsewhereIsAutomated)
+{
+    for (const char *script : {kReadScripts[0][1], kReadScripts[1][1]}) {
+        const rules::FaceSupport support = supportOfScript(script);
+        ASSERT_EQ(support.abilities.size(), 2);
+        EXPECT_TRUE(support.abilities[1].supported) << script;
+    }
+}
+
+TEST_F(ObjectMemoryTest, ReaderStaysManualWhenNothingOnTheFaceRemembersOrAWriterIsManual)
+{
+    const rules::FaceSupport lone = supportOfScript(kReadScripts[3][1]);
+    ASSERT_EQ(lone.abilities.size(), 1);
+    EXPECT_FALSE(lone.abilities[0].supported);
+    const rules::FaceSupport mixed = supportOfScript(kReadScripts[2][1]);
+    ASSERT_EQ(mixed.abilities.size(), 2);
+    EXPECT_FALSE(mixed.abilities[0].supported);
+    EXPECT_FALSE(mixed.abilities[1].supported);
+}
+
+TEST_F(ObjectMemoryTest, SupportAnswersAreTheSameWhateverOrderTheyAreAsked)
+{
+    // memoryUseOf runs checkSupport itself; neither answer may be left behind by the other
+    const char *mixer = kReadScripts[2][1];
+    const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(mixer));
+    const rules::MemoryUse use = rules::memoryUseOf(script.faces.first());
+    EXPECT_TRUE(use.persistsRemembered);
+    EXPECT_TRUE(use.writerUnsupported);
+    EXPECT_FALSE(rules::checkSupport(script.faces.first()).abilities[1].supported);
+    const rules::CardScript good = rules::CardScript::parse(QString::fromLatin1(kReadScripts[1][1]));
+    EXPECT_TRUE(rules::checkSupport(good.faces.first()).abilities[1].supported);
+    EXPECT_TRUE(rules::readsStoredMemory(good.faces.first()));
+}
+
+TEST_F(ObjectMemoryTest, OneAbilityRemembersAndTheOtherActsOnTheRememberedCard)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Warden");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(source->getRememberedCards().size(), 1);
+    Server_Card *token = source->getRememberedCards().first();
+    ASSERT_FALSE(token->getTapped());
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_TRUE(token->getTapped());
+}
+
+TEST_F(ObjectMemoryTest, UndoOfTheReadThenOfTheWrite)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Warden");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    Server_Card *token = source->getRememberedCards().first();
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_TRUE(token->getTapped());
+    GameEventStorage undo1;
+    ASSERT_EQ(undoResolve(players[0], undo1), Response::RespOk);
+    EXPECT_FALSE(token->getTapped());
+    EXPECT_EQ(source->getRememberedCards().size(), 1);
+    GameEventStorage undo2;
+    ASSERT_EQ(undoResolve(players[0], undo2), Response::RespOk);
+    EXPECT_TRUE(source->getRememberedCards().isEmpty());
+    EXPECT_FALSE(source->isRememberedKnown());
+}
+
+TEST_F(ObjectMemoryTest, RememberedCardThatLeftBeforeTheReadIsLeftAlone)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Warden");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    Server_Card *other = put(players[0], "Test Bear");
+    ASSERT_NE(other, nullptr);
+    sendTo(players[0], source->getRememberedCards().first(), ZoneNames::HAND); // the token ceases to exist
+    ASSERT_TRUE(source->getRememberedCards().isEmpty());
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_FALSE(other->getTapped()); // only what is still remembered is acted on
+}
+
+TEST_F(ObjectMemoryTest, TwoCopiesOfThePermanentKeepSeparateMemory)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Gater");
+    ASSERT_NE(first, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(first, 0, ges), Response::RespOk);
+    // a second copy that wrote nothing has no memory, so its read is refused while the first still reads its own
+    Server_Card *second = put(players[0], "Test Gater");
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(second, first);
+    EXPECT_FALSE(second->isRememberedKnown());
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    EXPECT_EQ(activateAndResolve(second, 1, ges2), Response::RespContextError);
+    EXPECT_EQ(life(players[0]), before);
+    GameEventStorage ges3;
+    ASSERT_EQ(activateAndResolve(first, 1, ges3), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3);
+}
+
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedReadsTheStoredCards)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Gater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before + 3);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ObjectMemoryTest, ConditionDefinedRememberedWithNothingLeftDoesNothing)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Gater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    sendTo(players[0], source->getRememberedCards().first(), ZoneNames::EXILE); // a new object now
+    const int before = life(players[0]);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before); // "nothing remembered" is an answer: the gate is false
+}
+
+TEST_F(ObjectMemoryTest, UnknownMemoryRefusesTheRead)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Warden");
+    ASSERT_NE(source, nullptr);
+    ASSERT_FALSE(source->isRememberedKnown());
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_EQ(activateAndResolve(source, 1, ges), Response::RespContextError);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(ObjectMemoryTest, ReadAfterThePermanentLeftIsStillRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Gater");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(source->getId());
+    cmd.set_ability_index(1);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    sendTo(players[0], source, ZoneNames::GRAVE); // the permanent is gone when the ability resolves
+    const int before = life(players[0]);
+    EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError);
+    EXPECT_EQ(life(players[0]), before);
 }
 
 } // namespace

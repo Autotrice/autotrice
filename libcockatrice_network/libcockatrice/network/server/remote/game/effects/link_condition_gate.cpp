@@ -72,12 +72,23 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
         case Kind::TriggeredTarget:
             return manual; // not a ConditionDefined form the rules side accepts
         case Kind::Remembered:
-            if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+            if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty()) {
                 return manual;
             }
-            remembered = true;
-            out.append(ctx.remembered->cards);
-            return {};
+            if (ctx.remembered && ctx.remembered->produced) {
+                remembered = true;
+                out.append(ctx.remembered->cards);
+                return {};
+            }
+            // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
+            // battlefield and its memory is known.
+            if (ctx.sourcePermanent && ctx.sourcePermanent->isRememberedKnown() && ctx.sourcePermanent->getZone() &&
+                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                remembered = true;
+                out.append(ctx.sourcePermanent->getRememberedCards());
+                return {};
+            }
+            return manual;
         case Kind::ChosenCard:
         case Kind::Imprinted: {
             const bool chosen = gate.defined.kind == Kind::ChosenCard;
