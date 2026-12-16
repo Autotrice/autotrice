@@ -920,7 +920,10 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     // Price words are read, not applied: the permission is stored and the player pays by hand.
     EXPECT_TRUE(link("Free").supported()) << link("Free").reasons.join(",").toStdString();
     EXPECT_TRUE(link("Alt").supported()) << link("Alt").reasons.join(",").toStdString();
-    EXPECT_TRUE(link("All").reasons.contains("static:MayPlay:not-remembered"));
+    // MAYPLAY-LIVE: a selector over the whole zone is no stored grant; it stays a static the server lists live.
+    EXPECT_TRUE(link("All").supported()) << link("All").reasons.join(",").toStdString();
+    EXPECT_TRUE(link("All").mayPlay.isEmpty());
+    EXPECT_EQ(link("All").statics, QStringList{"All"});
     // FLASHBACK-GRANT: a gate that reads only the table is judged each time the permissions are listed; one that reads
     // the remembered card can't be, so it stays manual.
     EXPECT_TRUE(link("Gated").supported()) << link("Gated").reasons.join(",").toStdString();
