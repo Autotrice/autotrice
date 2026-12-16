@@ -85,6 +85,16 @@ struct Candidate
     int opponentsAttacked = -1;
 };
 
+/// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
+/// back face), not the card's front name. The token itself keeps the card's name, which clients look it up by.
+QString textNameOf(const Watcher &watcher, const rules::CardFace *face)
+{
+    if (!watcher.activeFace.isEmpty() && !watcher.granted && watcher.effectId < 0 && face && !face->name.isEmpty()) {
+        return face->name;
+    }
+    return watcher.name;
+}
+
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
 {
     QString text = trigger.param(QStringLiteral("TriggerDescription")).trimmed();
@@ -1611,7 +1621,7 @@ void offerTriggers(Server_Game *game,
         Server_Card *offer = controller->createTokenCard(
             stack,
             granted ? CardRef{watcher.grantName, watcher.grantProviderId} : CardRef{watcher.name, watcher.providerId},
-            stack->getCards().size(), 0, annotationFor(line, watcher.name, event.kind), true, ges, false, QString(),
+            stack->getCards().size(), 0, annotationFor(line, textNameOf(watcher, face), event.kind), true, ges, false, QString(),
             QString(),
             AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)

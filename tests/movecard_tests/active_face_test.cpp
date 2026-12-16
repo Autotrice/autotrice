@@ -121,6 +121,12 @@ const char *kScripts[][2] = {
              "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
              "ReplacementResult$ Updated\nSVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self\n"
              "A:AB$ Mana | Cost$ T | Produced$ R\n"},
+    // The back face's trigger text names the back face, not the front (cockatrice-commander#1250).
+    {"ember", "Name:Test Ember\nManaCost:1 R\nTypes:Creature Elemental\nPT:2/2\n"
+              "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Rime\nTypes:Creature Elemental\nPT:3/3\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+              "Execute$ TrigLife | TriggerDescription$ When CARDNAME enters, gain 1 life.\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"adventure", "Name:Test Knight\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
                   "AlternateMode:Adventure\n\nALTERNATE\n\nName:Test Errand\nManaCost:W\nTypes:Instant Adventure\n"
                   "A:SP$ GainLife | LifeAmount$ 5\n"},
@@ -129,7 +135,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Knight", "Test Monk"}) {
+    for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Ember", "Test Knight", "Test Monk"}) {
         for (int copies = 0; copies < 4; ++copies) {
             deck.addCard(name, "main");
         }
@@ -657,3 +663,20 @@ TEST_F(ActiveFaceTest, ModalLandFacePlayedFromHandIsTheLandWithItsOwnReplacement
 }
 
 } // namespace
+
+TEST_F(ActiveFaceTest, OfferTextNamesTheBackFaceThatIsUp)
+{
+    Server_Card *ember = playFromHand("Test Ember", "Test Rime");
+    ASSERT_NE(ember, nullptr);
+    QList<Server_Card *> offered;
+    for (Server_Card *card : zone(me(), ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offered.append(card);
+        }
+    }
+    ASSERT_EQ(offered.size(), 1);
+    const QString text = offered[0]->getAnnotation();
+    EXPECT_TRUE(text.contains("When Test Rime enters")) << text.toStdString();
+    EXPECT_FALSE(text.contains("Test Ember")) << text.toStdString();
+    EXPECT_EQ(offered[0]->getName(), QString("Test Ember")) << "the token keeps the card's name for lookups";
+}
