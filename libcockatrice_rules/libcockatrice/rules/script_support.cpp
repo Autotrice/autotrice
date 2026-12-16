@@ -754,6 +754,9 @@ void checkParams(const ScriptAbility &ability,
                  ability.api == QLatin1String("DealDamage"))) ||
                (who == QLatin1String("Targeted") && targetAvailable &&
                 ability.api == QLatin1String("TakeInitiative")) ||
+               // D4: "the player with the highest life total" (`Player.lifeEQX`, X = the highest life total).
+               (who == QLatin1String("Player.lifeEQX") && ability.api == QLatin1String("WinsGame") && svars &&
+                svars->value(QStringLiteral("X")).trimmed() == QLatin1String("PlayerCountPlayers$HighestLifeTotal")) ||
                // DISCARD-TARGETED-2: a Discard / Sacrifice subability naming the parent link's targeted player, by
                // any of Forge's spellings (`Targeted`/`TargetedPlayer` the player itself, `TargetedOwner` that
                // player's owner (a player targets nobody else, so this is itself), `TargetedOrController` that
@@ -1117,10 +1120,11 @@ void checkParams(const ScriptAbility &ability,
              key == QLatin1String("SacValid")) &&
             allowed.contains(key)) {
             // VALID-TAIL: a DestroyAll reads SVar X for `cmcEQX` style tests when the server can compute it.
-            const bool selectorX = ability.api == QLatin1String("DestroyAll") && svars &&
-                                   svars->contains(QStringLiteral("X")) &&
-                                   CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-            for (const QString &part : ValidSelector::parse(value, selectorX).unsupported) {
+            // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
+            const bool destroyAll = ability.api == QLatin1String("DestroyAll");
+            const QStringList badParts = destroyAll ? ValidSelector::unsupportedWithSVars(value, svars)
+                                                    : ValidSelector::parse(value, false).unsupported;
+            for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;

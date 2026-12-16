@@ -2467,7 +2467,7 @@ private:
             return QStringLiteral("the %1 is unavailable").arg(origin);
         }
         const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, false, false, true);
         if (!selector.isSupported()) {
             return manual;
         }
@@ -2475,7 +2475,7 @@ private:
         std::optional<int> selectorX;
         if (selector.usesX()) {
             int xv = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+            if (!effectsupport::evalAmount(selector.xVar, ctx, &xv)) {
                 return manual;
             }
             selectorX = xv;
@@ -2902,7 +2902,7 @@ private:
             wanted < 0) {
             return manual;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType, true, false, false, true);
         if (!selector.isSupported()) {
             return manual;
         }
@@ -2910,7 +2910,7 @@ private:
         std::optional<int> selectorX;
         if (selector.usesX()) {
             int xv = 0;
-            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+            if (!effectsupport::evalAmount(selector.xVar, ctx, &xv)) {
                 return manual;
             }
             selectorX = xv;
