@@ -7,6 +7,7 @@
 // ChooseDirection: a different pick (left or right, for a later link of the same resolve); its resolve side is the
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
+#include "../card_script_library.h"
 #include "../choose_spec.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -103,14 +104,29 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
         // stay manual.
         spec.kind = Name;
         spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
+        spec.open = link.has(QStringLiteral("ValidCards")) && !link.has(QStringLiteral("ChooseFromList"));
         for (const QString &key :
              {QStringLiteral("AtRandom"), QStringLiteral("ValidCards"), QStringLiteral("ChooseFromDefinedCards"),
-              QStringLiteral("ExcludeChosen"), QStringLiteral("ValidDescription")}) {
-            if (link.has(key)) {
+              QStringLiteral("ExcludeChosen"), QStringLiteral("ValidDescription"), QStringLiteral("SelectPrompt")}) {
+            if (!link.has(key)) {
+                continue;
+            }
+            const bool openKey =
+                spec.open && (key == QLatin1String("ValidCards") || key == QLatin1String("ValidDescription") ||
+                              key == QLatin1String("SelectPrompt"));
+            if (!openKey) {
                 spec.reasons.append(QStringLiteral("choose:name-%1").arg(key.toLower()));
             }
         }
-        if (!link.has(QStringLiteral("ChooseFromList")) && !link.has(QStringLiteral("ValidCards"))) {
+        if (spec.open) {
+            spec.validCards = link.param(QStringLiteral("ValidCards")).trimmed();
+            spec.validDescription = link.param(QStringLiteral("ValidDescription")).trimmed();
+            spec.promptText = link.param(QStringLiteral("SelectPrompt")).trimmed();
+            if (!nameFilterSupported(spec.validCards)) {
+                spec.reasons.append(QStringLiteral("choose:name-validcards"));
+            }
+        } else if (!link.has(QStringLiteral("ChooseFromList"))) {
             spec.reasons.append(QStringLiteral("choose:name-open-list"));
         }
         if (svars) {
@@ -122,7 +138,7 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
                 }
             }
         }
-        if (spec.reasons.isEmpty() && spec.options.isEmpty()) {
+        if (spec.reasons.isEmpty() && spec.options.isEmpty() && !spec.open) {
             spec.reasons.append(QStringLiteral("choose:no-options"));
         }
         return spec;
@@ -259,9 +275,9 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
                                            "ChooseNoted"};
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
                                             "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo"};
-    static const QSet<QString> nameKeys = {"Defined",         "ChooseFromList",         "AtRandom",
-                                           "ValidCards",      "ChooseFromDefinedCards", "ExcludeChosen",
-                                           "ValidDescription"};
+    static const QSet<QString> nameKeys = {
+        "Defined",       "ChooseFromList",   "AtRandom",    "ValidCards", "ChooseFromDefinedCards",
+        "ExcludeChosen", "ValidDescription", "SelectPrompt"};
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
@@ -281,6 +297,82 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
 }
 
 } // namespace
+
+namespace
+{
+
+/// The words a name filter may use: the card types plus `Card` and the supertypes `Basic`, `Legendary`, `Snow`.
+bool isFilterWord(const QString &word)
+{
+    return word == QLatin1String("Card") || word == QLatin1String("Basic") || word == QLatin1String("Legendary") ||
+           word == QLatin1String("Snow") || kCardTypes.contains(word);
+}
+
+/// The tokens of one `,` alternative: `Card.nonLand+nonBasic` gives Card, nonLand, nonBasic.
+QStringList filterTokens(const QString &alternative)
+{
+    QString text = alternative.trimmed();
+    text.replace(QLatin1Char('+'), QLatin1Char('.'));
+    return text.split(QLatin1Char('.'));
+}
+
+} // namespace
+
+bool nameFilterSupported(const QString &filter)
+{
+    if (filter.trimmed().isEmpty()) {
+        return false;
+    }
+    for (const QString &alternative : filter.split(QLatin1Char(','))) {
+        const QStringList tokens = filterTokens(alternative);
+        for (const QString &token : tokens) {
+            const bool negated = token.startsWith(QLatin1String("non")) && isFilterWord(capitalised(token.mid(3)));
+            if (!negated && !isFilterWord(token)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool nameFilterMatches(const QString &filter, const QString &types)
+{
+    const QStringList words = types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &alternative : filter.split(QLatin1Char(','))) {
+        bool all = true;
+        for (const QString &token : filterTokens(alternative)) {
+            const bool negated = token.startsWith(QLatin1String("non")) && isFilterWord(capitalised(token.mid(3)));
+            const QString word = negated ? capitalised(token.mid(3)) : token;
+            const bool has = word == QLatin1String("Card") || words.contains(word);
+            all = all && (negated ? !has : has);
+        }
+        if (all) {
+            return true;
+        }
+    }
+    return false;
+}
+
+NamedCardResult resolveTypedCardName(const CardScriptLibrary &library, const QString &typed, const QString &filter)
+{
+    NamedCardResult result;
+    const QString name = typed.trimmed();
+    if (name.isEmpty()) {
+        return result;
+    }
+    const CardScriptLibrary::Lookup found = library.find(name);
+    if (!found.script || found.face < 0 || found.face >= found.script->faces.size()) {
+        return result; // unknown, or the joined name of a split card: one half has to be named
+    }
+    const CardFace &face = found.script->faces[found.face];
+    if (face.name.isEmpty() || !nameFilterMatches(filter, face.types)) {
+        result.status = NamedCardResult::Forbidden;
+        return result;
+    }
+    result.status = NamedCardResult::Ok;
+    result.name = face.name;
+    return result;
+}
 
 QStringList checkChooseLink(const ScriptAbility &link)
 {
