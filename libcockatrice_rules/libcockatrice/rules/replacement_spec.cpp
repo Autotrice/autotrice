@@ -1285,7 +1285,8 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
 
 /// C3b: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line whose body is `DB$ Mill | Defined$ <who> |
 /// NumCards$ <ReplaceCount$DamageAmount[/Twice]>` or `DB$ GainLife | Defined$ <who> | LifeAmount$ <the same>`, aimed at
-/// players. Sets @p out and returns true only when every key on the line and the body is understood.
+/// players, or `DB$ PutCounter | Defined$ Self | CounterType$ T | CounterNum$ <the same or a literal N>`. Sets @p out
+/// and returns true only when every key on the line and the body is understood.
 static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageBody &out)
 {
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("DamageDone")) {
@@ -1316,6 +1317,42 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
     if (!body.isValid() || body.kind != QLatin1String("DB")) {
         return false;
+    }
+    if (body.api == QLatin1String("PutCounter")) {
+        // Counters on the permanent holding the line, as many as the damage or a literal number.
+        static const QSet<QString> counterKeys = {"Defined", "CounterType", "CounterNum", "SpellDescription",
+                                                  "StackDescription"};
+        const QString type = body.param(QStringLiteral("CounterType")).trimmed();
+        QString num = body.param(QStringLiteral("CounterNum")).trimmed();
+        if (!onlyKeys(body, counterKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            type.isEmpty() || type.contains(QLatin1Char(','))) {
+            return false;
+        }
+        bool literal = false;
+        const int fixed = num.toInt(&literal);
+        if (literal) {
+            if (fixed <= 0) {
+                return false;
+            }
+            out.fixedCount = fixed;
+        } else {
+            if (!num.startsWith(QLatin1String("ReplaceCount$"))) {
+                num = face.svars.value(num).trimmed();
+            }
+            if (num == QLatin1String("ReplaceCount$DamageAmount")) {
+                out.multiplier = 1;
+            } else if (num == QLatin1String("ReplaceCount$DamageAmount/Twice")) {
+                out.multiplier = 2;
+            } else {
+                return false;
+            }
+        }
+        out.api = ReplacementSpec::DamageBody::PutCounter;
+        out.who = ReplacementSpec::DamageBody::You;
+        out.counterType = type;
+        out.prevention = prevention == QLatin1String("True");
+        out.alwaysReplace = always == QLatin1String("True");
+        return true;
     }
     const bool mill = body.api == QLatin1String("Mill");
     if (!mill && body.api != QLatin1String("GainLife")) {
