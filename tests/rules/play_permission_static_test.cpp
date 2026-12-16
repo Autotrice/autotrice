@@ -115,6 +115,33 @@ TEST(PlayPermissionStatic, MixingRememberedAndExiledWithSourceAlternativesIsRead
     EXPECT_EQ(p.limit, 1);
 }
 
+TEST(PlayPermissionStatic, ValidAfterStackIsReadForSpellsAndOtherFormsKeepAReason)
+{
+    const PlayPermissionStatic cheap = permission("Mode$ Continuous | Affected$ Land.TopLibrary+YouCtrl,"
+                                                  "Card.TopLibrary+nonLand+YouCtrl | ValidAfterStack$ Spell.cmcGE4 | "
+                                                  "AffectedZone$ Library | MayPlay$ True");
+    EXPECT_TRUE(cheap.isSupported()) << cheap.reasons.join(',').toStdString();
+    EXPECT_TRUE(cheap.topOnly);
+    const PlayPermissionStatic kind = permission("Mode$ Continuous | Affected$ Knight.YouCtrl | "
+                                                 "ValidAfterStack$ Spell.Knight | MayPlay$ True | "
+                                                 "AffectedZone$ Graveyard");
+    EXPECT_TRUE(kind.isSupported()) << kind.reasons.join(',').toStdString();
+    // A "Card" alternative can be a land or a spell: both halves are kept.
+    const PlayPermissionStatic split = permission("Mode$ Continuous | Affected$ Card.YouOwn | "
+                                                  "ValidAfterStack$ Spell.nonCreature | MayPlay$ True | "
+                                                  "AffectedZone$ Exile");
+    EXPECT_TRUE(split.isSupported()) << split.reasons.join(',').toStdString();
+    for (const char *odd : {"Ability.IsTargeting", "Spell.Knight,Spell.Elf", "Creature"}) {
+        const PlayPermissionStatic p = permission(
+            QString(
+                "Mode$ Continuous | Affected$ Card.YouOwn | ValidAfterStack$ %1 | MayPlay$ True | AffectedZone$ Exile")
+                .arg(odd)
+                .toLatin1()
+                .constData());
+        EXPECT_TRUE(p.reasons.contains("mayplay:valid-after-stack")) << odd;
+    }
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

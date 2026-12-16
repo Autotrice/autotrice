@@ -893,9 +893,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             if (permission.costOnly) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-cost-only")); // no stored grant to make
             }
-            if (permission.zone == QLatin1String("Library")) {
-                spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
-            }
             // The gate is judged each time the permissions are listed, from the table alone: one that reads the
             // source of the effect, the remembered cards or the target can't be, so it stays manual.
             if (permission.condition.conditional && !gateReadsTableOnly(ability, permission.condition, svars)) {
@@ -903,10 +900,21 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             // `ExiledWithSource` names the same remembered cards, from the exiling source's point of view.
             const QString affectedParam = ability.param(QStringLiteral("Affected"));
-            if (spec.rememberObjects.isEmpty() || (!affectedParam.contains(QLatin1String("IsRemembered")) &&
-                                                   !affectedParam.contains(QLatin1String("ExiledWithSource")))) {
-                spec.reasons.append(
-                    QStringLiteral("static:MayPlay:not-remembered")); // only the remembered cards are granted
+            const bool namesRemembered = affectedParam.contains(QLatin1String("IsRemembered")) ||
+                                         affectedParam.contains(QLatin1String("ExiledWithSource"));
+            // A stored grant has no top card to follow; the live form reads the top of the library each time.
+            if (permission.zone == QLatin1String("Library") && namesRemembered) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
+            }
+            if (!namesRemembered) {
+                // MAYPLAY-LIVE: a selector over a whole zone ("you may play cards from your graveyard this turn").
+                // It is no stored grant: the static stays among the effect's statics and the server lists its
+                // permissions from the board each time, so a card that arrives later is covered and the duration,
+                // pruning and undo are the effect's own (server_play_permissions.cpp addEffectPermissions).
+                continue;
+            }
+            if (spec.rememberObjects.isEmpty()) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:not-remembered")); // nothing this link remembers
             }
             spec.mayPlay.append(name);
             continue;
