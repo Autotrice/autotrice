@@ -3974,6 +3974,16 @@ bool Server_Game::passTurn()
                     }
                 }
             }
+            // An Effect's trigger (an emblem, a delayed or until-end-of-turn trigger) lives with the game, not a card.
+            if (library) {
+                for (const serverrules::EffectTriggerSource &source :
+                     serverrules::effectTriggerSources(this, *library)) {
+                    for (const QString &name : source.triggers) {
+                        addSpec(
+                            rules::TriggerSpec::parse(rules::effectTriggerLine(source.face->svars.value(name), true)));
+                    }
+                }
+            }
             if (!getEotBuffs().isEmpty()) {
                 phaseTriggerMask = ~0u; // an Animate may have granted one
             }
