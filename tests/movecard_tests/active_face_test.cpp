@@ -110,8 +110,9 @@ const char *kScripts[][2] = {
                 "A:SP$ Draw | NumCards$ 1\n"},
     {"mdfc", "Name:Test Front\nManaCost:1 W\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 2\n"
              "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Back\nTypes:Land\n"},
-    {"mdfcbody", "Name:Test Cub\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
-                 "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Bear Lord\nManaCost:3 G\nTypes:Creature Bear\nPT:4/4\n"},
+    {"mdfcbody",
+     "Name:Test Cub\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+     "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Bear Lord\nManaCost:3 G\nTypes:Creature Bear\nPT:4/4\n"},
     {"werewolf", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     // A modal card whose back face is a land that enters tapped (I-006): the land face has no mana cost, no
@@ -135,7 +136,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Ember", "Test Knight", "Test Monk"}) {
+    for (const char *name : {"Test Fire // Test Ice", "Test Front", "Test Cub", "Test Villager", "Test Ember",
+                             "Test Knight", "Test Monk"}) {
         for (int copies = 0; copies < 4; ++copies) {
             deck.addCard(name, "main");
         }

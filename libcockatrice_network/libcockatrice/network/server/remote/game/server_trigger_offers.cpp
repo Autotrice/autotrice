@@ -1621,8 +1621,8 @@ void offerTriggers(Server_Game *game,
         Server_Card *offer = controller->createTokenCard(
             stack,
             granted ? CardRef{watcher.grantName, watcher.grantProviderId} : CardRef{watcher.name, watcher.providerId},
-            stack->getCards().size(), 0, annotationFor(line, textNameOf(watcher, face), event.kind), true, ges, false, QString(),
-            QString(),
+            stack->getCards().size(), 0, annotationFor(line, textNameOf(watcher, face), event.kind), true, ges, false,
+            QString(), QString(),
             AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
                              : granted  ? rules::kGrantedTriggerOffer
