@@ -529,8 +529,15 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "WithCountersType",
                                           "WithCountersAmount",
                                           "AtRandom",
-                                          "AttachedTo"};
+                                          "AttachedTo",
+                                          "NoReveal"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // J4d: `NoReveal$ True` on a pick from a hand ("put a card from your hand on top of your library", Sylvan
+    // Library): the server shows nothing for a hand pick, so the opt-out only repeats what happens anyway.
+    if (ability.has(QStringLiteral("NoReveal")) &&
+        ability.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.NoReveal"));
+    }
     reasons.append(handPickAttachedToReasons(ability));
     // W13-COUNTERS-PICK: "put a creature card from your hand onto the battlefield with a counter on it".
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Hand")}, QStringLiteral("Battlefield"), svars));
@@ -692,10 +699,21 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
                                           "RememberChanged",
                                           "ForgetChanged",
                                           "SelectPrompt",
-                                          "ChangeTypeDesc"};
+                                          "ChangeTypeDesc",
+                                          "GainControl"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     if (ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("DefinedPlayer"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Chooser")); // the server reads only the caster's own pick
+    }
+    // J4d: `GainControl$ True` takes the cards exiled with the source (any player's exile) onto the battlefield under
+    // the caster's control; the server reads no other exile pick with it.
+    if (ability.has(QStringLiteral("GainControl")) &&
+        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+         ability.has(QStringLiteral("ForgetChanged")) ||
+         !ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));

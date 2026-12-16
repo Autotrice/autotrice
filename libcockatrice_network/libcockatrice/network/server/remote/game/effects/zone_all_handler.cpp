@@ -308,28 +308,6 @@ Server_Card *cardIn(const Server_CardZone *zone, int id)
     return nullptr;
 }
 
-/// EXILED-WITH: only ChangeZone and ChangeZoneAll record what they exile. True when @p face has another way to exile
-/// (a Dig, a mill, an exile cost), so the record may be missing cards.
-bool exilesUnrecorded(const rules::CardFace *face)
-{
-    if (!face) {
-        return true;
-    }
-    const auto unrecorded = [](const rules::ScriptAbility &line) {
-        if (line.param(QStringLiteral("Cost")).contains(QLatin1String("Exile"))) {
-            return true;
-        }
-        if (line.api == QLatin1String("ChangeZone") || line.api == QLatin1String("ChangeZoneAll")) {
-            return false;
-        }
-        return line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") ||
-               line.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile");
-    };
-    return std::any_of(face->abilities.cbegin(), face->abilities.cend(), unrecorded) ||
-           std::any_of(face->svars.cbegin(), face->svars.cend(),
-                       [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
-}
-
 /// "Shuffle your ... into your library" shuffles even when nothing was there to move: true when every
 /// alternative of @p valid names only the caster's cards.
 bool onlyCastersCards(const QString &valid, bool fromBattlefield)
@@ -676,22 +654,9 @@ public:
         const bool readsExiledWithSource = fromExile && valid.contains(QLatin1String("ExiledWithSource"));
         QSet<const Server_Card *> exiledWithSource;
         if (readsExiledWithSource) {
-            const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
-            const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
-            if (offered && !host && ctx.spell->isOfferedTrigger()) {
-                host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
-            }
-            if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
-                return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");
-            }
-            QList<EffectTarget> named;
-            if (const QString reason = definedresolver::resolveCards(
-                    rules::DefinedSpec::parse(QStringLiteral("ExiledWith")), ctx, ZoneNames::EXILE, named);
+            if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource);
                 !reason.isEmpty()) {
                 return reason;
-            }
-            for (const EffectTarget &each : named) {
-                exiledWithSource.insert(each.card);
             }
         }
         const QString destinationName = effectsupport::forgeZone(destination);
