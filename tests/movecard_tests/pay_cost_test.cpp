@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -36,6 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -104,6 +106,9 @@ const char *kScripts[][2] = {
               "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 1\n"},
     {"grump", "Name:Test Grump\nManaCost:2\nTypes:Artifact\n"
               "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Amount$ 1 | Condition$ TestNeverSupported\n"},
+    {"lotus", "Name:Test Lotus\nTypes:Artifact\nA:AB$ Mana | Cost$ T Exile<1/CARDNAME> | Produced$ G | Amount$ 3\n"},
+    {"returner",
+     "Name:Test Returner\nTypes:Creature Beast\nPT:1/1\nA:AB$ Mana | Cost$ T Return<1/CARDNAME> | Produced$ R\n"},
     {"cheapie", "Name:Test Cheapie\nManaCost:2 U\nTypes:Sorcery\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All\n"
                 "A:SP$ Draw | NumCards$ 1\n"},
@@ -115,8 +120,9 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Tower", "Test Bolt", "Test Charm", "Test Giant", "Test Leader", "Test Fireball",
-                             "Test Pact", "Test Reducer", "Test Taxer", "Test Grump", "Test Cheapie"}) {
+    for (const char *name :
+         {"Test Tower", "Test Bolt", "Test Charm", "Test Giant", "Test Leader", "Test Fireball", "Test Pact",
+          "Test Reducer", "Test Taxer", "Test Grump", "Test Cheapie", "Test Lotus", "Test Returner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -326,6 +332,15 @@ protected:
             result.hasResponse = true;
         }
         return result;
+    }
+
+    static Response::ResponseCode tapMana(Server_Player *player, const Server_Card *card, GameEventStorage &ges)
+    {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        return player->cmdTapForMana(cmd, rc, ges);
     }
 
     static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
@@ -799,3 +814,41 @@ TEST_F(PayCostTest, RefusedWithoutAutomation)
 }
 
 } // namespace
+
+TEST_F(PayCostTest, ExileOfTheSourceIsPaidWithTheTapAndUndone)
+{
+    startGame();
+    Server_Card *lotus = put(players[0], "Test Lotus");
+    const int exiled = zone(players[0], ZoneNames::EXILE)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(tapMana(players[0], lotus, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), exiled + 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty()) << "exiled, not sacrificed";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), exiled);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().first()->getTapped());
+}
+
+TEST_F(PayCostTest, ReturnOfTheSourceGoesToHandAndUndoPutsItBack)
+{
+    startGame();
+    Server_Card *beast = put(players[0], "Test Returner");
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(tapMana(players[0], beast, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+}
