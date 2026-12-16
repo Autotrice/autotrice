@@ -114,7 +114,8 @@ ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, c
         }
         if (svars) {
             for (const QString &text : *svars) {
-                if (text.contains(QLatin1String("NamedCard")) || text.contains(QLatin1String("ChosenName"))) {
+                // `Card.NamedCard` selectors read the stored name (E7); `ChosenName` as a value still stays manual.
+                if (text.contains(QLatin1String("ChosenName"))) {
                     spec.reasons.append(QStringLiteral("choose:name-reader"));
                     break;
                 }

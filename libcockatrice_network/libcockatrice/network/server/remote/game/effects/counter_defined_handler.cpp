@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -258,6 +259,10 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
     if (rules::playerCounterName(link.param(QStringLiteral("CounterType"))).isEmpty()) {
         return false;
     }
+    if (link.has(QStringLiteral("ValidTgts"))) {
+        // E4: `ValidTgts$ Player` puts them on the targeted player (the support check accepts only player-only specs).
+        return rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
+    }
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
     return !defined.isEmpty() && !rules::DefinedSpec::parse(defined).isSupported();
 }
@@ -277,7 +282,8 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
+        return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) ||
+               link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
@@ -296,10 +302,28 @@ public:
             count <= 0) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
-        if (!ctx.definedPlayers) {
-            return QStringLiteral("this effect can't name its players here; put the counters on by hand");
+        QList<Server_Player *> who;
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+            if (!ctx.targeted || spec.hasCards || !spec.isSupported()) {
+                return QStringLiteral(
+                    "this effect needs a targeted player; target one, or put the counters on by hand");
+            }
+            for (const EffectTarget &target : ctx.targets) {
+                if (!target.player || target.card) {
+                    return QStringLiteral("this effect needs a targeted player; put the counters on by hand");
+                }
+                if (spec.players == rules::TargetSpec::OpponentsOnly && target.player == ctx.caster) {
+                    return QStringLiteral("this effect targets an opponent, not you");
+                }
+                who.append(target.player);
+            }
+        } else {
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("this effect can't name its players here; put the counters on by hand");
+            }
+            who = ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed());
         }
-        const QList<Server_Player *> who = ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed());
         if (who.isEmpty()) {
             return {}; // nobody to put them on
         }
@@ -490,7 +514,8 @@ public:
                     *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                 if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                        .arg(nameOf(permanent), valid);
                 }
                 if (m != rules::Match::Yes) {
                     continue;

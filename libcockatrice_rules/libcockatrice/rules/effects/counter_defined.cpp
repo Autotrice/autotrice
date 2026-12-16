@@ -32,12 +32,23 @@ bool isListOfKinds(const ScriptAbility &ability)
     return ability.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
 }
 
+/// E4: `ValidTgts$ Player` (players only) with a player-counter kind: the counters go on the targeted player.
+bool targetsPlayerForCounters(const ScriptAbility &ability)
+{
+    if (playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty() ||
+        !ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported();
+}
+
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType",  "CounterNum",     "Defined",     "ValidTgts", "TargetMin",
-                                          "TargetMax",    "Adapt",          "Monstrosity", "Choices",   "Bolster",
-                                          "CounterTypes", "EachFromSource", "ChoiceTitle", "RememberCards",
-                                          "RememberPut"};
+    static const QSet<QString> allowed = {"CounterType", "CounterNum",    "Defined",      "ValidTgts",
+                                          "TargetMin",   "TargetMax",     "Adapt",        "Monstrosity",
+                                          "Choices",     "Bolster",       "CounterTypes", "EachFromSource",
+                                          "ChoiceTitle", "RememberCards", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -122,8 +133,12 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
-    if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
-        reasons.append(QStringLiteral("valid:Player"));
+    if (targeted) {
+        const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
+        if (spec.players != TargetSpec::None && !(onPlayers && !spec.hasCards && spec.isSupported())) {
+            reasons.append(QStringLiteral("valid:Player"));
+        }
     }
     if (ability.has(QStringLiteral("Choices"))) {
         if (targeted || ability.has(QStringLiteral("Defined"))) {
@@ -150,9 +165,7 @@ QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChose
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    const auto isTrue = [&](const QString &key) {
-        return ability.param(key).trimmed() == QLatin1String("True");
-    };
+    const auto isTrue = [&](const QString &key) { return ability.param(key).trimmed() == QLatin1String("True"); };
     const bool allKinds = isTrue(QStringLiteral("AllCounterTypes"));
     const bool allOfKind = isTrue(QStringLiteral("AllCounters"));
     for (const QString &key : {QStringLiteral("AllCounterTypes"), QStringLiteral("AllCounters")}) {
@@ -202,7 +215,7 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
                ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
                ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
-               isListOfKinds(ability);
+               isListOfKinds(ability) || targetsPlayerForCounters(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
 }

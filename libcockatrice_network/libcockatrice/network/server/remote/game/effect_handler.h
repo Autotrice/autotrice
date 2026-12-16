@@ -99,6 +99,9 @@ struct RememberedCards
     std::optional<QString> spellChosenType;
     /// The colour a ChooseColor link of this resolve chose for an instant or sorcery; read as `ChosenColor`.
     std::optional<QString> spellChosenColor;
+    /// E7: the card name a NameCard link of this resolve is about to store on its source permanent. The permanent only
+    /// takes it when the plan is applied, so the later links read it from here while they are planned (`NamedCard`).
+    std::optional<QString> plannedChosenName;
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;

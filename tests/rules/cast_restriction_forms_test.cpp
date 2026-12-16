@@ -41,7 +41,7 @@ TEST(CastRestrictionForms, CastLimitWithASpellSelectorIsRead)
     // Still manual: a limit on activations, a zero limit, a selector the parser can't read.
     EXPECT_FALSE(coverageReasons("Mode$ CantBeActivated | ValidCard$ Card | NumLimitEachTurn$ 1").isEmpty());
     EXPECT_FALSE(coverageReasons("Mode$ CantBeCast | ValidCard$ Card | NumLimitEachTurn$ 0").isEmpty());
-    EXPECT_FALSE(coverageReasons("Mode$ CantBeCast | ValidCard$ Card.NamedCard | NumLimitEachTurn$ 1").isEmpty());
+    EXPECT_FALSE(coverageReasons("Mode$ CantBeCast | ValidCard$ Card.NamedCardFoo | NumLimitEachTurn$ 1").isEmpty());
 }
 
 TEST(CastRestrictionForms, OpponentWithMorePermanentsQualifierIsRead)

@@ -96,3 +96,28 @@ TEST(PlayersAsTargetsSpecTest, UnknownTermStillRefuses)
 {
     EXPECT_FALSE(specOf("You,Bogus.Thing").unsupported.isEmpty());
 }
+
+namespace
+{
+QStringList linkReasons(const char *line)
+{
+    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line)));
+}
+} // namespace
+
+TEST(PlayersAsTargetsSpecTest, PlayerCounterOnTargetedPlayerIsSupported)
+{
+    for (const char *line : {"DB$ PutCounter | ValidTgts$ Player | CounterType$ POISON | CounterNum$ 2",
+                             "DB$ PutCounter | ValidTgts$ Opponent | CounterType$ POISON | CounterNum$ 1",
+                             "DB$ PutCounter | ValidTgts$ Player | CounterType$ ENERGY | CounterNum$ 3"}) {
+        EXPECT_TRUE(linkReasons(line).isEmpty()) << line << ": " << linkReasons(line).join(",").toStdString();
+    }
+}
+
+TEST(PlayersAsTargetsSpecTest, PlayerCounterOnPlayerOrCreatureStaysManual)
+{
+    EXPECT_FALSE(linkReasons("DB$ PutCounter | ValidTgts$ Any | CounterType$ POISON | CounterNum$ 1").isEmpty());
+    EXPECT_FALSE(linkReasons("DB$ PutCounter | ValidTgts$ Player | CounterType$ P1P1 | CounterNum$ 1").isEmpty())
+        << "a card counter kind can't go on a player";
+    EXPECT_FALSE(linkReasons("DB$ PutCounter | ValidTgts$ Player | CounterType$ Any | CounterNum$ 1").isEmpty());
+}

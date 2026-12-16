@@ -215,6 +215,9 @@ public:
         if (isName && !spec.options.contains(value)) {
             return QStringLiteral("the name chosen is not on offer; choose by hand");
         }
+        if (isName && ctx.remembered) {
+            ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
+        }
         out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value, isName));
         return {};
     }

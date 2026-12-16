@@ -96,7 +96,7 @@ const char *kScripts[][2] = {
                  "A:AB$ NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand\n"
                  "A:AB$ NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A One,B Two\n"
                  "A:AB$ NameCard | Cost$ T | Defined$ You | ChooseFromList$ A One,B Two | SubAbility$ DBR\n"
-                 "SVar:DBR:DB$ Destroy | ValidTgts$ Card.NamedCard\n"},
+                 "SVar:DBR:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName\n"},
 };
 
 std::string makeDeck()
