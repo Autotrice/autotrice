@@ -33,15 +33,15 @@
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_create_token.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -115,11 +115,12 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"make_real_treasure", "Name:Test Make Real Treasure\nManaCost:1 R\nTypes:Sorcery\n"
                            "A:SP$ Token | TokenAmount$ 1 | TokenScript$ c_a_treasure_sac | TokenOwner$ You\n"},
-    {"dowsing_dagger", "Name:Test Dowsing Dagger\nManaCost:2\nTypes:Artifact Equipment\n"
-                       "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
-                       "Execute$ TrigToken\n"
-                       "SVar:TrigToken:DB$ Token | TokenAmount$ 2 | TokenScript$ g_0_2_plant_defender, c_a_treasure_sac, "
-                       "g_0_2_plant_defender, missing_script | TokenOwner$ You\n"},
+    {"dowsing_dagger",
+     "Name:Test Dowsing Dagger\nManaCost:2\nTypes:Artifact Equipment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+     "Execute$ TrigToken\n"
+     "SVar:TrigToken:DB$ Token | TokenAmount$ 2 | TokenScript$ g_0_2_plant_defender, c_a_treasure_sac, "
+     "g_0_2_plant_defender, missing_script | TokenOwner$ You\n"},
 };
 
 std::string makeDeck()
@@ -258,7 +259,6 @@ protected:
         ResponseContainer rc(0);
         return player->processGameCommand(command, rc, ges);
     }
-
 };
 
 } // namespace

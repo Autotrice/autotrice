@@ -50,9 +50,9 @@ public:
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
                 const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-                Server_Card *token = caster->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x,
-                                                             look.row, look.annotation, true, ges, false,
-                                                             look.color, look.pt);
+                Server_Card *token =
+                    caster->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
+                                            look.annotation, true, ges, false, look.color, look.pt);
                 if (tapped) {
                     mutators::setCardTapped(caster, ges, token->getId(), true, false);
                 }

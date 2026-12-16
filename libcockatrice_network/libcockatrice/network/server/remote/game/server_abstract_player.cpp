@@ -2154,7 +2154,8 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
             tokenId = taken ? -1 : candidate;
         }
     }
-    auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(), xCoord, yCoord);
+    auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
+                                 xCoord, yCoord);
     card->moveToThread(thread());
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
