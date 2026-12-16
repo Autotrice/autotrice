@@ -2270,6 +2270,49 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
             cardAnnotation = look.annotation;
         }
     }
+    QStringList manualTypes;
+    if (!cmd.face_down() && !isTransformInto && scriptKey.isEmpty()) {
+        // Matched before the token exists, so its create event already names the script.
+        const QStringList explicitTypes =
+            cmd.has_types() ? rules::parseTypeLine(nameFromStdString(cmd.types())) : QStringList();
+        if (!explicitTypes.isEmpty()) {
+            const rules::CardScriptLibrary::ManualTokenMatch match =
+                library ? library->matchManualToken(cardName, cardColor, cardPt, explicitTypes)
+                        : rules::CardScriptLibrary::ManualTokenMatch{};
+            if (!match.scriptKey.isEmpty()) {
+                scriptKey = match.scriptKey;
+            } else {
+                manualTypes = explicitTypes;
+            }
+        } else if (library) {
+            bool realCardTakesPrecedence = false;
+            if (const auto realCard = library->find(cardName); realCard && realCard.face >= 0) {
+                const rules::CardFace &face = realCard.script->faces[realCard.face];
+                static const QSet<QString> permanentTypes = {
+                    QStringLiteral("Artifact"),    QStringLiteral("Battle"), QStringLiteral("Creature"),
+                    QStringLiteral("Enchantment"), QStringLiteral("Land"),   QStringLiteral("Planeswalker"),
+                };
+                const QStringList faceTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                const bool isPermanent = std::any_of(faceTypes.cbegin(), faceTypes.cend(),
+                                                     [](const QString &type) { return permanentTypes.contains(type); });
+                const QString typedPt = cardPt.simplified().remove(QLatin1Char(' '));
+                const QString facePt = face.pt.simplified().remove(QLatin1Char(' '));
+                const bool ptMatches = (typedPt.isEmpty() && facePt.isEmpty()) ||
+                                       (!typedPt.isEmpty() && typedPt.compare(facePt, Qt::CaseInsensitive) == 0);
+                realCardTakesPrecedence = isPermanent && ptMatches;
+            }
+            if (!realCardTakesPrecedence) {
+                const rules::CardScriptLibrary::ManualTokenMatch match =
+                    library->matchManualToken(cardName, cardColor, cardPt);
+                if (!match.scriptKey.isEmpty()) {
+                    scriptKey = match.scriptKey;
+                } else if (!match.agreedTypes.isEmpty()) {
+                    manualTypes = match.agreedTypes;
+                }
+            }
+        }
+    }
+
     if (zone->hasCoords()) {
         bool dontStackSameName = cmd.face_down();
         xCoord = zone->getFreeGridColumn(xCoord, yCoord, cardName, dontStackSameName);
@@ -2292,45 +2335,8 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto && !cmd.face_down()) {
         game->noteEntered(card);
     }
-    if (!cmd.face_down() && !isTransformInto && scriptKey.isEmpty()) {
-        const QStringList explicitTypes =
-            cmd.has_types() ? rules::parseTypeLine(nameFromStdString(cmd.types())) : QStringList();
-        if (!explicitTypes.isEmpty()) {
-            const rules::CardScriptLibrary::ManualTokenMatch match =
-                library ? library->matchManualToken(cardName, card->getColor(), card->getPT(), explicitTypes)
-                        : rules::CardScriptLibrary::ManualTokenMatch{};
-            if (!match.scriptKey.isEmpty()) {
-                card->setTokenScript(match.scriptKey);
-            } else {
-                card->setManualTypes(explicitTypes);
-            }
-        } else if (library) {
-            bool realCardTakesPrecedence = false;
-            if (const auto realCard = library->find(cardName); realCard && realCard.face >= 0) {
-                const rules::CardFace &face = realCard.script->faces[realCard.face];
-                static const QSet<QString> permanentTypes = {
-                    QStringLiteral("Artifact"),    QStringLiteral("Battle"), QStringLiteral("Creature"),
-                    QStringLiteral("Enchantment"), QStringLiteral("Land"),   QStringLiteral("Planeswalker"),
-                };
-                const QStringList faceTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-                const bool isPermanent = std::any_of(faceTypes.cbegin(), faceTypes.cend(),
-                                                     [](const QString &type) { return permanentTypes.contains(type); });
-                const QString cardPt = card->getPT().simplified().remove(QLatin1Char(' '));
-                const QString facePt = face.pt.simplified().remove(QLatin1Char(' '));
-                const bool ptMatches = (cardPt.isEmpty() && facePt.isEmpty()) ||
-                                       (!cardPt.isEmpty() && cardPt.compare(facePt, Qt::CaseInsensitive) == 0);
-                realCardTakesPrecedence = isPermanent && ptMatches;
-            }
-            if (!realCardTakesPrecedence) {
-                const rules::CardScriptLibrary::ManualTokenMatch match =
-                    library->matchManualToken(cardName, card->getColor(), card->getPT());
-                if (!match.scriptKey.isEmpty()) {
-                    card->setTokenScript(match.scriptKey);
-                } else if (!match.agreedTypes.isEmpty()) {
-                    card->setManualTypes(match.agreedTypes);
-                }
-            }
-        }
+    if (!manualTypes.isEmpty()) {
+        card->setManualTypes(manualTypes);
     }
 
     // check if the token is a replacement for an existing card

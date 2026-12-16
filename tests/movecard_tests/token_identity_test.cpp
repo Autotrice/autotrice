@@ -354,8 +354,7 @@ TEST_F(TokenIdentityTest, CreateTokenWithAnUnknownScriptBehavesAsBefore)
     const Event_CreateToken *event = createTokenEvent(ges);
     ASSERT_NE(event, nullptr);
     EXPECT_EQ(event->pt(), "0/1");
-    EXPECT_FALSE(event->has_token_script());
-    EXPECT_FALSE(event->has_types());
+    EXPECT_EQ(event->token_script(), "g_0_1_plant") << "the unknown field is ignored; the name match names the script";
     Server_Card *token = zone(p0, ZoneNames::TABLE)->getCard(event->card_id());
     ASSERT_NE(token, nullptr);
     EXPECT_EQ(token->getTokenScript(), QStringLiteral("g_0_1_plant")) << "the name match still finds the 0/1 one";
@@ -406,4 +405,25 @@ TEST_F(TokenIdentityTest, AScriptMadeTokenCarriesScriptAndTypesInEventAndSnapsho
     treasure->getInfo(&hidden);
     EXPECT_FALSE(hidden.has_token_script());
     EXPECT_FALSE(hidden.has_types());
+}
+
+// A token matched by name to a script tells clients the same script and types in its event and in the snapshot.
+TEST_F(TokenIdentityTest, ANameMatchedTokenCarriesTheSameScriptInEventAndSnapshot)
+{
+    startGame();
+    Server_Player *p0 = players[0];
+    Command_CreateToken cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_name("Treasure Token");
+    GameEventStorage ges = createToken(p0, cmd);
+    const Event_CreateToken *event = createTokenEvent(ges);
+    ASSERT_NE(event, nullptr);
+    EXPECT_EQ(event->token_script(), "c_a_treasure_sac");
+    EXPECT_EQ(event->types(), "Artifact Treasure");
+    Server_Card *token = zone(p0, ZoneNames::TABLE)->getCard(event->card_id());
+    ASSERT_NE(token, nullptr);
+    ServerInfo_Card info;
+    token->getInfo(&info);
+    EXPECT_EQ(info.token_script(), event->token_script());
+    EXPECT_EQ(info.types(), event->types());
 }
