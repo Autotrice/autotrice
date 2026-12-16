@@ -7,6 +7,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -265,10 +266,14 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
 bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
 {
     // `hasKeywordFlash` is the same test as `withFlash`.
-    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*)$"));
+    static const QRegularExpression shape(QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z]+)?)$"));
     const QRegularExpressionMatch m = shape.match(prop);
-    if (!m.hasMatch() || m.captured(2).startsWith(QLatin1String("Counter")) ||
-        m.captured(2).startsWith(QLatin1String("Total")) || m.captured(2).startsWith(QLatin1String("Lethal"))) {
+    // J5d: the name may have a second word (`withFirst Strike`, `withDouble Strike`). Player and card-set tests that
+    // share the `with` prefix (`withMostLife`, `withTypeCycling`, `withSharedCardType`) are not keywords.
+    static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most",       "More",
+                                            "Lowest",  "Types", "Shared", "TypeCycling"};
+    if (!m.hasMatch() || std::any_of(notKeywords.cbegin(), notKeywords.cend(),
+                                     [&m](const QString &prefix) { return m.captured(2).startsWith(prefix); })) {
         return false;
     }
     negated = !m.captured(1).isEmpty();
@@ -638,7 +643,7 @@ bool isColorProp(const QString &prop)
 {
     static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
     static const QSet<QString> words = {"MultiColor", "Colorless", "MonoColor"};
-    return words.contains(prop) || names.contains(prop) ||
+    return words.contains(prop) || names.contains(prop) || prop == QLatin1String("nonColorless") ||
            (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
 }
 
@@ -656,6 +661,9 @@ Match colorPropMatch(const QString &prop, const CardFacts &card)
     }
     if (prop == QLatin1String("Colorless")) {
         return count == 0 ? Match::Yes : Match::No;
+    }
+    if (prop == QLatin1String("nonColorless")) {
+        return count > 0 ? Match::Yes : Match::No;
     }
     if (prop.startsWith(QLatin1String("non"))) {
         return card.colors.contains(prop.mid(3), Qt::CaseInsensitive) ? Match::No : Match::Yes;
@@ -793,6 +801,10 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                         "!IsRemembered",
                                         "ChosenCard",
                                         "!ChosenCard",
+                                        "nonChosenCard",
+                                        "ChosenCtrl",
+                                        "DrawnThisTurn",
+                                        "inZoneBattlefield",
                                         "IsImprinted",
                                         "!IsImprinted",
                                         "ExiledWithSource",
@@ -1179,8 +1191,17 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
                                                   : namedMatch(card, card.sourceChosenName);
         } else if (prop == QLatin1String("ChosenCard")) {
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::Yes : Match::No;
-        } else if (prop == QLatin1String("!ChosenCard")) {
+        } else if (prop == QLatin1String("!ChosenCard") || prop == QLatin1String("nonChosenCard")) {
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("ChosenCtrl")) {
+            // J5d: controlled by the player an earlier ChoosePlayer picked (the same fact as `ControlledBy
+            // ChosenPlayer`).
+            m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("DrawnThisTurn")) {
+            m = !card.drawnKnown ? Match::Unknown : card.drawnThisTurn ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("inZoneBattlefield")) {
+            // On the battlefield: neither on the stack nor counted from a graveyard / hand (see `Permanent`).
+            m = (!card.onStackZone && !card.offBattlefield) ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
