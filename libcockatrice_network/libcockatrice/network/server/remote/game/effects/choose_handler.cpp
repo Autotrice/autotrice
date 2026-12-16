@@ -167,6 +167,30 @@ public:
         if (spec.random) {
             // The game picks, nobody is asked: one of the options, with the game's own RNG.
             value = spec.options.value(int(rng->rand(0, int(spec.options.size()) - 1)));
+        } else if (spec.open) {
+            // N1: the player types the name; the server checked it against the library and the filter when it
+            // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickText;
+            prompt.min = 1;
+            prompt.max = 1;
+            prompt.nameFilter = spec.validCards;
+            prompt.text = !spec.promptText.isEmpty()
+                              ? spec.promptText
+                              : QStringLiteral("Choose a card name for %1").arg(nameOf(source));
+            if (spec.promptText.isEmpty() && !spec.validDescription.isEmpty()) {
+                prompt.text += QStringLiteral(" (%1)").arg(spec.validDescription);
+            }
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {};
+            }
+            value = keys.value(0).trimmed();
+            const rules::CardScriptLibrary *library = ctx.library;
+            if (!library ||
+                rules::resolveTypedCardName(*library, value, spec.validCards).status != rules::NamedCardResult::Ok) {
+                return QStringLiteral("the name chosen is not a card that can be named; choose by hand");
+            }
         } else if (spec.options.size() == 1) {
             value = spec.options.first();
         } else {
@@ -213,7 +237,7 @@ public:
             return {};
         }
         // A name must be on the list; a colour answer may be several colours joined (OrColors$), checked above.
-        if (isName && !spec.options.contains(value)) {
+        if (isName && !spec.open && !spec.options.contains(value)) {
             return QStringLiteral("the name chosen is not on offer; choose by hand");
         }
         if (isName && ctx.remembered) {

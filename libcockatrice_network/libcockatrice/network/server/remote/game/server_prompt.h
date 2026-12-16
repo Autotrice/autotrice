@@ -37,6 +37,7 @@ struct PromptSpec
         PickPlayer = 1,
         PickCards = 2,
         PickMode = 3,
+        PickText = 4, ///< N1: answer is one typed card name (no options); nameFilter says which cards may be named
         Divide = 5, ///< answer is one amount per option, in order: each >= min, together exactly total
         OrderCards = 6, ///< answer lists every option once, in the order wanted
         UnlessPay = 7,  ///< "pay or let the effect happen" (PROMPT-S6): options `pay` and `decline`, answered by responderId
@@ -68,6 +69,7 @@ struct PromptSpec
         }
         return total <= budget;
     }
+    QString nameFilter; ///< PickText: the `ValidCards$` filter the named card must pass (rules::nameFilterMatches)
     bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     /// A hand shown when the question opens (RevealYouChoose / LookYouChoose): its owner, or -1 for none.
     int shownHandOf = -1;
@@ -112,6 +114,17 @@ public:
                 }
             }
             if (!ok || sum != spec.total) {
+                refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
+                return false;
+            }
+            keys = stored;
+            ++next;
+            return true;
+        }
+        if (next < answers.size() && spec.kind == PromptSpec::PickText) {
+            // N1: exactly one stored, non-empty key: the canonical face name.
+            const QStringList &stored = answers[next];
+            if (stored.size() != 1 || stored.first().trimmed().isEmpty()) {
                 refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
                 return false;
             }

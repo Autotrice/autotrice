@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -39,10 +40,70 @@ TEST(NameCardSpecTest, ANameFromAFixedListIsSupported)
                             "SVar:DBL:DB$ GainLife | LifeAmount$ 1"));
 }
 
-TEST(NameCardSpecTest, OpenAndRandomShapesStayRefused)
+TEST(NameCardSpecTest, ATypedNameWithAFilterIsSupported)
 {
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand"));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand"));
+    EXPECT_TRUE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonBasic+nonLand | "
+                            "ValidDescription$ nonland | SelectPrompt$ Name a spell"));
+    const ChooseSpec spec = specOf("NameCard | Defined$ You | ValidCards$ Creature,Planeswalker | "
+                                   "SelectPrompt$ Name it | ValidDescription$ creature");
+    EXPECT_TRUE(spec.reasons.isEmpty());
+    EXPECT_TRUE(spec.open);
+    EXPECT_TRUE(spec.options.isEmpty());
+    EXPECT_EQ(spec.validCards, QStringLiteral("Creature,Planeswalker"));
+    EXPECT_EQ(spec.promptText, QStringLiteral("Name it"));
+    EXPECT_EQ(spec.validDescription, QStringLiteral("creature"));
+}
+
+TEST(NameCardSpecTest, FiltersWeCannotReadStayRefused)
+{
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.cmcEQ3"));
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonFoo"));
+    EXPECT_TRUE(specOf("NameCard | Defined$ You | ValidCards$ Card.cmcEQX").reasons.contains("choose:name-validcards"));
+}
+
+TEST(NameCardSpecTest, TheFilterReadsTypeWords)
+{
+    EXPECT_TRUE(nameFilterMatches("Card.nonLand", "Creature Bear"));
+    EXPECT_FALSE(nameFilterMatches("Card.nonLand", "Land"));
+    EXPECT_FALSE(nameFilterMatches("Card.nonLand", "Artifact Land"));
+    EXPECT_TRUE(nameFilterMatches("Card.nonBasic", "Legendary Land"));
+    EXPECT_FALSE(nameFilterMatches("Card.nonBasic", "Basic Land Forest"));
+    EXPECT_TRUE(nameFilterMatches("Creature,Planeswalker", "Legendary Planeswalker Ersta"));
+    EXPECT_FALSE(nameFilterMatches("Creature,Planeswalker", "Artifact"));
+    EXPECT_TRUE(nameFilterMatches("Card.nonBasic+nonLand", "Artifact"));
+    EXPECT_FALSE(nameFilterMatches("Card.nonBasic+nonLand", "Land"));
+}
+
+TEST(NameCardSpecTest, ATypedNameIsLookedUpAndKeepsTheCardsOwnName)
+{
+    CardScriptLibrary library;
+    library.addScript("bear", QStringLiteral("Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"));
+    library.addScript("wild", QStringLiteral("Name:Test Wild\nManaCost:\nTypes:Land\n"));
+    library.addScript("fire", QStringLiteral("Name:Test Fire\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\n"
+                                             "ALTERNATE\nName:Test Ice\nManaCost:1 U\nTypes:Land\n"));
+    const NamedCardResult ok = resolveTypedCardName(library, "tEsT bEaR", "Card.nonLand");
+    EXPECT_EQ(ok.status, NamedCardResult::Ok);
+    EXPECT_EQ(ok.name, QStringLiteral("Test Bear"));
+    EXPECT_EQ(resolveTypedCardName(library, "  Test Bear ", "Card.nonLand").name, QStringLiteral("Test Bear"));
+    EXPECT_EQ(resolveTypedCardName(library, "Nobody Home", "Card").status, NamedCardResult::Unknown);
+    EXPECT_EQ(resolveTypedCardName(library, "", "Card").status, NamedCardResult::Unknown);
+    EXPECT_EQ(resolveTypedCardName(library, "Test Wild", "Card.nonLand").status, NamedCardResult::Forbidden);
+    // One half of a split card is named by its own name and checked on its own types.
+    EXPECT_EQ(resolveTypedCardName(library, "test fire", "Card.nonLand").name, QStringLiteral("Test Fire"));
+    EXPECT_EQ(resolveTypedCardName(library, "Test Ice", "Card.nonLand").status, NamedCardResult::Forbidden);
+    EXPECT_EQ(resolveTypedCardName(library, "Test Ice", "Land").name, QStringLiteral("Test Ice"));
+    // The joined name does not say which half.
+    EXPECT_EQ(resolveTypedCardName(library, "Test Fire // Test Ice", "Card").status, NamedCardResult::Unknown);
+}
+
+TEST(NameCardSpecTest, RandomAndListShapesStayRefused)
+{
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You"));
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | AtRandom$ True"));
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card | ExcludeChosen$ True"));
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ValidCards$ Card.nonLand"));
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ValidCards$ Card.nonLand"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | AtRandom$ True | ChooseFromList$ A,B"));
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | ExcludeChosen$ True"));
     EXPECT_FALSE(
@@ -50,12 +111,11 @@ TEST(NameCardSpecTest, OpenAndRandomShapesStayRefused)
     EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ Opponent | ChooseFromList$ A,B"));
 }
 
-TEST(NameCardSpecTest, AChainThatReadsTheNameStaysRefused)
+TEST(NameCardSpecTest, AChainThatReadsTheNameAsAValueStaysRefused)
 {
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | SubAbility$ DBR",
-                             "SVar:DBR:DB$ Destroy | ValidTgts$ Card.NamedCard"));
-    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ChooseFromList$ A,B | SubAbility$ DBR",
-                             "SVar:DBR:DB$ Draw | NumCards$ X\nSVar:X:Count$Valid Card.NamedCard"));
+    // `Card.NamedCard` selectors are read since E7; the name as a value (`ChosenName`) is not.
+    EXPECT_FALSE(supportedAb("NameCard | Cost$ T | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBR",
+                             "SVar:DBR:DB$ Pump | ValidTgts$ Card | NumAtt$ +1 | KW$ ChosenName"));
 }
 
 TEST(NameCardSpecTest, ASpellHasNowhereToKeepTheName)
