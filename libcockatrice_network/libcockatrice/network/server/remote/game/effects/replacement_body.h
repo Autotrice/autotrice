@@ -34,6 +34,11 @@ struct ReplacementBodyRequest
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
     /// planner before any API is enabled switch it off.
     bool enforceAllowList = true;
+    /// C1-6: an earlier link of this resolve already draws from or mills this library, or replaced another draw with
+    /// a body that reads it. A Dig body would then look at the wrong top cards, so it is refused.
+    bool libraryChangedBefore = false;
+    /// C1-6: a later link of the outer chain reads, draws from or changes a library. A Dig body is refused then.
+    bool libraryTouchedLater = false;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from

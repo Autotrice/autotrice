@@ -1462,8 +1462,12 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     if (!runChain) {
         return false;
     }
-    // C1-5: WinsGame only. The handler never ends the game: it offers each other player a concede.
-    static const QSet<QString> allowed = {"WinsGame"};
+    // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
+    // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
+    static const QSet<QString> allowed = {"WinsGame", "Dig"};
+    static const QSet<QString> digKeys = {"DigNum",           "ChangeNum",       "ChangeValid",      "Reveal",
+                                          "NoReveal",         "Defined",         "DestinationZone2", "LibraryPosition2",
+                                          "SpellDescription", "StackDescription"};
     TriggerScope scope;
     scope.replacementBody = true;
     QSet<QString> seen;
@@ -1474,6 +1478,21 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
             (!who.isEmpty() && who != QLatin1String("You") && who != QLatin1String("ReplacedPlayer")) ||
             !checkAbilityLink(link, false, &face.svars, scope).isEmpty()) {
             return false;
+        }
+        if (link.api == QLatin1String("Dig")) {
+            // Take all, or a fixed number, into the hand; the rest go to the bottom (default) or the graveyard.
+            const QString zone2 = link.param(QStringLiteral("DestinationZone2")).trimmed();
+            const QString pos2 = link.param(QStringLiteral("LibraryPosition2")).trimmed();
+            const QString change = link.param(QStringLiteral("ChangeNum")).trimmed();
+            bool changeOk = false;
+            const int changeNum = change.toInt(&changeOk);
+            if (!onlyKeys(link, digKeys) || !link.has(QStringLiteral("DigNum")) ||
+                (!zone2.isEmpty() && zone2 != QLatin1String("Graveyard") && zone2 != QLatin1String("Library")) ||
+                (!pos2.isEmpty() && (pos2 != QLatin1String("-1") || zone2 == QLatin1String("Graveyard"))) ||
+                (!change.isEmpty() && change != QLatin1String("All") && !(changeOk && changeNum >= 0)) ||
+                !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+                return false;
+            }
         }
         const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
         if (next.isEmpty()) {
