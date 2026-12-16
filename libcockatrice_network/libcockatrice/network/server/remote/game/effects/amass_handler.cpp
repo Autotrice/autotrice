@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -213,7 +214,7 @@ public:
     {
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
         if (ctx.targeted || !ctx.library || !ctx.caster || !ctx.definedPlayers ||
-            (who != QLatin1String("You") && who != QLatin1String("Opponent"))) {
+            (who != QLatin1String("You") && who != QLatin1String("Opponent") && !rules::isRememberedPlayer(who))) {
             return QStringLiteral("this Blight is not resolved by the server yet; blight by hand");
         }
         int amount = 0;

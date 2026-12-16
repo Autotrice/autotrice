@@ -417,6 +417,7 @@ set(MOVECARD_GROUPED_TESTS
     unprompted_after_test
     venture_test
     vote_test
+    ward_costs_test
     wheels_test
     x_paid_test
     zero_amount_looks_test

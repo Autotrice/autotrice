@@ -42,6 +42,21 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return false;
     }
+    if (part.kind == QLatin1String("Blight")) {
+        // A creature the payer controls to put the counters on; with none they can't pay (rule 118.3). A permanent
+        // the server can't type counts: the Blight link then refuses with its own reason.
+        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            return false;
+        }
+        for (const Server_Card *card : table->getCards()) {
+            const rules::CardFacts facts = serverrules::factsOf(library, card, payer == caster);
+            if (!facts.typesKnown || card->getFaceDown() || facts.types.contains(QStringLiteral("Creature"))) {
+                return true;
+            }
+        }
+        return false;
+    }
     if (part.kind == QLatin1String("Draw")) {
         const Server_CardZone *deck = payer->getZones().value(ZoneNames::DECK, nullptr);
         return deck && deck->getCards().size() >= part.amount; // can't draw from a short library: not paid
