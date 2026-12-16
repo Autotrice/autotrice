@@ -3,6 +3,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_counter.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -35,6 +36,25 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
     }
     if (part.kind == QLatin1String("DamageYou")) {
         return true;
+    }
+    if (part.kind == QLatin1String("PayEnergy")) {
+        // G9b: a player who never had energy has none to pay.
+        for (const Server_Counter *counter : payer->getCounters()) {
+            if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {
+                return counter->getCount() >= part.amount;
+            }
+        }
+        return false;
+    }
+    if (part.kind == QLatin1String("Draw")) {
+        const Server_CardZone *deck = payer->getZones().value(ZoneNames::DECK, nullptr);
+        return deck && deck->getCards().size() >= part.amount; // can't draw from a short library: not paid
+    }
+    if (part.kind == QLatin1String("Sac") &&
+        (part.selector == QLatin1String("CARDNAME") || part.selector == QLatin1String("NICKNAME"))) {
+        // G9b: the source itself, still on the payer's battlefield.
+        const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+        return sourcePermanent && table && table->getCards().contains(const_cast<Server_Card *>(sourcePermanent));
     }
     if (part.kind == QLatin1String("SubCounter") || part.kind == QLatin1String("AddCounter")) {
         // UNLESS-W24-6: the source's own counters. Without the source the link refuses with its own reason.
@@ -83,8 +103,8 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
     const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
-        const rules::Match m = selector.matches(serverrules::factsOf(library, card, payer == caster,
-                                                                     sourcePermanent && card == sourcePermanent));
+        const rules::Match m = selector.matches(
+            serverrules::factsOf(library, card, payer == caster, sourcePermanent && card == sourcePermanent));
         matching += m != rules::Match::No ? 1 : 0;
     }
     return matching >= part.amount;
