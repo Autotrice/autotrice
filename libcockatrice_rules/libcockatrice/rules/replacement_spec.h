@@ -369,6 +369,19 @@ struct ReplacementSpec
     };
     std::optional<RunChain> runChain;
 
+    /// C2a: an `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone | Defined$ ReplacedCard |
+    /// Destination$ Exile|Library>` line on a permanent (Containment Priest, "if a creature would enter and it wasn't
+    /// cast, exile it instead"). `kind` stays `Unsupported`: the server does not apply the exile yet. It reads
+    /// `validCard` only to tell a card the line certainly does not touch (the move then goes on) from one it might
+    /// (still refused).
+    struct EnterRedirect
+    {
+        bool present = false;
+        ValidSelector validCard;
+        QString newDestination; ///< `Exile` or `Library`
+        bool shuffle = false;   ///< `Shuffle$ True` (Library)
+    } enterRedirect;
+
     /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody

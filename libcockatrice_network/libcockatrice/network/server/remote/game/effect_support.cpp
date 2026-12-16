@@ -1144,6 +1144,16 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
                 if (blocks && (spec.events & events) && (!spec.selfOnly || permanent == affected) &&
                     spec.matchesMove(origin, destination)) {
+                    // C2a: an enters-the-battlefield exile/shuffle line whose selector certainly rejects this card
+                    // (judged as either side's controller) does not touch the move; anything else still refuses.
+                    if (spec.kind == rules::ReplacementSpec::Unsupported && spec.enterRedirect.present && affected &&
+                        !affected->getFaceDown() &&
+                        spec.enterRedirect.validCard.matches(serverrules::factsOf(library, affected, true, false)) ==
+                            rules::Match::No &&
+                        spec.enterRedirect.validCard.matches(serverrules::factsOf(library, affected, false, false)) ==
+                            rules::Match::No) {
+                        continue;
+                    }
                     return permanent;
                 }
             }

@@ -133,6 +133,43 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
     return out;
 }
 
+/// C2a: see ReplacementSpec::EnterRedirect. Every key on the line and the body must be understood.
+ReplacementSpec::EnterRedirect parseEnterRedirect(const CardFace &face, const ScriptAbility &line)
+{
+    ReplacementSpec::EnterRedirect out;
+    static const QSet<QString> keys = {"ActiveZones", "Destination", "Origin", "ValidCard", "ReplaceWith"};
+    static const QSet<QString> bodyKeys = {"Defined", "Destination", "Origin", "Hidden", "Reveal", "Shuffle"};
+    if (line.kind != QLatin1String("Event") || line.api != QLatin1String("Moved") || !onlyKeys(line, keys) ||
+        line.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        line.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
+        !line.param(QStringLiteral("Origin")).trimmed().isEmpty()) {
+        return out;
+    }
+    const ScriptAbility body =
+        ScriptAbility::parse(face.svars.value(line.param(QStringLiteral("ReplaceWith")).trimmed()));
+    const QString dest = body.param(QStringLiteral("Destination")).trimmed();
+    const QString origin = body.param(QStringLiteral("Origin")).trimmed();
+    const bool shuffle = body.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
+        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+        (dest != QLatin1String("Exile") && dest != QLatin1String("Library")) ||
+        (!origin.isEmpty() && origin != QLatin1String("All")) || (dest == QLatin1String("Library") && !shuffle) ||
+        (dest == QLatin1String("Exile") && shuffle) || (body.has(QStringLiteral("Shuffle")) && !shuffle)) {
+        return out;
+    }
+    const QString subject = line.param(QStringLiteral("ValidCard")).trimmed();
+    const ValidSelector selector = ValidSelector::parse(subject);
+    if (subject.isEmpty() || subject.contains(QLatin1String("Self")) || subject.contains(QLatin1String("Other")) ||
+        !selector.isSupported()) {
+        return out;
+    }
+    out.present = true;
+    out.validCard = selector;
+    out.newDestination = dest;
+    out.shuffle = shuffle;
+    return out;
+}
+
 /// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
 /// unless pay life) and self doesn't-untap. Every key must be understood (or ignored); other sub-abilities, reveal
 /// costs and other ReplaceWith bodies stay Unsupported.
@@ -1467,6 +1504,9 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     if (spec.kind == Unsupported) {
         spec.runChain = parseRunChain(face, line);
+    }
+    if (spec.kind == Unsupported) {
+        spec.enterRedirect = parseEnterRedirect(face, line);
     }
 
     // Anything else is Unsupported; the label says what would be needed.
