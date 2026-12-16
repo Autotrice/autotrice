@@ -59,8 +59,8 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
 /// when its line is optional, then plans the body. Bodies run in outcome order. Changes nothing. Returns the refusal
 /// (the gap is recorded), or an empty string with @p out filled; when a question is not answered yet it returns an
 /// empty string with what was planned so far, and the resolver reports the question.
-/// A handler cannot see the other links of its chain, so a Dig body is always refused here (the library it reads might
-/// be changed by another link).
+/// A Dig body is allowed only when EffectPlanContext::libraryChangedBefore / libraryTouchedLater are clear (the
+/// resolver fills them from the other links of the chain) and it is the only outcome that uses a library.
 QString planDrawOutcomes(const EffectPlanContext &ctx,
                          Server_Player *drawer,
                          const effectsupport::DrawReplacementPlan &plan,

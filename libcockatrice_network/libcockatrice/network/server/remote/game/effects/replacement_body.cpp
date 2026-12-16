@@ -236,8 +236,13 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         return nullptr;
     };
     QList<std::shared_ptr<PlannedEffect>> planned;
-    for (const effectsupport::DrawOutcome &outcome : plan.outcomes) {
+    // C1-10: a Dig body reads the real top of the library, so it is only allowed when nothing else (another link of the
+    // resolve, or an outcome before or after it in this plan) draws from or changes a library.
+    bool libraryUsed = ctx.libraryChangedBefore;
+    for (qsizetype index = 0; index < plan.outcomes.size(); ++index) {
+        const effectsupport::DrawOutcome &outcome = plan.outcomes.at(index);
         if (!outcome.body) {
+            libraryUsed = libraryUsed || outcome.draws > 0;
             Server_Player *who = outcome.drawer ? playerNamed(outcome.drawer) : drawer;
             if (!who) {
                 return refuseDraw({}, QStringLiteral("this draw is replaced by a player the server can't find; "
@@ -270,15 +275,17 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
                 planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
+                libraryUsed = true;
                 continue;
             }
         }
         const rules::ReplacementSpec bodySpec =
             rules::cachedReplacementSpec(*bodyFace, bodyFace->replacements.at(outcome.lineIndex));
         ReplacementBodyRequest request{ctx, bodyCard, bodyController, drawer, *bodyFace, bodySpec};
-        request.enforceAllowList = false;    // planDrawReplacement already checked the body against the allow-list
-        request.libraryChangedBefore = true; // see the header: other links of the chain are invisible from here
-        request.libraryTouchedLater = true;
+        request.enforceAllowList = false; // planDrawReplacement already checked the body against the allow-list
+        request.libraryChangedBefore = libraryUsed;
+        request.libraryTouchedLater = ctx.libraryTouchedLater || index + 1 < plan.outcomes.size();
+        libraryUsed = true; // whatever the body does to a library, a later outcome can't plan from the real top
         QList<std::shared_ptr<PlannedEffect>> bodyEffects;
         if (const QString reason = planReplacementBody(request, bodyEffects); !reason.isEmpty()) {
             return reason; // planReplacementBody recorded the gap
