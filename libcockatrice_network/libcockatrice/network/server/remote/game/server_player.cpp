@@ -2547,6 +2547,10 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     } else {
         spec = rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Unearth);
         if (spec.kind == rules::AltCastSpec::None) {
+            // GRAVEYARD-KEYWORDS: an Unearth a battlefield static gives the card in the graveyard.
+            spec = grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Unearth);
+        }
+        if (spec.kind == rules::AltCastSpec::None) {
             refusal = QStringLiteral("this card has no unearth the server can run");
             unsupported = false;
             for (const QString &line : choice.script->faces[choice.face].keywords) {

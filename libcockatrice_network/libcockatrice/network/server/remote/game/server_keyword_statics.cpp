@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -800,7 +801,7 @@ grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
-        if (!grant.supported() || grant.stack) {
+        if (!grant.supported() || grant.stack || grant.graveyard) {
             return; // a line the server can't read is manual: coverage names it
         }
         // A hand card belongs to its owner, who is the one "You" names: owner == controller of the source.
@@ -824,6 +825,74 @@ grantedHandKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library
         }
     });
     return result;
+}
+
+GrantedKeywords
+grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    GrantedKeywords result;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!game || !zone || card->getFaceDown()) {
+        return result;
+    }
+    // A spell being cast out of the graveyard is still the graveyard card for the grant that prices it.
+    const bool inGrave = zone->getName() == ZoneNames::GRAVE;
+    const bool castFromGrave = zone->getName() == ZoneNames::STACK &&
+                               card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) &&
+                               !card->isOfferedAbility() && !card->isOfferedTrigger();
+    if (!inGrave && !castFromGrave) {
+        return result;
+    }
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+    const QString ownCost = face ? face->manaCost.trimmed() : QString();
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
+        if (!grant.supported() || !grant.graveyard) {
+            return;
+        }
+        // A card in a graveyard belongs to its owner, who is the one "You" names: owner == controller of the source.
+        const bool mine = zone->getPlayer() == line.player;
+        rules::CardFacts facts = serverrules::factsOf(library, card, mine, line.source == card,
+                                                      line.source->getParentCard() == card, line.source);
+        facts.ownerKnown = true;
+        facts.youOwn = mine;
+        facts.offBattlefield = true;
+        rules::Match match = grant.affected.matches(facts);
+        if (line.uncertain && match == rules::Match::Yes) {
+            match = rules::Match::Unknown;
+        }
+        if (match == rules::Match::Unknown) {
+            result.unknown = true;
+        } else if (match == rules::Match::Yes) {
+            for (QString keyword : grant.keywords) {
+                if (keyword.contains(QStringLiteral("CardManaCost"))) {
+                    if (!rules::hasPayableManaCost(ownCost)) {
+                        continue; // a card without a mana cost can't pay "its mana cost" (CR 118.6)
+                    }
+                    keyword.replace(QStringLiteral("CardManaCost"), ownCost);
+                }
+                if (!result.keywords.contains(keyword)) {
+                    result.keywords.append(keyword);
+                }
+            }
+        }
+    });
+    return result;
+}
+
+rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const Server_Card *card,
+                                         rules::AltCastSpec::Kind wanted)
+{
+    for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
+        const rules::AltCastSpec spec = rules::AltCastSpec::parse(keyword);
+        if (spec.kind == wanted && spec.isSupported()) {
+            return spec;
+        }
+    }
+    return {};
 }
 
 GrantedKeywords
