@@ -183,16 +183,19 @@ const char *kScripts[][2] = {
                 "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddTrigger$ TrigCombat | Description$ grants\n"
                 "SVar:TrigCombat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Battlefield | "
                 "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"emblem", "Name:Test Emblem\nManaCost:2\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Combat | Duration$ Permanent\n"
+               "SVar:Combat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Command | "
+               "Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd", "Test Sweeper",
-          "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax",
-          "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil", "Test Granter"}) {
+    for (const char *name : {"Test Bell",        "Test Bell",      "Test Clock",      "Test Watchman", "Test Herald",
+                             "Test Odd",         "Test Sweeper",   "Test Swarm Bell", "Test Gated",    "Test Landgate",
+                             "Test History",     "Test Bear",      "Test Morbid",     "Test Tax",      "Test Quest",
+                             "Test AnyLifeLost", "Test Leftgrave", "Test Anvil",      "Test Granter",  "Test Emblem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -485,6 +488,27 @@ TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAStaticGrants)
     EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the granted trigger stopped the pass";
     EXPECT_EQ(game->getActivePhase(), 4);
     EXPECT_FALSE(offers(players[0]).isEmpty());
+}
+
+TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAnEffectHolds)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Emblem"); // stands in for the spell that made the emblem
+    EffectStatic emblem;
+    emblem.controllerId = players[0]->getPlayerId();
+    emblem.sourcePlayerId = players[0]->getPlayerId();
+    emblem.sourceCardId = source->getId();
+    emblem.sourceCard = source;
+    emblem.triggers = {QStringLiteral("Combat")};
+    emblem.duration = serverrules::Duration::permanent();
+    game->addEffectStatic(emblem);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the emblem's trigger stopped the pass";
+    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_FALSE(offers(players[0]).isEmpty());
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId()) << "passing again goes on";
 }
 
 TEST_F(PhaseTriggersTest, PassWithoutATriggerStillPassesTheTurn)
