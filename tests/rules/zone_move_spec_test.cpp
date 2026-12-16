@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 
 using namespace rules;
@@ -171,4 +172,56 @@ TEST(ZoneMoveSpec, FaceDownIsNotReadForChangeZoneAll)
                              "FaceDown$ True");
     EXPECT_FALSE(s.faceDown);
     EXPECT_TRUE(s.unsupported.contains(QStringLiteral("zone-param:FaceDown")));
+}
+
+namespace
+{
+QStringList zoneReasons(const char *ability)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | ") +
+                         QString::fromLatin1(ability) + QLatin1Char('\n');
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return s.abilities.size() == 1 ? s.abilities[0].reasons : QStringList{QStringLiteral("no ability")};
+}
+const QString kDefinedPlayer = QStringLiteral("param:ChangeZone.DefinedPlayer");
+} // namespace
+
+// J4c: "search target player's library for a card and exile it" already worked (J4a); kept as a positive control.
+TEST(ZoneMoveSupport, TargetPlayerLibrarySearchToExileStaysAutomated)
+{
+    EXPECT_TRUE(zoneReasons("Origin$ Library | Destination$ Exile | ValidTgts$ Player | ChangeType$ Card | "
+                            "ChangeNum$ 1 | IsCurse$ True")
+                    .isEmpty());
+}
+
+// J4c: `DefinedPlayer$ Targeted`: each target player searches their own library and puts the card on top.
+TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
+{
+    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2 | "
+                            "Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Card | "
+                            "ChangeNum$ 1")
+                    .isEmpty());
+    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                            "ChangeType$ Land | ChangeNum$ 1")
+                    .isEmpty());
+}
+
+TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
+{
+    // Another chooser, remembered or imprinted picks, and a non-player target keep the refusal.
+    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                            "ChangeType$ Card | Chooser$ Opponent")
+                    .contains(QStringLiteral("param:ChangeZone.Chooser")) ||
+                zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                            "ChangeType$ Card | Chooser$ Opponent")
+                    .contains(kDefinedPlayer));
+    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                            "ChangeType$ Card | Imprint$ True")
+                    .contains(kDefinedPlayer));
+    EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Stack | "
+                            "ChangeType$ Card")
+                    .contains(kDefinedPlayer));
+    EXPECT_FALSE(zoneReasons("DefinedPlayer$ Chosen | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
+                             "ChangeType$ Card")
+                     .isEmpty());
 }
