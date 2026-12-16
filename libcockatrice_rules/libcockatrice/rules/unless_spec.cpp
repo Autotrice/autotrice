@@ -12,7 +12,8 @@ namespace
 bool isUnlessKey(const QString &key)
 {
     return key == QLatin1String("UnlessCost") || key == QLatin1String("UnlessPayer") ||
-           key == QLatin1String("UnlessSwitched") || key == QLatin1String("UnlessPerCounter");
+           key == QLatin1String("UnlessSwitched") || key == QLatin1String("UnlessPerCounter") ||
+           key == QLatin1String("UnlessTriggerCost");
 }
 
 /// UNLESS-W24-6: a counter type name as the Forge cost words it (`OIL`, `P1P1`, `Stun`); `LOYALTY` is a planeswalker
@@ -95,8 +96,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         spec.part = spec.cost.parts.first();
     }
     // Mana only: no tap, no life, sacrifice or discard parts, no X.
-    if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() && (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
-        !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported())) {
+    if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() &&
+        (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||
+         !spec.cost.parts.isEmpty() || !spec.cost.unknownTokens.isEmpty() || !spec.cost.isSupported())) {
         spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
     }
     // "Counter target spell unless its controller pays": Forge's Counter defaults the payer to the target's controller.
@@ -135,6 +137,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.unsupported.append(QStringLiteral("unless:switched:") + switched);
         }
     }
+    spec.stopsChain = link.has(QStringLiteral("UnlessTriggerCost"));
     if (link.has(QStringLiteral("UnlessPerCounter"))) {
         spec.perCounter = link.param(QStringLiteral("UnlessPerCounter")).trimmed();
         if (spec.perCounter.isEmpty() || spec.variable || spec.hasPart || spec.payer != Payer::You || spec.switched) {
@@ -158,7 +161,8 @@ ScriptAbility UnlessSpec::paymentLink() const
     } else if (part.kind == QLatin1String("DamageYou")) {
         text = QStringLiteral("DB$ DealDamage | Defined$ %1 | NumDmg$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("Sac")) {
-        text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3").arg(who, amount, part.selector);
+        text =
+            QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3").arg(who, amount, part.selector);
     } else if (part.kind == QLatin1String("SubCounter")) {
         text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
                    .arg(part.selector, amount);
@@ -212,8 +216,9 @@ QString UnlessSpec::partText() const
     if (part.selector == QLatin1String("Hand")) {
         return QStringLiteral("discard your hand");
     }
-    return QStringLiteral("discard %1 %2").arg(part.amount).arg(
-        part.selector == QLatin1String("Random") ? QStringLiteral("card(s) at random") : what);
+    return QStringLiteral("discard %1 %2")
+        .arg(part.amount)
+        .arg(part.selector == QLatin1String("Random") ? QStringLiteral("card(s) at random") : what);
 }
 
 ScriptAbility UnlessSpec::stripped(const ScriptAbility &link)
@@ -225,6 +230,35 @@ ScriptAbility UnlessSpec::stripped(const ScriptAbility &link)
             result.params.append(pair);
         }
     }
+    return result;
+}
+
+ScriptAbility UnlessSpec::fromTriggerCost(const ScriptAbility &link)
+{
+    if (!link.isValid() || link.kind != QLatin1String("AB") || !link.has(QStringLiteral("Cost"))) {
+        return link;
+    }
+    const QString cost = link.param(QStringLiteral("Cost")).trimmed();
+    ScriptAbility result = link;
+    result.params.clear();
+    for (const auto &pair : link.params) {
+        if (pair.first != QLatin1String("Cost")) {
+            result.params.append(pair);
+        }
+    }
+    if (cost.isEmpty() || cost == QLatin1String("0")) {
+        return result; // nothing to pay
+    }
+    // A link that already has an UnlessCost$ can't carry two: the doubled text parses as no supported cost, so the
+    // link is refused with `trigger-cost:` rather than run free.
+    const bool taken = link.has(QStringLiteral("UnlessCost"));
+    result.params.append({QStringLiteral("UnlessTriggerCost"), cost});
+    if (taken) {
+        return result;
+    }
+    result.params.append({QStringLiteral("UnlessCost"), cost});
+    result.params.append({QStringLiteral("UnlessPayer"), QStringLiteral("You")});
+    result.params.append({QStringLiteral("UnlessSwitched"), QStringLiteral("True")});
     return result;
 }
 

@@ -1,0 +1,683 @@
+/** @file trigger_cost_test.cpp
+ *  @brief G9a: Triggers and chapters charge their Cost$: G9a: Triggers and chapters charge their Cost$
+ *         Uses made-up scripts only.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_mana.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QList>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class QuietRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+/// A permanent whose trigger fires when an opponent draws: "AB$ GainLife | Cost$ <cost>" with a SubAbility, so a run
+/// of the whole chain gains 3 + 2 = 5 life.
+#define COST_WATCHER(path, name, cost, extra)                                                                          \
+    {                                                                                                                  \
+        path, "Name:" name "\nManaCost:3 W\nTypes:Artifact\n"                                                          \
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigA" extra "\n"         \
+              "SVar:TrigA:AB$ GainLife | Cost$ " cost " | LifeAmount$ 3 | SubAbility$ DBMore\n"                        \
+              "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
+    }
+
+const char *kScripts[][2] = {
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    COST_WATCHER("mana", "Test Mana", "2", ""),
+    COST_WATCHER("sac", "Test Sac", "Sac<1/Creature/creature>", ""),
+    COST_WATCHER("disc", "Test Disc", "Discard<1/Card>", ""),
+    COST_WATCHER("life", "Test Life", "PayLife<2>", ""),
+    COST_WATCHER("exile", "Test Exile", "ExileFromGrave<1/Card>", ""),
+    COST_WATCHER("sub", "Test Sub", "SubCounter<1/OIL>", ""),
+    COST_WATCHER("ret", "Test Ret", "Return<1/Creature/creature>", ""),
+    COST_WATCHER("both", "Test Both", "Discard<1/Card>", " | OptionalDecider$ You"),
+    COST_WATCHER("selfsac", "Test Selfsac", "Sac<1/CARDNAME>", ""),
+    COST_WATCHER("energy", "Test Energy", "PayEnergy<2>", ""),
+    COST_WATCHER("free", "Test Free", "0", ""),
+    {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
+             "K:Chapter:2:DBDiscard,DBMore\n"
+             "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
+             "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Mana", "Test Sac", "Test Disc", "Test Life", "Test Exile", "Test Sub", "Test Ret",
+                             "Test Both", "Test Selfsac", "Test Energy", "Test Free", "Test Saga"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 6; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class TriggerCostTest : public ::testing::Test
+{
+protected:
+    QuietRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    int lifeOf(Server_Player *player) const
+    {
+        return player->getCounters().value(0)->getCount();
+    }
+
+    int count(Server_Player *p, const char *zoneName, const QString &name) const
+    {
+        int n = 0;
+        for (const Server_Card *c : zone(p, zoneName)->getCards()) {
+            n += c->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
+    /// A card from the library or hand to @p to, outside any command (so nothing triggers off it).
+    Server_Card *place(Server_Player *p, const QString &name, const char *to)
+    {
+        return put(p, name, to);
+    }
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    Response::ResponseCode drawCmd(Server_Player *player, int number)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_DrawCards::ext)->set_number(number);
+        return send(player, command);
+    }
+
+    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(from);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        return send(player, command);
+    }
+
+    Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode answer(const QList<int> &picks)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        Command_PromptResponse response;
+        response.set_prompt_id(pending->promptId);
+        for (int pick : picks) {
+            response.add_option(pick);
+        }
+        auto *responder = qobject_cast<Server_Player *>(game->getPlayers().value(pending->responderId));
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        const Response::ResponseCode code = responder->cmdPromptResponse(response, rc2, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    /// Answers every question left with the first option (the picks of a cost paid through its own effect link).
+    void finish()
+    {
+        for (int guard = 0; guard < 6 && game->getPendingResolve() != nullptr; ++guard) {
+            ASSERT_EQ(answer({0}), Response::RespOk);
+        }
+    }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
+    /// The watcher is on the table with the trigger offered: player 1 drew, so player 0 holds the offer.
+    Server_Card *watcher(const QString &name)
+    {
+        Server_Card *card = place(players[0], name, ZoneNames::TABLE);
+        EXPECT_EQ(drawCmd(players[1], 1), Response::RespOk);
+        EXPECT_EQ(offers(players[0]).size(), 1);
+        return card;
+    }
+};
+
+/// Resolves the one offer and answers "pay"; returns whether a question was asked at all.
+#define RESOLVE_PAYING()                                                                                               \
+    do {                                                                                                               \
+        ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);                                    \
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost is asked";                                          \
+        ASSERT_EQ(answer({0}), Response::RespOk);                                                                      \
+        finish();                                                                                                      \
+        EXPECT_EQ(game->getPendingResolve(), nullptr);                                                                 \
+    } while (0)
+
+#define RESOLVE_DECLINING()                                                                                            \
+    do {                                                                                                               \
+        ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);                                    \
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost is asked";                                          \
+        ASSERT_EQ(answer({1}), Response::RespOk);                                                                      \
+        EXPECT_EQ(game->getPendingResolve(), nullptr);                                                                 \
+    } while (0)
+
+TEST_F(TriggerCostTest, ManaCostIsChargedFromThePoolAndRunsTheWholeChain)
+{
+    startGame();
+    watcher(QStringLiteral("Test Mana"));
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(lifeOf(players[0]), life + 5) << "paid: the link and its SubAbility both happen";
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 1) << "two mana spent";
+    Command_UndoResolve undo;
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3) << "cost and effect undo as one unit";
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningTheManaCostDoesNothingNotEvenTheSubAbility)
+{
+    startGame();
+    watcher(QStringLiteral("Test Mana"));
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(lifeOf(players[0]), life) << "declined: neither the link nor its SubAbility runs";
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3);
+}
+
+TEST_F(TriggerCostTest, SacrificeCostSacrificesBeforeTheEffect)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Sac"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    Command_UndoResolve undo;
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningTheSacrificeKeepsTheCreature)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Sac"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, TriggeredAbilityWithDiscardCostDiscards)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Disc"));
+    const int life = lifeOf(players[0]);
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    RESOLVE_PAYING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave + 1);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand - 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    Command_UndoResolve undo;
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, ges), Response::RespOk);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningTheDiscardDiscardsNothing)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Disc"));
+    const int life = lifeOf(players[0]);
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    RESOLVE_DECLINING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PayLifeCostLosesLifeThenRunsTheChain)
+{
+    startGame();
+    watcher(QStringLiteral("Test Life"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(lifeOf(players[0]), life - 2 + 5);
+    Command_UndoResolve undo;
+    GameEventStorage ges;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningPayLifeLosesNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Life"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ExileFromGraveCostExilesACardThenRunsTheChain)
+{
+    startGame();
+    place(players[0], QStringLiteral("Forest"), ZoneNames::GRAVE);
+    watcher(QStringLiteral("Test Exile"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), 0);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::EXILE)->getCards().size()), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+}
+
+TEST_F(TriggerCostTest, DecliningExileFromGraveKeepsTheCard)
+{
+    startGame();
+    place(players[0], QStringLiteral("Forest"), ZoneNames::GRAVE);
+    watcher(QStringLiteral("Test Exile"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, SubCounterCostRemovesTheCounterThenRunsTheChain)
+{
+    startGame();
+    Server_Card *sub = place(players[0], QStringLiteral("Test Sub"), ZoneNames::TABLE);
+    ASSERT_TRUE(sub->setCounterByType(QStringLiteral("OIL"), 2, nullptr));
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(sub->getCounter(sub->counterIdForType(QStringLiteral("OIL"))), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+}
+
+TEST_F(TriggerCostTest, DecliningSubCounterKeepsTheCounter)
+{
+    startGame();
+    Server_Card *sub = place(players[0], QStringLiteral("Test Sub"), ZoneNames::TABLE);
+    ASSERT_TRUE(sub->setCounterByType(QStringLiteral("OIL"), 2, nullptr));
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(sub->getCounter(sub->counterIdForType(QStringLiteral("OIL"))), 2);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ReturnCostReturnsACreatureThenRunsTheChain)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Ret"));
+    const int life = lifeOf(players[0]);
+    const int hand = count(players[0], ZoneNames::HAND, QStringLiteral("Test Bear"));
+    RESOLVE_PAYING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, QStringLiteral("Test Bear")), hand + 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+}
+
+TEST_F(TriggerCostTest, DecliningReturnKeepsTheCreature)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Ret"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ASacrificeNobodyCanPayAsksNothingAndNothingHappens)
+{
+    startGame(); // no creature to sacrifice
+    watcher(QStringLiteral("Test Sac"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "can't pay, so nothing is asked";
+    EXPECT_EQ(lifeOf(players[0]), life) << "and nothing happens";
+}
+
+TEST_F(TriggerCostTest, AnExileFromGraveNobodyCanPayAsksNothingAndNothingHappens)
+{
+    startGame(); // empty graveyard
+    watcher(QStringLiteral("Test Exile"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "can't pay, so nothing is asked";
+    EXPECT_EQ(lifeOf(players[0]), life) << "and nothing happens";
+}
+
+TEST_F(TriggerCostTest, ManaCostWithAnEmptyPoolIsLeftToThePlayersAndDoesNotRunFree)
+{
+    startGame();
+    watcher(QStringLiteral("Test Mana"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    if (game->getPendingResolve() != nullptr) {
+        ASSERT_EQ(answer({1}), Response::RespOk);
+    }
+    EXPECT_EQ(lifeOf(players[0]), life) << "declined or unpaid: the chain didn't run for free";
+}
+
+TEST_F(TriggerCostTest, ACostAndAnOptionalDeciderAskOnce)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Both"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay: the one question
+    int more = 0;
+    for (; game->getPendingResolve() != nullptr && more < 4; ++more) {
+        // Any further question may only be the discard pick, never a second yes / no.
+        EXPECT_NE(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+        ASSERT_EQ(answer({0}), Response::RespOk);
+    }
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+}
+
+TEST_F(TriggerCostTest, ChapterWithACostAsksBeforeDiscardingAnything)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND); // something to discard
+    Server_Card *saga = place(players[0], QStringLiteral("Test Saga"), ZoneNames::HAND);
+    ASSERT_NE(saga, nullptr);
+    ASSERT_EQ(moveCmd(players[0], saga, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a 'may' chapter must ask";
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave) << "nothing discarded unasked";
+    ASSERT_EQ(answer({1}), Response::RespOk); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), hand);
+    EXPECT_EQ(lifeOf(players[0]), life) << "declined: the chain does not run";
+}
+
+TEST_F(TriggerCostTest, ChapterWithACostDiscardsWhenPaid)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    Server_Card *saga = place(players[0], QStringLiteral("Test Saga"), ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], saga, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    RESOLVE_PAYING();
+    EXPECT_EQ(int(zone(players[0], ZoneNames::GRAVE)->getCards().size()), grave + 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+}
+
+TEST_F(TriggerCostTest, FreeCostRunsWithoutAskingAndSelfCostsAreNotAutomated)
+{
+    startGame();
+    watcher(QStringLiteral("Test Free"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 5) << "Cost$ 0 charges nothing";
+}
+
+TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
+{
+    rules::CardScriptLibrary library;
+    for (const auto &[path, text] : kScripts) {
+        library.addScript(path, text);
+    }
+    auto reasonsOf = [&](const char *name) {
+        const auto script = library.find(QString::fromLatin1(name)).script;
+        EXPECT_NE(script, nullptr) << name;
+        QStringList reasons;
+        if (script) {
+            const rules::FaceSupport support = rules::checkSupport(script->faces.first());
+            for (const rules::AbilitySupport &ab : support.abilities) {
+                reasons.append(ab.reasons);
+            }
+        }
+        return reasons;
+    };
+    EXPECT_TRUE(reasonsOf("Test Disc").isEmpty()) << reasonsOf("Test Disc").join(",").toStdString();
+    EXPECT_TRUE(reasonsOf("Test Mana").isEmpty());
+    EXPECT_TRUE(reasonsOf("Test Free").isEmpty());
+    EXPECT_TRUE(reasonsOf("Test Selfsac").contains(QStringLiteral("trigger-cost:Sac<1/CARDNAME>")))
+        << reasonsOf("Test Selfsac").join(",").toStdString();
+    EXPECT_TRUE(reasonsOf("Test Energy").contains(QStringLiteral("trigger-cost:PayEnergy<2>")))
+        << reasonsOf("Test Energy").join(",").toStdString();
+}
+
+} // namespace
