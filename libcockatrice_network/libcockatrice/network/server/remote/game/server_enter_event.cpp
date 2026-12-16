@@ -3494,16 +3494,32 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             break;
                         }
                         const bool isColor = choose.kind == rules::ChooseSpec::Color;
+                        const bool isName = choose.kind == rules::ChooseSpec::Name;
                         if (choose.options.size() == 1) {
-                            plan.chosenValues.append({isColor, choose.options.first()});
+                            if (isName) {
+                                plan.chosenName = choose.options.first();
+                            } else {
+                                plan.chosenValues.append({isColor, choose.options.first()});
+                            }
                         } else {
                             PromptSpec pspec;
-                            pspec.kind = PromptSpec::PickMode;
+                            pspec.kind = choose.open ? PromptSpec::PickText : PromptSpec::PickMode;
+                            if (choose.open) {
+                                pspec.nameFilter = choose.validCards;
+                            }
                             pspec.responderId = controller->getPlayerId();
                             pspec.min = 1;
                             pspec.max = 1;
-                            pspec.text = isColor ? QStringLiteral("Choose a color for %1").arg(cardLabel)
-                                                 : QStringLiteral("Choose a type for %1").arg(cardLabel);
+                            pspec.text = isName    ? QStringLiteral("Choose a card name for %1").arg(cardLabel)
+                                         : isColor ? QStringLiteral("Choose a color for %1").arg(cardLabel)
+                                                   : QStringLiteral("Choose a type for %1").arg(cardLabel);
+                            if (choose.open) {
+                                if (!choose.promptText.isEmpty()) {
+                                    pspec.text = choose.promptText;
+                                } else if (!choose.validDescription.isEmpty()) {
+                                    pspec.text += QStringLiteral(" (%1)").arg(choose.validDescription);
+                                }
+                            }
                             for (const QString &opt : choose.options) {
                                 pspec.options.append({opt, opt});
                             }
@@ -3511,13 +3527,23 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             if (!ask(pspec, keys)) {
                                 return false;
                             }
-                            if (keys.isEmpty() || !choose.options.contains(keys.first())) {
+                            const bool answerOk =
+                                !keys.isEmpty() &&
+                                (choose.open
+                                     ? rules::resolveTypedCardName(library, keys.first(), choose.validCards).status ==
+                                           rules::NamedCardResult::Ok
+                                     : choose.options.contains(keys.first()));
+                            if (!answerOk) {
                                 if (errorOut) {
                                     *errorOut = QStringLiteral("the choice is no longer on offer");
                                 }
                                 return false;
                             }
-                            plan.chosenValues.append({isColor, keys.first()});
+                            if (isName) {
+                                plan.chosenName = keys.first();
+                            } else {
+                                plan.chosenValues.append({isColor, keys.first()});
+                            }
                         }
                     }
                 }
@@ -3749,6 +3775,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
 
         for (const auto &[isColor, val] : plan.chosenValues) {
             effecthandlers::applyChoice(card, controller, isColor, val, ges, undoSteps);
+        }
+        if (!plan.chosenName.isEmpty()) {
+            effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
         }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {

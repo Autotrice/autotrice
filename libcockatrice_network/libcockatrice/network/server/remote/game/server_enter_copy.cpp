@@ -126,8 +126,12 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(*face);
     const QStringList creatureTypes = library->creatureTypes();
     const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes);
-    if (!spec.isReadable() || !choose.reasons.isEmpty() ||
-        (!keys.isEmpty() && !choose.options.contains(keys.first()))) {
+    // N3: a typed name was checked against the library and the filter when the answer was taken; check it again.
+    const bool nameOk =
+        !choose.open || keys.isEmpty() ||
+        rules::resolveTypedCardName(*library, keys.first(), choose.validCards).status == rules::NamedCardResult::Ok;
+    if (!spec.isReadable() || !choose.reasons.isEmpty() || !nameOk ||
+        (!keys.isEmpty() && !choose.open && !choose.options.contains(keys.first()))) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
         return Response::RespContextError;
     }
@@ -138,8 +142,12 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters with a choice");
         record.casterPlayerId = controller->getPlayerId();
-        effecthandlers::applyChoice(card, controller, choose.kind == rules::ChooseSpec::Color, keys.first(), ges,
-                                    record.steps);
+        if (choose.kind == rules::ChooseSpec::Name) {
+            effecthandlers::applyCardName(card, controller, keys.first(), ges, record.steps);
+        } else {
+            effecthandlers::applyChoice(card, controller, choose.kind == rules::ChooseSpec::Color, keys.first(), ges,
+                                        record.steps);
+        }
         game->pushResolveRecord(record);
     }
     game->openDeferredEnterPrompt(ges);
@@ -379,23 +387,37 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         return std::nullopt;
     }
     const bool isColor = choose.kind == rules::ChooseSpec::Color;
+    const bool isName = choose.kind == rules::ChooseSpec::Name;
     if (choose.options.size() == 1) { // nothing to ask
         ResolveRecord record;
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters with a choice");
         record.casterPlayerId = controller->getPlayerId();
-        effecthandlers::applyChoice(card, controller, isColor, choose.options.first(), ges, record.steps);
+        if (isName) {
+            effecthandlers::applyCardName(card, controller, choose.options.first(), ges, record.steps);
+        } else {
+            effecthandlers::applyChoice(card, controller, isColor, choose.options.first(), ges, record.steps);
+        }
         game->pushResolveRecord(record);
         settled = true;
         return std::nullopt;
     }
     PendingResolve pending = questionFor(controller, card);
     pending.enterChoice = true;
-    pending.spec.kind = PromptSpec::PickMode;
+    pending.spec.kind = choose.open ? PromptSpec::PickText : PromptSpec::PickMode;
     pending.spec.min = 1;
     pending.spec.max = 1;
-    pending.spec.text = isColor ? QStringLiteral("Choose a color for %1").arg(card->getName())
-                                : QStringLiteral("Choose a type for %1").arg(card->getName());
+    pending.spec.text = isName    ? QStringLiteral("Choose a card name for %1").arg(card->getName())
+                        : isColor ? QStringLiteral("Choose a color for %1").arg(card->getName())
+                                  : QStringLiteral("Choose a type for %1").arg(card->getName());
+    if (choose.open) {
+        pending.spec.nameFilter = choose.validCards;
+        if (!choose.promptText.isEmpty()) {
+            pending.spec.text = choose.promptText;
+        } else if (!choose.validDescription.isEmpty()) {
+            pending.spec.text += QStringLiteral(" (%1)").arg(choose.validDescription);
+        }
+    }
     for (const QString &option : choose.options) {
         PromptOption o;
         o.key = option;

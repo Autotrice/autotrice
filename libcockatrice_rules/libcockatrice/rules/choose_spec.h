@@ -165,12 +165,12 @@ QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap
 
 /**
  * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
- * is a plain `DB$ ChooseType` or `DB$ ChooseColor` that @ref ChooseSpec reads. Other `ETBReplacement:Other` lines
- * (a player, a number, a card) are not this spec's: @ref present stays false for them.
+ * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads. Other
+ * `ETBReplacement:Other` lines (a player, a number, a card) are not this spec's: @ref present stays false for them.
  */
 struct EtbChooseSpec
 {
-    bool present = false; ///< the line is an enters-choose replacement of ChooseType / ChooseColor
+    bool present = false; ///< the line is an enters-choose replacement of ChooseType / ChooseColor / NameCard
     QString svar;
     ScriptAbility link;      ///< the SVar's ability
     QStringList unsupported; ///< `etbchoose:<why>`; empty when the server can do it
