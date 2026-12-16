@@ -1988,6 +1988,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!faceDown) {
         card->setPtOverride(false);
     }
+    card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
@@ -2726,6 +2727,17 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
             }
         }
     }
+    // #1212: the P/T each card showed before the edit, so the edit is kept as a change on top of it.
+    QHash<int, QString> ptBefore;
+    if (cmd.attribute() == AttrPT) {
+        if (Server_CardZone *zone = zones.value(zoneName)) {
+            for (const Server_Card *card : zone->getCards()) {
+                if (cmd.card_id() == -1 || card->getId() == cmd.card_id()) {
+                    ptBefore.insert(card->getId(), card->getPT());
+                }
+            }
+        }
+    }
     const Response::ResponseCode response =
         setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
     if (response == Response::RespOk) {
@@ -2736,7 +2748,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
         }
     }
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
-        markPtOverride(zoneName, cmd.card_id(), value);
+        markPtOverride(zoneName, cmd.card_id(), value, ptBefore);
     }
     // TRIGGER-MODES-4: switching a Room on the battlefield to a half that was still locked unlocks that door.
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
@@ -2748,14 +2760,18 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     return response;
 }
 
-void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, const QString &value)
+void Server_AbstractPlayer::markPtOverride(const QString &zoneName,
+                                           int cardId,
+                                           const QString &value,
+                                           const QHash<int, QString> &ptBefore)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *zone = zones.value(zoneName);
     if (!game->getAutomateCardEffects() || !library || !zone || zoneName != ZoneNames::TABLE) {
         return;
     }
-    // An empty value, or the card's own base, hands P/T back to the server; anything else is the
+    // An empty value, or the card's own base, hands P/T back to the server. A plain number otherwise is kept as a
+    // change on top of the automated P/T (#1212: statics such as anthems still apply); anything else (`*/*`) is the
     // player's number and stays until they clear it.
     int valuePower = 0;
     int valueToughness = 0;
@@ -2769,7 +2785,20 @@ void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, 
         const bool clears =
             value.isEmpty() || (isNumber && serverrules::basePtOf(*library, card, basePower, baseToughness) &&
                                 basePower == valuePower && baseToughness == valueToughness);
-        card->setPtOverride(!clears);
+        if (clears) {
+            card->setPtOverride(false);
+            card->setManualPtDelta(0, 0);
+            continue;
+        }
+        int beforePower = 0;
+        int beforeToughness = 0;
+        if (isNumber && rules::parsePT(ptBefore.value(card->getId()), beforePower, beforeToughness)) {
+            card->setPtOverride(false);
+            card->setManualPtDelta(card->getManualPowerDelta() + valuePower - beforePower,
+                                   card->getManualToughnessDelta() + valueToughness - beforeToughness);
+        } else {
+            card->setPtOverride(true);
+        }
     }
 }
 
