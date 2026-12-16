@@ -2306,6 +2306,10 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     }
     const TriggerSpec spec = TriggerSpec::parse(trigger);
     reasons.append(spec.unsupported);
+    // F3-10: a Phase trigger on `Player.IsRemembered` is judged by an Effect's own watcher (it alone knows the player).
+    if (spec.event == TriggerSpec::Event::Phase && spec.player == TriggerSpec::PlayerFilter::Remembered && !remembers) {
+        reasons.append(QStringLiteral("trigger:remembered"));
+    }
     // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
     // counted per turn by the server's offers (TriggerSpec::activationLimit); SorcerySpeed$ and any other limit keep
     // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.

@@ -1,7 +1,8 @@
 /** @file effect_static_remember_combat_test.cpp
  *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`, FX-S4-PLAYER)
  *         and a combat static that reads it back as `ControlledBy Remembered`; F3-10: an effect's `SpellCast` and
- *         `LandPlayed` triggers that name `ValidCard$ ...IsRemembered`. Made-up cards.
+ *         `LandPlayed` triggers that name `ValidCard$ ...IsRemembered`; `DamageDone` triggers on a remembered source
+ *         or target; `Phase` triggers on a remembered player. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -24,7 +25,12 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -107,13 +113,25 @@ const char *kScripts[][2] = {
                     "SVar:Cast:Mode$ SpellCast | ValidCard$ Card.IsRemembered | ValidActivatingPlayer$ You | Execute$ "
                     "Heal\n"
                     "SVar:Play:Mode$ LandPlayed | ValidCard$ Land.IsRemembered | Execute$ Heal\n"
-                    "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+                    "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"
+                    "SVar:Hit:Mode$ DamageDone | ValidSource$ Creature.IsRemembered | ValidTarget$ Player | "
+                    "CombatDamage$ True | Execute$ Heal\n"
+                    "SVar:Hurt:Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Creature.IsRemembered | "
+                    "CombatDamage$ True | Execute$ Heal\n"
+                    "SVar:Untap:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal\n"},
+    // F3-10: an effect that remembers the targeted player and watches that player's upkeep.
+    {"test hex",
+     "Name:Test Hex\nManaCost:1 U\nTypes:Sorcery\n"
+     "A:SP$ Effect | ValidTgts$ Player | RememberObjects$ Targeted | Triggers$ Untap | Duration$ Permanent\n"
+     "SVar:Untap:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal\n"
+     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Watcher", "Test Bear", "Test Bear", "Test Land", "Test Land", "Test Source"}) {
+    for (const char *name :
+         {"Test Watcher", "Test Bear", "Test Bear", "Test Land", "Test Land", "Test Source", "Test Hex"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -246,6 +264,39 @@ protected:
         return result;
     }
 
+    /// Declares @p attacker at player 1, optionally blocks it with @p blocker, and deals combat damage.
+    void attackAndDeal(Server_Card *attacker, Server_Card *blocker)
+    {
+        ResponseContainer rc(0);
+        Command_DeclareAttacker declare;
+        declare.set_card_id(attacker->getId());
+        declare.set_defender_player_id(1);
+        declare.set_defender_card_id(-1);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage ges2;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges2), Response::RespOk);
+        game->setActivePhase(6);
+        if (blocker) {
+            Command_DeclareBlocker block;
+            block.set_card_id(blocker->getId());
+            block.set_attacker_player_id(0);
+            block.set_attacker_card_id(attacker->getId());
+            GameEventStorage ges3;
+            ASSERT_EQ(players[1]->cmdDeclareBlocker(block, rc, ges3), Response::RespOk);
+        }
+        Command_ConfirmCombat blocks;
+        blocks.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage ges4;
+        ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, ges4), Response::RespOk);
+        Command_DealCombatDamage deal;
+        GameEventStorage ges5;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, ges5), Response::RespOk);
+        ges5.sendToGame(game);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -336,14 +387,71 @@ TEST_F(EffectStaticRememberPlayerTest, SupportCheckForSpellCastAndLandPlayedOnTh
     EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.IsRemembered | ValidActivatingPlayer$ You | Execute$ Heal")
                     .isEmpty());
     EXPECT_TRUE(reasons("Mode$ LandPlayed | ValidCard$ Land.IsRemembered | Execute$ Heal").isEmpty());
-    // Still refused: the set read outside `ValidCard$`, a player trigger, and damage events.
+    // Still refused: the set read outside `ValidCard$`, and a Phase trigger on a link that remembers cards.
     EXPECT_TRUE(
         reasons("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.IsRemembered | Execute$ Heal")
             .contains("trigger:remembered"));
     EXPECT_TRUE(reasons("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal")
                     .contains("trigger:remembered"));
-    EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal")
+}
+
+TEST_F(EffectStaticRememberPlayerTest, SupportCheckForDamageDoneOnARememberedSourceOrTarget)
+{
+    const QMap<QString, QString> svars{{"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"}};
+    const auto reasons = [&svars](const QString &trigger) {
+        QMap<QString, QString> all = svars;
+        all.insert("T", trigger);
+        return rules::EffectStaticSpec::parse(
+                   rules::ScriptAbility::parse(
+                       "DB$ Effect | Triggers$ T | RememberObjects$ Targeted | ValidTgts$ Creature"),
+                   all)
+            .reasons;
+    };
+    EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | ValidTarget$ Player | "
+                        "CombatDamage$ True | Execute$ Heal")
+                    .isEmpty());
+    EXPECT_TRUE(
+        reasons(
+            "Mode$ DamageDone | ValidSource$ Creature.attacking | ValidTarget$ Creature.IsRemembered | Execute$ Heal")
+            .isEmpty());
+    EXPECT_TRUE(reasons("Mode$ DamageDealtOnce | ValidSource$ Creature.IsRemembered | Execute$ Heal").isEmpty());
+    EXPECT_TRUE(reasons("Mode$ DamageDoneOnce | ValidTarget$ Creature.IsRemembered | Execute$ Heal").isEmpty());
+    // Still refused: the set named outside the two damage params, or beside another word for it.
+    EXPECT_TRUE(
+        reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | ValidCard$ Card.IsRemembered | Execute$ Heal")
+            .contains("trigger:remembered"));
+    EXPECT_TRUE(
+        reasons("Mode$ DamageDone | ValidSource$ Creature.IsImprinted | Execute$ Heal").contains("trigger:remembered"));
+    EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal | CombatDamage$ Maybe")
+                    .contains("trigger-param:DamageDone.CombatDamage"));
+}
+
+TEST_F(EffectStaticRememberPlayerTest, SupportCheckForAPhaseTriggerOnARememberedPlayer)
+{
+    const QMap<QString, QString> svars{
+        {"Heal", "DB$ GainLife | Defined$ You | LifeAmount$ 2"},
+        {"T", "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal"}};
+    const auto reasons = [&svars](const QString &link) {
+        return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(link), svars).reasons;
+    };
+    EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | RememberObjects$ TriggeredPlayer").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | ValidTgts$ Player | RememberObjects$ Targeted").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | ValidTgts$ Opponent | RememberObjects$ Targeted").isEmpty());
+    // Cards, nothing, or a mixed target remember no player: the trigger would never know who to watch.
+    EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | ValidTgts$ Creature | RememberObjects$ Targeted")
                     .contains("trigger:remembered"));
+    EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T | RememberObjects$ Self").contains("trigger:remembered"));
+    EXPECT_TRUE(reasons("DB$ Effect | Triggers$ T").contains("trigger:remembered"));
+    EXPECT_TRUE(
+        reasons("DB$ Effect | Triggers$ T | ValidTgts$ Any | RememberObjects$ Targeted").contains("valid:Player"));
+    // A printed card, a delayed trigger and a player-only form carrying cards do not know a remembered player.
+    EXPECT_TRUE(rules::checkTriggerLine(rules::CardFace(), rules::ScriptAbility::parse(svars.value("T")), false)
+                    .contains("trigger:remembered"));
+    EXPECT_FALSE(
+        rules::EffectStaticSpec::parse(rules::ScriptAbility::parse("DB$ Effect | Triggers$ T | ValidTgts$ Player | "
+                                                                   "RememberObjects$ Targeted | ExileOnMoved$ Exile"),
+                                       svars)
+            .reasons.isEmpty());
 }
 
 TEST_F(EffectStaticRememberPlayerTest, CastingTheRememberedCardOffersTheTrigger)
@@ -390,4 +498,147 @@ TEST_F(EffectStaticRememberPlayerTest, PlayingTheRememberedLandOffersTheTrigger)
     EXPECT_EQ(offers(players[0]).size(), 0) << "a land the effect did not remember";
     enter(players[0], kept);
     EXPECT_EQ(offers(players[0]).size(), 1) << "the remembered land";
+}
+
+namespace
+{
+/// Adds an effect entry that remembers the player @p playerId and carries the source's trigger lines @p triggers.
+int addPlayerEffect(Server_Game *game, const Server_Card *source, const QStringList &triggers, int playerId)
+{
+    EffectStatic entry;
+    entry.controllerId = 0;
+    entry.sourcePlayerId = 0;
+    entry.sourceCardId = source->getId();
+    entry.triggers = triggers;
+    entry.duration = serverrules::Duration::permanent();
+    entry.remembersPlayer = true;
+    entry.rememberedPlayers = {playerId};
+    return game->addEffectStatic(entry);
+}
+} // namespace
+
+TEST_F(EffectStaticRememberPlayerTest, PhaseTriggerOffersOnlyAtTheRememberedPlayersStep)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    addPlayerEffect(game, source, {"Untap"}, 1);
+
+    game->setActivePhase(1);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "the effect's own upkeep: it remembers the other player";
+    game->setActivePlayer(1);
+    game->setActivePhase(2);
+    game->setActivePhase(1);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the remembered player's upkeep, offered to the effect's controller";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, PhaseTriggerWithoutARememberedPlayerNeverOffers)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    addTriggerEffect(game, source, {"Untap"}, put(players[0], "Test Bear", ZoneNames::TABLE));
+    game->setActivePlayer(1);
+    game->setActivePhase(2);
+    game->setActivePhase(1);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "an effect that remembers a card has no player to watch";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, ATargetedPlayerIsRememberedAndTheirUpkeepOffersTheTrigger)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Hex", ZoneNames::STACK);
+    Command_CreateArrow arrowCmd;
+    arrowCmd.set_start_player_id(0);
+    arrowCmd.set_start_zone(ZoneNames::STACK);
+    arrowCmd.set_start_card_id(spell->getId());
+    arrowCmd.set_target_player_id(1);
+    ResponseContainer arrowRc(0);
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrowCmd, arrowRc, arrowGes), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().remembersPlayer);
+    EXPECT_EQ(game->getEffectStatics().first().rememberedPlayers, QList<int>{1});
+
+    game->setActivePhase(1);
+    EXPECT_EQ(offers(players[0]).size(), 0);
+    game->setActivePlayer(1);
+    game->setActivePhase(2);
+    game->setActivePhase(1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, undoGes), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "undo takes the remembered player back";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, ATargetedPlayerSpellWithNoTargetRefusesAndChangesNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Hex", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+namespace
+{
+constexpr int kDeclareAttackers = 5;
+} // namespace
+
+TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersOnlyForTheRememberedSource)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    kept->setPT("2/2");
+    other->setPT("2/2");
+    addTriggerEffect(game, source, {"Hit"}, kept);
+    attackAndDeal(other, nullptr);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "combat damage by a creature the effect did not remember";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersForTheRememberedSource)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    Server_Card *kept = put(players[0], "Test Bear", ZoneNames::TABLE);
+    kept->setPT("2/2");
+    addTriggerEffect(game, source, {"Hit"}, kept);
+    attackAndDeal(kept, nullptr);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "combat damage to a player by the remembered creature";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersWhenARememberedTargetIsDamaged)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *kept = put(players[1], "Test Bear", ZoneNames::TABLE);
+    attacker->setPT("2/2");
+    kept->setPT("2/2");
+    addTriggerEffect(game, source, {"Hurt"}, kept);
+    attackAndDeal(attacker, kept);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the remembered creature was dealt combat damage";
+}
+
+TEST_F(EffectStaticRememberPlayerTest, DamageDoneIgnoresAnUnrememberedTarget)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
+    Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *kept = put(players[0], "Test Land", ZoneNames::TABLE);
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    attacker->setPT("2/2");
+    blocker->setPT("2/2");
+    addTriggerEffect(game, source, {"Hurt"}, kept);
+    attackAndDeal(attacker, blocker);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "the blocker is not the remembered card";
 }

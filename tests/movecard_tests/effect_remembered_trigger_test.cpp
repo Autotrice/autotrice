@@ -319,10 +319,10 @@ TEST_F(EffectRememberedTriggerTest, SupportCheck)
     EXPECT_TRUE(reasons(dies + "Heal").isEmpty()) << reasons(dies + "Heal").join(' ').toStdString();
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Creature.IsRemembered | Execute$ Heal").isEmpty());
     EXPECT_TRUE(reasons(dies + "Mine").contains("trigger:remembered")) << "the chain can't read the set";
-    // F3-10: SpellCast and LandPlayed judge the remembered card now; damage events still do not.
+    // F3-10: SpellCast and LandPlayed judge the remembered card now; damage events judge it as well (F3-10).
     EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Card.IsRemembered | Execute$ Heal").isEmpty());
-    EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal")
-                    .contains("trigger:remembered"));
+    EXPECT_TRUE(reasons("Mode$ DamageDone | ValidSource$ Creature.IsRemembered | Execute$ Heal").isEmpty());
+    // A Phase trigger reads a remembered player, so a link that remembers a card still refuses it.
     EXPECT_TRUE(reasons("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.IsRemembered | Execute$ Heal")
                     .contains("trigger:remembered"));
 }

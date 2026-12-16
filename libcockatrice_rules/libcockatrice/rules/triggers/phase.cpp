@@ -89,12 +89,12 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         // of the permanent cards put into your graveyard this turn. The shared gate holds one condition, so a
         // trigger with a gate of its own stays manual rather than judging only one of the two.
         static const QStringList otherGates = {
-            "CheckSVar",     "SVarCompare",     "IsPresent",      "PresentCompare",  "PresentZone",
-            "Condition",     "IsPresent2",      "PresentCompare2", "PresentZone2",   "PresentPlayer",
+            "CheckSVar",      "SVarCompare",     "IsPresent",         "PresentCompare", "PresentZone",
+            "Condition",      "IsPresent2",      "PresentCompare2",   "PresentZone2",   "PresentPlayer",
             "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "CheckThirdSVar", "ThirdSVarCompare",
-            "IsPresent3",    "PresentCompare3", "PresentZone3",   "PresentPlayer2",  "Delirium",
-            "LifeTotal",     "LifeAmount",      "Blessing",       "PlayerTurn",      "Threshold",
-            "Hellbent",      "Metalcraft"};
+            "IsPresent3",     "PresentCompare3", "PresentZone3",      "PresentPlayer2", "Delirium",
+            "LifeTotal",      "LifeAmount",      "Blessing",          "PlayerTurn",     "Threshold",
+            "Hellbent",       "Metalcraft"};
         bool alone = true;
         for (const QString &key : otherGates) {
             alone = alone && !trigger.has(key);
@@ -128,6 +128,8 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
     } else if (who == QLatin1String("Player.EnchantedController")) {
         spec.player = TriggerSpec::PlayerFilter::EnchantedController;
+    } else if (who == QLatin1String("Player.IsRemembered")) {
+        spec.player = TriggerSpec::PlayerFilter::Remembered; // only an Effect's own trigger knows the player
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
@@ -206,6 +208,8 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
             return context.turnPlayerIsEnchanted && !context.controllerIsTurnPlayer;
         case TriggerSpec::PlayerFilter::EnchantedController:
             return context.turnPlayerControlsEnchanted;
+        case TriggerSpec::PlayerFilter::Remembered:
+            return context.turnPlayerIsRemembered;
     }
     return false;
 }
