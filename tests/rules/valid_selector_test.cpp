@@ -89,7 +89,8 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
     EXPECT_EQ(test("Creature.blocked", c), Match::No);
     c.blocked = true;
     EXPECT_EQ(test("Creature.blocked", c), Match::Yes);
-    for (const char *ref : {"Creature.blockingSource", "Creature.blockedBySource", "Creature.blockingTriggeredAttacker"}) {
+    for (const char *ref :
+         {"Creature.blockingSource", "Creature.blockedBySource", "Creature.blockingTriggeredAttacker"}) {
         // Unsupported unless the caller opts in, so an ability reading them anywhere else stays manual.
         EXPECT_FALSE(ValidSelector::parse(ref).isSupported()) << ref;
         const ValidSelector opted = ValidSelector::parse(ref, false, false, true);
@@ -280,7 +281,6 @@ TEST(ValidSelectorState, EquippedAndAttached)
     EXPECT_EQ(ValidSelector::parse("Equipment.!Attached").matches(e), Match::No);
 }
 
-
 TEST(ValidSelector, VariableYOnlyWhenAllowed)
 {
     // Most X readers compute SVar X, so `powerLTY` stays unsupported unless the caller reads Y too (CANT-BLOCK-BY).
@@ -289,7 +289,8 @@ TEST(ValidSelector, VariableYOnlyWhenAllowed)
     EXPECT_TRUE(y.unsupported.isEmpty());
     EXPECT_EQ(y.xVar, QStringLiteral("Y"));
     // X and Y in one selector: only one value is read.
-    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), true, true).unsupported.isEmpty());
+    EXPECT_FALSE(
+        ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), true, true).unsupported.isEmpty());
     EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcLT3"), false).unsupported.isEmpty());
 }
 
@@ -403,4 +404,59 @@ TEST(ValidSelectorIsNotChosenType, AChangelingIsOfEveryChosenType)
     shifter.sourceChosenKnown = true;
     shifter.sourceChosenType = QStringLiteral("Elf");
     EXPECT_EQ(test("Creature.IsNotChosenType", shifter), Match::No);
+}
+
+TEST(ValidSelectorTargeted, NotDefinedTargetedExcludesTheTargetAndIsUnknownWithoutOne)
+{
+    CardFacts bear = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.NotDefinedTargeted", bear), Match::Unknown);
+    bear.targetedCardKnown = true;
+    EXPECT_EQ(test("Creature.NotDefinedTargeted", bear), Match::Yes);
+    EXPECT_EQ(test("Creature.YouCtrl+NotDefinedTargeted", bear), Match::No); // not yours
+    bear.isTargetedCard = true;
+    EXPECT_EQ(test("Creature.NotDefinedTargeted", bear), Match::No);
+}
+
+TEST(ValidSelectorTargeted, TargetedByMatchesOnlyTheTarget)
+{
+    CardFacts bear = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.targetedBy", bear), Match::Unknown);
+    bear.targetedCardKnown = true;
+    EXPECT_EQ(test("Creature.targetedBy", bear), Match::No);
+    bear.isTargetedCard = true;
+    EXPECT_EQ(test("Creature.targetedBy", bear), Match::Yes);
+    EXPECT_EQ(test("Artifact.targetedBy", bear), Match::No);
+}
+
+TEST(ValidSelectorTargeted, TargetedBaseIsTheTargetCardItself)
+{
+    CardFacts bear = creature(2, 2, 2);
+    bear.targetedCardKnown = true;
+    EXPECT_EQ(test("Targeted", bear), Match::No);
+    EXPECT_EQ(test("TargetedCard.Self,Creature.NotDefinedTargeted", bear), Match::Yes);
+    bear.isTargetedCard = true;
+    EXPECT_EQ(test("Targeted.Other+YouCtrl+Creature", bear), Match::No); // YouCtrl unset
+    bear.youControl = true;
+    EXPECT_EQ(test("Targeted.Other+YouCtrl+Creature", bear), Match::Yes);
+    EXPECT_EQ(test("TargetedCard.Self,Creature.NotDefinedTargeted", bear), Match::No);
+}
+
+TEST(ValidSelectorTargeted, ControlledByTargetedOrController)
+{
+    CardFacts bear = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.ControlledBy TargetedOrController", bear), Match::Unknown);
+    bear.targetedOrControllerKnown = true;
+    EXPECT_EQ(test("Creature.ControlledBy TargetedOrController", bear), Match::No);
+    bear.controlledByTargetedOrController = true;
+    EXPECT_EQ(test("Creature.ControlledBy TargetedOrController", bear), Match::Yes);
+}
+
+TEST(ValidSelectorTargeted, TargetedPlayerOwnReadsTheOwner)
+{
+    CardFacts bear = creature(2, 2, 2);
+    EXPECT_EQ(test("Creature.TargetedPlayerOwn", bear), Match::Unknown);
+    bear.ownedByTargetKnown = true;
+    EXPECT_EQ(test("Creature.TargetedPlayerOwn", bear), Match::No);
+    bear.ownedByTarget = true;
+    EXPECT_EQ(test("Creature.TargetedPlayerOwn", bear), Match::Yes);
 }

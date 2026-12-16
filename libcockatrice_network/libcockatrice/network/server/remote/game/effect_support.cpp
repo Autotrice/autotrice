@@ -252,6 +252,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx, bool listLibrary)
                 facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
                 facts.parentTargetKnown = ctx.parentTargetController != nullptr;
                 facts.controlledByParentTarget = ctx.parentTargetController == player;
+                // J5a: selectors relative to the effect's target. A target player wins for `TargetedOrController`;
+                // otherwise the targeted card's controller. Card ownership is not tracked on the battlefield, so
+                // `TargetedPlayerOwn` stays unknown there.
+                facts.targetedCardKnown = ctx.targetCard != nullptr;
+                facts.isTargetedCard = ctx.targetCard != nullptr && ctx.targetCard == card;
+                facts.targetedOrControllerKnown = ctx.targetPlayer != nullptr || ctx.targetController != nullptr;
+                facts.controlledByTargetedOrController =
+                    (ctx.targetPlayer ? ctx.targetPlayer : ctx.targetController) == player;
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 if (ctx.game) {
                     serverrules::fillCombatRelations(facts, card, source,
