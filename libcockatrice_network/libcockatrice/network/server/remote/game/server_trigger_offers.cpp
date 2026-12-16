@@ -85,6 +85,16 @@ struct Candidate
     int opponentsAttacked = -1;
 };
 
+/// The name CARDNAME and NICKNAME stand for in an offer's text: the face that is up (a transformed or modal card's
+/// back face), not the card's front name. The token itself keeps the card's name, which clients look it up by.
+QString textNameOf(const Watcher &watcher, const rules::CardFace *face)
+{
+    if (!watcher.activeFace.isEmpty() && !watcher.granted && watcher.effectId < 0 && face && !face->name.isEmpty()) {
+        return face->name;
+    }
+    return watcher.name;
+}
+
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
 {
     QString text = trigger.param(QStringLiteral("TriggerDescription")).trimmed();
@@ -1530,6 +1540,28 @@ void offerTriggers(Server_Game *game,
         }
         const bool fromEffect = watcher.effectId >= 0 && c.ward < 0;
         if (c.ward >= 0) {
+            // An undone Ward resolve puts the spell and its Ward offer back on the stack. Targeting again must not
+            // add a second offer for the same spell, permanent and Ward; a doubled Ward still gets each of its offers.
+            const Server_Card *wardSpell = qobject_cast<Server_Card *>(event.sourceCard.data());
+            const Server_Card *wardSubject = watcher.card.data();
+            int wanted = 0;
+            for (const Candidate &other : candidates) {
+                if (other.ward == c.ward && watchers[other.watcher].card.data() == wardSubject &&
+                    qobject_cast<Server_Card *>(events[other.event].sourceCard.data()) == wardSpell) {
+                    ++wanted;
+                }
+            }
+            int alreadyOffered = 0;
+            for (const Server_Card *card : stack->getCards()) {
+                if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kWardOfferBase + c.ward &&
+                    card->getOfferedTriggerSource() == wardSubject && card->getOfferedEventCard() == wardSpell) {
+                    ++alreadyOffered;
+                }
+            }
+            // Offers made earlier in this loop are on the stack too, so a doubled Ward stops at `wanted`.
+            if (alreadyOffered >= wanted) {
+                continue;
+            }
             const QString text =
                 QStringLiteral(
                     "Trigger: Ward. Resolve it, and the controller of the spell that targeted %1 pays or it is "
@@ -1589,8 +1621,8 @@ void offerTriggers(Server_Game *game,
         Server_Card *offer = controller->createTokenCard(
             stack,
             granted ? CardRef{watcher.grantName, watcher.grantProviderId} : CardRef{watcher.name, watcher.providerId},
-            stack->getCards().size(), 0, annotationFor(line, watcher.name, event.kind), true, ges, false, QString(),
-            QString(),
+            stack->getCards().size(), 0, annotationFor(line, textNameOf(watcher, face), event.kind), true, ges, false,
+            QString(), QString(),
             AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
                              : granted  ? rules::kGrantedTriggerOffer

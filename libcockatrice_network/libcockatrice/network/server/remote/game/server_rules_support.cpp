@@ -2060,6 +2060,9 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     if (!face) {
         return spell;
     }
+    const rules::ManaCost printedCost = rules::ManaCost::parse(face->manaCost);
+    spell.xKnown = printedCost.valid;
+    spell.hasXInCost = printedCost.valid && printedCost.xCount() > 0;
     spell.colorsKnown = true;
     static const QString order = QStringLiteral("WUBRG");
     QSet<QString> found;

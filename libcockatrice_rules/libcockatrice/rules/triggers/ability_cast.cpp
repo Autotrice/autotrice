@@ -94,6 +94,9 @@ bool activationMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.player == TriggerSpec::PlayerFilter::You) != context.facts.youControl) {
         return false;
     }
+    if (spec.requiresXCost && !context.activationKinds.contains(QStringLiteral("XCost"))) {
+        return false;
+    }
     if (!spec.activationKind.isEmpty() && !context.activationKinds.contains(spec.activationKind)) {
         return false;
     }
