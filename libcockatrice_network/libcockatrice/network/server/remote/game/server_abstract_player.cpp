@@ -613,8 +613,8 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     }
     const bool fromTable = startzone->getName() == ZoneNames::TABLE;
     const bool toTable = targetzone->getName() == ZoneNames::TABLE;
-    const bool shown = startzone->getType() == ServerInfo_Zone::PublicZone ||
-                       targetzone->getType() == ServerInfo_Zone::PublicZone;
+    const bool shown =
+        startzone->getType() == ServerInfo_Zone::PublicZone || targetzone->getType() == ServerInfo_Zone::PublicZone;
     const int startId = startzone->getPlayer()->getPlayerId();
     const int targetId = targetzone->getPlayer()->getPlayerId();
     // Single BoardEvalScope for the entire pre-move LKI snapshot (before any card leaves startzone): avoids O(M * N^2)
@@ -759,7 +759,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         const int cardY = resolvedRows.contains(card.card) ? resolvedRows.value(card.card) : yCoord;
         auto it = preMoveLki.constFind(card.card);
         const PreMoveLki *lki = (it != preMoveLki.constEnd()) ? &it.value() : nullptr;
-        // Record pre-move Dies / ZoneChanged trigger events using cached LKI facts before processMoveCard mutates zones.
+        // Record pre-move Dies / ZoneChanged trigger events using cached LKI facts before processMoveCard mutates
+        // zones.
         if (game->getAutomateCardEffects() && !card.card->isOfferedTrigger()) {
             const bool fromTable = startzone->getName() == ZoneNames::TABLE;
             const bool toTable = targetzone->getName() == ZoneNames::TABLE;
@@ -816,8 +817,8 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 game->noteTriggerEvent(zcEv);
             }
         }
-        return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart,
-                               revealTopTarget, isReversed, undoingDraw);
+        return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,
+                               isReversed, undoingDraw);
     };
 
     if (isFromBottom) {
@@ -1305,8 +1306,8 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     }
     // The stack has no coordinates, but a spell on it can be a split half or an MDFC's back, and it carries the modes
     // its caster chose (MODES-AT-CAST) as an annotation.
-    if (!zone->hasCoords() && !((attribute == AttrActiveFace || attribute == AttrAnnotation) &&
-                                zone->getName() == ZoneNames::STACK)) {
+    if (!zone->hasCoords() &&
+        !((attribute == AttrActiveFace || attribute == AttrAnnotation) && zone->getName() == ZoneNames::STACK)) {
         return Response::RespContextError;
     }
 
@@ -1329,7 +1330,7 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
 
     QString result;
     QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
-    QList<Server_Card *> usedMarks; // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
+    QList<Server_Card *> usedMarks;  // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
@@ -1880,7 +1881,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
     }
 
     return mutators::moveCard(this, ges, startZone, cardsToMove, targetZone, cmd.x(), cmd.y(), true, false,
-                            cmd.is_reversed());
+                              cmd.is_reversed());
 }
 
 Response::ResponseCode
@@ -2189,10 +2190,10 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         yCoord = 0;
     }
 
-    Server_Card *card = createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord,
-                                        nameFromStdString(cmd.annotation()), cmd.destroy_on_zone_change(), ges,
-                                        cmd.face_down(), nameFromStdString(cmd.color()), nameFromStdString(cmd.pt()),
-                                        nextTokenMark);
+    Server_Card *card =
+        createTokenCard(zone, {cardName, cardProviderId}, xCoord, yCoord, nameFromStdString(cmd.annotation()),
+                        cmd.destroy_on_zone_change(), ges, cmd.face_down(), nameFromStdString(cmd.color()),
+                        nameFromStdString(cmd.pt()), nextTokenMark);
     nextTokenMark = AbilityTokenMark();
 
     const bool isTransformInto = targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO;
@@ -2225,9 +2226,8 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                     QStringLiteral("Enchantment"), QStringLiteral("Land"),   QStringLiteral("Planeswalker"),
                 };
                 const QStringList faceTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-                const bool isPermanent =
-                    std::any_of(faceTypes.cbegin(), faceTypes.cend(),
-                                [](const QString &type) { return permanentTypes.contains(type); });
+                const bool isPermanent = std::any_of(faceTypes.cbegin(), faceTypes.cend(),
+                                                     [](const QString &type) { return permanentTypes.contains(type); });
                 const QString cardPt = card->getPT().simplified().remove(QLatin1Char(' '));
                 const QString facePt = face.pt.simplified().remove(QLatin1Char(' '));
                 const bool ptMatches = (cardPt.isEmpty() && facePt.isEmpty()) ||
@@ -2474,7 +2474,8 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         }
     }
 
-    // Automated card effects: the spell's earlier targets, for "whenever you cast a spell that targets ..." (once per spell).
+    // Automated card effects: the spell's earlier targets, for "whenever you cast a spell that targets ..." (once per
+    // spell).
     QList<Server_ArrowTarget *> priorSpellTargets;
     for (Server_Arrow *temp : arrows) {
         if (temp->getStartCard() == startCard) {
@@ -2495,8 +2496,15 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
     // Automated card effects: an arrow from a spell or ability on a stack to a permanent is that permanent becoming
     // a target; offered once the command is done. Arrows from permanents are just pointers and note nothing.
     if (game->getAutomateCardEffects() && !playerTarget && startZone->getName() == ZoneNames::STACK &&
-        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() && !targetCard->isOfferedTrigger()) {
-        game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(), startCard);
+        targetZone->getName() == ZoneNames::TABLE && !startCard->isOfferedTrigger() &&
+        !targetCard->isOfferedTrigger()) {
+        game->noteCardEvent(rules::TriggerSpec::Event::BecomesTarget, targetCard, startPlayer->getPlayerId(),
+                            startCard);
+    }
+
+    if (game->getAutomateCardEffects() && playerTarget && startZone->getName() == ZoneNames::STACK &&
+        !startCard->isOfferedTrigger()) {
+        game->noteTargetedPlayer(targetPlayer->getPlayerId(), startPlayer->getPlayerId(), startCard);
     }
 
     // Only the caster choosing targets for their own spell counts; an arrow another player draws from it does not.
@@ -2514,9 +2522,10 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         !startCard->isOfferedTrigger() && !startCard->getFaceDown() && targetPlayer != this &&
         !targetPlayer->getConceded()) {
         const QString targetZoneName = playerTarget ? QString() : targetZone->getName();
-        const bool opposing = playerTarget || ((targetZoneName == ZoneNames::TABLE || targetZoneName == ZoneNames::GRAVE ||
-                                                targetZoneName == ZoneNames::STACK) &&
-                                               !targetCard->isOfferedTrigger());
+        const bool opposing =
+            playerTarget || ((targetZoneName == ZoneNames::TABLE || targetZoneName == ZoneNames::GRAVE ||
+                              targetZoneName == ZoneNames::STACK) &&
+                             !targetCard->isOfferedTrigger());
         const QByteArray mark = "crimeCommittedAtZoneChange";
         if (opposing && startCard->property(mark.constData()).toInt() != startCard->getZoneChanges() + 1) {
             startCard->setProperty(mark.constData(), startCard->getZoneChanges() + 1);
@@ -2647,8 +2656,9 @@ void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, 
         }
         int basePower = 0;
         int baseToughness = 0;
-        const bool clears = value.isEmpty() || (isNumber && serverrules::basePtOf(*library, card, basePower, baseToughness) &&
-                                                basePower == valuePower && baseToughness == valueToughness);
+        const bool clears =
+            value.isEmpty() || (isNumber && serverrules::basePtOf(*library, card, basePower, baseToughness) &&
+                                basePower == valuePower && baseToughness == valueToughness);
         card->setPtOverride(!clears);
     }
 }

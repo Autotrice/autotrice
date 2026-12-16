@@ -143,6 +143,20 @@ const char *kReadScripts[][2] = {
               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDiscard\n"
               "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"
               "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
+    // ability 1 moves the card ability 0 drew from the hand to the graveyard
+    {"binner", "Name:Test Binner\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+               "A:AB$ ChangeZone | Cost$ 0 | Defined$ Remembered | Origin$ Hand | Destination$ Graveyard\n"},
+    // ability 1 sends the token ability 0 made back to hand (it ceases to exist)
+    {"recaller", "Name:Test Recaller\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                 "A:AB$ Token | Cost$ 0 | TokenScript$ w_1_1_test | RememberTokens$ True\n"
+                 "A:AB$ ChangeZone | Cost$ 0 | Defined$ Remembered | Origin$ Battlefield | Destination$ Hand\n"},
+    // ability 1 offers a reflexive trigger when something is still remembered
+    {"echoer", "Name:Test Echoer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+               "A:AB$ Draw | Cost$ 0 | NumCards$ 1 | RememberDrawn$ True\n"
+               "A:AB$ ImmediateTrigger | Cost$ 0 | ConditionDefined$ Remembered | ConditionPresent$ Card | "
+               "Execute$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | LifeAmount$ 2\n"},
     // nothing on the face remembers
     {"reader", "Name:Test Reader\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
                "A:AB$ GainLife | Cost$ 0 | LifeAmount$ 3 | ConditionDefined$ Remembered | ConditionPresent$ Card\n"},
@@ -151,8 +165,9 @@ const char *kReadScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener",
-                             "Test Reflexer", "Test Warden", "Test Gater", "Test Gater", "Test Mixer", "Test Reader"}) {
+    for (const char *name :
+         {"Test Keeper", "Test Sweeper", "Test Refuser", "Test Loner", "Test Tokener", "Test Reflexer", "Test Warden",
+          "Test Gater", "Test Gater", "Test Mixer", "Test Reader", "Test Binner", "Test Recaller", "Test Echoer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -311,6 +326,15 @@ protected:
         int n = 0;
         for (const Server_Card *card : zone(player, zoneName)->getCards()) {
             n += card->getName() == name ? 1 : 0;
+        }
+        return n;
+    }
+
+    int reflexiveTriggers() const
+    {
+        int n = 0;
+        for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer ? 1 : 0;
         }
         return n;
     }
@@ -746,7 +770,7 @@ TEST_F(ObjectMemoryTest, ReaderOnAFaceThatRemembersElsewhereIsAutomated)
 
 TEST_F(ObjectMemoryTest, ReaderStaysManualWhenNothingOnTheFaceRemembersOrAWriterIsManual)
 {
-    const rules::FaceSupport lone = supportOfScript(kReadScripts[3][1]);
+    const rules::FaceSupport lone = supportOfScript(kReadScripts[6][1]);
     ASSERT_EQ(lone.abilities.size(), 1);
     EXPECT_FALSE(lone.abilities[0].supported);
     const rules::FaceSupport mixed = supportOfScript(kReadScripts[2][1]);
@@ -901,6 +925,104 @@ TEST_F(ObjectMemoryTest, ReadAfterThePermanentLeftIsStillRefused)
     const int before = life(players[0]);
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError);
     EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ObjectMemoryTest, ChangeZoneMovesTheCardsAnotherAbilityRemembered)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Binner");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    ASSERT_EQ(source->getRememberedCards().size(), 1);
+    Server_Card *drawn = source->getRememberedCards().first();
+    ASSERT_EQ(drawn->getZone()->getName(), QString(ZoneNames::HAND));
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(drawn->getZone()->getName(), QString(ZoneNames::HAND));
+}
+
+TEST_F(ObjectMemoryTest, ChangeZoneOfAStoredCardThatMovedMovesNothing)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Binner");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    sendTo(players[0], source->getRememberedCards().first(), ZoneNames::EXILE); // a new object now
+    ASSERT_TRUE(source->getRememberedCards().isEmpty());
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
+}
+
+TEST_F(ObjectMemoryTest, ChangeZoneFromTheBattlefieldMovesTheStoredPermanent)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Recaller");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    const int tableBefore = zone(players[0], ZoneNames::TABLE)->getCards().size();
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore - 1);
+}
+
+TEST_F(ObjectMemoryTest, ChangeZoneReadWithUnknownMemoryIsRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Binner");
+    ASSERT_NE(source, nullptr);
+    ASSERT_FALSE(source->isRememberedKnown());
+    GameEventStorage ges;
+    EXPECT_EQ(activateAndResolve(source, 1, ges), Response::RespContextError);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(ObjectMemoryTest, ImmediateTriggerGateReadsTheStoredCards)
+{
+    const rules::FaceSupport support = supportOfScript(kReadScripts[5][1]);
+    ASSERT_EQ(support.abilities.size(), 2);
+    EXPECT_TRUE(support.abilities[1].supported);
+    startGame();
+    Server_Card *source = put(players[0], "Test Echoer");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(reflexiveTriggers(), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(reflexiveTriggers(), 0);
+}
+
+TEST_F(ObjectMemoryTest, ImmediateTriggerGateWithNothingLeftPutsNoTriggerOnTheStack)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Echoer");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(source, 0, ges), Response::RespOk);
+    sendTo(players[0], source->getRememberedCards().first(), ZoneNames::EXILE);
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(source, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(reflexiveTriggers(), 0);
+}
+
+TEST_F(ObjectMemoryTest, ImmediateTriggerGateWithUnknownMemoryIsRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Echoer");
+    ASSERT_NE(source, nullptr);
+    GameEventStorage ges;
+    EXPECT_EQ(activateAndResolve(source, 1, ges), Response::RespContextError);
 }
 
 } // namespace

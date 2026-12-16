@@ -1,9 +1,11 @@
 // Mode$ BecomesTarget: a permanent became the target of a spell or ability on a stack (an arrow from a stack card).
 // ValidTarget$ is judged against the permanent; ValidSource$ only for who controls the source (SpellAbility.YouCtrl
 // or .OppCtrl); ValidSource$ Spell[.YouCtrl|.OppCtrl] also requires the source be a spell, not an ability. A player as
-// target, Spell.Aura / Spell.Self sources, FirstTime$ and any Valiant$ other than True keep the trigger
-// manual. Valiant$ True (first time each turn it is targeted by a spell or ability you control) is a once-a-turn limit,
-// counted per offer like ActivationLimit$ 1 (a declined offer gives its use back, a small deviation).
+// target (`You`, `Opponent`, `Player`, alone or with a card selector) is judged by who it is (TriggerContext::
+// targetIsPlayer); `inZoneBattlefield` is dropped because the permanent is judged live on the battlefield.
+// Spell.Aura / Spell.Self sources, FirstTime$ and any Valiant$ other than True keep the trigger manual. Valiant$ True
+// (first time each turn it is targeted by a spell or ability you control) is a once-a-turn limit, counted per offer
+// like ActivationLimit$ 1 (a declined offer gives its use back, a small deviation).
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -25,8 +27,36 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     eventparams::checkParams(trigger, spec, QStringLiteral("BecomesTarget"), known);
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
+    // Player terms (`You`, `Player`, `Opponent`) are judged against a targeted player; the rest is the card selector.
+    QStringList cardTerms;
+    bool you = false;
+    bool opponent = false;
+    bool anyPlayer = false;
+    for (const QString &raw : target.split(QLatin1Char(','))) {
+        const QString term = raw.trimmed();
+        if (term == QLatin1String("You")) {
+            you = true;
+        } else if (term == QLatin1String("Opponent")) {
+            opponent = true;
+        } else if (term == QLatin1String("Player")) {
+            anyPlayer = true;
+        } else {
+            // The subject is judged while it is still on the battlefield (subjectIsLive), so `inZoneBattlefield` holds.
+            QString card = term;
+            card.remove(QStringLiteral("+inZoneBattlefield")).remove(QStringLiteral(".inZoneBattlefield"));
+            cardTerms.append(card);
+        }
+    }
+    if (you || opponent || anyPlayer) {
+        spec.targetsPlayers = true;
+        spec.targetPlayerFilter = anyPlayer || (you && opponent) ? Filter::Any : you ? Filter::You : Filter::Opponent;
+    }
+    spec.targetsCards = !cardTerms.isEmpty() || !spec.targetsPlayers;
     spec.selfOnly = target == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(target, spec, QStringLiteral("ValidTarget"));
+    if (spec.targetsCards) {
+        spec.validCard =
+            eventparams::cardSelector(cardTerms.join(QLatin1Char(',')), spec, QStringLiteral("ValidTarget"));
+    }
     const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
     if (source.isEmpty() || source == QLatin1String("SpellAbility")) {
         spec.activator = Filter::Any;
@@ -58,7 +88,20 @@ bool targetMatches(const TriggerSpec &spec, const TriggerContext &context)
         (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
         return false;
     }
-    return spec.validCard.matches(context.facts) == Match::Yes;
+    if (context.targetIsPlayer) {
+        if (!spec.targetsPlayers) {
+            return false;
+        }
+        switch (spec.targetPlayerFilter) {
+            case Filter::You:
+                return context.targetPlayerIsYou;
+            case Filter::Opponent:
+                return !context.targetPlayerIsYou;
+            default:
+                return true;
+        }
+    }
+    return spec.targetsCards && spec.validCard.matches(context.facts) == Match::Yes;
 }
 
 } // namespace

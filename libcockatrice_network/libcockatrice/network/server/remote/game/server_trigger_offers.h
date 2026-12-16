@@ -24,18 +24,18 @@ struct ZoneBatchCard
     bool leftBattlefield = false; ///< face-up and moved off a battlefield: a watcher of its own, like a dies leaver
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
-    rules::CardFacts facts;       ///< blank when the move hid the card (see Server_AbstractPlayer::noteZoneBatch)
-    int controllerId = -1;        ///< the battlefield it was on or went to; else its owner; -1 unknown
-    int ownerId = -1;             ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
+    rules::CardFacts facts; ///< blank when the move hid the card (see Server_AbstractPlayer::noteZoneBatch)
+    int controllerId = -1;  ///< the battlefield it was on or went to; else its owner; -1 unknown
+    int ownerId = -1;       ///< whose zone it went to or came from when that is not a battlefield; -1 unknown
 };
 
 /// One target of a spell on a stack, captured when its arrow was drawn (SpellCast target events).
 struct SpellTargetRecord
 {
-    rules::CardFacts facts;  ///< a permanent: its facts when targeted
-    QPointer<QObject> card;  ///< the permanent (a Server_Card), to tell a watcher it is its own target
-    int controllerId = -1;   ///< the permanent's controller
-    bool isPlayer = false;   ///< a player is targeted (playerId)
+    rules::CardFacts facts; ///< a permanent: its facts when targeted
+    QPointer<QObject> card; ///< the permanent (a Server_Card), to tell a watcher it is its own target
+    int controllerId = -1;  ///< the permanent's controller
+    bool isPlayer = false;  ///< a player is targeted (playerId)
     int playerId = -1;
 };
 
@@ -45,41 +45,46 @@ struct TriggerEvent
 {
     rules::TriggerSpec::Event kind = rules::TriggerSpec::Event::None;
     QPointer<QObject> subject; ///< a Server_Card
-    int subjectZoneChanges = -1; ///< the subject's zone-change count at event time (TriggerEventRecord::cardZoneChanges)
+    int subjectZoneChanges =
+        -1; ///< the subject's zone-change count at event time (TriggerEventRecord::cardZoneChanges)
     QString name;
     QString activeFace; ///< the face the card was showing, empty for the default
     QString providerId;
     bool faceDown = false;
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
-    bool token = false;      ///< destroyed instead of moved (a created token)
+    bool token = false;         ///< destroyed instead of moved (a created token)
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
-        false; ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
-    int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
-    int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
-    int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
+        false;             ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
+    int controllerId = -1; ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
+    int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
+    int eventAmount = -1;  ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it
+                           ///< was (1 = first); -1 when not applicable
     ///< SpellCast: the spells every player cast this turn before this one (TriggerCount$CurrentStormCount); -1 unknown
     QPointer<QObject> abilityToken; ///< AbilityActivated: the ability on the stack (TriggeredSpellAbility)
-    rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
-    rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
-    bool spellTargetEvent = false;            ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
-    SpellTargetRecord target;                 ///< SpellCast target events: the target just chosen
-    bool spellOnlyTarget = false;             ///< SpellCast target events: the spell can have no target but `target`
-    QList<SpellTargetRecord> priorTargets;    ///< SpellCast target events: the spell's earlier targets
-    int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
-    QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one
-    QString counterType;     ///< CounterAddedOnce events: the kind of counter put on, as the server names it
+    rules::CardFacts facts;         ///< last-known facts (for watchers, later slices)
+    rules::SpellFacts spell;        ///< SpellCast events: the spell as cast; controllerId is the caster
+    bool spellTargetEvent = false;  ///< SpellCast events: a target was chosen for the spell (`target`); not a cast
+    SpellTargetRecord target;       ///< SpellCast target events: the target just chosen
+    bool spellOnlyTarget = false;   ///< SpellCast target events: the spell can have no target but `target`
+    QList<SpellTargetRecord> priorTargets; ///< SpellCast target events: the spell's earlier targets
+    int eventCmc = -1; ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
+    QList<rules::SpellFacts>
+        castHistory;             ///< SpellCast events: caster's spells cast this turn up to and including this one
+    QString counterType;         ///< CounterAddedOnce events: the kind of counter put on, as the server names it
     QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")
-    int phase = -1;          ///< Phase events: the Cockatrice phase number that began
-    QList<ZoneBatchCard> batch; ///< ChangesZoneAll events: every card moved together
-    QString originZone;         ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
-    QString destinationZone;    ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name arrived in
+    int phase = -1;              ///< Phase events: the Cockatrice phase number that began
+    QList<ZoneBatchCard> batch;  ///< ChangesZoneAll events: every card moved together
+    QString originZone;          ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
+    QString destinationZone;     ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name arrived in
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
-    QPointer<QObject> sourceCard; ///< BecomesTarget events: the spell on a stack that targets (a Server_Card), when known
-    int turnPlayerId = -1;   ///< Phase and SpellCast events: whose turn it is ("your upkeep")
+    bool playerSubject = false;  ///< BecomesTarget events: the target is a player (controllerId), not a permanent
+    QPointer<QObject>
+        sourceCard;        ///< BecomesTarget events: the spell on a stack that targets (a Server_Card), when known
+    int turnPlayerId = -1; ///< Phase and SpellCast events: whose turn it is ("your upkeep")
     // Attacks events: the subject is the attacker; controllerId is its controller.
-    int defenderPlayerId = -1;           ///< the attacked player, or the controller of the attacked planeswalker
+    int defenderPlayerId = -1; ///< the attacked player, or the controller of the attacked planeswalker
     int defenderCardId =
         -1; ///< the attacked planeswalker's (or battle's) id on that player's battlefield; -1 for a player
     bool defenderIsPlaneswalker = false; ///< a planeswalker was attacked (a player is the default)
@@ -96,27 +101,28 @@ struct TriggerEvent
     };
     QList<DeclaredAttacker> declared;
     // AttackerBlocked / AttackerBlockedByCreature events: the subject is the attacker; this is one of its blockers.
-    QPointer<QObject> blockerCard;   ///< the blocking Server_Card
+    QPointer<QObject> blockerCard; ///< the blocking Server_Card
     int blockerControllerId = -1;
-    // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker it blocks.
-    QString produced;                ///< TapsForMana events: the mana letters the tap added
-    rules::CardFacts blockerFacts;   ///< the blocker's facts (blocking set)
+    // Blocks events: the subject is the blocker; blockerCard / blockerControllerId / blockerFacts describe the attacker
+    // it blocks.
+    QString produced;              ///< TapsForMana events: the mana letters the tap added
+    rules::CardFacts blockerFacts; ///< the blocker's facts (blocking set)
     // DamageDone events: the subject is the source of the damage, `facts` its facts when it dealt it and
     // controllerId its controller. One event per source and damaged thing.
-    bool damageToPlayer = false;     ///< a player was damaged (damagedPlayerId); otherwise a card (damagedCard)
-    int damagedPlayerId = -1;        ///< the damaged player, or the controller of the damaged card
-    QPointer<QObject> damagedCard;   ///< the damaged Server_Card
-    rules::CardFacts damagedFacts;   ///< the damaged card's facts
+    bool damageToPlayer = false;   ///< a player was damaged (damagedPlayerId); otherwise a card (damagedCard)
+    int damagedPlayerId = -1;      ///< the damaged player, or the controller of the damaged card
+    QPointer<QObject> damagedCard; ///< the damaged Server_Card
+    rules::CardFacts damagedFacts; ///< the damaged card's facts
     bool combatDamage = false;
     int damageSourceZoneChanges = 0; ///< DamageDone: the source's and damaged card's zone-change counts then
     int damagedZoneChanges = 0;
     int counterPutter = -1;  ///< CounterAddedOnce / CounterAdded: who put the counters (turn history)
     quintptr subjectKey = 0; ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
     QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
-    int damageBatch = 0;             ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
-    int tokenBatch = 0;              ///< tokens created together share it (TokenCreatedOnce offers once per batch)
-    bool firstTokenBatch = false;    ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
-    int expendBefore = 0;            ///< ManaExpend: mana spent casting spells this turn before paying this cost
+    int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
+    int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
+    bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
+    int expendBefore = 0;         ///< ManaExpend: mana spent casting spells this turn before paying this cost
 };
 
 /// Turns the events of one command into offered-trigger tokens on the controllers' stacks, in creation order APNAP
@@ -128,9 +134,9 @@ void offerTriggers(Server_Game *game,
                    GameEventStorage &ges,
                    QList<QPair<int, int>> *created = nullptr);
 
-/// OPT-ATTACK-COST: for each Attacks event whose attacker has a supported `Mode$ OptionalAttackCost` static, puts an offer
-/// on its controller's stack. Resolving it exerts the attacker and runs the static's Trigger$ chain; moving it away
-/// declines. The (player id, card id) of every offer is appended to @p created when given.
+/// OPT-ATTACK-COST: for each Attacks event whose attacker has a supported `Mode$ OptionalAttackCost` static, puts an
+/// offer on its controller's stack. Resolving it exerts the attacker and runs the static's Trigger$ chain; moving it
+/// away declines. The (player id, card id) of every offer is appended to @p created when given.
 void offerAttackCosts(Server_Game *game,
                       const QList<TriggerEvent> &attackEvents,
                       GameEventStorage &ges,
