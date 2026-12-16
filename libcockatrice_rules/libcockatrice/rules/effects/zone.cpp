@@ -1071,6 +1071,15 @@ bool isSelfExile(const ScriptAbility &ability)
            ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile");
 }
 
+/// B4: `Origin$ Stack | Defined$ Parent` with no target: the resolving spell moves itself (SP or DB link).
+bool isOwnSpellMove(const ScriptAbility &ability)
+{
+    return (ability.kind == QLatin1String("SP") || ability.kind == QLatin1String("DB")) &&
+           !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("ChangeType")) &&
+           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Parent");
+}
+
 QStringList
 checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr);
 
@@ -1115,6 +1124,33 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
         reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
+        return reasons;
+    }
+    if (isOwnSpellMove(ability)) {
+        // B4: "return CARDNAME to its owner's hand / shuffle it into its owner's library": the resolving spell moves
+        // itself. Hand, exile, or the top or bottom of the library (with Shuffle$ True); the server refuses a copy, an
+        // offered ability, Buyback, flashback, a face-down spell and a commander.
+        static const QSet<QString> allowed = {"Origin", "Destination", "Defined", "LibraryPosition", "Shuffle"};
+        QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+        reasons.removeAll(QStringLiteral("defined:ChangeZone.Parent"));
+        const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+        const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
+        if (destination != QLatin1String("Hand") && destination != QLatin1String("Exile") &&
+            destination != QLatin1String("Library")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.%1").arg(destination));
+        }
+        if (destination != QLatin1String("Library") &&
+            (ability.has(QStringLiteral("LibraryPosition")) || ability.has(QStringLiteral("Shuffle")))) {
+            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+        }
+        if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
+        }
+        bool numeric = true;
+        const int position = ability.param(QStringLiteral("LibraryPosition")).trimmed().toInt(&numeric);
+        if (ability.has(QStringLiteral("LibraryPosition")) && (!numeric || position > 0)) {
+            reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
+        }
         return reasons;
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&

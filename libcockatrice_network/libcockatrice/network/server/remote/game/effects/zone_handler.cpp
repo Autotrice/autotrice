@@ -1271,6 +1271,60 @@ public:
         return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
     }
 
+    /// B4: the resolving spell moves itself off the stack to its owner's hand, the exile, or the top or bottom of the
+    /// library (`Shuffle$ True` shuffles it in). The spell is placed here, so the resolver skips its graveyard move.
+    /// Refused for what the server can't judge (an offered ability, a copy, Buyback, a flashback or other cast-from
+    /// spell, a face-down spell, a commander, a replacement that changes where it goes).
+    static QString planOwnSpell(const rules::ScriptAbility &link,
+                                const EffectPlanContext &ctx,
+                                const rules::ZoneMoveSpec &spec,
+                                EffectPlan &out)
+    {
+        Server_Card *spell = ctx.spell;
+        auto refuse = [&](const QString &reason) {
+            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(spell), {}, link.api, reason,
+                              QStringLiteral("resolve"));
+            return reason;
+        };
+        QStringList unsupported = spec.unsupported;
+        unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+        const QString destination = zoneNameFor(spec.destination);
+        const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
+        if (!spell || !ctx.caster || !unsupported.isEmpty() || !spec.hasDestination ||
+            (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::EXILE) &&
+             !toLibrary) ||
+            (spec.shuffle && !toLibrary) || (spec.hasLibraryPosition && spec.libraryPosition > 0) ||
+            (spec.hasLibraryPosition && !toLibrary)) {
+            return refuse(QStringLiteral("this ChangeZone is not resolved by the server yet"));
+        }
+        if (spell->isOfferedTrigger() || spell->isOfferedAbility() || spell->getDestroyOnZoneChange()) {
+            return refuse(
+                QStringLiteral("%1 is not a spell card that can move itself; resolve it by hand").arg(nameOf(spell)));
+        }
+        if (spell->getFaceDown() || spell->isBuybackPaid() ||
+            (!spell->getCastFromZone().isEmpty() && spell->getCastFromZone() != QLatin1String(ZoneNames::HAND))) {
+            return refuse(QStringLiteral("%1 was cast in a way that changes where it goes; resolve it by hand")
+                              .arg(nameOf(spell)));
+        }
+        if (spell->isCommander() && destination != QLatin1String(ZoneNames::EXILE)) {
+            return refuse(QStringLiteral("%1 is a commander and may go to the command zone; resolve it by hand")
+                              .arg(nameOf(spell)));
+        }
+        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+            *ctx.library, ctx.players, spell, ctx.caster, ctx.caster, QStringLiteral("Stack"), forgeZone(destination));
+        if (verdict.blocker || verdict.redirector) {
+            return refuse(QStringLiteral("%1 changes where cards go; resolve it by hand")
+                              .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector)));
+        }
+        const int x = toLibrary && spec.hasLibraryPosition && spec.libraryPosition < 0 ? -1 : 0;
+        out.effects.append(std::make_shared<LeaveStackEffect>(ctx.game, spell, ctx.caster, destination, x));
+        if (spec.shuffle && toLibrary) {
+            out.effects.append(effecthandlers::makeShuffleEffect(ctx.caster));
+        }
+        out.placesSpell = true;
+        return {};
+    }
+
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
@@ -1278,6 +1332,12 @@ public:
         if (!ctx.targeted && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Defined"))) {
             spec.hidden = true;
+        }
+        // B4: `Origin$ Stack | Defined$ Parent`: the resolving spell moves itself (Beacon of Creation, Time
+        // Warp-likes).
+        if (!ctx.targeted && spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Stack &&
+            spec.defined == QLatin1String("Parent")) {
+            return planOwnSpell(link, ctx, spec, out);
         }
         QStringList unsupported = spec.unsupported;
         // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.

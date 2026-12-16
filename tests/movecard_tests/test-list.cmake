@@ -97,6 +97,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_duration_test
   changezone_exiled_with_test
   changezone_none_noreveal_test
+  changezone_stack_parent_test
   choices_namecard_test
   choose_color_spell_test
   choosesource_prevention_test
