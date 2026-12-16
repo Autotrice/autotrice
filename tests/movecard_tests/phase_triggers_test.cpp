@@ -49,11 +49,11 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -179,6 +179,10 @@ const char *kScripts[][2] = {
     {"anvil", "Name:Test Anvil\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
               "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
+    {"granter", "Name:Test Granter\nManaCost:2\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Artifact.YouCtrl | AddTrigger$ TrigCombat | Description$ grants\n"
+                "SVar:TrigCombat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -188,7 +192,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd", "Test Sweeper",
           "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax",
-          "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil"}) {
+          "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil", "Test Granter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -442,9 +446,64 @@ TEST_F(PhaseTriggersTest, NextTurnOffersTheSkippedPhasesOfTheOutgoingPlayer)
     put(players[0], "Test Herald");
     put(players[1], "Test Watchman");
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    // G3 (player report #1222): the pass halts at the beginning of combat, where its trigger went on the stack.
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the pass stopped, the turn did not change";
+    EXPECT_EQ(game->getActivePhase(), 4);
     EXPECT_EQ(offers(players[0]).size(), 1) << "beginning of combat was passed through";
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+    // Passing again goes on: the end step is still offered for the outgoing player.
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[1]).size(), 1) << "player 0's end step";
+}
+
+TEST_F(PhaseTriggersTest, PassHaltsAtEachPhaseWithATriggerAndOnlyOncePerPhase)
+{
+    startGame();
+    put(players[0], "Test Herald");
+    put(players[1], "Test Watchman"); // fires on the end step of player 0's turn
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 4) << "beginning of combat";
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePhase(), 10) << "the end step, past the phases with nothing to offer";
+    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId()) << "nothing left to stop at: the turn passes";
+}
+
+TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAStaticGrants)
+{
+    startGame();
+    put(players[0], "Test Bell"); // its printed trigger is for the upkeep only
+    put(players[0], "Test Granter");
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the granted trigger stopped the pass";
+    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_FALSE(offers(players[0]).isEmpty());
+}
+
+TEST_F(PhaseTriggersTest, PassWithoutATriggerStillPassesTheTurn)
+{
+    startGame();
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(PhaseTriggersTest, PassWithAutomationOffDoesNotHaltForTriggers)
+{
+    startGame(false);
+    put(players[0], "Test Herald");
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
 }
 
 TEST_F(PhaseTriggersTest, NoOfferWithoutTheFlag)
@@ -816,6 +875,8 @@ TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
 {
     startGame();
     put(players[0], "Test Anvil");
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // halts at the draw step (G3)
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(phase(players[1], 2), Response::RespOk);

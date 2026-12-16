@@ -106,6 +106,9 @@ struct LinkGate
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
+    /// ConditionDefined$ RememberedLKI: the remembered cards as they were when they left. Read like Remembered, but
+    /// only when the selector reads what survives the move (types, colours, names), see lkiSelectorReadable().
+    bool lki = false;
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
@@ -185,6 +188,18 @@ struct LinkGate
                link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
     }
 
+    /// F3-11: whether a `ConditionDefined$ RememberedLKI` selector reads only what a card keeps after it left the
+    /// battlefield. Control, counters, P/T, combat and attachment state, and tokens (which no longer exist) are the
+    /// last-known state the server does not keep, so those stay manual.
+    static bool lkiSelectorReadable(const QString &present)
+    {
+        static const QRegularExpression lost(
+            QStringLiteral("Ctrl|[Cc]ontroll|counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttacking|[Bb]locking|"
+                           "[Bb]locked|[Uu]nblocked|[Dd]amaged|[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick|"
+                           "[Tt]oken|[Ff]aceDown"));
+        return !lost.match(present).hasMatch();
+    }
+
     static LinkGate parse(const ScriptAbility &link)
     {
         LinkGate out;
@@ -237,7 +252,11 @@ struct LinkGate
             const QString form = link.param(QStringLiteral("ConditionDefined")).trimmed();
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.sacrificed = form == QLatin1String("Sacrificed");
-            out.defined = DefinedSpec::parse(form);
+            out.lki = form == QLatin1String("RememberedLKI");
+            out.defined = DefinedSpec::parse(out.lki ? QStringLiteral("Remembered") : form);
+            if (out.lki && !lkiSelectorReadable(present)) {
+                out.reasons.append(QStringLiteral("defined:") + form);
+            }
             using Kind = DefinedSpec::Kind;
             static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
                                                  Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
