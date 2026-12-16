@@ -218,6 +218,11 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
+        if (!isName && ctx.remembered && ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger()) {
+            // G11: an offered trigger plans its later links before the choice is stored on the source, so they read
+            // the planned type or colour the way a spell's links do. The source still keeps it (ChooseEffect below).
+            (isColor ? ctx.remembered->spellChosenColor : ctx.remembered->spellChosenType) = value;
+        }
         out.effects.append(std::make_shared<ChooseEffect>(source, controller, isColor, value, isName));
         return {};
     }
