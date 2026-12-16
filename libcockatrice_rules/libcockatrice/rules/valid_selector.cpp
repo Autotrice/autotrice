@@ -284,6 +284,9 @@ Match hasKeywordFact(const CardFacts &card, const QString &keyword)
     return card.keywordsIncomplete ? Match::Unknown : Match::No;
 }
 
+/// Stands for an escaped comma (`\,`) in a card name while a selector is split into alternatives.
+constexpr QChar kEscapedComma = QChar(0x1F);
+
 /// `namedFoo`: the card's name is "Foo". Returns false when @p prop is not that form.
 bool parseNamedProp(const QString &prop, QString &name)
 {
@@ -295,7 +298,7 @@ bool parseNamedProp(const QString &prop, QString &name)
     if (!first.isUpper() && !first.isDigit() && first != QLatin1Char('"') && first != QLatin1Char('\'')) {
         return false;
     }
-    name = prop.mid(prefix.size()).trimmed();
+    name = prop.mid(prefix.size()).trimmed().replace(kEscapedComma, QLatin1Char(','));
     return true;
 }
 
@@ -832,7 +835,10 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                              "!HasCounters"};
     ValidSelector selector;
     selector.source = text.trimmed();
-    for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
+    // `\,` is a comma inside a card name (`namedToothy\, Imaginary Friend`); it is kept as kEscapedComma until the
+    // name is read, so it does not split the alternatives.
+    const QString unsplit = text.trimmed().replace(QStringLiteral("\\,"), QString(kEscapedComma));
+    for (const QString &alternative : unsplit.split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
         const int dot = part.indexOf(QLatin1Char('.'));

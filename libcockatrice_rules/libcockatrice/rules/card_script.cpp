@@ -836,6 +836,40 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-PARTNER-WITH (CR 702.124j): `K:Partner with:<name>[:<short>]` is also "when this creature enters, target
+    // player may search their library for a card named <name>, reveal it, put it into their hand, then shuffle".
+    // Written the way Forge scripts a targeted tutor, so the generic ChangesZone trigger and the library search paths
+    // run it; the target player is the searcher and may find nothing. A comma in the name is escaped for the `named`
+    // selector.
+    for (CardFace &face : script.faces) {
+        int instance = 0;
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            const QString line = keyword.trimmed();
+            if (!line.startsWith(QLatin1String("Partner with:"))) {
+                continue;
+            }
+            const QString name = line.mid(13).split(QLatin1Char(':')).value(0).trimmed();
+            if (name.isEmpty() || name.contains(QLatin1Char('|')) || name.contains(QLatin1Char('$')) ||
+                name.contains(QLatin1Char('+')) || name.contains(QLatin1Char('.')) ||
+                name.contains(QLatin1Char('\\'))) {
+                continue;
+            }
+            const QString svar =
+                instance == 0 ? QStringLiteral("PartnerWithTrig") : QStringLiteral("PartnerWithTrig%1").arg(instance);
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                               "Execute$ %1 | TriggerDescription$ Partner with %2 (When this creature enters, target "
+                               "player may put %2 into their hand from their library, then shuffle.)")
+                    .arg(svar, name)));
+            QString escaped = name;
+            escaped.replace(QLatin1Char(','), QStringLiteral("\\,"));
+            face.svars.insert(svar, QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | "
+                                                   "ValidTgts$ Player | Chooser$ Targeted | ChangeType$ Card.named%1 | "
+                                                   "ChangeNum$ 1 | Reveal$ True")
+                                        .arg(escaped));
+            ++instance;
+        }
+    }
     // KW-MOBILIZE (CR 702.181): `K:Mobilize:<N>` is "whenever this creature attacks, create N tapped and attacking 1/1
     // red Warrior tokens; sacrifice them at the beginning of the next end step". Written the way Forge scripts the
     // pieces, so the generic Attacks trigger and Token paths run it. Only a plain positive N is expanded; an X amount
