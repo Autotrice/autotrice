@@ -135,6 +135,12 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             return refuse(request, link.api,
                           QStringLiteral("%1 can't run inside a replacement body; resolve it by hand").arg(link.api));
         }
+        if (link.api == QLatin1String("Dig") && (request.libraryChangedBefore || request.libraryTouchedLater)) {
+            return refuse(request, link.api,
+                          QStringLiteral("%1 would look at a library another part of this resolve also changes; "
+                                         "resolve it by hand")
+                              .arg(link.api));
+        }
         EffectPlan plan;
         const QString reason = handler->plan(link, ctx, plan);
         if (!reason.isEmpty()) {
