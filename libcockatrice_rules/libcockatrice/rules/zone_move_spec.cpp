@@ -164,7 +164,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"), // checked where the ability is activated
         QStringLiteral("SelectPrompt"),
-        QStringLiteral("TgtZone"),        // checked against Origin by the support check
+        QStringLiteral("TgtZone"),            // checked against Origin by the support check
+        QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move
+        QStringLiteral("ConditionSVarCompare"),
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
     };
 
