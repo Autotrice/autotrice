@@ -184,8 +184,11 @@ struct LinkGate
             api == QLatin1String("DelayedTrigger")) {
             return true;
         }
+        // J4d: only the move of the remembered cards reads its own gate; a plain search ("if you control four or fewer
+        // lands, search your library...") is gated by the generic reader like any other link.
         return api == QLatin1String("ChangeZone") &&
-               link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
+               link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+               link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
     }
 
     /// F3-11: whether a `ConditionDefined$ RememberedLKI` selector reads only what a card keeps after it left the

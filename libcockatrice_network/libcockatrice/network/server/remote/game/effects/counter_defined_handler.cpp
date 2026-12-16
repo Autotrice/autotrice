@@ -29,6 +29,28 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
+namespace effecthandlers
+{
+/// L6c: the zones (ZoneNames) a counter link's target is chosen in, from its `TgtZone$` (rules::TargetZones). A link
+/// that doesn't write one keeps @p fallback (the battlefield). Declared where the counter families use it, not in a
+/// shared header.
+QStringList counterTargetZones(const rules::ScriptAbility &link, const QStringList &fallback)
+{
+    const rules::TargetZones read = rules::TargetZones::parse(link);
+    if (!read.written || !read.unsupported.isEmpty() || read.zones.isEmpty()) {
+        return fallback;
+    }
+    QStringList zones;
+    for (const QString &zone : read.zones) {
+        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
+                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
+                                                                            : ZoneNames::TABLE));
+    }
+    return zones;
+}
+} // namespace effecthandlers
+
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
@@ -297,6 +319,12 @@ public:
     bool multipleTargets() const override
     {
         return true;
+    }
+
+    /// L6c: `TgtZone$ Graveyard|Exile` puts the counters on a card chosen in that zone.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        return effecthandlers::counterTargetZones(link, targetZones());
     }
 
     QString planPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const

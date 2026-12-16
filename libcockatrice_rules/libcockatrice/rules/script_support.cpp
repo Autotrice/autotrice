@@ -1274,6 +1274,9 @@ void checkParams(const ScriptAbility &ability,
             }
             continue;
         }
+        if (key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
+            continue; // L6c: the shared TgtZone$ reader (target_spec.cpp); the server reads the same zones
+        }
         if (key == QLatin1String("DividedAsYouChoose") && allowed.contains(key) &&
             !ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key)); // only divided among targets
