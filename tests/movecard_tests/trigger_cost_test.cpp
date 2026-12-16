@@ -102,6 +102,16 @@ public:
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
     }
 
+/// G9c: like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
+#define COST_WATCHER_X(path, name, cost, expr)                                                                         \
+    {                                                                                                                  \
+        path, "Name:" name "\nManaCost:3 W\nTypes:Artifact\n"                                                          \
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigA\n"                  \
+              "SVar:TrigA:AB$ GainLife | Cost$ " cost " | LifeAmount$ X | SubAbility$ DBMore\n"                        \
+              "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
+              "SVar:X:" expr "\n"                                                                                      \
+    }
+
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -119,7 +129,18 @@ const char *kScripts[][2] = {
     COST_WATCHER("draw", "Test Draw", "Draw<1/You>", ""),
     COST_WATCHER("mand", "Test Mand", "Mandatory Sac<1/CARDNAME>", ""),
     COST_WATCHER("nick", "Test Nick", "Sac<1/NICKNAME>", ""),
-    COST_WATCHER("xenergy", "Test Xenergy", "PayEnergy<X>", ""),
+    // G9c: an amount from an SVar. `X:Count$xPaid` is asked (and the chain's LifeAmount$ X reads it); a counted X
+    // (`Number$2`) is just worked out.
+    COST_WATCHER_X("xenergy", "Test Xenergy", "PayEnergy<X>", "Count$xPaid"),
+    COST_WATCHER_X("xlife", "Test Xlife", "PayLife<X>", "Count$xPaid"),
+    COST_WATCHER_X("xdisc", "Test Xdisc", "Discard<X/Card>", "Count$xPaid"),
+    COST_WATCHER_X("xmana", "Test Xmana", "X", "Count$xPaid"),
+    COST_WATCHER_X("xmand", "Test Xmand", "Mandatory Discard<X/Card>", "Count$xPaid"),
+    COST_WATCHER_X("clife", "Test Clife", "PayLife<X>", "Number$2"),
+    COST_WATCHER_X("csac", "Test Csac", "Sac<X/Creature/creature>", "Number$2"),
+    COST_WATCHER("mdisc", "Test Mdisc", "1 Discard<1/Card>", ""),
+    COST_WATCHER("mtwo", "Test Mtwo", "PayLife<2> Sac<1/Creature/creature>", ""),
+    COST_WATCHER("mdd", "Test Mdd", "Discard<1/Card> Discard<1/Card>", ""),
     {"saga", "Name:Test Saga\nManaCost:2 R\nTypes:Enchantment Saga\n"
              "K:Chapter:2:DBDiscard,DBMore\n"
              "SVar:DBDiscard:AB$ GainLife | Cost$ Discard<1/Card> | LifeAmount$ 3 | SubAbility$ DBMore\n"
@@ -129,9 +150,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mana", "Test Sac", "Test Disc", "Test Life", "Test Exile", "Test Sub", "Test Ret",
-                             "Test Both", "Test Selfsac", "Test Energy", "Test Free", "Test Draw", "Test Mand",
-                             "Test Nick", "Test Xenergy", "Test Saga"}) {
+    for (const char *name : {"Test Mana",  "Test Sac",   "Test Disc",    "Test Life",   "Test Exile", "Test Sub",
+                             "Test Ret",   "Test Both",  "Test Selfsac", "Test Energy", "Test Free",  "Test Draw",
+                             "Test Mand",  "Test Nick",  "Test Xenergy", "Test Xlife",  "Test Xdisc", "Test Xmana",
+                             "Test Xmand", "Test Clife", "Test Csac",    "Test Mdisc",  "Test Mtwo",  "Test Saga"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -323,6 +345,21 @@ protected:
         for (int pick : picks) {
             response.add_option(pick);
         }
+        auto *responder = qobject_cast<Server_Player *>(game->getPlayers().value(pending->responderId));
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        const Response::ResponseCode code = responder->cmdPromptResponse(response, rc2, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    /// Answers a number prompt (PickAmounts) with @p amount for its one option.
+    Response::ResponseCode answerAmount(int amount)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        Command_PromptResponse response;
+        response.set_prompt_id(pending->promptId);
+        response.add_amount(amount);
         auto *responder = qobject_cast<Server_Player *>(game->getPlayers().value(pending->responderId));
         GameEventStorage ges;
         ResponseContainer rc2(0);
@@ -826,6 +863,262 @@ TEST_F(TriggerCostTest, AMandatorySacrificeIsPaidWithoutAQuestionAndUndoes)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
+/// The prompt's number bound (a free X is asked up to what the payer has).
+#define EXPECT_X_PROMPT_MAX(expected)                                                                                  \
+    do {                                                                                                               \
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the number is asked";                                        \
+        EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);                                      \
+        EXPECT_EQ(game->getPendingResolve()->spec.max, expected);                                                      \
+    } while (0)
+
+TEST_F(TriggerCostTest, PaidXLifeIsAskedUpToTheLifeTotalAndTheEffectReadsIt)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xlife"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    EXPECT_X_PROMPT_MAX(life);
+    ASSERT_EQ(answerAmount(3), Response::RespOk); // X = 3
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life - 3 + 3 + 2) << "paid 3 life; the chain gained X (3) + 2";
+    undoOne();
+    EXPECT_EQ(lifeOf(players[0]), life) << "cost and effect undo as one unit";
+}
+
+TEST_F(TriggerCostTest, DecliningAPaidXAsksNoNumberAndChangesNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xlife"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXEnergyIsLimitedToTheEnergyTheyHave)
+{
+    startGame();
+    giveEnergy(players[0], 3);
+    watcher(QStringLiteral("Test Xenergy"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(3);
+    ASSERT_EQ(answerAmount(2), Response::RespOk);
+    finish();
+    EXPECT_EQ(energyOf(players[0]), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 2 + 2);
+    undoOne();
+    EXPECT_EQ(energyOf(players[0]), 3);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXEnergyNobodyCanPayAsksNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xenergy")); // no energy at all
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXDiscardIsLimitedToTheHandAndDiscards)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Xdisc"));
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(hand);
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand - 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 1 + 2);
+    undoOne();
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, AMandatoryPaidXIsNotAskedToPayOnlyForTheNumber)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Xmand"));
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(hand); // straight to the number: no pay/decline question
+    ASSERT_EQ(answerAmount(1), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand - 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 1 + 2);
+    undoOne();
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXManaIsLimitedToThePoolAndSpentFromIt)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xmana"));
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_X_PROMPT_MAX(3);
+    ASSERT_EQ(answerAmount(2), Response::RespOk);
+    finish();
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 2 + 2);
+    undoOne();
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
+{
+    startGame();
+    watcher(QStringLiteral("Test Xmana"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ACountedXLifeIsWorkedOutAndNeverAsked)
+{
+    startGame();
+    watcher(QStringLiteral("Test Clife"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay) << "only pay or decline";
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    finish();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life - 2 + 2 + 2);
+    undoOne();
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ACountedXSacrificeSacrificesThatMany)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Csac"));
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    for (int guard = 0; guard < 6 && game->getPendingResolve() != nullptr; ++guard) {
+        ASSERT_EQ(answer({0, 1}), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 2 + 2);
+    undoOne();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 3);
+}
+
+TEST_F(TriggerCostTest, ACountedXSacrificeWithTooFewCreaturesAsksNothing)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Csac")); // needs 2
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ManaAndDiscardAreOneQuestionAndBothPaid)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Mdisc"));
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 2) << "one mana spent";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand - 1);
+    EXPECT_EQ(lifeOf(players[0]), life + 5);
+    undoOne();
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3) << "one unit";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, DecliningManaAndDiscardPaysNeither)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Mdisc"));
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int life = lifeOf(players[0]);
+    RESOLVE_DECLINING();
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, ManaAndDiscardWithoutTheManaAsksNothingAndDiscardsNothing)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    watcher(QStringLiteral("Test Mdisc")); // empty pool
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand) << "all or none";
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, LifeAndSacrificeArePaidTogetherAndUndoneTogether)
+{
+    startGame();
+    place(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    watcher(QStringLiteral("Test Mtwo"));
+    const int life = lifeOf(players[0]);
+    RESOLVE_PAYING();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 0);
+    EXPECT_EQ(lifeOf(players[0]), life - 2 + 5);
+    undoOne();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(TriggerCostTest, LifeAndSacrificeWithNothingToSacrificeLosesNoLife)
+{
+    startGame();
+    watcher(QStringLiteral("Test Mtwo")); // no creature: the sacrifice can't be paid, so the life isn't either
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
 TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
 {
     rules::CardScriptLibrary library;
@@ -851,8 +1144,13 @@ TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
     for (const char *name : {"Test Selfsac", "Test Nick", "Test Energy", "Test Draw", "Test Mand"}) {
         EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(",").toStdString();
     }
-    EXPECT_TRUE(reasonsOf("Test Xenergy").contains(QStringLiteral("trigger-cost:PayEnergy<X>")))
-        << reasonsOf("Test Xenergy").join(",").toStdString();
+    // G9c: an amount from an SVar and a cost of several parts are paid now; two parts of one kind stay manual.
+    for (const char *name : {"Test Xenergy", "Test Xlife", "Test Xdisc", "Test Xmana", "Test Clife", "Test Csac",
+                             "Test Mdisc", "Test Mtwo"}) {
+        EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(",").toStdString();
+    }
+    EXPECT_TRUE(reasonsOf("Test Mdd").contains(QStringLiteral("trigger-cost:Discard<1/Card> Discard<1/Card>")))
+        << reasonsOf("Test Mdd").join(",").toStdString();
 }
 
 } // namespace

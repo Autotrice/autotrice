@@ -5,6 +5,7 @@
 #include "cost.h"
 #include "count_expr.h"
 
+#include <QList>
 #include <QMap>
 #include <QString>
 #include <QStringList>
@@ -53,6 +54,19 @@ struct UnlessSpec
     CostPart part;
     /// G9b: a trigger's `Mandatory <part>`: the payer is not asked when they can pay, and pays.
     bool mandatory = false;
+    /// G9c: a cost of several parts. `part` is the first non-mana part, `extraParts` the rest in cost order; `cost`
+    /// then holds only the mana (`hasMana`), so one question covers the whole cost and every piece is paid or none.
+    QList<CostPart> extraParts;
+    bool hasMana = false;
+    /// G9c: the SVar of a free X (`SVar:X:Count$xPaid`) in the cost: the payer picks it when asked, up to what they
+    /// can pay, and the effect then reads it as the paid X. Empty when the cost has none.
+    QString xText;
+
+    /// G9c: every non-mana part, `part` first. Empty without hasPart.
+    [[nodiscard]] QList<CostPart> allParts() const;
+
+    /// G9c: the part's amount is an SVar (`X`, `Y`), worked out when the unless is planned, not a literal number.
+    [[nodiscard]] static bool isVariableAmount(const CostPart &part);
 
     [[nodiscard]] bool isSupported() const
     {
@@ -69,7 +83,11 @@ struct UnlessSpec
     /// Defined$ payerText), so its picks, moves and undo are the effect handlers' own. Invalid without hasPart.
     [[nodiscard]] ScriptAbility paymentLink() const;
 
-    /// UNLESS-COSTS: how a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`).
+    /// G9c: one link per part, in cost order (see paymentLink()). A part whose amount is below one pays nothing.
+    [[nodiscard]] QList<ScriptAbility> paymentLinks() const;
+
+    /// UNLESS-COSTS: how a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`). G9c: every
+    /// part, joined with `, `.
     [[nodiscard]] QString partText() const;
 
     /// Reads the Unless parameters of @p link. A Counter link's payer defaults to the countered spell's controller

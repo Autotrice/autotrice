@@ -47,7 +47,7 @@ void showTopCard(Server_CardZone *zone, int ownerId, GameEventStorage &ges)
         dump.set_zone_owner_id(ownerId);
         dump.set_zone_name(zone->getName().toStdString());
         dump.set_number_cards(1);
-        ges.enqueueGameEvent(dump, ownerId, GameEventStorageItem::SendToOthers);
+        ges.enqueueGameEvent(dump, ownerId, GameEventStorageItem::SendToOthers, ownerId);
 
         Event_RevealCards reveal;
         reveal.set_zone_name(zone->getName().toStdString());
