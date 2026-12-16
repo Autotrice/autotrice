@@ -2987,12 +2987,14 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             skipFirst = true;
         }
         if (!c.drawBody) {
-            for (int i = 0; i < count; ++i) {
+            // `Event$ DrawCards` replaces the whole instruction: one body run that stands for all @c count cards.
+            const int step = c.wholeCount ? std::max(1, count) : 1;
+            for (int i = 0; i < count; i += step) {
                 if (skipFirst && i == 0) {
                     out.outcomes.append({1, nullptr, nullptr, -1});
                     continue;
                 }
-                out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional});
+                out.outcomes.append({0, c.card, c.controller, c.lineIndex, c.optional, nullptr, step});
             }
             out.draws = skipFirst ? 1 : 0;
             return out;

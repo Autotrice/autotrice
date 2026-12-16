@@ -538,11 +538,14 @@ struct DrawOutcome
     const Server_Card *body = nullptr;             ///< run this permanent's body once
     const Server_Player *bodyController = nullptr; ///< "You" for that body
     int lineIndex = -1;                            ///< index in the face's replacements
-    /// C1-7: `Optional$ True`: the resolver asks bodyController first; "no" makes this one a plain draw of one card.
+    /// C1-7: `Optional$ True`: the resolver asks bodyController first; "no" makes this one a plain draw of
+    /// replacedDraws cards.
     bool optional = false;
     /// C1-9: with no body, who draws `draws`; null is the player planDrawReplacement was called for. Another player
     /// draws when a replacing body says `Defined$ You` or `ReplacedPlayer`.
     const Server_Player *drawer = nullptr;
+    /// With a body: the cards the replaced draw would have drawn. A declined optional body draws this many instead.
+    int replacedDraws = 1;
 };
 
 struct DrawReplacementPlan

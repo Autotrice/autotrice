@@ -127,6 +127,10 @@ const char *kScripts[][2] = {
                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Creature\n"
                    "SVar:DigEnchant:DB$ DigUntil | Valid$ Card.Enchantment | FoundDestination$ Hand | "
                    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Enchantment\n"},
+    {"optcards", "Name:Test Optional Cards\nManaCost:1 U\nTypes:Enchantment\n"
+                 "R:Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
+                 "ReplaceWith$ Body\n"
+                 "SVar:Body:DB$ BodyProbe\n"},
     {"optother", "Name:Test Optional Other\nManaCost:1 U\nTypes:Enchantment\n"
                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
                  "OptionalDecider$ Opponent | ReplaceWith$ Body\n"
@@ -164,8 +168,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Optional Dig",
-          "Test Optional Other", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life", "Test Thief", "Test Sharer",
-          "Test Riddler", "Test Learn Spell", "Test Remember Draw"}) {
+          "Test Optional Other", "Test Optional Cards", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life",
+          "Test Thief", "Test Sharer", "Test Riddler", "Test Learn Spell", "Test Remember Draw"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Lesson", "side");
@@ -1564,4 +1568,34 @@ TEST_F(DrawCallerTest, ARememberedDrawWithNoReplacementStillDraws)
     GameEventStorage ges;
     ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
     EXPECT_EQ(hand(), handBefore + 1);
+}
+
+// C1-10: declining an optional body draws what the replaced draw would have drawn, not a fixed one card.
+TEST_F(DrawCallerTest, DecliningAnOptionalBodyOnAWholeDrawCardsInstructionDrawsAllItsCards)
+{
+    put(players[0], "Test Optional Cards");
+    const auto plan = effectsupport::planDrawReplacement(game, server.library, players[0], 3, {}, DrawBodies::Allow);
+    ASSERT_EQ(plan.refusedBy, nullptr);
+    ASSERT_EQ(plan.outcomes.size(), 1); // one body run stands for the whole instruction
+    EXPECT_EQ(plan.outcomes[0].replacedDraws, 3);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.library = &server.library;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.ask = [](const PromptSpec &, QStringList &keys) {
+        keys = {QStringLiteral("no")};
+        return true;
+    };
+    QList<int> amounts;
+    QList<std::shared_ptr<PlannedEffect>> out;
+    const QString reason = effecthandlers::planDrawOutcomes(
+        ctx, players[0], plan,
+        [&](Server_Player *, int amount) -> std::shared_ptr<PlannedEffect> {
+            amounts.append(amount);
+            return std::make_shared<ProbeEffect>(&probeLog);
+        },
+        out);
+    EXPECT_EQ(reason, QString());
+    EXPECT_EQ(amounts, QList<int>({3}));
+    EXPECT_EQ(out.size(), 1);
 }

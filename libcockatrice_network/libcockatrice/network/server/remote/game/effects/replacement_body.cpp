@@ -269,7 +269,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                 return {}; // the resolver reports the question
             }
             if (mayKeys.value(0) != QLatin1String("yes")) {
-                planned.append(makeDraw(drawer, 1));
+                planned.append(makeDraw(drawer, std::max(1, outcome.replacedDraws)));
                 continue;
             }
         }
