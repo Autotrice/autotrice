@@ -774,7 +774,10 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     // CHANGEZONE-V2/W13-COUNTERS: "return it with a +1/+1 counter on it" on a remembered move from a graveyard or
     // exile to the battlefield (a blink, a Saga return, a suspend-like exile return...).
-    reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard"), QStringLiteral("Exile")},
+    // J4d: a flicker's return link says `Origin$ All` ("exile it, then return it with a +1/+1 counter"): the card is
+    // wherever the earlier link left it, so the counters are placed whichever of the two zones it is found in.
+    reasons.append(counterShapeReasons(ability,
+                                       {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All")},
                                        QStringLiteral("Battlefield"), svars));
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();

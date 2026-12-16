@@ -1509,12 +1509,12 @@ public:
                                        origin == QLatin1String(ZoneNames::GRAVE) &&
                                        destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
-        // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
+        // (Defined$ Remembered or ExiledWith; J4d: Origin$ All too, planCards finds each card's zone).
         const bool definedCounters =
             !ctx.targeted &&
             (spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("ExiledWith")) &&
-            spec.origins.first() != rules::ZoneMoveSpec::Zone::Any &&
-            (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
+            (spec.origins.first() == rules::ZoneMoveSpec::Zone::Any || origin == QLatin1String(ZoneNames::GRAVE) ||
+             origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS-PICK: or for a pick from the caster's hand or a graveyard (including ValidTgts$ Player) onto the
         // battlefield.
