@@ -8694,7 +8694,7 @@ QString CardEffectResolver::checkCounterStep(Server_Game *game, const ResolveUnd
 void CardEffectResolver::undoCounterStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
     if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-        p->changeCounter(step.counterId, -step.delta, ges);
+        p->changeCounter(step.counterId, -step.delta, ges, !step.noLifeMirror);
     }
 }
 
