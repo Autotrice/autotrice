@@ -17,6 +17,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "replacement_body.h"
 #include "resolve_arms.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -58,8 +59,9 @@ public:
     LearnEffect(const rules::CardScriptLibrary *_library,
                 Server_Player *_player,
                 Server_Card *_fetch,
-                Server_Card *_discard)
-        : library(_library), player(_player), fetch(_fetch), discard(_discard)
+                Server_Card *_discard,
+                bool _drawPlanned = false)
+        : library(_library), player(_player), fetch(_fetch), discard(_discard), drawPlanned(_drawPlanned)
     {
     }
 
@@ -91,6 +93,9 @@ public:
         resolvearms::Step discarding{resolvearms::Step::Discard, {player}, 0};
         discarding.discarded = {discard};
         resolvearms::executeDiscardStep(player->getGame(), discarding, ges, undoSteps);
+        if (drawPlanned) {
+            return; // C1-10: a body replaced the draw; plan() queued the draws and the body as separate effects
+        }
 
         int draws = 1;
         int loseLife = 0;
@@ -144,6 +149,54 @@ private:
     Server_Player *player;
     Server_Card *fetch;
     Server_Card *discard;
+    bool drawPlanned;
+};
+
+/// C1-10: one planned piece of a replaced rummage draw: draw cards, then lose life, with the resolver's own undo
+/// steps.
+class RummageDrawEffect : public PlannedEffect
+{
+public:
+    RummageDrawEffect(Server_Player *_player, int _draws, int _loseLife)
+        : player(_player), draws(_draws), loseLife(_loseLife)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        if (hand && draws > 0) {
+            QSet<int> beforeIds;
+            for (const Server_Card *c : hand->getCards()) {
+                beforeIds.insert(c->getId());
+            }
+            player->drawCards(ges, draws);
+            ResolveUndoStep drawn;
+            drawn.kind = ResolveUndoStep::Draw;
+            drawn.playerId = player->getPlayerId();
+            for (const Server_Card *c : hand->getCards()) {
+                if (!beforeIds.contains(c->getId())) {
+                    drawn.drawnCardIds.append(c->getId());
+                }
+            }
+            if (!drawn.drawnCardIds.isEmpty()) {
+                undoSteps.append(drawn);
+                player->noteDrawEvents(drawn.drawnCardIds.size());
+            }
+        }
+        if (loseLife > 0) {
+            ResolveUndoStep lifeStep;
+            mutators::changeLife(player, ges, -loseLife, &lifeStep);
+            if (lifeStep.lifeDelta != 0) {
+                undoSteps.append(lifeStep);
+            }
+        }
+    }
+
+private:
+    Server_Player *player;
+    int draws;
+    int loseLife;
 };
 
 class LearnHandler : public EffectHandler
@@ -238,12 +291,30 @@ public:
         if (!fetch) {
             effectsupport::DrawCheckContext dctx;
             dctx.handSizeDelta = -1;
-            const effectsupport::DrawReplacementPlan drawPlan =
-                effectsupport::planDrawReplacement(ctx.game, *ctx.library, player, 1, dctx);
+            const effectsupport::DrawReplacementPlan drawPlan = effectsupport::planDrawReplacement(
+                ctx.game, *ctx.library, player, 1, dctx, effectsupport::DrawBodies::Allow);
             if (drawPlan.refusedBy) {
                 gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
                                   drawPlan.gapApi, drawPlan.refusalReason, QStringLiteral("resolve"));
                 return drawPlan.refusalReason;
+            }
+            if (!drawPlan.outcomes.isEmpty()) {
+                // C1-10: the discard, then each replaced draw as its own effect (a body after the draws before it).
+                out.effects.append(std::make_shared<LearnEffect>(ctx.library, player, nullptr, chosen, true));
+                if (const QString reason = effecthandlers::planDrawOutcomes(
+                        ctx, player, drawPlan,
+                        [](Server_Player *who, int amount) -> std::shared_ptr<PlannedEffect> {
+                            return std::make_shared<RummageDrawEffect>(who, amount, 0);
+                        },
+                        out.effects);
+                    !reason.isEmpty()) {
+                    out.effects.clear();
+                    return reason;
+                }
+                if (drawPlan.loseLife > 0) {
+                    out.effects.append(std::make_shared<RummageDrawEffect>(player, 0, drawPlan.loseLife));
+                }
+                return {};
             }
         }
         out.effects.append(
