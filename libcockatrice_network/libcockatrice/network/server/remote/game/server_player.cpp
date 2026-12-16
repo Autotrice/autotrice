@@ -3819,6 +3819,10 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
         rc.setResponseExtension(plan);
         return Response::RespOk;
     }
+    // G14: the choice that deal opened is still waiting; asking again changes nothing and is no refusal.
+    if (const PendingResolve *open = game->getPendingResolve(); open && open->paused && open->paused->combatDeal) {
+        return Response::RespOk;
+    }
     QString reason;
     QString summary;
     if (game->getActivePlayer() != playerId && !isJudge()) {

@@ -420,6 +420,34 @@ TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedSendsDamageToThePlayerWhenC
     EXPECT_EQ(thorn->getDamage(), 0);
 }
 
+// G14: dealing damage again while its choice is open is answered Ok and leaves the choice (and the board) alone.
+TEST_F(CombatStaticFormsTest, DealingAgainWhileTheDamageChoiceIsOpenIsOkAndKeepsTheChoice)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Thorn");
+    Server_Card *spider = put(players[1], "Test Spider");
+    blockedCombat(thorn, spider);
+    GameEventStorage first;
+    EXPECT_NE(dealDamage(first), Response::RespOk); // opens the question
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int promptId = game->getPendingResolve()->promptId;
+
+    GameEventStorage again;
+    EXPECT_EQ(dealDamage(again), Response::RespOk);
+    for (const GameEventStorageItem *item : again.getGameEventList()) {
+        const GameEvent &ev = item->getGameEvent();
+        if (ev.HasExtension(Event_GameLogNotice::ext)) {
+            EXPECT_NE(ev.GetExtension(Event_GameLogNotice::ext).notice_type(), Event_GameLogNotice::COMBAT_REFUSED);
+        }
+    }
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->promptId, promptId);
+    EXPECT_EQ(game->getCombat().getDamageStep(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    ASSERT_EQ(answer(0, "blocked"), Response::RespOk);
+    EXPECT_EQ(spider->getDamage(), 2);
+}
+
 TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedDeclinedKeepsTheBlockedDamage)
 {
     startGame();
