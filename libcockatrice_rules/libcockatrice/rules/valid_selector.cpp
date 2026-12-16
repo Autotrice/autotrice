@@ -803,6 +803,9 @@ ValidSelector::parse(const QString &text, bool allowX, bool allowY, bool allowCo
                                         "ControlledBy TriggeredTarget",
                                         "ControlledBy TriggeredDefendingPlayer",
                                         "ControlledBy TriggeredPlayer",
+                                        "ControlledBy Spawner>TriggeredTarget",
+                                        "ControlledBy Spawner>TriggeredDefendingPlayer",
+                                        "ControlledBy Spawner>TriggeredPlayer",
                                         "ControlledBy Remembered",
                                         "modified",
                                         "!modified",
@@ -973,6 +976,13 @@ static Match matchProp(const QString &prop, const CardFacts &card, const std::op
         } else if (prop == QLatin1String("ControlledBy TriggeredPlayer")) {
             // Controlled by an offered trigger's event player; unanswerable outside a trigger's resolve.
             m = !card.triggeredPlayerKnown ? Match::Unknown : card.controlledByTriggeredPlayer ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy Spawner>TriggeredTarget")) {
+            // The damaged player of the trigger that spawned this reflexive one; unanswerable anywhere else.
+            m = !card.spawnerTargetKnown ? Match::Unknown : card.controlledBySpawnerTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy Spawner>TriggeredDefendingPlayer")) {
+            m = !card.spawnerDefenderKnown ? Match::Unknown : card.controlledBySpawnerDefender ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy Spawner>TriggeredPlayer")) {
+            m = !card.spawnerPlayerKnown ? Match::Unknown : card.controlledBySpawnerPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("ControlledBy Remembered")) {
             // Controlled by a player an Effect remembered (RememberObjects$ TriggeredPlayer); unanswerable outside
             // that effect's own static being judged.

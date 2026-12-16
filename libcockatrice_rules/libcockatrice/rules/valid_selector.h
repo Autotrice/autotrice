@@ -51,6 +51,16 @@ struct CardFacts
     /// the event's player); controlledByTriggeredPlayer is then whether this card's controller is that player.
     bool triggeredPlayerKnown = false;
     bool controlledByTriggeredPlayer = false;
+    /// `ControlledBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
+    /// same players as the Triggered* forms, read from the trigger that spawned this one. Each Known flag is true only
+    /// while a reflexive trigger (`ImmediateTrigger`) resolves, because it carries its spawner's players; a trigger
+    /// that spawned nothing leaves them unknown.
+    bool spawnerTargetKnown = false;
+    bool controlledBySpawnerTarget = false;
+    bool spawnerDefenderKnown = false;
+    bool controlledBySpawnerDefender = false;
+    bool spawnerPlayerKnown = false;
+    bool controlledBySpawnerPlayer = false;
     /// `ControlledBy Remembered`: controlled by a player an Effect remembered (`RememberObjects$ TriggeredPlayer`).
     /// rememberedPlayerKnown is true only while that effect's own static is judged (COMBAT-RESTRICT, P/T, keyword
     /// computes); controlledByRememberedPlayer is then whether this card's controller is one of those players.

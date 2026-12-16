@@ -2437,6 +2437,22 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         facts.triggeredPlayerKnown = true;
         facts.controlledByTriggeredPlayer = offer->getOfferedEvent().player == controllerId;
     }
+    // A reflexive trigger (`ImmediateTrigger`) carries the players of the trigger that spawned it: `Spawner>...`.
+    if (offer && offer->isOfferedTrigger() && offer->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
+        const TriggerEventRecord &event = offer->getOfferedEvent();
+        if (event.damagedPlayer >= 0) {
+            facts.spawnerTargetKnown = true;
+            facts.controlledBySpawnerTarget = event.damagedPlayer == controllerId;
+        }
+        if (event.defendingPlayer >= 0) {
+            facts.spawnerDefenderKnown = true;
+            facts.controlledBySpawnerDefender = event.defendingPlayer == controllerId;
+        }
+        if (event.player >= 0) {
+            facts.spawnerPlayerKnown = true;
+            facts.controlledBySpawnerPlayer = event.player == controllerId;
+        }
+    }
 }
 
 QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events, GameEventStorage &ges)
