@@ -112,6 +112,13 @@ const char *kScripts[][2] = {
     {"optdig", "Name:Test Optional Dig\nManaCost:1 U\nTypes:Enchantment\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body\n"
                "SVar:Body:DB$ Dig | DigNum$ 2 | ChangeNum$ All | ChangeValid$ Creature\n"},
+    {"choicebody", "Name:Test Choice Body\nManaCost:1 U\nTypes:Enchantment\n"
+                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | ReplaceWith$ Body\n"
+                   "SVar:Body:DB$ GenericChoice | Choices$ DigCreature,DigEnchant | Defined$ You\n"
+                   "SVar:DigCreature:DB$ DigUntil | Valid$ Card.Creature | FoundDestination$ Hand | "
+                   "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Creature\n"
+                   "SVar:DigEnchant:DB$ DigUntil | Valid$ Card.Enchantment | FoundDestination$ Hand | "
+                   "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Enchantment\n"},
     {"optother", "Name:Test Optional Other\nManaCost:1 U\nTypes:Enchantment\n"
                  "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
                  "OptionalDecider$ Opponent | ReplaceWith$ Body\n"
@@ -130,8 +137,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body",
-                             "Test Optional Dig", "Test Optional Other", "Test Seq Shuffle", "Test Seq Life"}) {
+    for (const char *name :
+         {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Optional Dig",
+          "Test Optional Other", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 23; ++i) {
@@ -547,6 +555,107 @@ TEST_F(DigBodyTest, ADigAfterAnotherLibraryChangeOrBeforeALaterOneIsRefused)
     request.libraryTouchedLater = true;
     QList<std::shared_ptr<PlannedEffect>> effects;
     EXPECT_EQ(effecthandlers::planReplacementBody(request, effects), QString());
+}
+
+// C1-8: a GenericChoice body asks the controller for one branch, then plans only that branch (Abundance).
+class ChoiceBodyTest : public DigBodyTest
+{
+protected:
+    void SetUp() override
+    {
+        DigBodyTest::SetUp();
+        face.svars.insert("Pick", "DB$ GenericChoice | Choices$ DigCreature,DigEnchant | Defined$ You");
+        face.svars.insert("DigCreature", "DB$ DigUntil | Valid$ Card.Creature | FoundDestination$ Hand | "
+                                         "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | "
+                                         "SpellDescription$ Creature");
+        face.svars.insert("DigEnchant", "DB$ DigUntil | Valid$ Card.Enchantment | FoundDestination$ Hand | "
+                                        "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | "
+                                        "SpellDescription$ Enchantment");
+        setBody(face.svars.value("Pick"));
+    }
+    void answerWith(int index)
+    {
+        outer.ask = [this, index](const PromptSpec &prompt, QStringList &keys) {
+            lastPrompt = prompt;
+            keys = {prompt.options.at(index).key};
+            return true;
+        };
+    }
+    int firstMatching(const QString &type)
+    {
+        int index = 0;
+        for (const Server_Card *c : zone(players[0], ZoneNames::DECK)->getCards()) {
+            const bool creature =
+                c->getName() == QLatin1String("Test Bear") || c->getName() == QLatin1String("Test Empty Body");
+            if (creature == (type == QLatin1String("Creature"))) {
+                return index;
+            }
+            ++index;
+        }
+        return -1;
+    }
+    PromptSpec lastPrompt;
+};
+
+TEST_F(ChoiceBodyTest, OnlyTheChosenBranchRunsAndUndoPutsTheLibraryBack)
+{
+    for (const int pick : {0, 1}) {
+        answerWith(pick);
+        const QString type = pick == 0 ? QStringLiteral("Creature") : QStringLiteral("Enchantment");
+        const QList<int> before = libraryIds(players[0]);
+        const int found = firstMatching(type);
+        ASSERT_GE(found, 0);
+        const int foundId = before.at(found);
+        const int hand = handSize(players[0]);
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        ASSERT_EQ(plan(effects, true), QString());
+        EXPECT_EQ(lastPrompt.kind, PromptSpec::PickMode);
+        EXPECT_EQ(lastPrompt.responderId, players[0]->getPlayerId());
+        ASSERT_EQ(lastPrompt.options.size(), 2);
+        EXPECT_EQ(lastPrompt.options.at(0).label, QStringLiteral("Creature"));
+        EXPECT_EQ(lastPrompt.options.at(1).label, QStringLiteral("Enchantment"));
+        EXPECT_EQ(libraryIds(players[0]), before); // planning changed nothing
+        runAndUndo(effects, [&]() {
+            EXPECT_EQ(handSize(players[0]), hand + 1);
+            const QList<int> after = libraryIds(players[0]);
+            EXPECT_EQ(after.size(), before.size() - 1);
+            EXPECT_FALSE(after.contains(foundId));
+            // The cards revealed before it went to the bottom, in order.
+            EXPECT_EQ(after.mid(after.size() - found), before.mid(0, found));
+        });
+        EXPECT_EQ(libraryIds(players[0]), before);
+        EXPECT_EQ(handSize(players[0]), hand);
+    }
+}
+
+TEST_F(ChoiceBodyTest, AnUnansweredChoiceStopsThePlanWithoutRefusing)
+{
+    outer.ask = [](const PromptSpec &, QStringList &) { return false; };
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_EQ(plan(effects, true), QString());
+    EXPECT_TRUE(effects.isEmpty());
+}
+
+TEST_F(ChoiceBodyTest, ABranchThatIsNotAChoiceOfTheLineIsRefused)
+{
+    outer.ask = [](const PromptSpec &, QStringList &keys) {
+        keys = {QStringLiteral("Elsewhere")};
+        return true;
+    };
+    face.svars.insert("Elsewhere", "DB$ DigUntil | Valid$ Card");
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_NE(plan(effects, true), QString());
+    EXPECT_TRUE(effects.isEmpty());
+}
+
+TEST_F(ChoiceBodyTest, ADigUntilBranchAfterAnotherLibraryChangeIsRefused)
+{
+    answerWith(0);
+    effecthandlers::ReplacementBodyRequest request{outer, source, players[0], players[0], face, spec, true};
+    request.libraryChangedBefore = true;
+    QList<std::shared_ptr<PlannedEffect>> effects;
+    EXPECT_NE(effecthandlers::planReplacementBody(request, effects), QString());
+    EXPECT_TRUE(effects.isEmpty());
 }
 
 TEST_F(ReplacementBodyPlanTest, ReplacementSVarsComeFromTheReplacingFaceNotTheOuterSpell)
@@ -1032,6 +1141,64 @@ TEST_F(OptionalDrawTest, YesRunsTheBodyInsteadOfTheDraw)
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(libraryIds(), before);
     EXPECT_EQ(hand(), handWithSpell);
+}
+
+// C1-8: a replaced draw whose body is a GenericChoice asks "may", then which branch, then runs only that branch.
+TEST_F(OptionalDrawTest, ChoiceBodyAsksMayThenWhichBranchAndRunsOnlyThatOne)
+{
+    put(players[0], "Test Choice Body");
+    Server_Card *spell = put(players[0], "Test Seq Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handWithSpell = hand();
+    int firstCreature = -1;
+    const auto &cards = zone(players[0], ZoneNames::DECK)->getCards();
+    for (int i = 0; i < cards.size() && firstCreature < 0; ++i) {
+        const QString &name = cards.at(i)->getName();
+        if (name == "Test Bear" || name == "Test Empty Body") {
+            firstCreature = i;
+        }
+    }
+    ASSERT_GE(firstCreature, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    const ServerInfo_Prompt may = promptOf(ges);
+    ASSERT_EQ(may.kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage asked;
+    ASSERT_EQ(answer(may, 0, asked), Response::RespOk); // yes
+    const ServerInfo_Prompt which = promptOf(asked);
+    ASSERT_EQ(which.kind(), ServerInfo_Prompt::PICK_MODE);
+    ASSERT_EQ(which.options_size(), 2);
+    EXPECT_EQ(libraryIds(), before); // nothing moves until both are answered
+    GameEventStorage done;
+    ASSERT_EQ(answer(which, 0, done), Response::RespOk); // creature
+    EXPECT_EQ(hand(), handWithSpell + 1);
+    const QList<int> after = libraryIds();
+    EXPECT_EQ(after.size(), before.size() - 1);
+    EXPECT_FALSE(after.contains(before.at(firstCreature)));
+    EXPECT_EQ(after.mid(after.size() - firstCreature), before.mid(0, firstCreature));
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(libraryIds(), before);
+    EXPECT_EQ(hand(), handWithSpell);
+}
+
+TEST_F(OptionalDrawTest, ChoiceBodyDeclinedDrawsNormally)
+{
+    put(players[0], "Test Choice Body");
+    Server_Card *spell = put(players[0], "Test Seq Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = libraryIds();
+    const int handWithSpell = hand();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveSpell(spell, ges), Response::RespOk);
+    const ServerInfo_Prompt may = promptOf(ges);
+    ASSERT_EQ(may.kind(), ServerInfo_Prompt::CONFIRM);
+    GameEventStorage done;
+    ASSERT_EQ(answer(may, 1, done), Response::RespOk); // no
+    EXPECT_EQ(promptOf(done).options_size(), 0);       // no second question
+    EXPECT_EQ(hand(), handWithSpell + 1);
+    EXPECT_EQ(libraryIds().size(), before.size() - 1);
+    EXPECT_EQ(libraryIds(), before.mid(1));
 }
 
 } // namespace

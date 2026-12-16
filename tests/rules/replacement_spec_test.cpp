@@ -915,3 +915,77 @@ TEST(ReplacementRunChain, OptionalBodiesWithoutAHandlerStayRefused)
                           "DB$ PutCounter | Defined$ Self | CounterType$ STUDY | CounterNum$ 1");
     EXPECT_FALSE(parse(f).bodySupported(f));
 }
+
+// C1-8: GenericChoice between supported branches (Abundance), DigUntil in the forms the server runs.
+namespace
+{
+CardFace choiceFace(const QString &choice, const QString &a, const QString &b)
+{
+    CardFace f = drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Optional$ True | "
+                          "ReplaceWith$ Body",
+                          choice);
+    f.svars.insert("A", a);
+    f.svars.insert("B", b);
+    return f;
+}
+const char *kUntilLand = "DB$ DigUntil | Valid$ Card.Land | ValidDescription$ land | FoundDestination$ Hand | "
+                         "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Land";
+const char *kUntilNonland = "DB$ DigUntil | Valid$ Card.nonLand | ValidDescription$ nonland | FoundDestination$ Hand | "
+                            "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | SpellDescription$ Nonland";
+} // namespace
+
+TEST(ReplacementRunChain, ChoiceBetweenDigUntilBranchesIsSupported)
+{
+    CardFace f = choiceFace("DB$ GenericChoice | Choices$ A,B | Defined$ You", kUntilLand, kUntilNonland);
+    const ReplacementSpec s = parse(f);
+    ASSERT_TRUE(s.runChain.has_value());
+    EXPECT_TRUE(s.bodySupported(f));
+    EXPECT_FALSE(checkSupport(f).vetoed);
+    // Defined$ is optional.
+    f.svars.insert("Body", "DB$ GenericChoice | Choices$ A,B");
+    EXPECT_TRUE(parse(f).bodySupported(f));
+}
+
+TEST(ReplacementRunChain, DigUntilAloneIsSupportedInItsHandForm)
+{
+    CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", kUntilLand);
+    EXPECT_TRUE(parse(f).bodySupported(f));
+}
+
+TEST(ReplacementRunChain, ChoicesWithAnUnsupportedBranchOrShapeStayRefused)
+{
+    const char *choice = "DB$ GenericChoice | Choices$ A,B | Defined$ You";
+    // A branch with no handler, a branch that is not a DigUntil in the supported form, and a branch that is missing.
+    CardFace f = choiceFace(choice, kUntilLand, "DB$ MadeUpApi | Defined$ You | SpellDescription$ Other");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    f = choiceFace(choice, kUntilLand,
+                   "DB$ DigUntil | Valid$ Card | FoundDestination$ Battlefield | RevealedDestination$ Library | "
+                   "RevealedLibraryPosition$ -1 | SpellDescription$ Nonland");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    f = choiceFace(choice, kUntilLand,
+                   "DB$ DigUntil | Valid$ Card | FoundDestination$ Hand | RevealedDestination$ Graveyard | "
+                   "SpellDescription$ Nonland");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    f = choiceFace("DB$ GenericChoice | Choices$ A,Missing", kUntilLand, kUntilNonland);
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    // Fewer than two choices, an unnamed branch description, another chooser, an unread key, a chained branch.
+    f = choiceFace("DB$ GenericChoice | Choices$ A", kUntilLand, kUntilNonland);
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    f = choiceFace(choice, kUntilLand,
+                   "DB$ DigUntil | Valid$ Card.nonLand | FoundDestination$ Hand | RevealedDestination$ Library | "
+                   "RevealedLibraryPosition$ -1");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    for (const char *odd :
+         {"DB$ GenericChoice | Choices$ A,B | Defined$ Opponent", "DB$ GenericChoice | Choices$ A,B | AtRandom$ True",
+          "DB$ GenericChoice | Choices$ A,B | ValidTgts$ Player",
+          "DB$ GenericChoice | Choices$ A,B | SetChosenMode$ True",
+          "DB$ GenericChoice | Choices$ A,B | SubAbility$ Next"}) {
+        f = choiceFace(odd, kUntilLand, kUntilNonland);
+        EXPECT_FALSE(parse(f).bodySupported(f)) << odd;
+    }
+    f = choiceFace(choice, kUntilLand, QString(kUntilNonland) + " | SubAbility$ Next");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+    // A choice inside a choice.
+    f = choiceFace(choice, kUntilLand, "DB$ GenericChoice | Choices$ A,B | SpellDescription$ Nested");
+    EXPECT_FALSE(parse(f).bodySupported(f));
+}
