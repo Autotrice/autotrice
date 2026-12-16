@@ -125,7 +125,14 @@ public:
         castKeywords = _castKeywords;
     }
 
-    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    /// K3: an emblem (`Duration$ Permanent`) is shown as a display-only card in its controller's command zone.
+    void setEmblemCard(const QString &_name, const QString &_text)
+    {
+        emblemName = _name;
+        emblemText = _text;
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
@@ -183,10 +190,22 @@ public:
         undoStep.data.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
         undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
+        if (!deduped && !emblemName.isEmpty() && entry.isPermanent()) {
+            // Display only: the stored effect stays the rules. The token has no script, so nothing reads it.
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
+            Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
+            if (command) {
+                Server_Card *shown = owner->createTokenCard(
+                    command, {emblemName, QString()}, int(command->getCards().size()), 0, emblemText, true, ges, false);
+                undoStep.data.insert(QStringLiteral("emblemCard"), shown->getId());
+            }
+        }
         undoSteps.append(undoStep);
     }
 
 private:
+    QString emblemName; ///< empty: no card is shown
+    QString emblemText;
     /// A permission for each remembered card still in the zone a MayPlay static names and that its selector accepts.
     QList<serverrules::PlayPermission> grantsFor() const
     {
@@ -475,9 +494,31 @@ public:
         // refuses a link that does both).
         const QString form = spec.imprintObjects.isEmpty() ? spec.rememberObjects : spec.imprintObjects;
         entry.imprints = !spec.imprintObjects.isEmpty();
+        QString emblemName;
+        QString emblemText;
+        if (entry.isPermanent()) {
+            emblemName = link.param(QStringLiteral("Name")).trimmed();
+            if (emblemName.isEmpty()) {
+                emblemName = QStringLiteral("Emblem - %1").arg(source->getName());
+            }
+            QStringList lines;
+            for (const QString &svar : entry.statics + entry.triggers + entry.replacements) {
+                const rules::ScriptAbility line = rules::ScriptAbility::parse(svars->value(svar));
+                for (const char *key : {"Description", "TriggerDescription"}) {
+                    QString text = line.param(QLatin1String(key)).trimmed();
+                    text.replace(QLatin1String("CARDNAME"), source->getName());
+                    if (!text.isEmpty()) {
+                        lines.append(text);
+                        break;
+                    }
+                }
+            }
+            emblemText = lines.join(QLatin1Char('\n'));
+        }
         if (form.isEmpty()) {
             auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);
             plain->setStackable(spec.stackable);
+            plain->setEmblemCard(emblemName, emblemText);
             out.effects.append(plain);
             return {};
         }
@@ -508,7 +549,9 @@ public:
             }
             entry.remembersPlayer = true;
             entry.rememberedPlayers = playerIds;
-            out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
+            auto playerEffect = std::make_shared<EffectStaticEffect>(ctx.game, entry);
+            playerEffect->setEmblemCard(emblemName, emblemText);
+            out.effects.append(playerEffect);
             return {};
         }
 
@@ -629,6 +672,7 @@ public:
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone);
         effect->setMayPlay(ctx.library, mayPlay);
         effect->setCastKeywords(castKeywords);
+        effect->setEmblemCard(emblemName, emblemText);
         out.effects.append(effect);
         return {};
     }
@@ -638,10 +682,22 @@ public:
         return {}; // an effect that already ended with the turn leaves nothing to take back
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         if (!step.data.value(QStringLiteral("deduped")).toBool()) {
             game->removeEffectStatic(entryOf(step)); // a deduplicated resolve added nothing to take back
+        }
+        if (step.data.contains(QStringLiteral("emblemCard"))) {
+            auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
+            Server_CardZone *command = owner ? owner->getZones().value(ZoneNames::COMMAND) : nullptr;
+            Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+            const int shownId = step.data.value(QStringLiteral("emblemCard")).toInt();
+            for (Server_Card *card : command ? command->getCards() : QList<Server_Card *>()) {
+                if (card && card->getId() == shownId && grave) {
+                    effectsupport::moveCards(ges, owner, command, {card}, grave, 0); // a token: it just ceases
+                    break;
+                }
+            }
         }
         const QStringList grants =
             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
