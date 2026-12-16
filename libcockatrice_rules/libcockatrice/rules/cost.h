@@ -31,9 +31,9 @@ struct ManaShard
     };
 
     Kind kind = Generic;
-    int generic = 0;     ///< Generic: the amount. TwoBrid: 2.
-    QString colors;      ///< Colored, Hybrid, TwoBrid, Phyrexian: the colour letters in `WUBRGC`, in order
-    QString text;        ///< As written
+    int generic = 0; ///< Generic: the amount. TwoBrid: 2.
+    QString colors;  ///< Colored, Hybrid, TwoBrid, Phyrexian: the colour letters in `WUBRGC`, in order
+    QString text;    ///< As written
 
     /// Mana value contribution (X counts 0, twobrid 2, hybrid and Phyrexian 1).
     [[nodiscard]] int manaValue() const;
@@ -68,8 +68,8 @@ struct ManaCost
 /// A non-mana cost part: `Sac<1/CARDNAME>`, `PayLife<2>`, `SubCounter<1/LOYALTY>`, `tapXType<2/Creature/creatures>`.
 struct CostPart
 {
-    QString kind;        ///< `Sac`, `PayLife`, `Discard`, ...; the whole token when it has no `<>` (`Mandatory`)
-    int amount = 0;      ///< first argument when an integer
+    QString kind;   ///< `Sac`, `PayLife`, `Discard`, ...; the whole token when it has no `<>` (`Mandatory`)
+    int amount = 0; ///< first argument when an integer
     bool amountIsX = false;
     QString amountText;  ///< first argument as written (`1`, `X`, ``)
     QString selector;    ///< second argument (`CARDNAME`, `Creature.Other`, `LOYALTY`)
@@ -111,10 +111,13 @@ struct Cost
     [[nodiscard]] std::optional<int> loyaltyDelta() const;
     /// LOYALTY-X: the one loyalty part is `SubCounter<X/LOYALTY>` and there is no other loyalty part.
     [[nodiscard]] bool hasLoyaltyX() const;
-    /// This cost with every `X` mana shard charged as @p x generic mana (X >= 0); the same cost when it has none.
+    /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
+    [[nodiscard]] int lifeXCount() const;
+    /// This cost with every `X` mana shard charged as @p x generic mana and every `PayLife<X>` as @p x life (X >= 0);
+    /// the same cost when it has none.
     [[nodiscard]] Cost withX(int x) const;
-    /// This cost with @p extra added @p times over (an additional cost such as Kicker or Buyback): mana shards and parts
-    /// are appended, so what the server can't pay in @p extra shows in unsupportedReasons().
+    /// This cost with @p extra added @p times over (an additional cost such as Kicker or Buyback): mana shards and
+    /// parts are appended, so what the server can't pay in @p extra shows in unsupportedReasons().
     [[nodiscard]] Cost plus(const Cost &extra, int times = 1) const;
 
     /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, twobrid,
