@@ -111,6 +111,10 @@ const char *kScripts[][2] = {
     {"late", "Name:Test Late\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBL\n"
              "SVar:DBL:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$Valid Card.NamedCard\n"},
+    {"regrow", "Name:Test Regrow\nManaCost:2\nTypes:Sorcery\n"
+               "A:SP$ NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBG\n"
+               "SVar:DBG:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card.NamedCard | "
+               "ChangeNum$ 1 | Hidden$ True\n"},
     {"forest", "Name:Test Forest\nManaCost:\nTypes:Basic Land Forest\n"},
     {"fire", "Name:Test Fire\nManaCost:1 R\nTypes:Instant\nAlternateMode:Split\n"
              "ALTERNATE\nName:Test Ice\nManaCost:1 U\nTypes:Land\n"},
@@ -131,6 +135,7 @@ std::string makeDeck()
                      : i < 8  ? "Test Cleanse"
                      : i < 10 ? "Test Picker"
                      : i < 12 ? "Test Late"
+                     : i < 13 ? "Test Regrow"
                      : i < 14 ? "Test Wolf"
                               : "Test Bear",
                      "main");
@@ -545,6 +550,35 @@ TEST_F(NameCardTest, ASpellNamesFromAListWithAPromptAndReadsIt)
     ASSERT_EQ(answer(1, done), Response::RespOk); // Test Wolf
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Test Bear"));
+}
+
+TEST_F(NameCardTest, ASpellNamesACardAndAHiddenMoveOffersOnlyThatName)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[0], "Test Wolf", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Regrow", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    GameEventStorage named;
+    ASSERT_EQ(answerText("Test Wolf", named), Response::RespOk);
+    if (pendingId() != 0u) {
+        EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 1) << "only the named card is on offer";
+        GameEventStorage pick;
+        ASSERT_EQ(answer(0, pick), Response::RespOk);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size() > 0, true);
+    bool wolfInHand = false;
+    for (const Server_Card *c : zone(players[0], ZoneNames::HAND)->getCards()) {
+        wolfInHand = wolfInHand || c->getName() == QStringLiteral("Test Wolf");
+    }
+    EXPECT_TRUE(wolfInHand);
+    bool bearInGrave = false; // the resolved spell itself also lands in the graveyard
+    for (const Server_Card *c : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        bearInGrave = bearInGrave || c->getName() == QStringLiteral("Test Bear");
+    }
+    EXPECT_TRUE(bearInGrave);
 }
 
 TEST_F(NameCardTest, ASpellWhoseChainReadsTheNameWhereTheServerCannotIsRefusedBeforeAsking)

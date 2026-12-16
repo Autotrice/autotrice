@@ -2588,6 +2588,7 @@ private:
             facts.youOwn = yours;
             facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             const rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
@@ -2935,6 +2936,7 @@ private:
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 facts.xValue = selectorX;
+                effectsupport::applySpellChosenType(facts, ctx.remembered);
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")

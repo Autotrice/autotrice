@@ -261,8 +261,9 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
 QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
 {
     // N2: the name a spell chooses lasts for its resolve (RememberedCards::plannedChosenName). Only the links that are
-    // handed it while planned can read `NamedCard`: the mass destroy, mass move and mass pump.
-    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll"};
+    // handed it while planned can read `NamedCard`: the mass destroy, mass move, mass pump and the hidden-zone move
+    // (hand, graveyard, library, battlefield pick).
+    static const QSet<QString> readers = {"DestroyAll", "ChangeZoneAll", "PumpAll", "ChangeZone"};
     QStringList reasons;
     if (choose.api != QLatin1String("NameCard") || !svars) {
         return reasons;

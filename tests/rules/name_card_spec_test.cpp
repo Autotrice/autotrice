@@ -139,6 +139,13 @@ TEST(NameCardSpecTest, ASpellKeepsTheNameForItsResolveAndTheMassLinksMayReadIt)
                                "Destination$ Hand"));
 }
 
+TEST(NameCardSpecTest, AHiddenZoneMoveMayReadTheName)
+{
+    EXPECT_TRUE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBG",
+                               "SVar:DBG:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
+                               "ChangeType$ Card.NamedCard | ChangeNum$ 1 | Hidden$ True"));
+}
+
 TEST(NameCardSpecTest, ASpellLinkTheServerCannotHandTheNameToIsRefused)
 {
     EXPECT_FALSE(spellSupported("NameCard | Defined$ You | ValidCards$ Card.nonLand | SubAbility$ DBD",
