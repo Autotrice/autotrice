@@ -4306,7 +4306,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             break;
         }
         const rules::ScriptAbility withUnless = supportedLinks.at(index);
-        const rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &expandedSvars);
+        rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &expandedSvars);
         if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
             continue;
         }
@@ -4341,6 +4341,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.targetPlayer = paidFor.player;
             unlessContext.targetCard = paidFor.card;
             unlessContext.targetController = paidFor.controller;
+            if (unless.hasPart) {
+                // L1d: an amount named by an SVar (`DamageYou<X>`) is worked out now, from the read targets.
+                const auto resolveAmount = [&](rules::CostPart &each) {
+                    int amount = 0;
+                    if (!rules::UnlessSpec::isVariableAmount(each)) {
+                        return true;
+                    }
+                    if (!effectsupport::evalAmount(each.amountText, unlessContext, &amount)) {
+                        return false;
+                    }
+                    each.amount = qMax(0, amount);
+                    return true;
+                };
+                bool known = resolveAmount(unless.part);
+                for (rules::CostPart &each : unless.extraParts) {
+                    known = known && resolveAmount(each);
+                }
+                if (!known) {
+                    return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
+                        .arg(withUnless.param(QStringLiteral("UnlessCost")).trimmed());
+                }
+            }
             rules::Cost owedCost;
             QString costText;
             bool owedFree = false;

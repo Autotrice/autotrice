@@ -73,7 +73,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
             return false;
         }
         const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
-                                 part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Sac");
+                                 part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
+                                 part.kind == QLatin1String("Sac");
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
             return false;
@@ -126,12 +127,14 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
 
 /// L1c: a cost of only `Sac<N/V>` parts of cards the payer picks (no source, no SVar amount): the payer's own cards are
 /// named through paymentLinks(payerId), so a payer other than the caster, chosen only once the targets are read or from
-/// every player, still sacrifices from their own battlefield.
+/// every player, still sacrifices from their own battlefield. L1d: or `DamageYou<N>` (N may be an SVar), the source
+/// dealing that damage to the payer.
 bool onlyOwnPickSacrifices(const QList<CostPart> &parts)
 {
     return !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const CostPart &each) {
-        return each.kind == QLatin1String("Sac") && !isSourceSelector(each.selector) &&
-               !UnlessSpec::isVariableAmount(each);
+        return each.kind == QLatin1String("DamageYou") ||
+               (each.kind == QLatin1String("Sac") && !isSourceSelector(each.selector) &&
+                !UnlessSpec::isVariableAmount(each));
     });
 }
 } // namespace
@@ -200,7 +203,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         // a chosen or counted number); a paid X is only asked for a trigger's own cost.
         const bool freeAmount = UnlessSpec::isVariableAmount(each) && svars &&
                                 svars->value(each.amountText).trimmed() == QLatin1String("Count$xPaid");
-        const bool energyAmount = !several && each.kind == QLatin1String("PayEnergy") && !freeAmount;
+        const bool energyAmount =
+            !several && (each.kind == QLatin1String("PayEnergy") || each.kind == QLatin1String("DamageYou")) &&
+            !freeAmount; // L1d: `DamageYou<X>` reads its amount the same way
         if (!ownTriggerCost && ((several || UnlessSpec::isVariableAmount(each)) && !energyAmount)) {
             partsPayable = false; // only a trigger's own cost is asked as one whole cost (G9c)
         }

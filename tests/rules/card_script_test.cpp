@@ -225,7 +225,7 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
     EXPECT_TRUE(spellReasons("SP$ Discard | Defined$ You | Mode$ TgtChoose | DiscardValid$ Card.nonLand").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature | Amount$ 1").isEmpty());
     EXPECT_TRUE(spellReasons("SP$ Sacrifice | ValidTgts$ Player | SacValid$ Artifact").isEmpty());
-    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealDiscardAll"), QStringList{"param:Discard.Mode"});
+    EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | Mode$ RevealTgtChoose"), QStringList{"param:Discard.Mode"});
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ You | NumCards$ X | Mode$ TgtChoose"),
               QStringList{"expr:Discard.NumCards"});
     EXPECT_EQ(spellReasons("SP$ Discard | Defined$ Targeted | Mode$ TgtChoose"),
