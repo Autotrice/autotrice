@@ -1,5 +1,4 @@
-// W20-8 + W23-10: banding combat damage stays manual. Soulbond is deferred to a later slice (not implemented here).
-// Soulbond pairing and banding damage assignment are not automated by the parser; the checks must keep saying so.
+// W20-8 + W23-10: banding combat damage stays manual. (Soulbond pairing is automated by E5: soulbond_spec_test.)
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

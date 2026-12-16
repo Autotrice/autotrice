@@ -91,6 +91,8 @@ Root classify(const CardFace &face, const ScriptAbility &line, const QString &so
     return root;
 }
 
+thread_local bool probing = false;
+
 MemoryUse compute(const CardFace &face)
 {
     QList<Root> roots;
@@ -132,7 +134,9 @@ MemoryUse compute(const CardFace &face)
         }
     }
     if (use.persistsRemembered) {
+        probing = true;
         const FaceSupport support = checkSupport(face);
+        probing = false;
         for (const Root &root : roots) {
             if (!root.remembers || root.source.isEmpty()) {
                 continue;
@@ -169,8 +173,22 @@ QString keyOf(const CardFace &face)
 
 } // namespace
 
+bool memoryProbeActive()
+{
+    return probing;
+}
+
+bool readsStoredMemory(const CardFace &face)
+{
+    const MemoryUse use = memoryUseOf(face);
+    return use.persistsRemembered && !use.writerUnsupported;
+}
+
 MemoryUse memoryUseOf(const CardFace &face)
 {
+    if (probing) {
+        return {};
+    }
     static QMutex mutex;
     static QHash<QString, MemoryUse> cache;
     const QString key = keyOf(face);
