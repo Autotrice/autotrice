@@ -1637,6 +1637,7 @@ struct BorrowedCast
     int cardIdBefore = -1;
     const Server_CardZone *zone = nullptr; ///< where it was cast from; compared only
     int position = 0;
+    int castsBefore = 0; ///< entries in this turn's cast history before the cast
     /// The stored permissions for the card and those sharing a limit with them, each with its card and that card's
     /// zone-change count.
     struct Grant
@@ -1696,6 +1697,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     cast->epoch = game->getTurnHistoryEpoch();
     cast->cardIdBefore = card->getId();
     cast->zone = startZone;
+    cast->castsBefore = int(game->getTurnHistory()->casts.size());
 
     const QList<serverrules::PlayPermission> grants = game->getPlayBook().all();
     const auto isForCard = [&](const serverrules::PlayPermission &p) {
@@ -1775,6 +1777,15 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
                                                                    GameEventStorage &ges)
 {
     auto *card = qobject_cast<Server_Card *>(cast->card.data());
+    const int spellIdBefore = card->getId();
+    // The cast leaves this turn's history with it, when it is the newest entry; a later cast (its storm count was read
+    // from this one) makes an exact take-back impossible, so it is refused before anything changes.
+    const auto history = game->getTurnHistory();
+    const int castsNow = int(history->casts.size());
+    const bool recorded = castsNow == cast->castsBefore + 1 && !history->castsTruncated;
+    if (castsNow != cast->castsBefore && (!recorded || history->casts.last().casterId != playerId)) {
+        return Response::RespContextError;
+    }
     auto *payer = qobject_cast<Server_Player *>(this);
     if (payer && payer->lastPaymentIsFor(card->getId())) {
         if (!payer->undoLastPaymentFor(card->getId(), ges)) {
@@ -1794,6 +1805,11 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         return response;
     }
     borrowedCasts.removeOne(cast);
+    if (recorded) {
+        game->forgetLastCast(playerId);
+    }
+    // Triggers the cast set off are withdrawn with it (the card's new id was the spell's id when they were offered).
+    effectsupport::withdrawOffers(game, game->takeCastOffers(playerId, spellIdBefore), ges);
 
     // The card is back as the object it was: only its id is new.
     for (const BorrowedCast::Grant &grant : cast->grants) {
