@@ -802,6 +802,7 @@ Response::ResponseCode Server_Player::drawCards(GameEventStorage &ges, int numbe
         Server_Card *card = deckZone->getCard(0, nullptr, true);
         handZone->insertCard(card, -1, 0);
         lastDrawList.append(card->getId());
+        game->noteCardDrawn(card);
         if (game->getCommanderRules() && card->isCommander() && ownsCommander(card)) {
             drawnCommanders.append(card);
         }
@@ -1439,6 +1440,9 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
     Response::ResponseCode retVal;
     auto *cardToMove = new CardToMove;
     cardToMove->set_card_id(lastDrawList.takeLast());
+    if (const Server_Card *undrawn = zones.value(ZoneNames::HAND)->getCard(cardToMove->card_id())) {
+        game->noteCardDrawn(undrawn, true);
+    }
     retVal = mutators::moveCard(this, ges, zones.value(ZoneNames::HAND), QList<const CardToMove *>() << cardToMove,
                       zones.value(ZoneNames::DECK), 0, 0, false, true);
     delete cardToMove;
