@@ -20,6 +20,12 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
+namespace effecthandlers
+{
+QStringList counterTargetZones(const rules::ScriptAbility &link,
+                               const QStringList &fallback); // counter_defined_handler.cpp
+} // namespace effecthandlers
+
 using effecthandlers::nameOf;
 
 namespace
@@ -141,6 +147,12 @@ public:
     bool multipleTargets() const override
     {
         return true;
+    }
+
+    /// L6c: `TgtZone$ Graveyard|Exile` picks the card in that zone.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        return effecthandlers::counterTargetZones(link, targetZones());
     }
 
     bool handles(const rules::ScriptAbility &link) const override

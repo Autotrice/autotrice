@@ -101,6 +101,32 @@ QStringList targetCountReasons(const ScriptAbility &ability, const QMap<QString,
 /// True when the link may take more than one target.
 bool mayTakeSeveralTargets(const ScriptAbility &ability);
 
+/**
+ * `TgtZone$` of a targeted link, read once for every API that takes it (L6c): the zones the target is chosen in, as
+ * Forge spells them (`Battlefield`, `Graveyard`, `Exile`, `Stack`). Any other word is listed in `unsupported`. Without
+ * `ValidTgts$` the parameter names no target and is inert (`written` is false).
+ */
+struct TargetZones
+{
+    bool written = false;
+    QStringList zones;
+    QStringList unsupported;
+
+    static TargetZones parse(const ScriptAbility &ability);
+
+    [[nodiscard]] bool has(const QString &zone) const
+    {
+        return zones.contains(zone);
+    }
+};
+
+/**
+ * Whether @p ability's `TgtZone$` is one the shared reader and the server's resolve understand for its API: the counter
+ * families (PutCounter, RemoveCounter, AddOrRemoveCounter) take any of Battlefield / Graveyard / Exile, and Counter
+ * takes `Stack` beside its `TargetType$`. Other APIs keep their own check, so this says no for them.
+ */
+bool targetZonesSupported(const ScriptAbility &ability);
+
 } // namespace rules
 
 #endif

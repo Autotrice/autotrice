@@ -29,9 +29,9 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -87,19 +87,40 @@ public:
 const char *kScripts[][2] = {
     // The Forge scripts' own text (Sink into Stupor is its front face).
     {"reprieve", "Name:Reprieve\nManaCost:1 W\nTypes:Instant\n"
-                 "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | SubAbility$ DBDraw\n"
+                 "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand "
+                 "| SubAbility$ DBDraw\n"
                  "SVar:DBDraw:DB$ Draw\n"},
     {"sink", "Name:Sink into Stupor\nManaCost:1 U U\nTypes:Instant\n"
-             "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand\n"},
+             "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ "
+             "Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand\n"},
     // Made-up shapes for the other destinations.
     {"banish", "Name:Test Banish\nManaCost:U\nTypes:Instant\n"
-               "A:SP$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ Exile | RememberChanged$ True\n"},
+               "A:SP$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ "
+               "Exile | RememberChanged$ True\n"},
     {"tuck", "Name:Test Tuck\nManaCost:U\nTypes:Instant\n"
-             "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ -1\n"},
+             "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | "
+             "LibraryPosition$ -1\n"},
     {"topdeck", "Name:Test Topdeck\nManaCost:U\nTypes:Instant\n"
-                "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ 0\n"},
+                "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ "
+                "Library | LibraryPosition$ 0\n"},
     {"second", "Name:Test Second\nManaCost:U\nTypes:Instant\n"
-               "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ 1\n"},
+               "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library "
+               "| LibraryPosition$ 1\n"},
+    // L6c: TgtZone$ outside ChangeZone, on the counter families and Counter (made-up cards).
+    {"gravecounter",
+     "Name:Test Grave Counter\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ PutCounter | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"exilecounter", "Name:Test Exile Counter\nManaCost:B\nTypes:Sorcery\n"
+                     "A:SP$ PutCounter | ValidTgts$ Card | TgtZone$ Exile | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"bothcounter",
+     "Name:Test Both Counter\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Battlefield,Graveyard | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"removegrave",
+     "Name:Test Remove Counter\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ RemoveCounter | ValidTgts$ Creature | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"addremove",
+     "Name:Test Add Remove\nManaCost:B\nTypes:Sorcery\n"
+     "A:SP$ AddOrRemoveCounter | ValidTgts$ Creature | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
     {"decay", "Name:Test Decay\nManaCost:B G\nTypes:Instant\nK:CantBeCountered\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -109,8 +130,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Reprieve", "Sink into Stupor", "Test Banish", "Test Tuck", "Test Topdeck", "Test Second",
-                             "Test Insight", "Test Insight", "Test Decay", "Test Waste", "Sink into Stupor"}) {
+    for (const char *name :
+         {"Reprieve", "Sink into Stupor", "Test Banish", "Test Tuck", "Test Topdeck", "Test Second", "Test Insight",
+          "Test Insight", "Test Decay", "Test Waste", "Sink into Stupor", "Test Grave Counter", "Test Exile Counter",
+          "Test Both Counter", "Test Remove Counter", "Test Add Remove"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 60; ++i) {
@@ -317,23 +340,33 @@ TEST_F(TgtZoneStackTest, SupportCheck)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     for (const char *automated : {
-             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | SubAbility$ DBDraw",
-             "DB$ ChangeZone | ValidTgts$ Card.YouDontCtrl | TargetType$ Spell | TgtZone$ Stack | Origin$ Stack | Destination$ Hand",
-             "DB$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ Exile | RememberChanged$ True",
-             "SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand",
-             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ -1",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | "
+             "SubAbility$ DBDraw",
+             "DB$ ChangeZone | ValidTgts$ Card.YouDontCtrl | TargetType$ Spell | TgtZone$ Stack | Origin$ Stack | "
+             "Destination$ Hand",
+             "DB$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ "
+             "Exile | RememberChanged$ True",
+             "SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ "
+             "Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | "
+             "LibraryPosition$ -1",
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(automated)), QStringList{}) << automated;
     }
     for (const char *manual : {
              // abilities, other destinations, library position N, unmatched zone lists and several targets stay manual
-             "SP$ ChangeZone | TargetType$ Spell,Activated | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | Destination$ Hand",
-             "SP$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Battlefield | Origin$ Battlefield | Destination$ Hand",
+             "SP$ ChangeZone | TargetType$ Spell,Activated | ValidTgts$ Card | TgtZone$ Stack | Origin$ Stack | "
+             "Destination$ Hand",
+             "SP$ ChangeZone | TargetType$ Spell | ValidTgts$ Card | TgtZone$ Battlefield | Origin$ Battlefield | "
+             "Destination$ Hand",
              "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Graveyard",
-             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | LibraryPosition$ 1",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Library | "
+             "LibraryPosition$ 1",
              "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Battlefield | Destination$ Hand",
-             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack,Graveyard | Destination$ Hand",
-             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | TargetMax$ MaxTgts",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack,Graveyard | Destination$ "
+             "Hand",
+             "SP$ ChangeZone | ValidTgts$ Card.inZoneStack | TgtZone$ Stack | Origin$ Stack | Destination$ Hand | "
+             "TargetMax$ MaxTgts",
          }) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;
     }
@@ -421,9 +454,11 @@ TEST_F(TgtZoneStackTest, LibraryTopAndBottomAndUndo)
         CardToMove move;
         move.set_card_id(zone(players[1], ZoneNames::STACK)->getCards().first()->getId());
         GameEventStorage clear;
-        players[1]->moveCard(clear, zone(players[1], ZoneNames::STACK), {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0);
+        players[1]->moveCard(clear, zone(players[1], ZoneNames::STACK), {&move}, zone(players[1], ZoneNames::GRAVE), 0,
+                             0);
         move.set_card_id(zone(players[0], ZoneNames::STACK)->getCards().first()->getId());
-        players[0]->moveCard(clear, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0);
+        players[0]->moveCard(clear, zone(players[0], ZoneNames::STACK), {&move}, zone(players[0], ZoneNames::GRAVE), 0,
+                             0);
     }
 }
 
@@ -504,9 +539,148 @@ TEST_F(TgtZoneStackTest, NothingResolvesWhenTheGameDoesNotAutomate)
     CardToMove move;
     move.set_card_id(victim->getId());
     GameEventStorage manual;
-    EXPECT_EQ(players[1]->moveCard(manual, zone(players[1], ZoneNames::STACK), {&move}, zone(players[1], ZoneNames::HAND), 0, 0),
+    EXPECT_EQ(players[1]->moveCard(manual, zone(players[1], ZoneNames::STACK), {&move},
+                                   zone(players[1], ZoneNames::HAND), 0, 0),
               Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Insight"), 1);
+}
+// ---- L6c: TgtZone$ outside ChangeZone ----
+
+TEST_F(TgtZoneStackTest, SharedReaderParsesTheZoneList)
+{
+    using rules::ScriptAbility;
+    using rules::TargetZones;
+    const TargetZones both = TargetZones::parse(
+        ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Battlefield, Graveyard"));
+    EXPECT_TRUE(both.written);
+    EXPECT_EQ(both.zones, (QStringList{"Battlefield", "Graveyard"}));
+    EXPECT_TRUE(both.unsupported.isEmpty());
+    // No ValidTgts$: the parameter names no target.
+    EXPECT_FALSE(
+        TargetZones::parse(ScriptAbility::parse("DB$ PutCounter | Defined$ Remembered | TgtZone$ Exile")).written);
+    EXPECT_EQ(TargetZones::parse(ScriptAbility::parse("SP$ PutCounter | ValidTgts$ Card | TgtZone$ Hand")).unsupported,
+              QStringList{"Hand"});
+}
+
+TEST_F(TgtZoneStackTest, CounterFamiliesSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    for (const char *automated : {
+             "SP$ PutCounter | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 2",
+             "SP$ PutCounter | ValidTgts$ Card | TgtZone$ Exile | CounterType$ P1P1",
+             "SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Battlefield,Graveyard | CounterType$ P1P1",
+             "SP$ RemoveCounter | ValidTgts$ Creature | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 1",
+             "SP$ AddOrRemoveCounter | ValidTgts$ Creature | TgtZone$ Graveyard | CounterType$ P1P1 | CounterNum$ 1",
+             // TgtZone$ with no ValidTgts$ names no target
+             "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | TgtZone$ Exile",
+             "SP$ Counter | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Card",
+         }) {
+        const QStringList reasons = checkAbilityLink(ScriptAbility::parse(automated));
+        EXPECT_FALSE(reasons.join(',').contains("TgtZone")) << automated << " -> " << reasons.join(',').toStdString();
+    }
+    for (const char *manual : {
+             "SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Hand | CounterType$ P1P1",
+             "SP$ PutCounter | ValidTgts$ Card | TgtZone$ Stack | CounterType$ P1P1",
+             "SP$ RemoveCounter | ValidTgts$ Creature | TgtZone$ Library | CounterType$ P1P1",
+             "SP$ Counter | ValidTgts$ Card | TgtZone$ Graveyard | TargetType$ Spell",
+             "SP$ Counter | ValidTgts$ Card | TgtZone$ Stack",
+         }) {
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(manual)).join(',').contains("TgtZone")) << manual;
+    }
+}
+
+TEST_F(TgtZoneStackTest, PutCounterOnAGraveyardCardAndUndo)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Grave Counter", ZoneNames::STACK);
+    Response_ValidTargets listed;
+    ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead));
+    ASSERT_EQ(arrow(players[0], spell, dead), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const int id = dead->counterIdForType(QStringLiteral("P1P1"));
+    ASSERT_GE(id, 0);
+    EXPECT_EQ(dead->getCounter(id), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(dead->getCounter(id), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Grave Counter"), 1);
+}
+
+TEST_F(TgtZoneStackTest, PutCounterGraveyardLinkDoesNotListBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Grave Counter", ZoneNames::STACK);
+    Response_ValidTargets listed;
+    ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead));
+    EXPECT_FALSE(hasCard(listed.legal_cards(), players[0], bear)) << "a graveyard link picks in graveyards only";
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(bear->getCounters().size(), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Grave Counter"), 1);
+}
+
+TEST_F(TgtZoneStackTest, PutCounterOnAnExiledCard)
+{
+    startGame();
+    Server_Card *exiled = put(players[1], "Test Insight", ZoneNames::EXILE);
+    Server_Card *spell = put(players[0], "Test Exile Counter", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, exiled), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const int id = exiled->counterIdForType(QStringLiteral("P1P1"));
+    ASSERT_GE(id, 0);
+    EXPECT_EQ(exiled->getCounter(id), 1);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(exiled->getCounter(id), 0);
+}
+
+TEST_F(TgtZoneStackTest, PutCounterOnBattlefieldOrGraveyardTakesBoth)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Both Counter", ZoneNames::STACK);
+    Response_ValidTargets listed;
+    ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], bear));
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead));
+}
+
+TEST_F(TgtZoneStackTest, RemoveCounterFromAGraveyardCardAndUndo)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    const int id = dead->counterIdForType(QStringLiteral("P1P1"));
+    ASSERT_GE(id, 0);
+    ASSERT_TRUE(dead->setCounter(id, 3));
+    Server_Card *spell = put(players[0], "Test Remove Counter", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, dead), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(dead->getCounter(id), 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(dead->getCounter(id), 3);
+}
+
+TEST_F(TgtZoneStackTest, AddOrRemoveCounterOnAGraveyardCard)
+{
+    startGame();
+    Server_Card *dead = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Response_ValidTargets listed;
+    Server_Card *spell = put(players[0], "Test Add Remove", ZoneNames::STACK);
+    ASSERT_EQ(query(players[0], spell, listed), Response::RespOk);
+    EXPECT_TRUE(hasCard(listed.legal_cards(), players[0], dead));
 }
 
 } // namespace
