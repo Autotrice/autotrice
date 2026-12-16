@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -23,7 +24,10 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -96,6 +100,18 @@ const char *kScripts[][2] = {
      "ReduceColor$ G | Description$ Pay 2 life, G less.\n"},
     {"giant", "Name:Test Giant\nManaCost:G G\nTypes:Creature Giant\nPT:4/4\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
+    {"gainer",
+     "Name:Test Gainer\nManaCost:G\nTypes:Instant\n"
+     "S:Mode$ OptionalCost | EffectZone$ All | ValidCard$ Card.Self | ValidSA$ Spell | Cost$ Blight<1> | "
+     "Description$ You may blight 1.\n"
+     "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBBonus\n"
+     "SVar:DBBonus:DB$ GainLife | LifeAmount$ 4 | Condition$ OptionalCost | ConditionOptionalPaid$ True | "
+     "SubAbility$ DBPenalty\n"
+     "SVar:DBPenalty:DB$ LoseLife | LifeAmount$ 2 | Condition$ OptionalCost | ConditionOptionalPaid$ False\n"},
+    {"counter", "Name:Test Counted\nManaCost:G\nTypes:Instant\n"
+                "S:Mode$ OptionalCost | EffectZone$ All | ValidCard$ Card.Self | ValidSA$ Spell | Cost$ 2 R\n"
+                "A:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$OptionalGenericCostPaid.5.2\n"},
+    {"plain", "Name:Test Plain\nManaCost:G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
 };
 
@@ -105,7 +121,8 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Defiler", "Test Giant", "Test Leader", "Test Bolt"}) {
+    for (const char *name :
+         {"Test Defiler", "Test Giant", "Test Leader", "Test Bolt", "Test Gainer", "Test Counted", "Test Plain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -327,6 +344,40 @@ protected:
         ResponseContainer rc(0);
         return player->cmdUndoMana(cmd, rc, ges);
     }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Answers the open "was the additional cost paid?" prompt with option @p index (0 paid, 1 not paid); negative
+    /// cancels it.
+    void answer(Server_Player *player, int index)
+    {
+        const PendingResolve *prompt = game->getPendingResolve();
+        ASSERT_NE(prompt, nullptr);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt->promptId);
+        if (index < 0) {
+            cmd.set_cancel(true);
+        } else {
+            cmd.add_option(index);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
 };
 
 TEST_F(StaticOptionalCostTest, CoveredSpellIsNotPricedAutomatically)
@@ -403,6 +454,94 @@ TEST_F(StaticOptionalCostTest, StaticOnlyWorksOnTheBattlefield)
     GameEventStorage ges;
     Paid paid = pay(p, giant, ges);
     EXPECT_EQ(paid.response.status(), Response_PayCost::FORCED);
+}
+
+TEST_F(StaticOptionalCostTest, OwnAdditionalCostKeepsAutoPayOffAndManualPaymentUndoes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *gainer = put(p, "Test Gainer", ZoneNames::STACK);
+    setPool(p, "g", 1);
+    GameEventStorage ges;
+    Paid paid = pay(p, gainer, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(paid.response.status(), Response_PayCost::NEEDS_CHOICE);
+    EXPECT_TRUE(paid.hasIssueContaining("Test Gainer"));
+    EXPECT_EQ(pool(p, "g"), 1);
+    // The payer paid the extra cost by hand and pays the {G} as chosen.
+    Paid manual = pay(p, gainer, ges, Pay{.hasPayment = true, .g = 1});
+    ASSERT_EQ(manual.code, Response::RespOk);
+    EXPECT_TRUE(manual.response.paid());
+    EXPECT_EQ(pool(p, "g"), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(p, undo), Response::RespOk);
+    EXPECT_EQ(pool(p, "g"), 1);
+    // A spell without an additional cost is still priced automatically.
+    Server_Card *plain = put(p, "Test Plain", ZoneNames::STACK);
+    EXPECT_EQ(pay(p, plain, ges).response.status(), Response_PayCost::FORCED);
+}
+
+TEST_F(StaticOptionalCostTest, ResolveAsksAndRunsTheGatedLinksByTheAnswer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *paidSpell = put(p, "Test Gainer", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, paidSpell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr); // "Was the additional cost paid?"
+    EXPECT_EQ(p->getLifeTotal(), 40);              // nothing happens before the answer
+    answer(p, 0);
+    EXPECT_EQ(p->getLifeTotal(), 45); // +1 and the paid-only +4; the unpaid-only loss is skipped
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(paidSpell->getZone()->getName(), QString(ZoneNames::STACK));
+
+    ASSERT_EQ(resolve(p, paidSpell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 1);
+    EXPECT_EQ(p->getLifeTotal(), 39); // +1 and the unpaid-only -2
+}
+
+TEST_F(StaticOptionalCostTest, CancellingTheQuestionChangesNothing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *gainer = put(p, "Test Gainer", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, gainer, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, -1);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(gainer->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_EQ(gainer->getOptionalCostPaid(), -1);
+}
+
+TEST_F(StaticOptionalCostTest, PaidCountInAnAmountIsReadFromTheAnswer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *counted = put(p, "Test Counted", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, counted, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    EXPECT_EQ(p->getLifeTotal(), 45);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    ASSERT_EQ(resolve(p, counted, ges), Response::RespOk);
+    answer(p, 1);
+    EXPECT_EQ(p->getLifeTotal(), 42);
+}
+
+TEST_F(StaticOptionalCostTest, ASpellThatDoesNotReadTheAnswerIsNotAsked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *plain = put(p, "Test Plain", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, plain, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), 43);
 }
 
 } // namespace
