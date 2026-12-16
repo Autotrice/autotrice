@@ -455,7 +455,8 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     if (card->getFaceDown()) {
         return QStringLiteral("it is face down");
     }
-    if (card->getPtOverride()) {
+    // #1212: a hand adjustment counts too. A typo must not bury a creature.
+    if (card->getPtOverride() || card->hasManualPtDelta()) {
         return QStringLiteral("its power and toughness were set by hand");
     }
     const rules::CardFace *face = serverrules::faceOf(library, card);

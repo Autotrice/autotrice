@@ -86,7 +86,44 @@ bool attackedThisTurn(const Server_Game *game, const Server_Card *card)
     return history &&
            !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges())).isEmpty();
 }
+
+/// The one ActivationPhases$ check: @p restriction's phases (any player's turn) and, with ActivationFirstCombat$, no
+/// attack on record before the declare attackers step. @p unsure is set when extra phases blur the combat number.
+QString phaseRefusal(const Server_Game *game,
+                     const rules::ActivationRestriction &restriction,
+                     const QString &cardName,
+                     const QString &what,
+                     bool &unsure)
+{
+    unsure = false;
+    if (restriction.phases.isEmpty()) {
+        return {};
+    }
+    const int phase = game->getActivePhase();
+    if (!restriction.phases.contains(phase)) {
+        return QStringLiteral("%1 can't %2 in this phase").arg(cardName, what);
+    }
+    // An attack on record before the declare attackers step was made in an earlier combat. From that step on the
+    // record can't tell this combat's attacks from an earlier one's, so a turn with extra phases gets a note.
+    if (restriction.firstCombat && phase < combat::FIRST_PHASE && anyAttackThisTurn(game)) {
+        return QStringLiteral("%1 can only %2 before or during the turn's first combat").arg(cardName, what);
+    }
+    unsure = restriction.firstCombat && phase >= combat::FIRST_PHASE && game->getExtraPhaseQueueSize() > 0;
+    return {};
+}
 } // namespace
+
+QString spellPhaseRefusal(const Server_Game *game, const rules::CardFace &face, const QString &cardName)
+{
+    for (const rules::ScriptAbility &ability : face.abilities) {
+        if (ability.kind == QLatin1String("SP")) {
+            bool unsure = false;
+            return phaseRefusal(game, rules::ActivationRestriction::parse(ability), cardName, QStringLiteral("be cast"),
+                                unsure);
+        }
+    }
+    return {};
+}
 
 AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
 {
@@ -447,23 +484,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         }
     }
     bool combatNumberUnsure = false;
-    if (!restriction.phases.isEmpty()) {
-        // ACTIVATION-PHASES: the named phases, on any player's turn.
-        const int phase = player->getGame()->getActivePhase();
-        if (!restriction.phases.contains(phase)) {
-            return refused(
-                result, QStringLiteral("%1 can't activate this ability in this phase").arg(source->getName()), false);
-        }
-        // An attack on record before the declare attackers step was made in an earlier combat. From that step on the
-        // record can't tell this combat's attacks from an earlier one's, so a turn with extra phases gets a note.
-        if (restriction.firstCombat && phase < combat::FIRST_PHASE && anyAttackThisTurn(player->getGame())) {
-            return refused(result,
-                           QStringLiteral("%1 can only activate this ability before or during the turn's first combat")
-                               .arg(source->getName()),
-                           false);
-        }
-        combatNumberUnsure =
-            restriction.firstCombat && phase >= combat::FIRST_PHASE && player->getGame()->getExtraPhaseQueueSize() > 0;
+    if (const QString why = phaseRefusal(player->getGame(), restriction, source->getName(),
+                                         QStringLiteral("activate this ability"), combatNumberUnsure);
+        !why.isEmpty()) {
+        return refused(result, why, false);
     }
     if (restriction.blessing && !player->getGame()->hasCitysBlessing(player->getPlayerId())) {
         return refused(

@@ -5785,13 +5785,14 @@ TEST_F(PtStaticsTest, FaceDownCreatureMakesACdaCardManual)
     EXPECT_EQ(pt(swarm), "*/*");
 }
 
-TEST_F(PtStaticsTest, ManualPtOnACdaCardSticksUntilCleared)
+// #1212: a hand edit on a card that counts something is kept on top of the count, which still follows the board.
+TEST_F(PtStaticsTest, ManualPtOnACdaCardAddsOnTopUntilCleared)
 {
     startGame();
     Server_Card *swarm = enter(players[0], "Test Swarm");
-    ASSERT_EQ(setPT(players[0], swarm, "9/9"), Response::RespOk);
+    ASSERT_EQ(setPT(players[0], swarm, "9/9"), Response::RespOk); // +8/+8 over the 1/1 shown
     enter(players[0], "Test Bear");
-    EXPECT_EQ(pt(swarm), "9/9");
+    EXPECT_EQ(pt(swarm), "10/10");
     setPT(players[0], swarm, "");
     EXPECT_EQ(pt(swarm), "2/2");
 }
@@ -5885,16 +5886,45 @@ TEST_F(PtStaticsTest, SeveralStaticsStack)
     EXPECT_EQ(pt(bear), "4/4");
 }
 
-TEST_F(PtStaticsTest, ManualEditIsAStickyOverride)
+// #1212: a P/T edit by hand is kept as a change on top of the automated P/T, so an anthem still counts.
+TEST_F(PtStaticsTest, ManualEditAddsOnTopAndAnthemsStillApply)
 {
     startGame();
     Server_Card *bear = enter(players[0], "Test Bear");
     ASSERT_EQ(setPT(players[0], bear, "7/7"), Response::RespOk);
     EXPECT_EQ(pt(bear), "7/7");
+    EXPECT_FALSE(bear->getPtOverride());
+    EXPECT_EQ(bear->getManualPowerDelta(), 5);
     Server_Card *banner = enter(players[0], "Test Banner");
-    EXPECT_EQ(pt(bear), "7/7");
+    EXPECT_EQ(pt(bear), "8/8");
     leave(players[0], banner);
     EXPECT_EQ(pt(bear), "7/7");
+}
+
+// #1212: an edit made while an anthem is already in force counts from what the player saw, anthem included.
+TEST_F(PtStaticsTest, ManualEditUnderAnAnthemCountsFromWhatWasShown)
+{
+    startGame();
+    Server_Card *banner = enter(players[0], "Test Banner");
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(pt(bear), "3/3");
+    ASSERT_EQ(setPT(players[0], bear, "4/3"), Response::RespOk); // +1/+0 by hand
+    EXPECT_EQ(pt(bear), "4/3");
+    ASSERT_EQ(setPT(players[0], bear, "5/3"), Response::RespOk); // another +1/+0
+    EXPECT_EQ(pt(bear), "5/3");
+    leave(players[0], banner);
+    EXPECT_EQ(pt(bear), "4/2");
+}
+
+// A P/T that isn't plain numbers can't be added on top: it stays the player's number until cleared, as before.
+TEST_F(PtStaticsTest, ANonNumericManualPtStillSticks)
+{
+    startGame();
+    Server_Card *bear = enter(players[0], "Test Bear");
+    ASSERT_EQ(setPT(players[0], bear, "*/2"), Response::RespOk);
+    EXPECT_TRUE(bear->getPtOverride());
+    enter(players[0], "Test Banner");
+    EXPECT_EQ(pt(bear), "*/2");
 }
 
 TEST_F(PtStaticsTest, EmptyPTClearsTheOverride)
@@ -6198,7 +6228,7 @@ TEST_F(PtStaticsTest, FaceDownEditIsNotAnOverrideAndFlipUpClearsOne)
 }
 
 /// Undoing a resolve brings creatures back; their P/T must not pick up the anthem a second time.
-TEST_F(PtStaticsTest, UndoResolveKeepsBasePTAndOverride)
+TEST_F(PtStaticsTest, UndoResolveKeepsBasePTAndManualEdit)
 {
     startGame();
     enter(players[0], "Test Banner");
@@ -6209,7 +6239,7 @@ TEST_F(PtStaticsTest, UndoResolveKeepsBasePTAndOverride)
     ASSERT_EQ(pt(plain), "3/3");
     ASSERT_EQ(plain->getBasePT(), "2/2");
     ASSERT_EQ(setPT(players[0], edited, "7/7"), Response::RespOk);
-    ASSERT_TRUE(edited->getPtOverride());
+    ASSERT_EQ(edited->getManualPowerDelta(), 4); // 7/7 typed over the 3/3 shown
 
     Server_Card *spell = put(players[0], "Test Purge", ZoneNames::STACK);
     GameEventStorage resolveGes;
@@ -6226,7 +6256,7 @@ TEST_F(PtStaticsTest, UndoResolveKeepsBasePTAndOverride)
             EXPECT_FALSE(card->getPtOverride());
             EXPECT_EQ(pt(card), "3/3"); // not 4/4: the anthem is not part of the base
         } else if (card->getName() == "Test Bear") {
-            EXPECT_TRUE(card->getPtOverride());
+            EXPECT_EQ(card->getManualPowerDelta(), 4); // the edit comes back with the card
             EXPECT_EQ(pt(card), "7/7");
         }
     }

@@ -1,6 +1,8 @@
 /** @file activation_once_boast_test.cpp
  *  @brief `Boast$`, `GameActivationLimit$ 1` and `ActivationPhases$` / `ActivationFirstCombat$` on activated abilities.
  *         The sample cards carry their Forge scripts; the "Test" cards are made up.
+ *         Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group; undo of these
+ *         activations is covered by the undo suites (activation_undo_triggers_test).
  *  @ingroup Tests
  */
 
@@ -35,7 +37,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -362,7 +363,9 @@ TEST(ActivationRestrictionSupport, UnreadableValuesStayManual)
 
 TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
 {
-    EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Upkeep\n").abilities[0].supported);
+    // ActivationPhases$ on a spell is judged at the cast step (H4c); the once-per-game and boast words are not.
+    EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | Boast$ True\n").abilities[0].supported);
+    EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1\n").abilities[0].supported);
     EXPECT_FALSE(supportOf("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                            "Execute$ Trig | GameActivationLimit$ 1\nSVar:Trig:DB$ GainLife | LifeAmount$ 1\n")
                      .abilities[0]

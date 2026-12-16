@@ -962,8 +962,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         const bool isCastOrigin = origin == ZoneNames::HAND || origin == ZoneNames::COMMAND ||
                                   origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
                                   origin == ZoneNames::EXILE;
-        if (game->getAutomateCardEffects() && !restoringSpell && taxOwner == this && targetzone->getPlayer() == this &&
-            isCastOrigin && !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+        // CAST-OTHERS: the caster is the player whose stack it lands on, not the owner of the zone it came from.
+        if (game->getAutomateCardEffects() && !restoringSpell && targetzone->getPlayer() == this && isCastOrigin &&
+            !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
             if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                 if (const QString why = serverrules::castRestriction(game, *library, getPlayerId(), card, origin);
                     !why.isEmpty()) {

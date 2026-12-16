@@ -509,6 +509,12 @@ public:
     /// Automated card effects: records a spell cast by @p playerId this turn and returns the snapshot up to and
     /// including this cast (used by `ActivatorThisTurnCast$` triggers). Bounded per player per turn.
     QList<rules::SpellFacts> recordSpellCast(int playerId, const rules::SpellFacts &spell);
+    /// CAST-OTHERS: the (player, card id) trigger offers the cast of spell @p spellCardId by @p casterId made; forgets
+    /// them.
+    QList<QPair<int, int>> takeCastOffers(int casterId, int spellCardId);
+    /// CAST-OTHERS: removes the newest cast from this turn's history when it is @p playerId's; false when it is not
+    /// (a later cast came after it, or the history dropped entries), changing nothing.
+    bool forgetLastCast(int playerId);
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;

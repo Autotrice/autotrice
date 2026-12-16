@@ -183,7 +183,8 @@ bool takesSeveralTargets(const QString &api)
 bool eachTargetPlayer(const ScriptAbility &ability)
 {
     if (ability.api != QLatin1String("Draw") && ability.api != QLatin1String("GainLife") &&
-        ability.api != QLatin1String("LoseLife") && ability.api != QLatin1String("Mill")) {
+        ability.api != QLatin1String("LoseLife") && ability.api != QLatin1String("Mill") &&
+        ability.api != QLatin1String("Discard")) {
         return false;
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
@@ -2131,6 +2132,10 @@ void checkChain(const CardFace &face,
                 spec.kind == PlayerSpec::Kind::OppNonTriggeredTarget) { // several players: the move wants one
                 reasons.append(QStringLiteral("param:ChangeZone.") + key);
             }
+            // J4c: `DefinedPlayer$ ChosenPlayer` is the player an earlier ChoosePlayer link of the chain picked.
+            if (spec.kind == PlayerSpec::Kind::ChosenPlayer && !playerChosen) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + key);
+            }
         }
     }
     if (ability.api == QLatin1String("Animate") &&
@@ -2495,9 +2500,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         return checkAbilityLink(stripped, playerChosen, svars, triggerScope, hasTarget);
     }
     if (withUnless.kind != QLatin1String("AB")) {
-        // Enforced only where a printed activated ability is activated; a spell or a chained link with one is manual.
+        // Enforced only where a printed activated ability is activated, and (ActivationPhases$ with its
+        // ActivationFirstCombat$) where a spell is cast (castTimingRefusal); a chained link with one is manual.
+        const bool spell = withUnless.kind == QLatin1String("SP");
+        const ActivationRestriction timing = ActivationRestriction::parse(withUnless);
         for (const QString &key : {QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"),
                                    QStringLiteral("ActivationPhases"), QStringLiteral("ActivationFirstCombat")}) {
+            if (spell && !timing.phases.isEmpty() &&
+                (key == QLatin1String("ActivationPhases") ||
+                 (key == QLatin1String("ActivationFirstCombat") && timing.firstCombat))) {
+                continue;
+            }
             if (withUnless.has(key)) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(withUnless.api, key));
             }
@@ -2975,8 +2988,8 @@ bool changesTypes(const ScriptAbility &ability)
 static QSet<int> activationPhases(const QString &text)
 {
     static const QHash<QString, int> numbers = {
-        {"Upkeep", 1},           {"Draw", 2},      {"Main1", 3}, {"BeginCombat", 4}, {"Declare Attackers", 5},
-        {"Declare Blockers", 6}, {"EndCombat", 8}, {"Main2", 9}};
+        {"Upkeep", 1},           {"Draw", 2},          {"Main1", 3},     {"BeginCombat", 4}, {"Declare Attackers", 5},
+        {"Declare Blockers", 6}, {"Combat Damage", 7}, {"EndCombat", 8}, {"Main2", 9},       {"End of Turn", 10}};
     QSet<int> phases;
     for (const QString &part : text.split(QLatin1Char(','))) {
         const QStringList ends = part.split(QStringLiteral("->"));
@@ -3544,6 +3557,16 @@ FaceSupport checkSupport(const CardFace &face)
             }
             const ActivationRestriction restriction = ActivationRestriction::parse(a);
             QStringList restrictionReasons = restriction.reasons;
+            if (a.kind == QLatin1String("SP")) {
+                // ACTIVATION-PHASES on a spell: judged when the spell is cast (castTimingRefusal).
+                for (const QString &key :
+                     {QStringLiteral("ActivationPhases"), QStringLiteral("ActivationFirstCombat")}) {
+                    const QString reason = QStringLiteral("param:%1.%2").arg(a.api, key);
+                    if (restriction.printedOnly.contains(reason)) {
+                        restrictionReasons.removeAll(reason);
+                    }
+                }
+            }
             if (a.kind == QLatin1String("AB")) {
                 for (const QString &reason : restriction.printedOnly) {
                     restrictionReasons.removeAll(reason);

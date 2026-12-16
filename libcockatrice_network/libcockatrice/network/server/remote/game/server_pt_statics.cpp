@@ -709,6 +709,9 @@ void recomputePtStatics(Server_Game *game,
                     if (uncertain) {
                         uncertain->insert(card);
                     }
+                    if (card->hasManualPtDelta()) {
+                        continue; // #1212: the player's number stands while the server can't work the card out
+                    }
                     if (hasCda) {
                         // Don't leave a stale number on a card the server can no longer work out.
                         const QString printed = printedPtToRestore(card, *face);
@@ -742,6 +745,10 @@ void recomputePtStatics(Server_Game *game,
                 game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
                 power += eotPower;
                 toughness += eotToughness;
+                // #1212: the player's own P/T edits, kept as a change on top of everything automated, so an anthem
+                // that arrives or leaves later still counts.
+                power += card->getManualPowerDelta();
+                toughness += card->getManualToughnessDelta();
                 // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches
                 // cancel.
                 if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {

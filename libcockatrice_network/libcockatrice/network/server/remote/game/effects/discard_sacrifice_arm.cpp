@@ -151,8 +151,18 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     if (readsOwnTarget) {
         definedresolver::resolvePlayers(definedSpec, handlerContext, definedTargeted);
     }
+    // L6b: "any number of target players each discard": one affected player per arrow, in arrow order.
+    QList<Server_Player *> targetedAffected;
+    for (const Target &each : arm.allTargets) {
+        if (targeted && each.player && !targetedAffected.contains(each.player)) {
+            targetedAffected.append(each.player);
+        }
+    }
+    if (targeted && targetedAffected.isEmpty()) {
+        targetedAffected.append(target.player);
+    }
     const QList<Server_Player *> affected = sacSelf          ? QList<Server_Player *>{caster}
-                                            : targeted       ? QList<Server_Player *>{target.player}
+                                            : targeted       ? targetedAffected
                                             : readsOwnTarget ? definedTargeted
                                                              : definedPlayers(defined);
     for (Server_Player *p : affected) {
