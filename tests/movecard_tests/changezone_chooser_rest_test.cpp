@@ -98,6 +98,10 @@ const char *kScripts[][2] = {
     {"tutor", "Name:Test Tutor\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | ValidTgts$ Player | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | "
               "Mandatory$ True | ChangeType$ Land.Basic | ChangeNum$ 1 | Chooser$ Targeted\n"},
+    // J4c: "Each target player searches their library for a card, then shuffles and puts that card on top."
+    {"dtutor", "Name:Test Dtutor\nManaCost:1 B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | DefinedPlayer$ Targeted | ValidTgts$ Player | TargetMin$ 1 | TargetMax$ 2 | "
+               "Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Land.Basic | ChangeNum$ 1\n"},
     // "Search target player's library for three cards and exile them": the caster picks.
     {"cap", "Name:Test Cap\nManaCost:1\nTypes:Sorcery\n"
             "A:SP$ ChangeZone | ValidTgts$ Player | Chooser$ You | Origin$ Library | Destination$ Exile | "
@@ -111,7 +115,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fetch", "Test Tutor", "Test Cap", "Test Chosen"}) {
+    for (const char *name : {"Test Fetch", "Test Tutor", "Test Cap", "Test Chosen", "Test Dtutor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -328,6 +332,47 @@ TEST_F(ChangezoneChooserRestTest, TargetedPlayerPutsTheirPickOnTopOfTheirLibrary
     pickFirst(players[2], {players[0], players[1]}, request, 1);
     EXPECT_EQ(count(players[2], ZoneNames::DECK), deckC);
     ASSERT_FALSE(zone(players[2], ZoneNames::DECK)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().first()->getName(), QString("Test Forest"));
+}
+
+// J4c: `DefinedPlayer$ Targeted` (no Chooser$): each targeted player searches their own library, in turn, and puts the
+// card on top; the caster is not asked and gets nothing.
+TEST_F(ChangezoneChooserRestTest, EachTargetedPlayerSearchesTheirOwnLibraryAndPutsItOnTop)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Dtutor", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    aim(players[0], spell, players[1]);
+    aim(players[0], spell, players[2]);
+    const int deckB = count(players[1], ZoneNames::DECK);
+    const int deckC = count(players[2], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Event_PromptRequest request = requestOf(ges);
+    ASSERT_GE(request.prompt().options_size(), 1) << "a target is asked, not left to do it by hand";
+    int answered = 0;
+    while (request.prompt().options_size() > 0 && answered < 4) {
+        Command_PromptResponse reply;
+        reply.set_prompt_id(request.prompt().prompt_id());
+        reply.add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage wrong;
+        EXPECT_NE(players[0]->cmdPromptResponse(reply, rc, wrong), Response::RespOk) << "the caster is not asked";
+        // Whichever target is asked answers; the other turns away.
+        GameEventStorage done;
+        Response::ResponseCode code = players[1]->cmdPromptResponse(reply, rc, done);
+        if (code != Response::RespOk) {
+            done = GameEventStorage();
+            code = players[2]->cmdPromptResponse(reply, rc, done);
+        }
+        ASSERT_EQ(code, Response::RespOk);
+        ++answered;
+        request = requestOf(done);
+    }
+    EXPECT_EQ(answered, 2) << "one search per targeted player";
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), deckB);
+    EXPECT_EQ(count(players[2], ZoneNames::DECK), deckC);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().first()->getName(), QString("Test Forest"));
     EXPECT_EQ(zone(players[2], ZoneNames::DECK)->getCards().first()->getName(), QString("Test Forest"));
 }
 
