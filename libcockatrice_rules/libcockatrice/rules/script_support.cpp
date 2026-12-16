@@ -2477,11 +2477,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
     const UnlessSpec unless = UnlessSpec::parse(withUnless, svars);
-    if (unless.stopsChain && (!unless.isSupported() || unless.variable || !unless.switched ||
+    if (unless.stopsChain && (!unless.isSupported() || !unless.switched ||
                               withUnless.param(QStringLiteral("UnlessCost")).trimmed() !=
                                   withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed())) {
-        // G9a: a trigger's or chapter's own Cost$ that the Unless payment can't make (self-sacrifice, energy, draw,
-        // tapXType, X and multi-part costs) stays manual rather than running free.
+        // G9a: a trigger's or chapter's own Cost$ that the Unless payment can't make (tapXType, an X the server can't
+        // read, parts that could pick the same card) stays manual rather than running free.
         reasons.append(QStringLiteral("trigger-cost:") +
                        withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed());
         return reasons;

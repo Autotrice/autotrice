@@ -193,7 +193,17 @@ bool unlessOwed(const rules::UnlessSpec &unless,
     }
     if (!unless.variable) {
         cost = unless.cost;
-        text = unless.hasPart ? unless.partText() : literalText;
+        text = literalText;
+        if (unless.hasPart) {
+            // G9c: the mana (when the cost has some) and every part, as one cost.
+            QStringList pieces;
+            for (const rules::ManaShard &shard : unless.hasMana ? unless.cost.mana.shards : QList<rules::ManaShard>()) {
+                pieces.append(QStringLiteral("{%1}").arg(shard.text));
+            }
+            const QString mana = pieces.join(QString());
+            const QString parts = unless.partText();
+            text = mana.isEmpty() ? parts : parts.isEmpty() ? mana : mana + QStringLiteral(", ") + parts;
+        }
         return true;
     }
     int amount = 0;
@@ -3490,7 +3500,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             rules::ScriptAbility toRun = link;
-            const rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
+            rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &expandedSvars);
             // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
             if (run && linkCheck.isEmpty() && unless.isSupported() &&
                 unless.payer != rules::UnlessSpec::Payer::Targeted) {
@@ -3617,8 +3627,107 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                         }
                     }
-                    if (!unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
+                    // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
+                    // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
+                    bool askedBefore = false;
+                    bool amountsKnown = true;
+                    const auto isFreeX = [&](const rules::CostPart &each) {
+                        return rules::UnlessSpec::isVariableAmount(each) && each.amountText == unless.xText;
+                    };
+                    const auto resolveAmount = [&](rules::CostPart &each) {
+                        int amount = 0;
+                        if (!rules::UnlessSpec::isVariableAmount(each)) {
+                            return true;
+                        }
+                        if (!effectsupport::evalAmount(each.amountText, unlessContext, &amount)) {
+                            return false;
+                        }
+                        each.amount = qMax(0, amount);
+                        return true;
+                    };
+                    if (unless.hasPart) {
+                        if (unless.xText.isEmpty()) {
+                            amountsKnown = resolveAmount(unless.part);
+                            for (rules::CostPart &each : unless.extraParts) {
+                                amountsKnown = amountsKnown && resolveAmount(each);
+                            }
+                        } else {
+                            // The counted parts now; the free X parts keep amount 0 until it is chosen.
+                            bool others = resolveAmount(unless.part) || isFreeX(unless.part);
+                            for (rules::CostPart &each : unless.extraParts) {
+                                others = others && (resolveAmount(each) || isFreeX(each));
+                            }
+                            amountsKnown = others;
+                        }
+                    }
+                    if (amountsKnown && !unless.xText.isEmpty()) {
+                        if (!unlessPoolLeft.contains(payer->getPlayerId())) {
+                            unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
+                        }
+                        int capacity = unless.variable ? unlessPoolLeft[payer->getPlayerId()].total() : INT_MAX;
+                        for (const rules::CostPart &each : unless.allParts()) {
+                            if (isFreeX(each)) {
+                                capacity =
+                                    qMin(capacity, unlessPartCapacity(each, library, payer, caster, sourcePermanent));
+                            }
+                        }
+                        const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
+                        bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent);
+                        if (unless.hasMana) {
+                            othersPayable = othersPayable &&
+                                            unlessPayment(unless.cost, unlessPoolLeft[payer->getPlayerId()]).total() >=
+                                                unless.cost.mana.manaValue();
+                        }
+                        if (capacity < 1 || !othersPayable) {
+                            keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
+                        } else {
+                            PromptSpec whole;
+                            whole.kind = PromptSpec::UnlessPay;
+                            whole.responderId = payer->getPlayerId();
+                            whole.text =
+                                unless.switched
+                                    ? QStringLiteral("Pay %1 to get the effect of %2?").arg(raw, nameOf(card))
+                                    : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
+                            whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
+                                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                            if (!ask(whole, keys)) {
+                                return;
+                            }
+                            if (keys.first() == QLatin1String("pay")) {
+                                PromptSpec number;
+                                number.kind = PromptSpec::PickAmounts;
+                                number.responderId = payer->getPlayerId();
+                                number.min = 0;
+                                number.max = capacity;
+                                number.text =
+                                    QStringLiteral("Choose X for %1 (at most %2)").arg(nameOf(card)).arg(capacity);
+                                PromptOption option;
+                                option.key = QStringLiteral("x");
+                                option.label = QStringLiteral("X");
+                                option.max = capacity;
+                                option.suggested = 0;
+                                number.options.append(option);
+                                QStringList amounts;
+                                if (!ask(number, amounts)) {
+                                    return;
+                                }
+                                const int chosen = amounts.isEmpty() ? 0 : qBound(0, amounts.first().toInt(), capacity);
+                                card->setXPaid(chosen);
+                                bool all = resolveAmount(unless.part);
+                                for (rules::CostPart &each : unless.extraParts) {
+                                    all = all && resolveAmount(each);
+                                }
+                                amountsKnown = all;
+                            }
+                        }
+                        askedBefore = true;
+                    }
+                    if (amountsKnown && !(askedBefore && keys.first() == QLatin1String("decline")) &&
+                        !unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
                                     costText, owedFree, perCounterTimes)) {
+                        amountsKnown = false;
+                    }
+                    if (!amountsKnown) {
                         halted = true;
                         const QString reason = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
                                                               "resolve it by hand")
@@ -3637,9 +3746,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                     spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                     {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
-                    if (owedFree) {
+                    if (askedBefore) {
+                        // G9c: a free X was asked above; keys hold the answer.
+                    } else if (owedFree || (unless.hasPart && !unless.hasMana && unless.paymentLinks().isEmpty())) {
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
-                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
+                        owedFree = true;
+                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent) ||
+                               (unless.hasPart && unless.hasMana &&
+                                unlessPayment(owedCost, unlessPoolLeft.contains(payer->getPlayerId())
+                                                            ? unlessPoolLeft[payer->getPlayerId()]
+                                                            : CostPayer::poolOf(payer))
+                                        .total() < owedCost.mana.manaValue())) {
                         keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                     } else if (unless.mandatory) {
                         keys = QStringList{QStringLiteral("pay")}; // G9b: `Mandatory <part>` that can be paid is paid
@@ -3665,7 +3782,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
                 if (paid && unless.hasPart) {
-                    chain.append(unless.paymentLink()); // UNLESS-COSTS: paid through its own effect link, first
+                    // UNLESS-COSTS: each part is paid through its own effect link, first; G9c: all of them, so the
+                    // whole cost is undone as one unit with the effect.
+                    for (const rules::ScriptAbility &payment : unless.paymentLinks()) {
+                        chain.append(payment);
+                    }
                 }
                 run = unless.switched ? paid : !paid;
                 if (!run) {

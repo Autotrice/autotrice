@@ -21,16 +21,12 @@
  * cards of the payer's own battlefield or graveyard. A mana-only cost is always payable here: its
  * mana is planned as before. When this is false the resolver asks nothing and the payer has declined.
  */
-inline bool unlessPartPayable(const rules::UnlessSpec &unless,
-                              const rules::CardScriptLibrary &library,
-                              const Server_Player *payer,
-                              const Server_Player *caster,
-                              const Server_Card *sourcePermanent)
+inline bool unlessOnePartPayable(const rules::CostPart &part,
+                                 const rules::CardScriptLibrary &library,
+                                 const Server_Player *payer,
+                                 const Server_Player *caster,
+                                 const Server_Card *sourcePermanent)
 {
-    if (!unless.hasPart) {
-        return true;
-    }
-    const rules::CostPart &part = unless.part;
     if (part.kind == QLatin1String("PayLife")) {
         return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
     }
@@ -108,6 +104,44 @@ inline bool unlessPartPayable(const rules::UnlessSpec &unless,
         matching += m != rules::Match::No ? 1 : 0;
     }
     return matching >= part.amount;
+}
+
+/// G9c: every non-mana part of @p unless can be paid now, so a cost of several parts is paid whole or not at all. A
+/// part whose amount worked out to zero pays nothing.
+inline bool unlessPartPayable(const rules::UnlessSpec &unless,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Player *payer,
+                              const Server_Player *caster,
+                              const Server_Card *sourcePermanent)
+{
+    for (const rules::CostPart &each : unless.allParts()) {
+        if (each.amount >= 1 && !unlessOnePartPayable(each, library, payer, caster, sourcePermanent)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// G9c: the largest amount of the variable @p part the payer can pay now, found by halving (payability only falls as
+/// the amount grows). Zero when even one can't be paid.
+inline int unlessPartCapacity(rules::CostPart part,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Player *payer,
+                              const Server_Player *caster,
+                              const Server_Card *sourcePermanent)
+{
+    int low = 0;
+    int high = 4096;
+    while (low < high) {
+        const int middle = (low + high + 1) / 2;
+        part.amount = middle;
+        if (unlessOnePartPayable(part, library, payer, caster, sourcePermanent)) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return low;
 }
 
 #endif

@@ -3,6 +3,7 @@
 #include "valid_selector.h"
 
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace rules
 {
@@ -33,9 +34,23 @@ bool isSourceSelector(const QString &selector)
 /// UNLESS-COSTS: a non-mana part the resolver can pay through an effect link: a literal amount of at least one, and
 /// for Discard and Sac a card type the server can read (Discard also takes `Hand` and `Random`). UNLESS-W24-6 adds
 /// SubCounter and AddCounter on the source, and Return and ExileFromGrave of that many own cards of a type.
-bool payablePart(const CostPart &part)
+bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nullptr)
 {
-    if (part.amountIsX || part.amount < 1 || part.amountText != QString::number(part.amount)) {
+    if (UnlessSpec::isVariableAmount(part)) {
+        // G9c: `PayLife<X>`, `PayEnergy<X>`, `Sac<X/V>`, `Discard<X/V>`: the amount is an SVar CountExpr can read (a
+        // counted value, or the paid X the payer picks).
+        static const QRegularExpression name{QStringLiteral("^[A-Za-z][A-Za-z0-9_]*$")};
+        if (!svars || !name.match(part.amountText).hasMatch() || !svars->contains(part.amountText) ||
+            !CountExpr::parseAmount(part.amountText, *svars).isSupported()) {
+            return false;
+        }
+        const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
+                                 part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Sac");
+        if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
+            part.selector == QLatin1String("Random")) {
+            return false;
+        }
+    } else if (part.amountIsX || part.amount < 1) {
         return false;
     }
     if (part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("DamageYou") ||
@@ -95,6 +110,10 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         if (expr.isSupported()) {
             spec.variable = true;
             spec.amountText = costText;
+            if (link.has(QStringLiteral("UnlessTriggerCost")) &&
+                svars->value(costText).trimmed() == QLatin1String("Count$xPaid")) {
+                spec.xText = costText; // G9c: a paid X the payer picks
+            }
         } else {
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText + QLatin1Char(':') +
                                     (expr.unsupported.isEmpty() ? QStringLiteral("count") : expr.unsupported.first()));
@@ -110,12 +129,49 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         partCost.unknownTokens.removeAll(QStringLiteral("Mandatory"));
         partCost.parts.removeIf([](const CostPart &each) { return each.raw == QLatin1String("Mandatory"); });
     }
-    if (!spec.variable && spec.unsupported.isEmpty() && !partCost.empty && partCost.mana.isEmpty() && !partCost.tap &&
-        !partCost.untap && partCost.parts.size() == 1 && partCost.unknownTokens.isEmpty() &&
-        payablePart(partCost.parts.first())) {
+    // G9c: mana plus parts, or several parts, are one cost: one question, every piece paid or none. Each part reads
+    // its own resource, so two parts that could pick the same card (Sac with Return) or the same pool (two PayLife)
+    // stay manual. A part's amount may be an SVar (see payablePart).
+    const bool manaWithParts = !partCost.mana.isEmpty() && !partCost.mana.noCost;
+    const bool wholeCost =
+        !spec.variable && spec.unsupported.isEmpty() && !partCost.empty && !partCost.tap && !partCost.untap &&
+        !partCost.parts.isEmpty() && partCost.unknownTokens.isEmpty() &&
+        (partCost.mana.isEmpty() || (manaWithParts && partCost.mana.valid && partCost.mana.xCount() == 0));
+    bool partsPayable = wholeCost;
+    QStringList kinds;
+    int pickers = 0;
+    for (const CostPart &each : partCost.parts) {
+        partsPayable = partsPayable && payablePart(each, svars) && !kinds.contains(each.kind);
+        kinds.append(each.kind);
+        pickers += each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ? 1 : 0;
+    }
+    const bool several = partCost.parts.size() > 1 || manaWithParts;
+    QString freeX;
+    const bool ownTriggerCost = link.has(QStringLiteral("UnlessTriggerCost"));
+    for (const CostPart &each : partCost.parts) {
+        if (!ownTriggerCost && (several || UnlessSpec::isVariableAmount(each))) {
+            partsPayable = false; // only a trigger's own cost is asked as one whole cost (G9c)
+        }
+        if (UnlessSpec::isVariableAmount(each) && svars &&
+            svars->value(each.amountText).trimmed() == QLatin1String("Count$xPaid")) {
+            if (!freeX.isEmpty() && freeX != each.amountText) {
+                partsPayable = false; // two different paid X's can't be told apart: stays manual
+            }
+            freeX = each.amountText;
+        }
+    }
+    if (partsPayable && pickers <= 1 && !(several && mandatoryWord)) {
         spec.hasPart = true;
         spec.part = partCost.parts.first();
+        spec.extraParts = partCost.parts.mid(1);
+        spec.hasMana = manaWithParts;
         spec.mandatory = mandatoryWord;
+        spec.xText = freeX;
+        if (manaWithParts) {
+            spec.cost = partCost;
+            spec.cost.parts.clear();
+            spec.cost.unknownTokens.clear();
+        }
     }
     // Mana only: no tap, no life, sacrifice or discard parts, no X.
     if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() &&
@@ -128,8 +184,11 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         link.api == QLatin1String("Counter") ? QStringLiteral("TargetedController") : QStringLiteral("You");
     const QString payer = link.param(QStringLiteral("UnlessPayer"), fallback).trimmed();
     spec.payerText = payer;
-    if (spec.hasPart && spec.part.kind == QLatin1String("Sac") && isSourceSelector(spec.part.selector) &&
-        payer != QLatin1String("You")) {
+    const QList<CostPart> everyPart = spec.allParts();
+    const bool sacksSource = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
+        return each.kind == QLatin1String("Sac") && isSourceSelector(each.selector);
+    });
+    if (sacksSource && payer != QLatin1String("You")) {
         spec.unsupported.append(QStringLiteral("unless:cost:") +
                                 costText); // only the source's controller sacrifices it
     }
@@ -174,11 +233,10 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     return spec;
 }
 
-ScriptAbility UnlessSpec::paymentLink() const
+namespace
 {
-    if (!hasPart) {
-        return {};
-    }
+ScriptAbility linkOf(const CostPart &part, const QString &payerText)
+{
     const QString who = payerText.isEmpty() ? QStringLiteral("You") : payerText;
     const QString amount = QString::number(part.amount);
     QString text;
@@ -223,8 +281,40 @@ ScriptAbility UnlessSpec::paymentLink() const
     }
     return ScriptAbility::parse(text);
 }
+} // namespace
 
-QString UnlessSpec::partText() const
+bool UnlessSpec::isVariableAmount(const CostPart &part)
+{
+    return !part.amountText.isEmpty() && part.amountText != QString::number(part.amount);
+}
+
+QList<CostPart> UnlessSpec::allParts() const
+{
+    if (!hasPart) {
+        return {};
+    }
+    return QList<CostPart>{part} + extraParts;
+}
+
+ScriptAbility UnlessSpec::paymentLink() const
+{
+    return hasPart ? linkOf(part, payerText) : ScriptAbility();
+}
+
+QList<ScriptAbility> UnlessSpec::paymentLinks() const
+{
+    QList<ScriptAbility> links;
+    for (const CostPart &each : allParts()) {
+        if (each.amount >= 1 || (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector))) {
+            links.append(linkOf(each, payerText));
+        }
+    }
+    return links;
+}
+
+namespace
+{
+QString textOf(const CostPart &part)
 {
     const QString what = part.description.isEmpty() ? part.selector : part.description;
     if (part.kind == QLatin1String("PayLife")) {
@@ -263,6 +353,18 @@ QString UnlessSpec::partText() const
     return QStringLiteral("discard %1 %2")
         .arg(part.amount)
         .arg(part.selector == QLatin1String("Random") ? QStringLiteral("card(s) at random") : what);
+}
+} // namespace
+
+QString UnlessSpec::partText() const
+{
+    QStringList texts;
+    for (const CostPart &each : allParts()) {
+        if (each.amount >= 1 || (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector))) {
+            texts.append(textOf(each));
+        }
+    }
+    return texts.join(QStringLiteral(", "));
 }
 
 ScriptAbility UnlessSpec::stripped(const ScriptAbility &link)
