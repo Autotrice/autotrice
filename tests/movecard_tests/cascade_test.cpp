@@ -381,6 +381,10 @@ TEST_F(CascadeTest, CastingOffersTheTriggerAndTheFoundCardIsCastForFree)
     Server_Card *spell = cast(p, "Test Cascader");
     ASSERT_NE(spell, nullptr);
     const QList<int> before = library(p);
+    std::vector<std::string> names; // the top three by position (the library is hidden)
+    for (int i = 0; i < 3; ++i) {
+        names.push_back(p->getZones().value(ZoneNames::DECK)->getCards().at(i)->getName().toStdString());
+    }
     ASSERT_EQ(offers(p).size(), 1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, offers(p)[0], ges), Response::RespOk);
@@ -390,6 +394,13 @@ TEST_F(CascadeTest, CastingOffersTheTriggerAndTheFoundCardIsCastForFree)
     EXPECT_EQ(library(p), before) << "nothing moves until answered";
     GameEventStorage done;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::DIG_UNTIL);
+    ASSERT_EQ(notices.size(), 1);
+    ASSERT_EQ(notices[0].revealed_cards_size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
+        EXPECT_EQ(notices[0].revealed_cards(i).name(), names[i]);
+    }
     EXPECT_NE(p->getZones().value(ZoneNames::STACK)->getCard(before[2]), nullptr) << "the cheap card is on the stack";
     EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
     QList<int> expected = before.mid(3);
