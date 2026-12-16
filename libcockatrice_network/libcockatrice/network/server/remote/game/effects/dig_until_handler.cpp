@@ -150,6 +150,8 @@ struct DigResult
     bool shuffle = false;      ///< DIG-SHUFFLE: the library is shuffled once the cards have moved
     bool keepRest = false;     ///< NoMoveRevealed$ True: the revealed cards that weren't found stay where they are
     bool foundStays = false;   ///< the found cards stay in the library too (NoMoveRevealed$ without FoundDestination$)
+    QHash<int, QString>
+        manualEnter; ///< library id -> why the card's entry still needs a hand (planeswalker, Aura, ...)
 };
 
 class DigUntilEffect : public PlannedEffect
@@ -208,6 +210,10 @@ public:
                 }
                 if (result.defenderPlayerId >= 0 && game && entered) {
                     combat::enterAttacking(game, ges, taker, entered, result.defenderPlayerId, -1);
+                }
+                if (entered) {
+                    effecthandlers::emitManualEnterNotice(ges, caster->getPlayerId(), entered,
+                                                          result.manualEnter.value(foundId));
                 }
             }
         }
@@ -579,9 +585,9 @@ public:
                 return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
             }
             if (result.foundZone == QLatin1String(ZoneNames::TABLE)) {
-                if (!effecthandlers::entersBattlefieldReason(ctx, found).isEmpty()) {
-                    return QStringLiteral(
-                        "the found card can't be put onto the battlefield by the server; resolve it by hand");
+                // It still enters; what the server can't set up (a host, counters, a choice) is told to the players.
+                if (const QString why = effecthandlers::entersBattlefieldReason(ctx, found); !why.isEmpty()) {
+                    result.manualEnter.insert(found->getId(), why);
                 }
             }
         }
