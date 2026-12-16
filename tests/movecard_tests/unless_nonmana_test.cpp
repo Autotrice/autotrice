@@ -1,6 +1,6 @@
 /** @file unless_nonmana_test.cpp
- *  @brief Discard with UnlessType$ non-mana UnlessCost$ parts paid through effect links (Return, ExileFromGrave, SubCounter, AddCounter).
- *         Made-up Forge scripts.
+ *  @brief Discard with UnlessType$ non-mana UnlessCost$ parts paid through effect links (Return, ExileFromGrave,
+ * SubCounter, AddCounter). Made-up Forge scripts.
  *  @ingroup Tests
  */
 
@@ -59,7 +59,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// The `RNG_Abstract *rng` global this test sets comes from the shared movecard test library.
 namespace
 {
 
@@ -125,17 +125,20 @@ public:
 
 const char *kScripts[][2] = {
     {"ret", "Name:Test Ret\nManaCost:3 W\nTypes:Enchantment\n"
-     "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ TriggeredCardController\n"},
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
+            "TriggeredCardController\n"},
     {"exi", "Name:Test Exi\nManaCost:3 W\nTypes:Enchantment\n"
-     "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<2/Card/cards> | UnlessPayer$ TriggeredCardController\n"},
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<2/Card/cards> | UnlessPayer$ "
+            "TriggeredCardController\n"},
     {"cog", "Name:Test Cog\nManaCost:3 W\nTypes:Artifact\n"
-     "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ SubCounter<1/OIL> | UnlessPayer$ You\n"},
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ SubCounter<1/OIL> | UnlessPayer$ You\n"},
     {"add", "Name:Test Add\nManaCost:3 W\nTypes:Artifact\n"
-     "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/CARDNAME> | UnlessPayer$ TriggeredCardController | UnlessSwitched$ True\n"},
+            "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/CARDNAME> | UnlessPayer$ "
+            "TriggeredCardController | UnlessSwitched$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -388,14 +391,15 @@ UnlessSpec parseUnless(const char *text)
 
 TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 {
-    for (const char *link : {"DB$ Tap | UnlessCost$ SubCounter<2/OIL> | UnlessPayer$ You",
-                             "DB$ Tap | UnlessCost$ SubCounter<1/P1P1> | UnlessPayer$ You",
-                             "DB$ Tap | UnlessCost$ AddCounter<1/P1P1/CARDNAME> | UnlessPayer$ TriggeredPlayer",
-                             "DB$ Tap | UnlessCost$ Return<1/Permanent.nonLand/nonland permanent> | UnlessPayer$ You",
-                             "DB$ Tap | UnlessCost$ Return<1/Creature.Other/other creature> | UnlessPayer$ You",
-                             "DB$ Tap | UnlessCost$ Return<3/Land.Basic> | UnlessPayer$ TriggeredCardController",
-                             "DB$ Tap | UnlessCost$ ExileFromGrave<3/Card> | UnlessPayer$ You",
-                             "DB$ Tap | UnlessCost$ ExileFromGrave<1/Creature;Enchantment/creature or enchantment card>"}) {
+    for (const char *link :
+         {"DB$ Tap | UnlessCost$ SubCounter<2/OIL> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ SubCounter<1/P1P1> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ AddCounter<1/P1P1/CARDNAME> | UnlessPayer$ TriggeredPlayer",
+          "DB$ Tap | UnlessCost$ Return<1/Permanent.nonLand/nonland permanent> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ Return<1/Creature.Other/other creature> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ Return<3/Land.Basic> | UnlessPayer$ TriggeredCardController",
+          "DB$ Tap | UnlessCost$ ExileFromGrave<3/Card> | UnlessPayer$ You",
+          "DB$ Tap | UnlessCost$ ExileFromGrave<1/Creature;Enchantment/creature or enchantment card>"}) {
         const UnlessSpec spec = parseUnless(link);
         EXPECT_TRUE(spec.isSupported()) << link;
         EXPECT_TRUE(spec.hasPart) << link;
@@ -406,7 +410,7 @@ TEST(UnlessNonManaSupportTest, TheNewPartsAreReadForYouAndTheTriggeringPlayer)
 
 TEST(UnlessNonManaSupportTest, UnsupportedFormsKeepTheirCostReason)
 {
-    for (const char *cost : {"PayEnergy<2>", "PayEnergy<X>", "tapXType<1/Creature>", "Reveal<1/Swamp;Mountain/Swamp or Mountain>",
+    for (const char *cost : {"PayEnergy<X>", "tapXType<1/Creature>", "Reveal<1/Swamp;Mountain/Swamp or Mountain>",
                              "ExileFromGrave<1/Card.TopGraveyardCreature>", "Return<X/Land>", "Return<1/CARDNAME>",
                              "AddCounter<1/M1M1/Creature.YouCtrl/a creature you control>",
                              "AddCounter<1/Stun/Card.targetedBy/stun counter on targeted creature>",
@@ -422,8 +426,8 @@ TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersStayUnsupported)
 {
     for (const char *payer : {"Targeted", "TargetedController", "Player"}) {
         for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>", "SubCounter<1/OIL>"}) {
-            const UnlessSpec spec = parseUnless(
-                (std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ " + payer).c_str());
+            const UnlessSpec spec =
+                parseUnless((std::string("DB$ Tap | UnlessCost$ ") + cost + " | UnlessPayer$ " + payer).c_str());
             EXPECT_FALSE(spec.isSupported()) << cost << " " << payer;
             EXPECT_EQ(spec.unsupported, QStringList{QStringLiteral("unless:cost:") + QString::fromLatin1(cost)})
                 << cost << " " << payer;

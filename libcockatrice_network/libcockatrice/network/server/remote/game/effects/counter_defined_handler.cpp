@@ -264,6 +264,10 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
         return rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
     }
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+    // G9b: `Subtract$ True` is the payment of PayEnergy<N>; its Defined$ is a player form (You, ...).
+    if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
+        return !defined.isEmpty();
+    }
     return !defined.isEmpty() && !rules::DefinedSpec::parse(defined).isSupported();
 }
 
@@ -339,8 +343,25 @@ public:
                 return QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
             }
         }
-        // REPLACE-QW-2: "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
         QList<int> amounts;
+        if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
+            // G9b: paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
+            for (const Server_Player *p : who) {
+                const int id = PlayerCounterEffect::idByName(p, kind);
+                const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
+                if (!have || have->getCount() < count) {
+                    return QStringLiteral("%1 has %2 %3 and %4 are needed")
+                        .arg(p->getPlayerName())
+                        .arg(have ? have->getCount() : 0)
+                        .arg(kind)
+                        .arg(count);
+                }
+                amounts.append(-count);
+            }
+            out.effects.append(std::make_shared<PlayerCounterEffect>(who, kind, amounts));
+            return {};
+        }
+        // REPLACE-QW-2: "one more" lines about a player (`ValidPlayer$ You`), per player that gets the counters.
         for (const Server_Player *p : who) {
             amounts.append(ctx.library ? effectsupport::replacedPlayerCounterCount(*ctx.library, ctx.players, p, kind,
                                                                                    count, ctx.caster)

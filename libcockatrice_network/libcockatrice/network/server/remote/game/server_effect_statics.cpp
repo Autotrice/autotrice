@@ -201,6 +201,20 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
     return sources;
 }
 
+PermanentMemory permanentMemoryOf(const Server_Card *permanent)
+{
+    PermanentMemory memory;
+    if (!permanent || !permanent->isRememberedKnown()) {
+        return memory;
+    }
+    memory.known = true;
+    for (Server_Card *card : permanent->getRememberedCards()) {
+        memory.cards.append(card);
+    }
+    memory.players = permanent->getRememberedPlayers();
+    return memory;
+}
+
 QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectReplacementSource> sources;
@@ -214,18 +228,25 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             continue;
         }
         const rules::CardFace *face = printedFaceOf(library, card);
-        EffectReplacementSource source{controller, card, face, {}, {}, {}};
+        EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         for (const QString &name : entry.replacements) {
             const rules::EffectReplacementLine read =
                 face ? rules::effectReplacementLine(face->svars.value(name)) : rules::EffectReplacementLine();
             if (read.line.isValid()) {
                 source.lines.append(read.line);
                 source.needsRemembered.append({read.sourceRemembered, read.targetRemembered});
+                source.needsRememberedCard.append(read.cardRemembered);
             }
         }
         for (const RememberedObject &object : entry.remembered) {
             if (rememberedObjectPresent(game, object) || rememberedSpellEntered(game, object)) {
                 source.remembered.append(object.card);
+            }
+        }
+        for (int playerId : entry.rememberedPlayers) {
+            auto *rememberedPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+            if (rememberedPlayer && !rememberedPlayer->getConceded()) {
+                source.rememberedPlayers.append(playerId);
             }
         }
         if (face && source.lines.size() == entry.replacements.size()) {

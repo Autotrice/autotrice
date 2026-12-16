@@ -3808,6 +3808,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // MANA-FACTS: the cost as it stands before X is chosen, for restrictions about what the cost contains.
     const bool printedCostHasX = cost.mana.xCount() > 0;
+    const int lifeXParts = cost.lifeXCount();
     bool printedCostHasColorless = false;
     bool printedCostColorlessSure = true;
     for (const rules::ManaShard &shard : cost.mana.shards) {
@@ -3818,8 +3819,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     constexpr int kMaxX = 1000000;
-    if (request.hasX && costProblems.isEmpty() && cost.mana.xCount() > 0) {
-        const int maxX = kMaxX / cost.mana.xCount();
+    if (request.hasX && costProblems.isEmpty() && (cost.mana.xCount() > 0 || lifeXParts > 0)) {
+        int maxX = kMaxX / qMax(1, cost.mana.xCount());
+        if (lifeXParts > 0) {
+            // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).
+            maxX = qMin(maxX, serverrules::payableLife(player) / lifeXParts);
+        }
         if (request.x < 0 || request.x > maxX) {
             return refusedPayment(result, QStringLiteral("X must be between 0 and %1").arg(maxX));
         }
@@ -3827,7 +3832,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         cost = cost.withX(request.x);
         result.xCharged = true;
         result.xValue = request.x;
-    } else if (costProblems.isEmpty() && cost.mana.xCount() > 0 && !request.hasPayment) {
+    } else if (costProblems.isEmpty() && (cost.mana.xCount() > 0 || lifeXParts > 0) && !request.hasPayment) {
         result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
     }
     if ((request.hasKicks || request.buyback) && costProblems.isEmpty() && !request.hasCost) {
@@ -4353,6 +4358,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 result.spend.life = plan.payment.life;
                 break;
             case rules::PaymentPlan::Insufficient:
+                result.spend.life = plan.payment.life; // life is not a choice: still the price shown
                 result.issues << QStringLiteral("the pool is %1 mana short").arg(plan.shortfall);
                 break;
             case rules::PaymentPlan::Unsupported:
