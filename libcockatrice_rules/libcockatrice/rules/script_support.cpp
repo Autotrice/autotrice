@@ -3263,7 +3263,14 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-PARTNER-WITH: CardScript::parse expands the keyword into an enters trigger running a targeted
             // `DB$ ChangeZone` library search, which the `T:` and effect checks judge. Commander pairing itself is
             // advisory (commander_pairing.cpp).
+            // A name CardScript::parse skips (empty, or with `| $ + . \`) gets no trigger and stays manual.
             entry.recognised = true;
+            const QString partnerName = line.trimmed().mid(13).split(QLatin1Char(':')).value(0).trimmed();
+            if (partnerName.isEmpty() || partnerName.contains(QLatin1Char('|')) ||
+                partnerName.contains(QLatin1Char('$')) || partnerName.contains(QLatin1Char('+')) ||
+                partnerName.contains(QLatin1Char('.')) || partnerName.contains(QLatin1Char('\\'))) {
+                entry.reasons.append(QStringLiteral("keyword:Partner with.name"));
+            }
         } else if (line.trimmed() == QLatin1String("Prowess")) {
             // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
             // `T:` checks judge like any other trigger.

@@ -326,6 +326,17 @@ TEST(PartnerWithSupport, TheKeywordIsRecognisedAndItsTriggerIsSupported)
     }
 }
 
+TEST(PartnerWithSupport, UnsupportedNamesAreRefusedWithAReason)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QStringLiteral("Name:Sample, Dot\nManaCost:2 G\nTypes:Legendary Creature Human\nPT:1/1\n"
+                       "K:Partner with:Dr. Dot:Dot\n"));
+    const rules::FaceSupport s = rules::checkSupport(script.faces.first());
+    EXPECT_TRUE(s.abilities.isEmpty()) << "no enters trigger is made for the name";
+    ASSERT_EQ(s.keywordLines.size(), 1);
+    EXPECT_TRUE(s.keywordLines[0].reasons.contains(QStringLiteral("keyword:Partner with.name")));
+}
+
 TEST_F(PartnerWithTutorTest, TargetPlayerFindsTheNamedPartnerAndShuffles)
 {
     startGame();
