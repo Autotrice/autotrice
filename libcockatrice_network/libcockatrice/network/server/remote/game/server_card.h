@@ -230,6 +230,9 @@ struct CardRulesState
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
     QString chosenColor;
+    /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
+    /// (summary); U: yes.
+    QString chosenName;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
@@ -1136,6 +1139,14 @@ public:
     void setChosenColor(const QString &value)
     {
         rules.chosenColor = value;
+    }
+    const QString &getChosenName() const
+    {
+        return rules.chosenName;
+    }
+    void setChosenName(const QString &value)
+    {
+        rules.chosenName = value;
     }
     /// CHOSEN-STATE: the chosen / imprinted cards that still exist, in the order they were added.
     QList<Server_Card *> getChosenCards() const;

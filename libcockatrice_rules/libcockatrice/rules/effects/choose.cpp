@@ -96,6 +96,35 @@ ChooseSpec
 ChooseSpec::parse(const ScriptAbility &link, const QStringList *creatureTypes, const QMap<QString, QString> *svars)
 {
     ChooseSpec spec;
+    if (link.api == QLatin1String("NameCard")) {
+        // E6: only a fixed list of names can go through the prompt protocol. Free naming (`ValidCards$`), a random
+        // pick, a pick from remembered cards, excluding earlier names and a chain that reads the name (the next slice)
+        // stay manual.
+        spec.kind = Name;
+        spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        for (const QString &key :
+             {QStringLiteral("AtRandom"), QStringLiteral("ValidCards"), QStringLiteral("ChooseFromDefinedCards"),
+              QStringLiteral("ExcludeChosen"), QStringLiteral("ValidDescription")}) {
+            if (link.has(key)) {
+                spec.reasons.append(QStringLiteral("choose:name-%1").arg(key.toLower()));
+            }
+        }
+        if (!link.has(QStringLiteral("ChooseFromList")) && !link.has(QStringLiteral("ValidCards"))) {
+            spec.reasons.append(QStringLiteral("choose:name-open-list"));
+        }
+        if (svars) {
+            for (const QString &text : *svars) {
+                if (text.contains(QLatin1String("NamedCard")) || text.contains(QLatin1String("ChosenName"))) {
+                    spec.reasons.append(QStringLiteral("choose:name-reader"));
+                    break;
+                }
+            }
+        }
+        if (spec.reasons.isEmpty() && spec.options.isEmpty()) {
+            spec.reasons.append(QStringLiteral("choose:no-options"));
+        }
+        return spec;
+    }
     if (link.api == QLatin1String("ChooseColor")) {
         spec.kind = Color;
         spec.options = kColors;
@@ -228,15 +257,22 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
                                            "ChooseNoted"};
     static const QSet<QString> colorKeys = {"Defined",    "Exclude",           "Random",  "TwoColors", "OrColors",
                                             "ColorsFrom", "ExcludeColorsFrom", "Choices", "UpTo"};
+    static const QSet<QString> nameKeys = {"Defined",         "ChooseFromList",         "AtRandom",
+                                           "ValidCards",      "ChooseFromDefinedCards", "ExcludeChosen",
+                                           "ValidDescription"};
     const bool color = ability.api == QLatin1String("ChooseColor");
-    QStringList reasons = checkLinkParams(ability, color ? colorKeys : typeKeys, playerChosen);
+    const bool name = ability.api == QLatin1String("NameCard");
+    QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
     // Another player making the choice, or one made from a target, would need a prompt for someone else.
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     if (defined != QLatin1String("You")) {
         reasons.append(QStringLiteral("choose:defined"));
     }
     reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
-    if (ability.kind == QLatin1String("SP")) {
+    if (name && ability.kind == QLatin1String("SP")) {
+        reasons.append(QStringLiteral("choose:name-spell")); // a spell has no permanent to keep the name on
+    }
+    if (!name && ability.kind == QLatin1String("SP")) {
         reasons.append(chosenTypeSpellReaderReasons(ability, svars));
     }
     return reasons;
@@ -529,6 +565,7 @@ void registerChooseChecks(EffectRegistry &registry)
     check.checkWithSvars = checkChoose;
     registry.add(QStringLiteral("ChooseType"), check);
     registry.add(QStringLiteral("ChooseColor"), check);
+    registry.add(QStringLiteral("NameCard"), check);
     EffectCheck direction;
     direction.check = [](const ScriptAbility &ability, bool playerChosen) {
         return checkChooseDirection(ability, playerChosen, nullptr);
