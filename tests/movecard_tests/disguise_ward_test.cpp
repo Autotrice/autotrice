@@ -422,3 +422,35 @@ TEST_F(DisguiseWardTest, AnonymousWardOfferHandlesSourceTurningFaceUpBeforeResol
 }
 
 } // namespace
+
+// cockatrice-commander#1220: an undone Ward resolve restores the spell and its Ward offer; pointing the spell at the
+// permanent again must not add a second offer for the same spell, permanent and Ward.
+TEST_F(DisguiseWardTest, RetargetingAfterAnUndoneWardResolveDoesNotOfferWardTwice)
+{
+    startGame();
+    Server_Card *warden = place(players[1], "Test Warden", ZoneNames::TABLE);
+    ASSERT_NE(warden, nullptr);
+    CAST_AT(players[0], warden, bolt);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[1], offers(players[1])[0]), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    {
+        GameCommand cmd;
+        auto *ans = cmd.MutableExtension(Command_PromptResponse::ext);
+        ans->set_prompt_id(pending->promptId);
+        ans->add_option(1); // decline to pay: the bolt is countered
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    }
+    ASSERT_EQ(offers(players[1]).size(), 1) << "the undo restores the Ward offer";
+    ASSERT_EQ(arrowCmd(players[0], bolt, players[1], warden), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1) << "no second offer for the same spell, permanent and Ward";
+    // A different spell at the same permanent still gets its own offer.
+    CAST_AT(players[0], warden, bolt2);
+    EXPECT_EQ(offers(players[1]).size(), 2);
+}

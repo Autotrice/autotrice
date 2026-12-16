@@ -26,7 +26,11 @@ struct UnlessSpec
         You,        ///< the caster (UnlessPayer$ You, or none given)
         Triggering, ///< the player the trigger event is about (TriggeredCardController, TriggeredPlayer)
         Targeted,   ///< the controller of the link's own target (UnlessPayer$ TargetedController; Counter's default)
-        Any         ///< UnlessPayer$ Player: any player may pay, asked in turn order; mana costs only
+        Any,        ///< UnlessPayer$ Player: any player may pay, asked in turn order; mana costs only
+        /// L1a: any other player form `Defined$` reads (PlayerSpec): Remembered, Opponent, ChosenPlayer, Enchanted*,
+        /// Triggered* ... The server resolves it with definedresolver::resolvePlayers; several players are asked in
+        /// turn order until one pays.
+        Defined
     };
 
     bool present = false; ///< the link has UnlessCost$
@@ -84,7 +88,9 @@ struct UnlessSpec
     [[nodiscard]] ScriptAbility paymentLink() const;
 
     /// G9c: one link per part, in cost order (see paymentLink()). A part whose amount is below one pays nothing.
-    [[nodiscard]] QList<ScriptAbility> paymentLinks() const;
+    /// With @p payerId >= 0 (a Defined payer), every link names that one player (`RepeatEachPlayer:<id>`) instead of
+    /// payerText, so a payer who is one of several only pays and picks their own cards.
+    [[nodiscard]] QList<ScriptAbility> paymentLinks(int payerId = -1) const;
 
     /// UNLESS-COSTS: how a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`). G9c: every
     /// part, joined with `, `.

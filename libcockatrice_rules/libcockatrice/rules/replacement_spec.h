@@ -137,6 +137,8 @@ struct ReplacementSpec
      * (`PlayerCountOpponents$Amount`).
      * - `ConditionLowestLife`: enters tapped when the lowest live player life total satisfies `compare`
      *   (`PlayerCountPlayers$LowestLifeTotal`).
+     * - `ConditionNotYourTurn`: enters tapped when the controller is not the active player
+     *   (`ConditionPlayerTurn$ False`).
      * - `UnlessPayLife`: prompts the controller (`UNLESS_PAY`) to pay `payLife` life or enter tapped
      *   (shocklands `PayLife<2>`, bolt-land MDFCs `PayLife<3>`).
      * - `UnlessReveal`: prompts the controller (`UNLESS_PAY`) to reveal a hand card matching `selector` or enter
@@ -150,6 +152,7 @@ struct ReplacementSpec
             ConditionPresent,
             ConditionOpponents,
             ConditionLowestLife,
+            ConditionNotYourTurn,
             UnlessPayLife,
             UnlessReveal,
         };
@@ -396,6 +399,15 @@ struct ReplacementSpec
 
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
+    /// C2b (Archelos shape): `IsPresent$ Card.Self+tapped|untapped` on an `EntersTappedLine` / `EntersUntappedLine`:
+    /// the line applies only while the permanent carrying it is in that state.
+    enum class HolderState
+    {
+        Any,
+        Tapped,
+        Untapped
+    };
+    HolderState entersTappedHolder = HolderState::Any;
 
     /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
     /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).

@@ -1,5 +1,7 @@
 #include "unless_spec.h"
 
+#include "player_spec.h"
+#include "repeat_each.h"
 #include "valid_selector.h"
 
 #include <QRegularExpression>
@@ -23,6 +25,31 @@ bool plainCounterType(const QString &type)
 {
     static const QRegularExpression name{QStringLiteral("^[A-Za-z][A-Za-z0-9]*$")};
     return name.match(type).hasMatch() && type != QLatin1String("LOYALTY");
+}
+
+/// L1a: a payer written as a player form `Defined$` reads, other than the ones UnlessSpec names itself. Whether the
+/// trigger fills it is checked by definedPlayerSupported(); the server resolves it with resolvePlayers.
+bool isDefinedPayer(const QString &payer)
+{
+    using K = PlayerSpec::Kind;
+    switch (PlayerSpec::parse(payer).kind) {
+        case K::RememberedPlayers:
+        case K::Opponents:
+        case K::ChosenPlayer:
+        case K::TriggeredCardOwner:
+        case K::TriggeredDefendingPlayer:
+        case K::TriggeredAttackerController:
+        case K::TriggeredBlockerController:
+        case K::TriggeredTarget:
+        case K::EnchantedPlayer:
+        case K::EnchantedController:
+        case K::EnchantedOwner:
+        case K::EquippedController:
+        case K::EquippedOwner:
+            return true;
+        default:
+            return false;
+    }
 }
 
 /// G9b: `CARDNAME` / `NICKNAME`, the source of the ability.
@@ -212,6 +239,8 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             // Only a literal mana cost is asked of every player in turn.
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
         }
+    } else if (isDefinedPayer(payer)) {
+        spec.payer = Payer::Defined;
     } else {
         spec.unsupported.append(QStringLiteral("unless:payer:") + payer);
     }
@@ -301,12 +330,14 @@ ScriptAbility UnlessSpec::paymentLink() const
     return hasPart ? linkOf(part, payerText) : ScriptAbility();
 }
 
-QList<ScriptAbility> UnlessSpec::paymentLinks() const
+QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId) const
 {
     QList<ScriptAbility> links;
+    const QString who =
+        payerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(payerId) : payerText;
     for (const CostPart &each : allParts()) {
         if (each.amount >= 1 || (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector))) {
-            links.append(linkOf(each, payerText));
+            links.append(linkOf(each, who));
         }
     }
     return links;

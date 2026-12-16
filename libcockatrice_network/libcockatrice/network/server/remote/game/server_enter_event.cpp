@@ -604,6 +604,20 @@ ExistingLossResult existingCardLoss(Server_Game *game,
     return res;
 }
 
+/// C2b (Archelos shape): `IsPresent$ Card.Self+tapped|untapped` gates a global enters-(un)tapped line on its holder.
+bool holderStateHolds(const rules::ReplacementSpec &spec, const Server_Card *holder)
+{
+    switch (spec.entersTappedHolder) {
+        case rules::ReplacementSpec::HolderState::Tapped:
+            return holder->getTapped();
+        case rules::ReplacementSpec::HolderState::Untapped:
+            return !holder->getTapped();
+        case rules::ReplacementSpec::HolderState::Any:
+            break;
+    }
+    return true;
+}
+
 bool entersTappedByLine(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &live,
@@ -641,7 +655,7 @@ bool entersTappedByLine(Server_Game *game,
             }
             for (const rules::ScriptAbility &r : holderFace->replacements) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
-                if (spec.kind != rules::ReplacementSpec::EntersTappedLine) {
+                if (spec.kind != rules::ReplacementSpec::EntersTappedLine || !holderStateHolds(spec, holder)) {
                     continue;
                 }
                 // The line's `OppCtrl` / `YouCtrl` is its holder's controller, not the entering card's.
@@ -707,6 +721,9 @@ bool entersUntappedByLine(
             }
             for (const rules::ScriptAbility &r : holderFace->replacements) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                if (spec.kind == rules::ReplacementSpec::EntersUntappedLine && !holderStateHolds(spec, holder)) {
+                    continue;
+                }
                 if (spec.kind != rules::ReplacementSpec::EntersUntappedLine) {
                     if (spec.kind == rules::ReplacementSpec::Unsupported &&
                         rules::ReplacementSpec::isEntersUntappedShape(*holderFace, r)) {
@@ -755,6 +772,7 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
                              const Server_Player *controller,
                              const Server_Card *card,
                              const QSet<const Server_Card *> &enteringSet,
+                             int activePlayerId,
                              const QHash<int, int> &lifeSpentByPlayer = {})
 {
     switch (et.mode) {
@@ -810,6 +828,8 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
             }
             return allHaveLife && et.compare.test(lowest, et.compare.value);
         }
+        case rules::ReplacementSpec::EnterTapped::ConditionNotYourTurn:
+            return controller && activePlayerId != controller->getPlayerId();
         case rules::ReplacementSpec::EnterTapped::UnlessPayLife:
         case rules::ReplacementSpec::EnterTapped::UnlessReveal:
             return false;
@@ -2518,7 +2538,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                     }
                 } else if (!plan.usedLines.contains(selfTapKey) &&
                            selfEnterConditionHolds(et, library, live, controller, item.card, excludedFromBoard,
-                                                   lifeSpentByPlayer)) {
+                                                   game->getActivePlayer(), lifeSpentByPlayer)) {
                     selfTapped = true;
                 }
             }
@@ -2957,7 +2977,8 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                         tapUnlessReveal = &et;
                     }
                 } else if (!plan.usedLines.contains(selfTapKey) &&
-                           selfEnterConditionHolds(et, library, live, controller, card, enteringSet)) {
+                           selfEnterConditionHolds(et, library, live, controller, card, enteringSet,
+                                                   game->getActivePlayer())) {
                     selfTapped = true;
                 }
             }

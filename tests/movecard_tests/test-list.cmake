@@ -138,6 +138,7 @@ set(MOVECARD_STANDARD_TESTS
   empty_mana_pools_step_test
   enter_static_lookahead_test
   equipforms_test
+  etb_tapped_global_test
   etbcopy_addsvars_test
   etb_counter_forms_test
   evasion_block_test
@@ -313,6 +314,7 @@ set(MOVECARD_STANDARD_TESTS
   make_card_seek_test
   mana_convert_validtgts_test
   mana_cost_loyalty_mill_test
+  mana_effect_rider_test
   mana_riders_test
   mana_targeted_opponent_test
   manifest_players_test

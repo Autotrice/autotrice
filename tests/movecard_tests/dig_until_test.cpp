@@ -645,6 +645,10 @@ TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)
     Server_Card *spell = cast(players[0], "Test Dig Hand");
     forestAt(players[0], 3);
     const QList<int> before = library(players[0]);
+    std::vector<std::string> names; // the top four by position (the library is hidden, so ids are not positions)
+    for (int i = 0; i < 4; ++i) {
+        names.push_back(players[0]->getZones().value(ZoneNames::DECK)->getCards().at(i)->getName().toStdString());
+    }
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest order = requestOf(ges);
@@ -665,6 +669,7 @@ TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)
     ASSERT_EQ(notices[0].revealed_cards_size(), 4);                        // cockatrice-commander#636
     for (int i = 0; i < 4; ++i) {
         EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
+        EXPECT_EQ(notices[0].revealed_cards(i).name(), names[i]);
     }
     // One undo unit puts everything back where it was.
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
