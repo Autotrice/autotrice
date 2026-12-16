@@ -96,7 +96,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     if (anyCard) {
         return !zone->getCards().isEmpty();
     }
-    const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
+    QString type = part.selector;
+    type.replace(QLatin1Char(';'), QLatin1Char(',')); // L1c: `Sac<1/Artifact;Creature>`: either kind
+    const rules::ValidSelector selector = rules::ValidSelector::parse(type);
     int matching = 0;
     for (const Server_Card *card : zone->getCards()) {
         const rules::Match m = selector.matches(
