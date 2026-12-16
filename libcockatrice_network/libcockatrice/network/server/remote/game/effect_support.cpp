@@ -774,6 +774,8 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.pt = card->getPT();
     snap.basePT = card->getBasePT();
     snap.ptOverride = card->getPtOverride();
+    snap.manualPowerDelta = card->getManualPowerDelta();
+    snap.manualToughnessDelta = card->getManualToughnessDelta();
     snap.annotation = card->getAnnotation();
     snap.counters = card->getCounters();
     snap.counterTypes = card->getCounterTypes();
@@ -807,6 +809,7 @@ void restoreCardState(Server_Player *owner,
         // Entering the battlefield made the P/T the card was sent with its base; put the real base back.
         card->setBasePT(snap.basePT);
         card->setPtOverride(snap.ptOverride);
+        card->setManualPtDelta(snap.manualPowerDelta, snap.manualToughnessDelta);
     }
     if (!snap.activeFace.isEmpty() && card->getActiveFace() != snap.activeFace) {
         owner->setCardAttrHelper(ges, ownerId, zoneName, cardId, AttrActiveFace, snap.activeFace);

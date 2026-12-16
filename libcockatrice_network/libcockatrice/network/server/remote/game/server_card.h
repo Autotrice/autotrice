@@ -482,6 +482,9 @@ private:
     // manual P/T edit stops the server from recomputing ptString. Both are cleared by resetState().
     QString basePT;
     bool ptOverride;
+    /// #1212: what the player's P/T edits added on top of the automated P/T; statics still apply under it.
+    int manualPowerDelta = 0;
+    int manualToughnessDelta = 0;
     QString annotation;
     bool destroyOnZoneChange;
     QString tokenScript;     ///< Token script file name this card was made from (server-only); empty otherwise.
@@ -610,6 +613,18 @@ public:
     bool getPtOverride() const
     {
         return ptOverride;
+    }
+    int getManualPowerDelta() const
+    {
+        return manualPowerDelta;
+    }
+    int getManualToughnessDelta() const
+    {
+        return manualToughnessDelta;
+    }
+    bool hasManualPtDelta() const
+    {
+        return manualPowerDelta != 0 || manualToughnessDelta != 0;
     }
     QString getAnnotation() const
     {
@@ -1107,6 +1122,11 @@ public:
     void setPtOverride(bool _ptOverride)
     {
         ptOverride = _ptOverride;
+    }
+    void setManualPtDelta(int power, int toughness)
+    {
+        manualPowerDelta = power;
+        manualToughnessDelta = toughness;
     }
     void setAnnotation(const QString &_annotation)
     {

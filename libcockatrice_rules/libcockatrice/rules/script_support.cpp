@@ -183,7 +183,8 @@ bool takesSeveralTargets(const QString &api)
 bool eachTargetPlayer(const ScriptAbility &ability)
 {
     if (ability.api != QLatin1String("Draw") && ability.api != QLatin1String("GainLife") &&
-        ability.api != QLatin1String("LoseLife") && ability.api != QLatin1String("Mill")) {
+        ability.api != QLatin1String("LoseLife") && ability.api != QLatin1String("Mill") &&
+        ability.api != QLatin1String("Discard")) {
         return false;
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {

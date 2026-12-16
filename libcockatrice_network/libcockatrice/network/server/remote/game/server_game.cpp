@@ -208,6 +208,9 @@ struct Server_Game::RulesState
     int commandResolveDepth = 0;
     bool resolveEntered = false;
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// CAST-OTHERS: the trigger offers a spell's cast made, by (caster id, spell card id), so taking the cast back can
+    /// withdraw them. Dropped at the start of each turn.
+    QHash<QPair<int, int>, QList<QPair<int, int>>> castOffers;
     std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
     std::shared_ptr<const rules::TurnHistory> lastTurnHistory = std::make_shared<rules::TurnHistory>();
     QHash<QString, QPair<int, int>> effectOffers;
@@ -1846,7 +1849,20 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
     const QList<TriggerEvent> events = pendingTriggerEvents;
     pendingTriggerEvents.clear();
     rules->manualTappedOnMove.clear();
-    ::offerTriggers(this, events, ges, created);
+    QList<QPair<int, int>> madeHere;
+    QList<QPair<int, int>> *sink = created ? created : &madeHere;
+    const int offersBefore = int(sink->size());
+    ::offerTriggers(this, events, ges, sink);
+    // CAST-OTHERS: remember what each cast's command offered, for taking that cast back.
+    const QList<QPair<int, int>> made = sink->mid(offersBefore);
+    if (!made.isEmpty()) {
+        for (const TriggerEvent &event : events) {
+            const auto *spell = qobject_cast<const Server_Card *>(event.subject.data());
+            if (event.kind == rules::TriggerSpec::Event::SpellCast && !event.spellTargetEvent && spell) {
+                rules->castOffers[{event.controllerId, spell->getId()}] = made;
+            }
+        }
+    }
     rules->departedTriggerBuffs.clear();
 }
 
@@ -3070,6 +3086,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     }
     turnOverPhaseSkips();
     rules->spellsCastThisTurn.clear();
+    rules->castOffers.clear();
     rules->lastTurnHistory = rules->turnHistory;
     rules->turnHistory = std::make_shared<rules::TurnHistory>();
     rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
@@ -5360,6 +5377,25 @@ QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules:
         history.append(spell);
     }
     return history;
+}
+
+QList<QPair<int, int>> Server_Game::takeCastOffers(int casterId, int spellCardId)
+{
+    return rules->castOffers.take({casterId, spellCardId});
+}
+
+bool Server_Game::forgetLastCast(int playerId)
+{
+    QList<rules::SpellFacts> &mine = rules->spellsCastThisTurn[playerId];
+    if (rules->turnHistory->castsTruncated || rules->turnHistory->casts.isEmpty() ||
+        rules->turnHistory->casts.last().casterId != playerId) {
+        return false;
+    }
+    editTurnHistory().casts.removeLast();
+    if (!mine.isEmpty()) {
+        mine.removeLast();
+    }
+    return true;
 }
 
 bool Server_Game::noSpellsCastLastTurn() const

@@ -77,6 +77,7 @@ void Server_Card::resetState(bool keepAnnotations)
     setPT(QString());
     setBasePT(QString());
     setPtOverride(false);
+    setManualPtDelta(0, 0);
     if (!keepAnnotations) {
         setAnnotation(QString());
     }

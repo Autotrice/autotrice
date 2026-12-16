@@ -1637,6 +1637,7 @@ struct BorrowedCast
     int cardIdBefore = -1;
     const Server_CardZone *zone = nullptr; ///< where it was cast from; compared only
     int position = 0;
+    int castsBefore = 0; ///< entries in this turn's cast history before the cast
     /// The stored permissions for the card and those sharing a limit with them, each with its card and that card's
     /// zone-change count.
     struct Grant
@@ -1696,6 +1697,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     cast->epoch = game->getTurnHistoryEpoch();
     cast->cardIdBefore = card->getId();
     cast->zone = startZone;
+    cast->castsBefore = int(game->getTurnHistory()->casts.size());
 
     const QList<serverrules::PlayPermission> grants = game->getPlayBook().all();
     const auto isForCard = [&](const serverrules::PlayPermission &p) {
@@ -1775,6 +1777,15 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
                                                                    GameEventStorage &ges)
 {
     auto *card = qobject_cast<Server_Card *>(cast->card.data());
+    const int spellIdBefore = card->getId();
+    // The cast leaves this turn's history with it, when it is the newest entry; a later cast (its storm count was read
+    // from this one) makes an exact take-back impossible, so it is refused before anything changes.
+    const auto history = game->getTurnHistory();
+    const int castsNow = int(history->casts.size());
+    const bool recorded = castsNow == cast->castsBefore + 1 && !history->castsTruncated;
+    if (castsNow != cast->castsBefore && (!recorded || history->casts.last().casterId != playerId)) {
+        return Response::RespContextError;
+    }
     auto *payer = qobject_cast<Server_Player *>(this);
     if (payer && payer->lastPaymentIsFor(card->getId())) {
         if (!payer->undoLastPaymentFor(card->getId(), ges)) {
@@ -1794,6 +1805,11 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         return response;
     }
     borrowedCasts.removeOne(cast);
+    if (recorded) {
+        game->forgetLastCast(playerId);
+    }
+    // Triggers the cast set off are withdrawn with it (the card's new id was the spell's id when they were offered).
+    effectsupport::withdrawOffers(game, game->takeCastOffers(playerId, spellIdBefore), ges);
 
     // The card is back as the object it was: only its id is new.
     for (const BorrowedCast::Grant &grant : cast->grants) {
@@ -1972,6 +1988,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!faceDown) {
         card->setPtOverride(false);
     }
+    card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
@@ -2710,6 +2727,17 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
             }
         }
     }
+    // #1212: the P/T each card showed before the edit, so the edit is kept as a change on top of it.
+    QHash<int, QString> ptBefore;
+    if (cmd.attribute() == AttrPT) {
+        if (Server_CardZone *zone = zones.value(zoneName)) {
+            for (const Server_Card *card : zone->getCards()) {
+                if (cmd.card_id() == -1 || card->getId() == cmd.card_id()) {
+                    ptBefore.insert(card->getId(), card->getPT());
+                }
+            }
+        }
+    }
     const Response::ResponseCode response =
         setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
     if (response == Response::RespOk) {
@@ -2720,7 +2748,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
         }
     }
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
-        markPtOverride(zoneName, cmd.card_id(), value);
+        markPtOverride(zoneName, cmd.card_id(), value, ptBefore);
     }
     // TRIGGER-MODES-4: switching a Room on the battlefield to a half that was still locked unlocks that door.
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
@@ -2732,14 +2760,18 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     return response;
 }
 
-void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, const QString &value)
+void Server_AbstractPlayer::markPtOverride(const QString &zoneName,
+                                           int cardId,
+                                           const QString &value,
+                                           const QHash<int, QString> &ptBefore)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *zone = zones.value(zoneName);
     if (!game->getAutomateCardEffects() || !library || !zone || zoneName != ZoneNames::TABLE) {
         return;
     }
-    // An empty value, or the card's own base, hands P/T back to the server; anything else is the
+    // An empty value, or the card's own base, hands P/T back to the server. A plain number otherwise is kept as a
+    // change on top of the automated P/T (#1212: statics such as anthems still apply); anything else (`*/*`) is the
     // player's number and stays until they clear it.
     int valuePower = 0;
     int valueToughness = 0;
@@ -2753,7 +2785,20 @@ void Server_AbstractPlayer::markPtOverride(const QString &zoneName, int cardId, 
         const bool clears =
             value.isEmpty() || (isNumber && serverrules::basePtOf(*library, card, basePower, baseToughness) &&
                                 basePower == valuePower && baseToughness == valueToughness);
-        card->setPtOverride(!clears);
+        if (clears) {
+            card->setPtOverride(false);
+            card->setManualPtDelta(0, 0);
+            continue;
+        }
+        int beforePower = 0;
+        int beforeToughness = 0;
+        if (isNumber && rules::parsePT(ptBefore.value(card->getId()), beforePower, beforeToughness)) {
+            card->setPtOverride(false);
+            card->setManualPtDelta(card->getManualPowerDelta() + valuePower - beforePower,
+                                   card->getManualToughnessDelta() + valueToughness - beforeToughness);
+        } else {
+            card->setPtOverride(true);
+        }
     }
 }
 
