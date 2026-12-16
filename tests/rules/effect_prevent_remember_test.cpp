@@ -37,8 +37,10 @@ TEST(EffectPreventRememberTest, RememberedSourceOrTargetIsSupported)
 
 TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
 {
-    for (const char *name : {"Mixed", "Who", "Stuck"}) {
+    for (const char *name : {"Mixed", "Who"}) {
         EXPECT_TRUE(parse(name).reasons.contains("replacement:remembered")) << name;
     }
+    // An untap line that names no step also stops untap effects, which an Effect's hold doesn't do.
+    EXPECT_TRUE(parse("Stuck").reasons.contains("replacement:Untap"));
     EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
 }
