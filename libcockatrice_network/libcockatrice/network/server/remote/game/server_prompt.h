@@ -24,6 +24,7 @@ struct PromptOption
     int cardId = -1;  ///< PickCards: the card
     int suggested = 0; ///< Divide / PickAmounts: default amount offered for this option
     int max = 0;       ///< PickAmounts: upper bound for this option's amount
+    int weight = 0;    ///< PickMode with a budget: what one pick of this option counts (Charm Pawprint$)
     QString group = QString();
 };
 
@@ -50,6 +51,23 @@ struct PromptSpec
     int step = 0; ///< how many questions were answered before this one
     bool charmMode = false; ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
     bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
+    int budget = 0; ///< PickMode: when above 0 the answered options' weights may not add up to more (Charm Pawprint$)
+    /// True when the answered @p keys weigh no more than the budget (always true without one).
+    [[nodiscard]] bool withinBudget(const QStringList &keys) const
+    {
+        if (budget <= 0) {
+            return true;
+        }
+        qint64 total = 0;
+        for (const QString &key : keys) {
+            for (const PromptOption &option : options) {
+                if (option.key == key) {
+                    total += option.weight;
+                }
+            }
+        }
+        return total <= budget;
+    }
     bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     /// A hand shown when the question opens (RevealYouChoose / LookYouChoose): its owner, or -1 for none.
     int shownHandOf = -1;
@@ -134,6 +152,7 @@ public:
                 ok = ok && found && (spec.repeatable || !seen.contains(key));
                 seen.append(key);
             }
+            ok = ok && spec.withinBudget(stored);
             if (!ok) {
                 refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
                 return false;
