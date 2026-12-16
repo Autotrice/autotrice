@@ -166,10 +166,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
             }
             const QString stmt = lines[i] + (i + 1 < lines.size() ? lines[i + 1] : QString());
             const bool manualText = stmt.contains(QLatin1String("by hand"));
-            const bool manualType = guard::anyContains(lines, i - 8, i,
-                                                       {QStringLiteral("RESOLVE_REFUSED"),
-                                                        QStringLiteral("CARD_PARTIALLY_RESOLVED"),
-                                                        QStringLiteral("ZONE_ALL_CAPPED")});
+            const bool manualType =
+                guard::anyContains(lines, i - 8, i,
+                                   {QStringLiteral("RESOLVE_REFUSED"), QStringLiteral("CARD_PARTIALLY_RESOLVED"),
+                                    QStringLiteral("ZONE_ALL_CAPPED")});
             if (!manualText && !manualType) {
                 continue;
             }
@@ -207,6 +207,10 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("the resolve wrapper records it for spells, CombatResolver::deal for combat damage")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
+        {QStringLiteral("effect_support.cpp"),
+         QStringLiteral("damageRedirect records refused:damage-redirect before it sets the refusal")},
+        {QStringLiteral("server_combat.cpp"),
+         QStringLiteral("deal() records the redirect-with-counter-removal refusal; damageRedirect records the rest")},
     };
     QRegularExpression assign(QStringLiteral(R"(\brefusal\s*=[^=])"));
     QStringList bad;
@@ -228,12 +232,14 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
     const auto contains = [](const QString &relative, const QString &needle) {
         return guard::linesOf(QDir(guard::repoRoot()).filePath(relative)).join(QLatin1Char('\n')).contains(needle);
     };
-    EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_card_effects.cpp"), QStringLiteral("refused:resolve")));
-    EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_abilities.cpp"), QStringLiteral("refused:activate")));
+    EXPECT_TRUE(
+        contains(guard::kGameDir + QStringLiteral("/server_card_effects.cpp"), QStringLiteral("refused:resolve")));
+    EXPECT_TRUE(
+        contains(guard::kGameDir + QStringLiteral("/server_abilities.cpp"), QStringLiteral("refused:activate")));
     EXPECT_TRUE(contains(guard::kGameDir + QStringLiteral("/server_mana.cpp"), QStringLiteral("refused:mana")));
     EXPECT_TRUE(contains(guard::kRulesDir + QStringLiteral("/valid_selector.cpp"), QStringLiteral("valid:unknown")));
-    EXPECT_TRUE(
-        contains(guard::kRulesDir + QStringLiteral("/restricted_mana.cpp"), QStringLiteral("mana-restriction:unknown")));
+    EXPECT_TRUE(contains(guard::kRulesDir + QStringLiteral("/restricted_mana.cpp"),
+                         QStringLiteral("mana-restriction:unknown")));
 }
 
 // A producer of Match::Unknown outside the selector's central exit must report it itself.

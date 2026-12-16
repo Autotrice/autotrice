@@ -99,6 +99,12 @@ struct ReplacementSpec
         /// can't be countered"). The server's event gate refuses an automated Counter aimed at a spell the
         /// `counterGrant` selectors match, judged from the permanent's controller ("You").
         GrantedCantBeCountered,
+        /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
+        /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
+        /// (Empyrial Archangel, Palisade Giant, Ancient Adamantoise style "all damage that would be dealt to you
+        /// [and other permanents you control] is dealt to CARDNAME instead"). The server redirects the damage it
+        /// automates (combat and effect damage) to the holder; fights and mana-ability damage keep refusing.
+        DamageRedirectLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -321,6 +327,14 @@ struct ReplacementSpec
         Prevention filter;
     } damageAmount;
 
+    /// C3a: a `DamageRedirectLine`: the damage that matches `filter` is dealt to the holder instead. The filters
+    /// (source, target, combat) are the Prevention ones read for a permanent's own line
+    /// (`filter.permanentSupported()`).
+    struct DamageRedirect
+    {
+        Prevention filter;
+    } damageRedirect;
+
     /// F2-7: a `DamageCounterRemovalLine`: damage that would be dealt to the holder is prevented and it loses +1/+1
     /// counters, `count` of them or (`thatMany`) as many as the damage. Damage that can't be prevented is dealt and the
     /// counters go all the same (`AlwaysReplace$ True`). The line names no source and no other filter.
@@ -485,7 +499,7 @@ struct ReplacementSpec
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered;
+               kind == GrantedCantBeCountered || kind == DamageRedirectLine;
     }
     [[nodiscard]] QString reason() const
     {
