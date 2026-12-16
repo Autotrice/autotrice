@@ -60,6 +60,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -132,6 +134,8 @@ const char *kScripts[][2] = {
              "Mode$ LookYouChoose | DiscardValid$ Card.Creature\n"},
     {"peek", "Name:Test Peek\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
              "Mode$ RevealYouChoose | RevealNumber$ 2\n"},
+    {"purge", "Name:Test Purge\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | "
+              "Mode$ RevealDiscardAll | DiscardValid$ Card.nonLand\n"},
     {"fuse", "Name:Test Fuse\nManaCost:1\nTypes:Creature Human\nPT:1/1\nA:AB$ Sacrifice | Cost$ T\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -140,7 +144,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rand", "Test Brain", "Test Fuse", "Test Look", "Test Peek"}) {
+    for (const char *name : {"Test Rand", "Test Brain", "Test Fuse", "Test Look", "Test Peek", "Test Purge"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -386,7 +390,10 @@ TEST(SacDiscardModeSupportTest, TheNewShapesAreSupported)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ TgtChoose | RevealNumber$ 3 | Defined$ You"))
             .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealDiscardAll | Defined$ You")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Card.nonLand | ValidTgts$ Player")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtChoose | Defined$ You")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | Defined$ Self")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | Defined$ Remembered")).isEmpty());
@@ -509,6 +516,37 @@ TEST_F(SacDiscardModeTest, RevealNumberLetsTheOwnerPickWhatTheControllerChoosesF
     ASSERT_EQ(answer({0}), Response::RespOk);
     EXPECT_EQ(handSize(players[1]), 2);
     EXPECT_NE(zone(players[1], ZoneNames::GRAVE)->getCard(picked), nullptr);
+}
+
+TEST_F(SacDiscardModeTest, RevealDiscardAllRevealsTheHandAndDiscardsEveryMatchingCardWithUndo)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Purge", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    for (int i : {1, 2}) {
+        ASSERT_NE(place(players[i], "Test Bear", ZoneNames::HAND), nullptr);
+        ASSERT_NE(place(players[i], "Test Bear", ZoneNames::HAND), nullptr);
+        ASSERT_NE(place(players[i], "Forest", ZoneNames::HAND), nullptr);
+    }
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    const int hand1 = handSize(players[1]), hand2 = handSize(players[2]);
+    const int forests1 = count(players[1], ZoneNames::HAND, "Forest");
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody chooses";
+    for (int i : {1, 2}) {
+        EXPECT_EQ(count(players[i], ZoneNames::HAND, "Test Bear"), 0);
+        EXPECT_GE(count(players[i], ZoneNames::GRAVE, "Test Bear"), 2);
+    }
+    EXPECT_EQ(count(players[1], ZoneNames::HAND, "Forest"), forests1) << "lands stay";
+    for (const auto *ui : uis) {
+        ASSERT_EQ(ui->reveals.size(), 2);
+        EXPECT_EQ(ui->reveals.first().first, players[1]->getPlayerId());
+    }
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), hand1);
+    EXPECT_EQ(handSize(players[2]), hand2);
 }
 
 TEST_F(SacDiscardModeTest, SacrificeWithoutSacValidSacrificesTheSourceAndUndoRestoresIt)
