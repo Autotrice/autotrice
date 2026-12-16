@@ -632,13 +632,17 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // ORIGIN-ALT: "reveal it": a restricted search of several zones to the hand names what it took.
     // "Reveal them, then shuffle and put those cards on top": a restricted search that orders its finds names them.
     // B1: `NoReveal$ True` (the support check refuses it beside Reveal$ True) keeps the finds private.
-    const bool reveal = !paramTrue(link, QStringLiteral("NoReveal")) &&
-                        (paramTrue(link, QStringLiteral("Reveal")) ||
-                         // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
-                         (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
-                         (spec.reorder && mode == SearchMode::Position && valid != QLatin1String("Card")) ||
-                         (!spec.originAlternatives.isEmpty() && destination == QLatin1String(ZoneNames::HAND) &&
-                          valid != QLatin1String("Card")));
+    // G8 (#1249): the card text says "reveal it" for a restricted search to the hand or the top of the library, though
+    // most scripts carry no Reveal$; an unrestricted tutor ("Card") stays private. `Reveal$ False` opts out.
+    const bool restricted = valid != QLatin1String("Card");
+    const bool revealOptOut = paramTrue(link, QStringLiteral("NoReveal")) ||
+                              link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("False");
+    const bool reveal =
+        !revealOptOut && (paramTrue(link, QStringLiteral("Reveal")) ||
+                          // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
+                          (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
+                          (restricted && mode == SearchMode::Position && spec.libraryPosition == 0) ||
+                          (restricted && mode == SearchMode::Move && destination == QLatin1String(ZoneNames::HAND)));
     if (ctx.remembered) {
         if (spec.forgetOtherRemembered) { // after the pick, which may read the old ones
             ctx.remembered->cards.clear();
