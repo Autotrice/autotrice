@@ -14,13 +14,13 @@ CombatRestriction parse(const char *line)
     return CombatRestriction::parse(ScriptAbility::parse(QString::fromLatin1(line)));
 }
 
-TEST(AssignUnblockedRules, OptionalSelfStaticStaysManual)
+TEST(AssignUnblockedRules, OptionalSelfStaticIsSupportedAndMarkedOptional)
 {
     const CombatRestriction r =
         parse("Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::AssignUnblocked);
-    EXPECT_FALSE(r.isSupported());
-    EXPECT_TRUE(r.reasons.contains(QStringLiteral("param:Optional")));
+    EXPECT_TRUE(r.isSupported());
+    EXPECT_TRUE(r.optional);
 }
 
 TEST(AssignUnblockedRules, MandatorySelfStaticIsSupported)

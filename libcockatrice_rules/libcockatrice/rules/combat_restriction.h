@@ -150,6 +150,8 @@ struct CombatRestriction
     /// CantAttack `Target$ Player.attackedBySourceThisTurn`: the attacker can't attack a player it (the source) has
     /// already declared an attack against this turn.
     bool targetAttackedBySourceThisTurn = false;
+    /// AssignUnblocked `Optional$ True`: the attacker's controller may choose to assign as though unblocked.
+    bool optional = false;
     /// Why the server can't use it (`param:IsPresent`, `selector:powerGE7`, `cost:...`), for the coverage report.
     QStringList reasons;
 
