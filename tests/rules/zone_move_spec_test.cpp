@@ -238,9 +238,9 @@ QStringList chainReasons(const char *script)
 
 QStringList eachPlayer(const char *put)
 {
-    return chainReasons((QByteArray("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\nSVar:Put:") + put +
-                         "\n")
-                            .constData());
+    return chainReasons(
+        (QByteArray("A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Put\nSVar:Put:") + put + "\n")
+            .constData());
 }
 } // namespace
 

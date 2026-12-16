@@ -297,7 +297,7 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     static const QSet<QString> forms = {
-        "You",      "Player",         "Opponent",    "Player.Opponent", "Player.Other", "TargetedController",
+        "You",      "Player",         "Opponent",     "Player.Opponent", "Player.Other", "TargetedController",
         "Targeted", "TargetedPlayer", "ParentTarget", "ChosenPlayer"}; // J4c: ChosenPlayer needs a ChoosePlayer link
     const bool others = who != QLatin1String("You");
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.

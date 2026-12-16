@@ -122,9 +122,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck", "Test Fieldsnatch", "Test Each",
-          "Test Chosen"}) {
+    for (const char *name : {"Test Raise", "Test Other", "Test Snatch", "Test Askopp", "Test Topdeck",
+                             "Test Fieldsnatch", "Test Each", "Test Chosen"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -520,7 +519,8 @@ TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
     ASSERT_NE(elf1, nullptr);
     ASSERT_NE(elf2, nullptr);
     Server_Card *spell = put(players[0], "Test Chosen", ZoneNames::STACK);
-    const int handBefore = count(players[0], ZoneNames::HAND, "Test Elf") + count(players[2], ZoneNames::HAND, "Test Elf");
+    const int handBefore =
+        count(players[0], ZoneNames::HAND, "Test Elf") + count(players[2], ZoneNames::HAND, "Test Elf");
     ResponseContainer rc(0);
     GameEventStorage asked;
     ASSERT_EQ(resolve(players[0], spell, asked), Response::RespOk);
