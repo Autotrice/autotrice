@@ -26,7 +26,7 @@ struct PlayerSpec
         TargetedController,          ///< whose zone the link's single target is in
         TargetedOwner,               ///< `TargetedOwner`: the owner of the link's single targeted card
         TargetedPlayer,              ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
-        TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
+        TargetedOrController,        ///< `TargetedOrController`: the targeted player, or the targeted card's controller
         TriggeredPlayer,             ///< the offered trigger's event player
         TriggeredActivator,          ///< the player who cast the spell or activated the ability
         TriggeredCardController,     ///< the controller of the triggering card
@@ -48,12 +48,16 @@ struct PlayerSpec
         EnchantedController, ///< the controller of the permanent the source (an Aura) is attached to
         EnchantedOwner,      ///< the owner of the permanent the source (an Aura) is attached to
         EquippedController,  ///< the controller of the permanent the source (an Equipment) is attached to
-        EquippedOwner        ///< the owner of the permanent the source (an Equipment) is attached to
+        EquippedOwner,       ///< the owner of the permanent the source (an Equipment) is attached to
+        /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
+        /// highest life total. The parser can't see the SVar, so script_support accepts the form only for the APIs and
+        /// X values the server resolves this way; anywhere else it stays refused.
+        HighestLife
     };
 
     Kind kind = Kind::Unsupported;
-    QString form;           ///< the value as written, trimmed
-    int rememberedId = -1;  ///< RememberedPlayer: the iteration's player id
+    QString form;          ///< the value as written, trimmed
+    int rememberedId = -1; ///< RememberedPlayer: the iteration's player id
 
     static PlayerSpec parse(const QString &value);
     /// True for the Triggered* kinds, which read the offered trigger's event record.

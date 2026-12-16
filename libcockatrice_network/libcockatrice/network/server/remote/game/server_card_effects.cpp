@@ -5570,7 +5570,7 @@ QString runResolveSegment(SegmentContext &seg,
             ++supportedEffects;
         } else if (api == QLatin1String("DestroyAll") && !targeted) {
             const QString valid = link.param(QStringLiteral("ValidCards"));
-            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
+            rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, false, false, true);
             if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
                 return why;
             }
