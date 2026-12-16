@@ -81,11 +81,11 @@ struct KeywordRemoval
  * the spell's damage step, which refuses to resolve a damaging spell that has it (by hand).
  *
  * GRAVEYARD-KEYWORDS: `AffectedZone$ Graveyard | AddKeyword$ Unearth:<cost>` and
- * `AddKeyword$ Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>` give the cards in a graveyard the keyword (`graveyard`
- * is true). The server reads it through grantedGraveyardKeywordsOf when the card is unearthed or cast from the graveyard,
- * and only while the grantor is on the battlefield. A bare `AddKeyword$ Flashback` is the play-permission reader's
- * (PlayPermissionStatic); every other keyword (Scavenge, Embalm, Encore, Retrace, Dredge, a costed Flashback), gate or
- * `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
+ * `AddKeyword$ Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>` give the cards in a graveyard the keyword
+ * (`graveyard` is true). The server reads it through grantedGraveyardKeywordsOf when the card is unearthed or cast from
+ * the graveyard, and only while the grantor is on the battlefield. A bare `AddKeyword$ Flashback` is the
+ * play-permission reader's (PlayPermissionStatic); every other keyword (Scavenge, Embalm, Encore, Retrace, Dredge, a
+ * costed Flashback), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
  *
  * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
  * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
