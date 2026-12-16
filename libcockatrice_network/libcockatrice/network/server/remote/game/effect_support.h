@@ -11,6 +11,7 @@
 #include <QString>
 #include <functional>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -434,6 +435,27 @@ DamageRedirect damageRedirect(Server_Game *game,
                               const Server_Card *victimCard,
                               int amount,
                               bool combat);
+
+/// C3b: the permanent whose supported `DamageDone | ReplaceWith$ Mill/GainLife` line (rules::ReplacementSpec::
+/// DamageBodyLine) replaces this damage to a player: the damage is not dealt and the body runs with its amount.
+/// `holder` is null when no line applies. `refusal` (already in the gap log) is set when the server can't tell what
+/// happens: several lines, a permanent victim, a preventing line while the damage can't be prevented, or another effect
+/// (prevention, protection, a shield, an amount line) also changes the damage. Nothing changes.
+struct DamageBodyHit
+{
+    Server_Card *holder = nullptr;
+    Server_Player *holderController = nullptr;
+    rules::ReplacementSpec::DamageBody body;
+    QString refusal;
+};
+DamageBodyHit damageBody(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const Server_Card *source,
+                         int sourceControllerId,
+                         const Server_Player *victim,
+                         const Server_Card *victimCard,
+                         int amount,
+                         bool combat);
 
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that
