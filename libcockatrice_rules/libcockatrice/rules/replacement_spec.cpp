@@ -922,44 +922,57 @@ static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, c
 
 /// CHOOSESOURCE-PREVENT: "the next time the chosen source would deal damage to ..., prevent that damage":
 /// `PreventionEffect$ True | ReplaceWith$ <DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile>` (the
-/// Effect retires itself after one use) with `ValidSource$ Card.ChosenCardStrict[+props],Emblem.ChosenCard`. The
-/// filters are read here. The server applies a plain line (target You, no narrowing) as a once-only shield tied to the
-/// source a ChooseSource link of the same resolve picked; a narrowed source or any other filter keeps a reason.
+/// Effect retires itself after one use), or "prevent all damage the chosen source would deal this turn": `Prevent$
+/// True` with no body. The source is `Card.ChosenCard[Strict][+props],Emblem.ChosenCard` (or the `IsRemembered` pair
+/// when the ChooseSource link remembered its pick). The server applies it as a shield on the line's controller tied to
+/// the source a ChooseSource link of the same resolve picked: damage to "You" with no further filter. Extra properties
+/// after a `+` (a colour or type word) narrow the chosen source; the server judges them once, when the shield is made,
+/// against the source just chosen (CR 609.7: "a red source of your choice" is a restriction on the choice). Any other
+/// filter keeps a reason.
 static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace &face, const ScriptAbility &r)
 {
-    if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
-        return {};
+    const bool plain =
+        r.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") && !r.has(QStringLiteral("ReplaceWith"));
+    if (!plain) {
+        if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
+            return {};
+        }
+        const ScriptAbility body =
+            ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+        static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
+        if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
+            !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            body.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+            body.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            return {};
+        }
     }
-    const ScriptAbility body = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
-    static const QSet<QString> bodyKeys = {"Defined", "Origin", "Destination"};
-    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("ChangeZone") ||
-        !onlyKeys(body, bodyKeys) || body.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
-        body.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
-        body.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
-        return {};
-    }
-    // Every alternative must be the chosen card (`Card.ChosenCardStrict`) or the chosen emblem; extra properties after
-    // a `+` (a colour or type word) narrow the chosen source and are read by the selector.
+    // Every alternative must be the chosen card or the chosen emblem; extra properties after a `+` narrow the chosen
+    // source and are read by the selector.
     static const QRegularExpression chosen(
-        QStringLiteral("^(?:Card\\.ChosenCardStrict|Emblem\\.ChosenCard)(?:\\+(.+))?$"));
+        QStringLiteral("^(?:Card\\.ChosenCard(?:Strict)?|Emblem\\.ChosenCard)(?:\\+(.+))?$"));
+    static const QRegularExpression colorSource(
+        QStringLiteral("(?<=^|\\+)(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
+    static const QRegularExpression chosenColorSource(QStringLiteral("(?<=^|\\+)ChosenColorSource(?=\\+|$)"));
     const QString sourceText = r.param(QStringLiteral("ValidSource")).trimmed();
     QStringList narrowing;
     bool allChosen = !sourceText.isEmpty();
     bool emblemNarrowed = false;
+    bool plainAlternative = false; // an alternative with no narrowing accepts every chosen source
     for (const QString &raw : sourceText.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QRegularExpressionMatch m = chosen.match(raw.trimmed());
         if (!m.hasMatch()) {
             allChosen = false;
             break;
         }
-        if (!m.captured(1).isEmpty() && raw.trimmed().startsWith(QLatin1String("Emblem"))) {
-            emblemNarrowed = true; // the selector cannot read an emblem's extra properties: refuse, do not drop them
-        } else if (!m.captured(1).isEmpty()) {
-            // "A red source" (`RedSource`) is a damage source that is red; the selector reads the colour itself.
-            static const QRegularExpression colorSource(
-                QStringLiteral("(?<=^|\\+)(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
+        if (raw.trimmed().startsWith(QLatin1String("Emblem"))) {
+            emblemNarrowed = emblemNarrowed || !m.captured(1).isEmpty(); // the selector can't read an emblem's words
+        } else if (m.captured(1).isEmpty()) {
+            plainAlternative = true;
+        } else {
             QString props = m.captured(1);
             props.replace(colorSource, QStringLiteral("\\1"));
+            props.replace(chosenColorSource, QStringLiteral("ChosenColor"));
             narrowing.append(QStringLiteral("Card.") + props);
         }
     }
@@ -969,30 +982,28 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     ScriptAbility filters = r;
     filters.params.removeIf(
         [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ValidSource"); });
-    ReplacementSpec::Prevention out = parsePrevention(filters, true);
+    ReplacementSpec::Prevention out = parsePrevention(filters, !plain);
     if (!out.present) {
         return {};
     }
     out.chosenSource = true;
-    out.nextOnly = true;
+    out.nextOnly = !plain;
     out.anySource = false;
-    if (!narrowing.isEmpty()) {
+    if (!narrowing.isEmpty() && !plainAlternative) {
+        out.narrowsSource = true;
         out.source = ValidSelector::parse(narrowing.join(QLatin1Char(',')));
         if (!out.source.isSupported()) {
             out.reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
-    // The server keeps this as a shield on the line's controller (once-only, tied to the chosen source). It reads only
-    // damage to "You" with no further filter: any other shape stays manual.
+    // The server keeps this as a shield on the line's controller (tied to the chosen source). It reads only damage to
+    // "You" with no further filter: any other shape stays manual.
     if (out.combatOnly || out.nonCombatOnly || !out.amountOp.isEmpty() || out.blockedByHolder || out.blockingHolder ||
         out.hellbent || out.playerTurn || !out.targetYou || out.hasTargetCard || !out.tokenScript.isEmpty()) {
         out.reasons.append(QStringLiteral("prevent:ValidTarget"));
     }
     if (emblemNarrowed) {
         out.reasons.append(QStringLiteral("prevent:ValidSource"));
-    }
-    if (!narrowing.isEmpty()) {
-        out.reasons.append(QStringLiteral("prevent:ValidSource")); // a narrowing is judged at damage time: not read
     }
     out.reasons.removeDuplicates();
     return out;
@@ -1681,8 +1692,14 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    spec.prevention = parsePrevention(line);
-    if (spec.prevention.permanentSupported()) {
+    // CHOOSESOURCE-PREVENT: a source naming the ChooseSource pick is an Effect's shield, never a permanent's own line
+    // (the selector would otherwise read a bare `ChosenCard` itself).
+    if (const Prevention chosen = parsePreventionNextFromChosen(face, line); chosen.present) {
+        spec.prevention = chosen;
+    } else {
+        spec.prevention = parsePrevention(line);
+    }
+    if (!spec.prevention.chosenSource && spec.prevention.permanentSupported()) {
         spec.kind = DamagePrevention;
         return spec;
     }
@@ -1690,8 +1707,6 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     // PREVENT-TOKEN: applied only when an Effect holds the line; the kind stays Unsupported for a permanent's own.
     if (const Prevention tokens = parsePreventionTokens(face, line); tokens.present) {
         spec.prevention = tokens;
-    } else if (const Prevention chosen = parsePreventionNextFromChosen(face, line); chosen.present) {
-        spec.prevention = chosen;
     }
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
