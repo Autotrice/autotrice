@@ -1130,7 +1130,8 @@ void checkParams(const ScriptAbility &ability,
             // VALID-TAIL: a DestroyAll reads SVar X for `cmcEQX` style tests when the server can compute it.
             // D4: a named SVar (`cmcLEFoo`) works the same when the count parser reads it.
             const bool destroyAll = ability.api == QLatin1String("DestroyAll");
-            const QStringList badParts = destroyAll ? ValidSelector::unsupportedWithSVars(value, svars)
+            // J5c: DestroyAll fills `blockingSource` / `blockedBySource` for every permanent it scans.
+            const QStringList badParts = destroyAll ? ValidSelector::unsupportedWithSVars(value, svars, true)
                                                     : ValidSelector::parse(value, false).unsupported;
             for (const QString &part : badParts) {
                 reasons.append(QStringLiteral("valid:") + part);
@@ -1140,7 +1141,13 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("ValidTgts") && allowed.contains(key)) {
             const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                                 CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
-            for (const QString &part : TargetSpec::parse(value, allowX).unsupported) {
+            // J5c: a single-card target of these APIs is judged with the source's combat entry (cardTargetLegality). An
+            // ability whose cost sacrifices its source has no entry to read at resolve, so it keeps the old refusal.
+            static const QSet<QString> combatTargets = {"Destroy", "DealDamage", "Pump", "Tap"};
+            const QString cost = ability.param(QStringLiteral("Cost"));
+            const bool sacSource = cost.contains(QStringLiteral("Sac<")) && cost.contains(QStringLiteral("CARDNAME"));
+            const bool combatRefs = combatTargets.contains(ability.api) && !sacSource;
+            for (const QString &part : TargetSpec::parse(value, allowX, combatRefs).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;

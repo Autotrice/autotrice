@@ -28,7 +28,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -225,12 +225,15 @@ TEST(CombatSelectorRefusals, PathsThatCannotFillTheReferencesStayManual)
     const auto refused = [](const char *line) {
         return !rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty();
     };
-    // Targets, mass effects, a Defined$ list and a static's Affected$ / IsPresent$ read facts the server doesn't fill.
-    EXPECT_TRUE(refused("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.blockingSource"));
-    EXPECT_TRUE(refused("AB$ DealDamage | Cost$ T | ValidTgts$ Creature.blockedBySource | NumDmg$ 1"));
-    EXPECT_TRUE(refused("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource"));
+    // J5c wired single-card targets of Destroy / DealDamage / Pump / Tap and DestroyAll (blocking_selector_test). A
+    // Defined$ list, a static's Affected$ / IsPresent$ and the other mass effects read facts the server doesn't fill.
+    EXPECT_FALSE(refused("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.blockingSource"));
+    EXPECT_FALSE(refused("AB$ DealDamage | Cost$ T | ValidTgts$ Creature.blockedBySource | NumDmg$ 1"));
+    EXPECT_FALSE(refused("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource"));
+    EXPECT_TRUE(refused("SP$ TapAll | ValidCards$ Creature.blockingSource"));
     EXPECT_TRUE(refused("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource"));
-    EXPECT_TRUE(refused("DB$ Sacrifice | Defined$ TriggeredDefendingPlayer | SacValid$ Creature.blockingTriggeredAttacker"));
+    EXPECT_TRUE(
+        refused("DB$ Sacrifice | Defined$ TriggeredDefendingPlayer | SacValid$ Creature.blockingTriggeredAttacker"));
     // blocked is filled by factsOf, so a target of it works.
     EXPECT_FALSE(refused("SP$ Destroy | ValidTgts$ Creature.blocked"));
 }

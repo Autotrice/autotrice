@@ -7,7 +7,7 @@
 namespace rules
 {
 
-TargetSpec TargetSpec::parse(const QString &text, bool allowX)
+TargetSpec TargetSpec::parse(const QString &text, bool allowX, bool allowCombatRefs)
 {
     TargetSpec spec;
     QStringList cardParts;
@@ -44,7 +44,7 @@ TargetSpec TargetSpec::parse(const QString &text, bool allowX)
     spec.activeOnly = spec.activeOnly && !anyTurnPlayerTerm;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
-        spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX);
+        spec.cards = ValidSelector::parse(cardParts.join(QLatin1Char(',')), allowX, false, allowCombatRefs);
         spec.unsupported.append(spec.cards.unsupported);
     }
     return spec;

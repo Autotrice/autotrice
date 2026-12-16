@@ -44,11 +44,13 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -103,11 +105,23 @@ public:
 
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+// J5c: made-up sources whose abilities read the combat relation to the source.
+const char *kReaper =
+    "Name:Test Reaper\nManaCost:3 B\nTypes:Creature Reaper\nPT:3/3\n"
+    "A:AB$ Destroy | Cost$ 0 | ValidTgts$ Creature.blockingSource | SpellDescription$ Kill a blocker.\n";
+const char *kHunter = "Name:Test Hunter\nManaCost:3 R\nTypes:Creature Hunter\nPT:3/3\n"
+                      "A:AB$ DealDamage | Cost$ 0 | ValidTgts$ Creature.blockedBySource | NumDmg$ 5 | "
+                      "SpellDescription$ Hit the creature it blocks.\n";
+const char *kSweeper = "Name:Test Sweeper\nManaCost:3 W\nTypes:Creature Sweeper\nPT:3/3\n"
+                       "A:AB$ DestroyAll | Cost$ 0 | ValidCards$ Creature.blockingSource,Creature.blockedBySource\n";
+const char *kMartyr = "Name:Test Martyr\nManaCost:B\nTypes:Creature Martyr\nPT:1/1\n"
+                      "A:AB$ Destroy | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource\n";
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Giant", "Test Giant", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Test Giant", "Test Giant", "Test Bear", "Test Bear", "Test Reaper", "Test Hunter", "Test Sweeper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -133,6 +147,10 @@ protected:
         rng = &testRng;
         server.library.addScript("giant", kGiant);
         server.library.addScript("bear", kBear);
+        server.library.addScript("reaper", kReaper);
+        server.library.addScript("hunter", kHunter);
+        server.library.addScript("sweeper", kSweeper);
+        server.library.addScript("martyr", kMartyr);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -265,6 +283,178 @@ TEST_F(BlockingTest, ARealAttackingOrBlockingSelectorIsKnownNotUnknown)
         rules::ValidSelector::parse(QStringLiteral("Creature.attacking,Creature.blocking"));
     ASSERT_TRUE(parsed.isSupported());
     EXPECT_EQ(parsed.matches(serverrules::factsOf(server.library, giant, true)), rules::Match::No);
+}
+
+/// Puts @p attacker (player 0) in combat, blocked by @p blocker (player 1) when non-null; blocks are settled.
+static void setCombat(Server_Game *game, Server_Card *attacker, Server_Card *blocker, bool settled = true)
+{
+    CombatAttack attack;
+    attack.attackerPlayerId = attacker->getZone()->getPlayer()->getPlayerId();
+    attack.attackerCardId = attacker->getId();
+    attack.defenderPlayerId = 1 - attack.attackerPlayerId;
+    if (blocker) {
+        attack.blockers.append({blocker->getZone()->getPlayer()->getPlayerId(), blocker->getId()});
+        attack.blocked = true;
+    }
+    attacker->setAttacking(true);
+    game->getCombat().setAttacks({attack});
+    game->getCombat().setBlockersConfirmed(settled);
+}
+
+/// Activates ability 0 of @p source, optionally aims it at @p target, and resolves it. Returns the resolve response.
+static Response::ResponseCode runAbility(Server_Player *player, Server_Card *source, Server_Card *target, bool *aimed)
+{
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(source->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const auto activated = player->cmdActivateAbility(cmd, rc, ges);
+    if (activated != Response::RespOk) {
+        return activated;
+    }
+    const QList<Server_Card *> stack = player->getZones().value(ZoneNames::STACK)->getCards();
+    if (stack.isEmpty()) {
+        return Response::RespContextError;
+    }
+    Server_Card *token = stack.last();
+    if (target) {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(player->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(token->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(ZoneNames::TABLE);
+        arrow.set_target_card_id(target->getId());
+        GameEventStorage arrowEvents;
+        const auto made = player->cmdCreateArrow(arrow, rc, arrowEvents);
+        if (aimed) {
+            *aimed = made == Response::RespOk;
+        }
+    }
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(token->getId());
+    GameEventStorage done;
+    return player->cmdResolveCard(resolveCmd, rc, done);
+}
+
+static bool onTable(Server_Player *p, const Server_Card *card)
+{
+    return p->getZones().value(ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
+}
+
+TEST(BlockingSourceSupport, TargetsAndDestroyAllOfTheSourcesBlockersAreAutomated)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    const auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line), false, nullptr); };
+    EXPECT_TRUE(reasons("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.blockingSource").isEmpty());
+    EXPECT_TRUE(reasons("AB$ Destroy | Cost$ B B | ValidTgts$ Creature.Green+blockingSource").isEmpty());
+    EXPECT_TRUE(reasons("AB$ DealDamage | Cost$ T | ValidTgts$ Creature.blockedBySource | NumDmg$ 1").isEmpty());
+    EXPECT_TRUE(reasons("AB$ Tap | Cost$ 1 W | ValidTgts$ Creature.blockingSource").isEmpty());
+    EXPECT_TRUE(reasons("AB$ Pump | Cost$ B | ValidTgts$ Creature.blockingSource | NumAtt$ -1 | NumDef$ -1").isEmpty());
+    EXPECT_TRUE(reasons("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource").isEmpty());
+    // The source sacrifices itself to pay: it has no combat entry at resolve (a last-known-information form).
+    EXPECT_FALSE(reasons("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
+    // Effects this slice did not wire keep refusing.
+    EXPECT_FALSE(
+        reasons("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource").isEmpty());
+    EXPECT_FALSE(reasons("DB$ TapAll | ValidCards$ Creature.blockingSource").isEmpty());
+    // A reference with no source to read stays unsupported on every other parse.
+    EXPECT_FALSE(rules::TargetSpec::parse("Creature.blockingSource").isSupported());
+    EXPECT_TRUE(rules::TargetSpec::parse("Creature.blockingSource", false, true).isSupported());
+}
+
+TEST_F(BlockingTest, ADestroyTargetMustBeBlockingTheSource)
+{
+    startGame();
+    Server_Card *reaper = move(players[0], "Test Reaper", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *blocker = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *bystander = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(reaper && blocker && bystander);
+    setCombat(game, reaper, blocker);
+    // A creature that is not blocking the source is not a legal target: nothing is destroyed.
+    runAbility(players[0], reaper, bystander, nullptr);
+    EXPECT_TRUE(onTable(players[1], bystander));
+    EXPECT_TRUE(onTable(players[1], blocker));
+}
+
+TEST_F(BlockingTest, ADestroyTargetThatBlocksTheSourceDiesAndUndoes)
+{
+    startGame();
+    Server_Card *reaper = move(players[0], "Test Reaper", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *blocker = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(reaper && blocker);
+    setCombat(game, reaper, blocker);
+    bool aimed = false;
+    ASSERT_EQ(runAbility(players[0], reaper, blocker, &aimed), Response::RespOk);
+    EXPECT_TRUE(aimed);
+    EXPECT_FALSE(onTable(players[1], blocker));
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], blocker));
+}
+
+TEST_F(BlockingTest, UnsettledBlocksLeaveTheTargetUnknownSoNothingHappens)
+{
+    startGame();
+    Server_Card *reaper = move(players[0], "Test Reaper", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *blocker = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(reaper && blocker);
+    setCombat(game, reaper, blocker, /*settled=*/false);
+    runAbility(players[0], reaper, blocker, nullptr);
+    EXPECT_TRUE(onTable(players[1], blocker));
+}
+
+TEST_F(BlockingTest, BlockedBySourceTargetsTheCreatureTheSourceBlocks)
+{
+    startGame();
+    Server_Card *hunter = move(players[1], "Test Hunter", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *attacker = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *other = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(hunter && attacker && other);
+    setCombat(game, attacker, hunter);              // the hunter (the source) blocks the attacker
+    runAbility(players[1], hunter, other, nullptr); // not blocked by the hunter: refused, nothing changes
+    EXPECT_TRUE(onTable(players[0], other));
+    bool aimed = false;
+    ASSERT_EQ(runAbility(players[1], hunter, attacker, &aimed), Response::RespOk);
+    EXPECT_TRUE(aimed);
+    EXPECT_FALSE(onTable(players[0], attacker)); // 5 damage kills the 3/3 it blocks
+}
+
+TEST_F(BlockingTest, DestroyAllTakesOnlyTheSourcesBlockersAndUndoes)
+{
+    startGame();
+    Server_Card *sweeper = move(players[0], "Test Sweeper", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *blocker = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *bystander = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *mine = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(sweeper && blocker && bystander && mine);
+    setCombat(game, sweeper, blocker);
+    ASSERT_EQ(runAbility(players[0], sweeper, nullptr, nullptr), Response::RespOk);
+    EXPECT_FALSE(onTable(players[1], blocker));
+    EXPECT_TRUE(onTable(players[1], bystander));
+    EXPECT_TRUE(onTable(players[0], sweeper));
+    EXPECT_TRUE(onTable(players[0], mine));
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_TRUE(onTable(players[1], blocker));
+}
+
+TEST_F(BlockingTest, DestroyAllWithUnsettledBlocksDestroysNothing)
+{
+    startGame();
+    Server_Card *sweeper = move(players[0], "Test Sweeper", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *blocker = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_TRUE(sweeper && blocker);
+    setCombat(game, sweeper, blocker, /*settled=*/false);
+    runAbility(players[0], sweeper, nullptr, nullptr);
+    EXPECT_TRUE(onTable(players[1], blocker));
+    EXPECT_TRUE(onTable(players[0], sweeper));
 }
 
 } // namespace
