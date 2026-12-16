@@ -320,14 +320,12 @@ protected:
         if (!pending || !who) {
             return Response::RespNotInRoom;
         }
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(pending->promptId);
-        cmd.add_option(option);
-        GameEventStorage ges;
-        ResponseContainer rc2(0);
-        const Response::ResponseCode response = who->cmdPromptResponse(cmd, rc2, ges);
-        ges.sendToGame(game);
-        return response;
+        // Through the command path a client uses, which is what offers the triggers the resolve raised.
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        cmd->add_option(option);
+        return send(who, command);
     }
 
     /// Answers every question after the Ward one (the payer's own picks) with the first option.
