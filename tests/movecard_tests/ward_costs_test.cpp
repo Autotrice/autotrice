@@ -125,6 +125,7 @@ const char *kScripts[][2] = {
     {"blightward", "Name:Test Blightward\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Ward:Blight<2>\n"},
     {"waterward", "Name:Test Waterward\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Ward:Waterbend<4>\n"},
     {"plain", "Name:Test Plain\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"},
+    {"big", "Name:Test Big\nManaCost:4\nTypes:Creature Beast\nPT:4/4\n"},
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\n"
                 "T:Mode$ CounterAddedOnce | ValidCard$ Creature.inRealZoneBattlefield | CounterType$ M1M1 | "
                 "TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -139,7 +140,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Lifeward", "Test Discardward", "Test Sacward", "Test Blightward", "Test Waterward",
-                             "Test Plain", "Test Plain", "Test Watcher", "Test Bolt", "Test Bolt", "Test Proof Bolt"}) {
+                             "Test Plain", "Test Plain", "Test Big", "Test Big", "Test Watcher", "Test Bolt", "Test Bolt", "Test Proof Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -477,8 +478,9 @@ TEST_F(WardCostsTest, BlightPutsTwoCountersOnTheSpellsControllersCreatureAndRais
 {
     startGame();
     Server_Card *warded = place(players[1], "Test Blightward", ZoneNames::TABLE);
-    Server_Card *mine = place(players[0], "Test Plain", ZoneNames::TABLE);
-    Server_Card *theirs = place(players[2], "Test Plain", ZoneNames::TABLE);
+    // A 4/4: two -1/-1 counters leave it alive (a 2/2 would die to them and be put in the graveyard).
+    Server_Card *mine = place(players[0], "Test Big", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[2], "Test Big", ZoneNames::TABLE);
     place(players[2], "Test Watcher", ZoneNames::TABLE);
     Server_Card *bolt = boltAt(warded);
     ASSERT_EQ(resolveWard(), Response::RespOk);
