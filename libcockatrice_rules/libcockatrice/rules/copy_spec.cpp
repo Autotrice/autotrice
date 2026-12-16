@@ -496,6 +496,12 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         if (key == QLatin1String("GainThisAbility")) {
             continue; // read by Parser::gainThisAbility once every parameter is known
         }
+        // A Branch's two sides arrive as links carrying ConditionCheckSVar$; the resolver's generic gate (a registered
+        // family, see hasRegisteredCondition) runs it before the copy is planned, so the copy itself ignores it.
+        if (out.api == Api::CopyPermanent &&
+            (key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare"))) {
+            continue;
+        }
         if (!p.allowed(key)) {
             p.refuse(QStringLiteral("param:%1.%2").arg(p.api, key));
             continue;

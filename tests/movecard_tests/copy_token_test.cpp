@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 namespace
 {
 
@@ -109,6 +109,16 @@ const char *kScripts[][2] = {
                 "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature.YouCtrl | ReplaceWith$ Twice\n"
                 "SVar:Twice:DB$ ReplaceToken | Type$ Amount | Amount$ Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"land", "Name:Test Land\nTypes:Land\n"},
+    // Landfall: a token, or with six or more lands a copy of this creature instead (made-up face).
+    {"swarm", "Name:Test Swarm\nManaCost:2 G\nTypes:Creature Insect\nPT:1/1\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
+              "TriggerZones$ Battlefield | Execute$ TrigBranch | TriggerDescription$ Landfall\n"
+              "SVar:TrigBranch:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE6 | "
+              "TrueSubAbility$ DBCopy | FalseSubAbility$ DBToken\n"
+              "SVar:DBCopy:DB$ CopyPermanent | Defined$ Self\n"
+              "SVar:DBToken:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_test_saproling | TokenOwner$ You\n"
+              "SVar:X:Count$Valid Land.YouCtrl\n"},
 };
 
 const char *kTokens[][2] = {
@@ -121,9 +131,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Dup", "Test Dup Two", "Test Dup Exception", "Test Dup Any", "Test Creature Doubler"}) {
+         {"Test Dup", "Test Dup Two", "Test Dup Exception", "Test Dup Any", "Test Creature Doubler", "Test Swarm"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 10; ++i) {
+        deck.addCard("Test Land", "main");
     }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
@@ -298,12 +311,93 @@ protected:
     }
 };
 
+/// Plays the first @p name from the library to the battlefield with a client's move command (a land drop's trigger is
+/// offered on the stack).
+#define ENTER(name)                                                                                                    \
+    do {                                                                                                               \
+        Server_Card *entering = put(players[0], name, ZoneNames::HAND);                                                \
+        ASSERT_NE(entering, nullptr);                                                                                  \
+        GameCommand command;                                                                                           \
+        auto *move = command.MutableExtension(Command_MoveCard::ext);                                                  \
+        move->set_start_player_id(players[0]->getPlayerId());                                                          \
+        move->set_start_zone(ZoneNames::HAND);                                                                         \
+        move->mutable_cards_to_move()->add_card()->set_card_id(entering->getId());                                     \
+        move->set_target_player_id(players[0]->getPlayerId());                                                         \
+        move->set_target_zone(ZoneNames::TABLE);                                                                       \
+        move->set_x(0);                                                                                                \
+        move->set_y(0);                                                                                                \
+        ResponseContainer enterRc(0);                                                                                  \
+        GameEventStorage enterGes;                                                                                     \
+        ASSERT_EQ(players[0]->processGameCommand(command, enterRc, enterGes), Response::RespOk);                       \
+        enterGes.sendToGame(game);                                                                                     \
+    } while (false)
+
 /// Casts the first @p spell in hand of @p player targeting @p target and resolves it.
 #define CAST(spellVar, name, target, ges)                                                                              \
     Server_Card *spellVar = put(players[0], name, ZoneNames::STACK);                                                   \
     ASSERT_NE(spellVar, nullptr);                                                                                      \
     ASSERT_EQ(arrow(players[0], spellVar, target), Response::RespOk);                                                  \
     GameEventStorage ges
+
+/// The offered trigger on @p player's stack that came last, or null.
+static Server_Card *lastOffer(Server_Player *player)
+{
+    Server_Card *found = nullptr;
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        found = card->isOfferedTrigger() ? card : found;
+    }
+    return found;
+}
+
+// webatrice#363: a landfall trigger (token below six lands, a copy of the source from six) with a token doubler that
+// entered after the trigger source.
+TEST_F(CopyTokenTest, LandfallTokenBranchWithADoublerEnteredAfterTheSource)
+{
+    startGame();
+    put(players[0], "Test Swarm", ZoneNames::TABLE);
+    put(players[0], "Test Creature Doubler", ZoneNames::TABLE);
+    ENTER("Test Land");
+    Server_Card *offer = lastOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 2);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Swarm"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 0);
+}
+
+TEST_F(CopyTokenTest, LandfallCopyBranchWithADoublerEnteredAfterTheSource)
+{
+    startGame();
+    put(players[0], "Test Swarm", ZoneNames::TABLE);
+    put(players[0], "Test Creature Doubler", ZoneNames::TABLE);
+    for (int i = 0; i < 6; ++i) {
+        ENTER("Test Land");
+    }
+    Server_Card *offer = lastOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Swarm"), 3); // the doubler makes two copies
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Swarm"), 1);
+}
+
+TEST_F(CopyTokenTest, LandfallCopyBranchWithoutADoubler)
+{
+    startGame();
+    put(players[0], "Test Swarm", ZoneNames::TABLE);
+    for (int i = 0; i < 6; ++i) {
+        ENTER("Test Land");
+    }
+    Server_Card *offer = lastOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Swarm"), 2);
+}
 
 TEST_F(CopyTokenTest, SupportCheckTracksTheHandler)
 {
@@ -312,6 +406,13 @@ TEST_F(CopyTokenTest, SupportCheckTracksTheHandler)
         return rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr);
     };
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl").isEmpty());
+    // A Branch side is gated by the resolver before the copy is planned, so the condition keys don't refuse it.
+    const QMap<QString, QString> svars{{"X", "Count$Valid Land.YouCtrl"}};
+    EXPECT_TRUE(
+        rules::checkAbilityLink(ScriptAbility::parse("DB$ CopyPermanent | Defined$ Self | ConditionCheckSVar$ X | "
+                                                     "ConditionSVarCompare$ GE6"),
+                                false, &svars)
+            .isEmpty());
     // Exceptions on a link that can only target a token are reported; a link that may target a card keeps them.
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl | AddTypes$ Artifact").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature.token | SetPower$ 4 | SetToughness$ 4").isEmpty());
