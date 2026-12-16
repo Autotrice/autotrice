@@ -2404,8 +2404,9 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     ChainFlow flow;
     flow.remembers = remembers; // a delayed trigger carries cards its chain reads as Remembered
     flow.insideSpellCast = spec.event == TriggerSpec::Event::SpellCast;
-    checkChain(face, ScriptAbility::parse(face.svars.value(execute)), reasons, targeted, playerChosen, flow, 0,
-               triggerScopeForSpec(spec));
+    // G9a: the root link's own Cost$ is charged through the Unless payment (see UnlessSpec::fromTriggerCost).
+    checkChain(face, UnlessSpec::fromTriggerCost(ScriptAbility::parse(face.svars.value(execute))), reasons, targeted,
+               playerChosen, flow, 0, triggerScopeForSpec(spec));
 }
 
 } // namespace
@@ -2475,6 +2476,15 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     }
     // UnlessCost$ (PROMPT-S6) is a prompt in front of the effect: the effect is judged without it.
     const UnlessSpec unless = UnlessSpec::parse(withUnless, svars);
+    if (unless.stopsChain && (!unless.isSupported() || unless.variable || !unless.switched ||
+                              withUnless.param(QStringLiteral("UnlessCost")).trimmed() !=
+                                  withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed())) {
+        // G9a: a trigger's or chapter's own Cost$ that the Unless payment can't make (self-sacrifice, energy, draw,
+        // tapXType, X and multi-part costs) stays manual rather than running free.
+        reasons.append(QStringLiteral("trigger-cost:") +
+                       withUnless.param(QStringLiteral("UnlessTriggerCost")).trimmed());
+        return reasons;
+    }
     if (unless.present && !unless.isSupported()) {
         reasons.append(unless.unsupported);
         return reasons;
