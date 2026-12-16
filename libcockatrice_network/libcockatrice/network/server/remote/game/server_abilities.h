@@ -7,12 +7,13 @@
 
 class GameEventStorage;
 class Server_Card;
+class Server_Game;
 class Server_Player;
 namespace rules
 {
 struct CardFace;
 class CardScriptLibrary;
-}
+} // namespace rules
 
 /// Whether the server will run ability @p abilityIndex of @p face. @c reason is empty when it will.
 struct AbilityRefusal
@@ -27,6 +28,11 @@ struct AbilityRefusal
 /// The one place that decides what Command_ActivateAbility accepts, shared with the ability list of
 /// Response_CardSupport so both always agree on indices.
 AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex);
+
+/// ACTIVATION-PHASES on a spell: why the spell face @p face (named @p cardName) may not be cast in the game's current
+/// phase (its `SP$` line says `ActivationPhases$`, and `ActivationFirstCombat$` once an earlier combat has happened);
+/// empty when it may. Shares the phase check of activateAbility.
+QString spellPhaseRefusal(const Server_Game *game, const rules::CardFace &face, const QString &cardName);
 
 /// An untapped creature that can crew a Vehicle and the power it adds.
 struct CrewCandidate
@@ -58,12 +64,13 @@ struct AbilityActivation
     QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
-    /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so there is
-    /// nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a Command_PayCost.
+    /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so
+    /// there is nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a
+    /// Command_PayCost.
     bool loyaltyOnlyCost = false;
-    /// KW-CREW-COST (CR 702.122, 602.2b): the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the caller
-    /// asks which untapped creatures to tap (@c crewOptions, together at least @c crewNeeded power) as it is activated.
-    /// -1 for any other ability.
+    /// KW-CREW-COST (CR 702.122, 602.2b): the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the
+    /// caller asks which untapped creatures to tap (@c crewOptions, together at least @c crewNeeded power) as it is
+    /// activated. -1 for any other ability.
     int crewNeeded = -1;
     QList<CrewCandidate> crewOptions;
 };
@@ -81,9 +88,9 @@ AbilityActivation activateAbility(Server_Player *player,
                                   bool payCost = false);
 
 /// CONT-ADDABILITY: the same for an ability a static grants @p source right now, addressed by its key
-/// (`G:<controllerId>:<grantorCardId>:<SVar>`, see grantedAbilitiesOf). Refused when no static gives it any more. The token is named
-/// after @p source, marked as an ability of it, and carries the grantor's face name and SVar so it resolves from the
-/// grantor's script even if the grant has ended by then.
+/// (`G:<controllerId>:<grantorCardId>:<SVar>`, see grantedAbilitiesOf). Refused when no static gives it any more. The
+/// token is named after @p source, marked as an ability of it, and carries the grantor's face name and SVar so it
+/// resolves from the grantor's script even if the grant has ended by then.
 AbilityActivation activateGrantedAbility(Server_Player *player,
                                          const rules::CardScriptLibrary &library,
                                          Server_Card *source,
@@ -106,8 +113,9 @@ struct CyclingCheck
     QString cardType;
 };
 
-/// Looks for a `Cycling` or `TypeCycling` keyword on @p card (in hand) that the server can pay. @p typeChoice 0 takes the
-/// first readable plain Cycling line, else the first readable TypeCycling line; N > 0 takes the N-th TypeCycling line.
+/// Looks for a `Cycling` or `TypeCycling` keyword on @p card (in hand) that the server can pay. @p typeChoice 0 takes
+/// the first readable plain Cycling line, else the first readable TypeCycling line; N > 0 takes the N-th TypeCycling
+/// line.
 CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *card, int typeChoice = 0);
 
 #endif

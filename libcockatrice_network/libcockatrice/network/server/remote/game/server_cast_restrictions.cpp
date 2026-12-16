@@ -1,5 +1,6 @@
 #include "server_cast_restrictions.h"
 
+#include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
@@ -403,6 +404,10 @@ castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &library, in
     const rules::CardFace *face = serverrules::printedFaceOf(library, spell);
     if (!face) {
         return {};
+    }
+    // ACTIVATION-PHASES: "Cast this spell only during ..." holds for instants too.
+    if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
+        return why;
     }
     const QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (types.contains(QLatin1String("Instant"))) {
