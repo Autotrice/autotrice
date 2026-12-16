@@ -59,7 +59,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
@@ -393,7 +392,8 @@ TEST(SacDiscardModeSupportTest, TheNewShapesAreSupported)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Card.nonLand | ValidTgts$ Player")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtChoose | Defined$ You")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtChoose | Defined$ You")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | Defined$ Self")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | Defined$ Remembered")).isEmpty());

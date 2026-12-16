@@ -351,7 +351,8 @@ TEST(WheelsSupportTest, ModeHandAndTheActivatorPayerAreSupported)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ Hand | Defined$ Player")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtChoose | Defined$ You")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtChoose | Defined$ You")).isEmpty());
     // Outside a SpellCast trigger nobody is the activator.
     const ScriptAbility link = ScriptAbility::parse("DB$ GainLife | LifeAmount$ 1 | UnlessCost$ 1 | UnlessPayer$ TriggeredActivator");
     EXPECT_EQ(checkAbilityLink(link), QStringList{QStringLiteral("unless:payer:TriggeredActivator")});
