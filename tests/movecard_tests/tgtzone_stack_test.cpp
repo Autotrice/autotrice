@@ -684,3 +684,29 @@ TEST_F(TgtZoneStackTest, AddOrRemoveCounterOnAGraveyardCard)
 }
 
 } // namespace
+
+TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    // Already worked before L6c: a Flashback grant on a graveyard card, Counter on a spell and Assimilate.
+    for (const char *works : {
+             "SP$ Pump | ValidTgts$ Instant.YouCtrl | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ Flashback",
+             "SP$ Counter | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Card | UnlessCost$ 2",
+             "SP$ Assimilate | TgtZone$ Graveyard | ValidTgts$ Creature.OppOwn",
+         }) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(works)), QStringList{}) << works;
+    }
+    // Still manual: keyword grants that carry a cost, a MakeCard that copies a target's name, a ChooseCard that
+    // takes a variable number of targets, and a TgtZone the shared reader does not know.
+    for (const char *manual : {
+             "AB$ Pump | Cost$ T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | PumpZone$ Graveyard | "
+             "KW$ Embalm:CardManaCost",
+             "DB$ MakeCard | Conjure$ True | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | DefinedName$ Targeted "
+             "| Zone$ Graveyard",
+             "SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | TargetMin$ 0 | TargetMax$ 2",
+             "SP$ PutCounter | ValidTgts$ Creature | TgtZone$ Hand | CounterType$ P1P1 | CounterNum$ 1",
+         }) {
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;
+    }
+}
