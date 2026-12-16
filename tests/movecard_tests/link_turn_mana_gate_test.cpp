@@ -31,7 +31,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
@@ -315,8 +314,9 @@ struct Outcome
 
 TEST_F(LinkTurnManaGateTest, TheGatedShapesAreSupportedAndUnreadableOnesStayRefused)
 {
-    for (const char *name : {"Test Turn Draw", "Test Off Turn Draw", "Test Turn Scry", "Test Blue Spent",
-                             "Test Both Spent", "Test Twice Spent", "Test Both Gates", "Test Etb Weird", "Test Turn Untap"}) {
+    for (const char *name :
+         {"Test Turn Draw", "Test Off Turn Draw", "Test Turn Scry", "Test Blue Spent", "Test Both Spent",
+          "Test Twice Spent", "Test Both Gates", "Test Etb Weird", "Test Turn Untap"}) {
         EXPECT_TRUE(reasonsOf(server.library, name).isEmpty())
             << name << ": " << reasonsOf(server.library, name).join(' ').toStdString();
     }
