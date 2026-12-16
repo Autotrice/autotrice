@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "dump_zone_range.h"
+#include "effect_support.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_combat.h"
@@ -1878,6 +1879,55 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
     QList<const CardToMove *> cardsToMove;
     for (int i = 0; i < cmd.cards_to_move().card_size(); ++i) {
         cardsToMove.append(&cmd.cards_to_move().card(i));
+    }
+
+    // B6: dragging a card with madness from your hand to your graveyard is a discard (CR 702.35a): it is exiled
+    // instead, noted as discarded, and its owner is asked whether to cast it. Other manual moves are untouched.
+    if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this &&
+        startZone->getName() == ZoneNames::HAND && targetZone->getName() == ZoneNames::GRAVE) {
+        auto *self = qobject_cast<Server_Player *>(this);
+        Server_CardZone *exileZone = zones.value(ZoneNames::EXILE);
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        const PendingResolve *open = game->getPendingResolve();
+        if (self && exileZone && library && (!open || open->madness)) {
+            QList<const CardToMove *> madnessMoves;
+            QList<const CardToMove *> plainMoves;
+            for (const CardToMove *move : cardsToMove) {
+                const Server_Card *card = startZone->getCard(move->card_id());
+                bool toMadness = false;
+                if (card && !card->isOfferedTrigger()) {
+                    const effectsupport::MoveVerdict verdict =
+                        effectsupport::moveVerdict(*library, serverrules::livePlayers(game), card, self, self,
+                                                   QStringLiteral("Hand"), QStringLiteral("Graveyard"));
+                    toMadness = !verdict.blocker && verdict.madness && verdict.redirector == card &&
+                                verdict.zone == QLatin1String(ZoneNames::EXILE);
+                }
+                (toMadness ? madnessMoves : plainMoves).append(move);
+            }
+            if (!madnessMoves.isEmpty()) {
+                Response::ResponseCode result = Response::RespOk;
+                if (!plainMoves.isEmpty()) {
+                    result = mutators::moveCard(this, ges, startZone, plainMoves, targetZone, cmd.x(), cmd.y(), true,
+                                                false, cmd.is_reversed());
+                }
+                QList<int> ids;
+                for (const CardToMove *move : madnessMoves) {
+                    ids.append(move->card_id());
+                }
+                const Response::ResponseCode madnessResult =
+                    mutators::moveCard(this, ges, startZone, madnessMoves, exileZone, 0, 0);
+                for (const int id : ids) {
+                    if (Server_Card *gone = exileZone->getCard(id)) {
+                        gone->setMadness(Server_Card::MadnessPending);
+                        self->queueMadness(id);
+                        game->noteDiscard(gone, playerId);
+                    }
+                }
+                self->askNextMadness(ges);
+                return result != Response::RespOk ? result : madnessResult;
+            }
+        }
     }
 
     return mutators::moveCard(this, ges, startZone, cardsToMove, targetZone, cmd.x(), cmd.y(), true, false,

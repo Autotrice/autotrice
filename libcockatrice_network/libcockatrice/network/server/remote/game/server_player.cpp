@@ -3643,6 +3643,7 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
         alt.set_reason(result.altCostText.left(MAX_TEXT_LENGTH).toStdString());
         ges.enqueueGameEvent(alt, playerId);
     }
+    askNextMadness(ges); // B6: a card with madness discarded to pay the cost waits in exile for its owner's answer
 }
 
 Response::ResponseCode

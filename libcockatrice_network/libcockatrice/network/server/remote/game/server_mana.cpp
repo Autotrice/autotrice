@@ -2319,6 +2319,14 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND, nullptr);
         for (auto it = record.altExiled.crbegin(); it != record.altExiled.crend(); ++it) {
             Server_CardZone *fromZone = it->discarded && !it->redirected ? graveZoneBack : exileZone;
+            if (it->discarded && it->redirected && exileZone) {
+                // B6: a madness card still waiting in exile: withdraw its question; the graveyard move is then undone.
+                const Server_Card *waiting = exileZone->getCard(it->cardId);
+                if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
+                    player->withdrawMadness(it->cardId, ges);
+                    fromZone = graveZoneBack;
+                }
+            }
             Server_CardZone *backTo = it->fromGrave ? graveZoneBack : handZone;
             if (fromZone && backTo) {
                 CardToMove back;
@@ -2883,15 +2891,20 @@ CostChanges costChanges(Server_Game *game,
     return out;
 }
 
-/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost is
-/// still paid); any other replacement, or the card redirecting itself (madness), leaves the payment by hand.
+/// COST-DISCARD-EXILE: where a card discarded as a cost goes. Only "exile it instead" is applied (CR 118.11: the cost
+/// is still paid); any other replacement leaves the payment by hand. A card redirecting itself to exile (madness, CR
+/// 702.35a) is exiled too; with @p madness set it reports that and is not blocked.
 bool discardCostBlocked(Server_Game *game,
                         Server_Player *player,
                         const rules::CardScriptLibrary &library,
                         const Server_Card *card,
-                        bool &toExile)
+                        bool &toExile,
+                        bool *madness = nullptr)
 {
     toExile = false;
+    if (madness) {
+        *madness = false;
+    }
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     Server_Card *mutableCard = const_cast<Server_Card *>(card);
     const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
@@ -2900,8 +2913,14 @@ bool discardCostBlocked(Server_Game *game,
         return true;
     }
     if (verdict.redirector) {
-        if (verdict.zone != QLatin1String(ZoneNames::EXILE) || verdict.redirector == card) {
+        if (verdict.zone != QLatin1String(ZoneNames::EXILE)) {
             return true;
+        }
+        if (verdict.redirector == card) {
+            if (!madness || !verdict.madness) {
+                return true;
+            }
+            *madness = true; // B6: the discarded card has madness; it waits in exile for its owner's answer
         }
         toExile = true;
     }
@@ -2951,7 +2970,8 @@ QList<Server_Card *> altPickCards(Server_Game *game,
         }
         if (pick.kind == rules::AltCostPick::Discard) {
             bool toExile = false;
-            if (discardCostBlocked(game, player, library, card, toExile)) {
+            bool madness = false;
+            if (discardCostBlocked(game, player, library, card, toExile, &madness)) {
                 continue;
             }
         }
@@ -3065,8 +3085,9 @@ void applyAltPicks(Server_Game *game,
         for (const int id : chosen) {
             Server_Card *card = hand ? hand->getCard(id) : nullptr;
             bool toExile = false;
+            bool madness = false;
             if (card && discard) {
-                discardCostBlocked(game, player, library, card, toExile);
+                discardCostBlocked(game, player, library, card, toExile, &madness);
             }
             Server_CardZone *exile = discard && !toExile ? graveZone : exileZone;
             if (!card || !exile) {
@@ -3098,6 +3119,10 @@ void applyAltPicks(Server_Game *game,
             effectsupport::moveCards(ges, player, hand, {card}, exile, 0);
             if (discard) { // exiled instead, it was still discarded
                 if (Server_Card *gone = exile->getCard(id)) {
+                    if (madness) { // B6: asked once the payment is recorded (Server_Player::recordPayment)
+                        gone->setMadness(Server_Card::MadnessPending);
+                        player->queueMadness(id);
+                    }
                     game->noteDiscard(gone, player->getPlayerId());
                 }
             }
