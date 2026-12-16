@@ -16,6 +16,7 @@ cockatrice_add_grouped_tests(
 cockatrice_add_test(NAME card_script_test SOURCES card_script_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME changezone_chooser_player_spec_test SOURCES changezone_chooser_player_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME changezone_chooser_rest_spec_test SOURCES changezone_chooser_rest_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changezone_counters_attached_spec_test SOURCES changezone_counters_attached_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changezone_none_noreveal_spec_test SOURCES changezone_none_noreveal_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME changezone_stack_parent_spec_test SOURCES changezone_stack_parent_spec_test.cpp LIBS libcockatrice_rules)

@@ -359,7 +359,9 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     const bool you = chooser == QLatin1String("You");
     const bool targeted = chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer");
-    const bool same = chooser == owner || (you && owner.isEmpty() && !targetsPlayersOnly(ability));
+    // J4b: "target player searches their library": the targeted player is the searcher and the chooser.
+    const bool targetSearches = targeted && owner.isEmpty() && targetsPlayersOnly(ability);
+    const bool same = chooser == owner || (you && owner.isEmpty() && !targetsPlayersOnly(ability)) || targetSearches;
     // W21-9 ZONE-CHOOSER: a chooser who is exactly one player the link already knows: one of the trigger's players, or
     // the player the source is attached to. `DefendingPlayer` is Forge's spelling of the attacked player, read only
     // next to the same player as DefinedPlayer$. "An opponent" and a chosen or remembered player stay manual.
@@ -1200,11 +1202,17 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         QStringList reasons = checkChangeZoneFromLibrary(ability, playerChosen, svars);
         if (searchesTargetedLibrary) {
             const QString to = ability.param(QStringLiteral("Destination")).trimmed();
-            if ((to != QLatin1String("Hand") && to != QLatin1String("Graveyard") && to != QLatin1String("Exile")) ||
-                ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("OriginAlternative")) ||
-                ability.has(QStringLiteral("RememberChanged")) || ability.has(QStringLiteral("AttachedTo")) ||
-                ability.has(QStringLiteral("AttachedToPlayer")) || ability.has(QStringLiteral("Reorder")) ||
-                ability.has(QStringLiteral("Tapped"))) {
+            // J4b: `Chooser$ Targeted` is the target's own search: the own-library shapes (onto the battlefield,
+            // tapped, top or bottom of the library) are read as for the caster's own search.
+            const QString who = ability.param(QStringLiteral("Chooser")).trimmed();
+            const bool ownSearch = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer");
+            const bool otherZone =
+                to != QLatin1String("Hand") && to != QLatin1String("Graveyard") && to != QLatin1String("Exile") &&
+                !(ownSearch && (to == QLatin1String("Battlefield") || to == QLatin1String("Library")));
+            if (otherZone || ability.has(QStringLiteral("DefinedPlayer")) ||
+                ability.has(QStringLiteral("OriginAlternative")) || ability.has(QStringLiteral("RememberChanged")) ||
+                ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
+                ability.has(QStringLiteral("Reorder")) || (!ownSearch && ability.has(QStringLiteral("Tapped")))) {
                 reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
             }
         }

@@ -1451,7 +1451,12 @@ public:
                                 spec.chooser == QLatin1String("Player.Opponent"));
         // B2: `Chooser$ You` on a targeted card move only restates who chose the targets.
         const bool targetedYou = ctx.targeted && !playerPick && spec.chooser == QLatin1String("You");
-        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou) ||
+        // J4b: "target player searches ... library" read by `You` (the caster) or the target: planLibrarySearch.
+        const bool targetedSearch =
+            playerPick && origin == QLatin1String(ZoneNames::DECK) &&
+            (spec.chooser == QLatin1String("You") || spec.chooser == QLatin1String("Targeted") ||
+             spec.chooser == QLatin1String("TargetedPlayer"));
+        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch && !targetedYou && !targetedSearch) ||
             // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
             // ForgetOtherRemembered$ (each of several players would forget the one before).
             (playerPick && (spec.imprint || spec.forgetOtherRemembered ||
