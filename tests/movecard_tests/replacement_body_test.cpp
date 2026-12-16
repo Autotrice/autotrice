@@ -129,6 +129,19 @@ const char *kScripts[][2] = {
     {"seqlife", "Name:Test Seq Life\nManaCost:1\nTypes:Sorcery\n"
                 "A:SP$ GainLife | Defined$ You | LifeAmount$ 3 | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"thief", "Name:Test Thief\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ Mine | "
+              "NotFirstCardInDrawStep$ True\n"
+              "SVar:Mine:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"sharer", "Name:Test Sharer\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+               "R:Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | Number$ GE2 | "
+               "ReplaceWith$ Each\n"
+               "SVar:Each:DB$ Draw | Defined$ You & ReplacedPlayer\n"},
+    {"riddler", "Name:Test Riddler\nManaCost:1 U\nTypes:Creature Sphinx\nPT:1/1\n"
+                "R:Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | CheckSVar$ X | SVarCompare$ LE1 | "
+                "ReplaceWith$ Plus\n"
+                "SVar:Plus:DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1\n"
+                "SVar:X:Count$ValidHand Card.YouOwn\n"},
     {"doubler", "Name:Test Doubler\nManaCost:4 U\nTypes:Enchantment\n"
                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
                 "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
@@ -137,12 +150,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body", "Test Optional Dig",
-          "Test Optional Other", "Test Choice Body", "Test Seq Shuffle", "Test Seq Life"}) {
+    for (const char *name : {"Test Body A", "Test Body B", "Test Empty Body", "Test Doubler", "Test Dig Body",
+                             "Test Optional Dig", "Test Optional Other", "Test Choice Body", "Test Seq Shuffle",
+                             "Test Seq Life", "Test Thief", "Test Sharer", "Test Riddler"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 23; ++i) {
+    for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -1202,3 +1215,177 @@ TEST_F(OptionalDrawTest, ChoiceBodyDeclinedDrawsNormally)
 }
 
 } // namespace
+
+// C1-9: a replaced draw whose body is a draw by another player (the thief's controller, or both players).
+class OtherPlayerDrawTest : public ReplacementBodyTest
+{
+protected:
+    void SetUp() override
+    {
+        ReplacementBodyTest::SetUp();
+        startGame();
+    }
+    effectsupport::DrawReplacementPlan plan(int drawer, int count, const effectsupport::DrawCheckContext &ctx = {})
+    {
+        return effectsupport::planDrawReplacement(game, server.library, players[drawer], count, ctx,
+                                                  effectsupport::DrawBodies::Allow);
+    }
+    static int sum(const effectsupport::DrawReplacementPlan &p, const Server_Player *who)
+    {
+        int total = 0;
+        for (const auto &o : p.outcomes) {
+            total += (o.drawer == who) ? o.draws : 0;
+        }
+        return total;
+    }
+    int handOf(int i)
+    {
+        return zone(players[i], ZoneNames::HAND)->getCards().size();
+    }
+    int libraryOf(int i)
+    {
+        return zone(players[i], ZoneNames::DECK)->getCards().size();
+    }
+};
+
+TEST_F(OtherPlayerDrawTest, TheThiefsControllerDrawsAndTheOpponentDoesNot)
+{
+    put(players[1], "Test Thief");
+    const auto p = plan(0, 2);
+    ASSERT_EQ(p.refusedBy, nullptr);
+    ASSERT_EQ(p.outcomes.size(), 2);
+    EXPECT_EQ(sum(p, players[1]), 2);
+    EXPECT_EQ(sum(p, nullptr), 0); // the opponent draws nothing itself
+    EXPECT_EQ(p.draws, 2);
+    for (const auto &o : p.outcomes) {
+        EXPECT_EQ(o.body, nullptr);
+    }
+}
+
+TEST_F(OtherPlayerDrawTest, TheThiefsOwnControllerDrawsNormally)
+{
+    put(players[1], "Test Thief");
+    const auto p = plan(1, 2);
+    EXPECT_EQ(p.refusedBy, nullptr);
+    EXPECT_TRUE(p.outcomes.isEmpty());
+    EXPECT_EQ(p.draws, 2);
+}
+
+TEST_F(OtherPlayerDrawTest, TwoThievesWithDifferentControllersFinishWithoutLooping)
+{
+    put(players[0], "Test Thief");
+    put(players[1], "Test Thief");
+    // Player 1 draws: player 0's thief hands it to player 0, player 1's thief hands it back; each line applies once.
+    const auto p = plan(1, 1);
+    ASSERT_EQ(p.refusedBy, nullptr);
+    ASSERT_EQ(p.outcomes.size(), 1);
+    EXPECT_EQ(p.outcomes.first().drawer, nullptr);
+    EXPECT_EQ(p.outcomes.first().draws, 1);
+    // A third player's draw meets both lines at once: the order is theirs to choose.
+    const auto both = plan(2, 1);
+    EXPECT_NE(both.refusedBy, nullptr);
+    EXPECT_TRUE(both.outcomes.isEmpty());
+}
+
+TEST_F(OtherPlayerDrawTest, TheFirstCardOfTheDrawStepIsNotReplaced)
+{
+    put(players[1], "Test Thief");
+    game->setActivePlayer(0);
+    game->setActivePhase(2);
+    const auto p = plan(0, 2);
+    ASSERT_EQ(p.refusedBy, nullptr);
+    ASSERT_EQ(p.outcomes.size(), 2);
+    EXPECT_EQ(p.outcomes[0].drawer, nullptr);
+    EXPECT_EQ(p.outcomes[0].draws, 1);
+    EXPECT_EQ(p.outcomes[1].drawer, players[1]);
+    // One card in the draw step is the first one: a plain draw.
+    const auto one = plan(0, 1);
+    ASSERT_EQ(one.refusedBy, nullptr);
+    EXPECT_EQ(sum(one, players[1]), 0);
+    EXPECT_EQ(one.draws, 1);
+    // A draw that may not be the first of the step cannot be told apart: refused.
+    effectsupport::DrawCheckContext uncertain;
+    uncertain.assumeUnknownDrawStep = true;
+    EXPECT_NE(plan(0, 1, uncertain).refusedBy, nullptr);
+    // Outside the draw step every card is replaced.
+    game->setActivePhase(3);
+    EXPECT_EQ(sum(plan(0, 1), players[1]), 1);
+}
+
+TEST_F(OtherPlayerDrawTest, TwoOrMoreCardsBecomeOneEachForBothPlayers)
+{
+    put(players[1], "Test Sharer");
+    const auto p = plan(0, 3);
+    ASSERT_EQ(p.refusedBy, nullptr);
+    ASSERT_EQ(p.outcomes.size(), 2);
+    EXPECT_EQ(p.outcomes[0].drawer, players[1]); // "you and that player each draw a card"
+    EXPECT_EQ(p.outcomes[0].draws, 1);
+    EXPECT_EQ(p.outcomes[1].drawer, nullptr);
+    EXPECT_EQ(p.outcomes[1].draws, 1);
+    EXPECT_EQ(p.draws, 2);
+    // The whole instruction is checked against GE2: one card is a normal draw.
+    const auto single = plan(0, 1);
+    EXPECT_EQ(single.refusedBy, nullptr);
+    EXPECT_TRUE(single.outcomes.isEmpty());
+    EXPECT_EQ(single.draws, 1);
+}
+
+TEST_F(OtherPlayerDrawTest, OneOrFewerCardsInHandDrawsOneMore)
+{
+    put(players[0], "Test Riddler");
+    // A hand of three: the condition fails.
+    effectsupport::DrawCheckContext three;
+    three.handSizeDelta = -handOf(0) + 3;
+    const auto big = plan(0, 2, three);
+    EXPECT_EQ(big.refusedBy, nullptr);
+    EXPECT_TRUE(big.outcomes.isEmpty());
+    EXPECT_EQ(big.draws, 2);
+    effectsupport::DrawCheckContext small;
+    small.handSizeDelta = -handOf(0) + 1; // one card in hand
+    auto p = plan(0, 2, small);
+    ASSERT_EQ(p.refusedBy, nullptr);
+    ASSERT_EQ(p.outcomes.size(), 1);
+    EXPECT_EQ(p.outcomes.first().draws, 3);
+    EXPECT_EQ(p.outcomes.first().drawer, nullptr);
+    small.handSizeDelta = -handOf(0) + 2;
+    EXPECT_TRUE(plan(0, 2, small).outcomes.isEmpty());
+    // A hand that earlier planned draws made uncertain is refused rather than guessed.
+    small.handSizeDelta = -handOf(0) + 1;
+    small.assumeUnknownHand = true;
+    EXPECT_NE(plan(0, 2, small).refusedBy, nullptr);
+}
+
+TEST_F(OtherPlayerDrawTest, BodiesNestFourDeepAndNoFurther)
+{
+    put(players[1], "Test Thief");
+    effectsupport::DrawCheckContext deep;
+    deep.bodyDepth = 3;
+    EXPECT_EQ(plan(0, 1, deep).refusedBy, nullptr);
+    deep.bodyDepth = 4;
+    EXPECT_NE(plan(0, 1, deep).refusedBy, nullptr);
+}
+
+TEST_F(OtherPlayerDrawTest, ResolvingASpellMakesTheThiefsControllerDrawAndUndoPutsItBack)
+{
+    put(players[1], "Test Thief");
+    Server_Card *spell = put(players[0], "Test Seq Life", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand0 = handOf(0), hand1 = handOf(1), lib0 = libraryOf(0), lib1 = libraryOf(1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(handOf(0), hand0);
+    EXPECT_EQ(libraryOf(0), lib0);
+    EXPECT_EQ(handOf(1), hand1 + 1);
+    EXPECT_EQ(libraryOf(1), lib1 - 1);
+    Command_UndoResolve undo;
+    ResponseContainer rc2(0);
+    GameEventStorage ges2;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc2, ges2), Response::RespOk);
+    EXPECT_EQ(handOf(0), hand0);
+    EXPECT_EQ(handOf(1), hand1);
+    EXPECT_EQ(libraryOf(0), lib0);
+    EXPECT_EQ(libraryOf(1), lib1);
+}

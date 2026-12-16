@@ -5390,16 +5390,18 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const auto planDraw = [&](int amount) {
-                    const int already = milledSoFar.value(p);
-                    const int size = deck ? int(deck->getCards().size()) : 0;
+                const auto planDrawBy = [&](Server_Player *who, int amount) {
+                    Server_CardZone *whoDeck = who == p ? deck : who->getZones().value(ZoneNames::DECK);
+                    const int already = milledSoFar.value(who);
+                    const int size = whoDeck ? int(whoDeck->getCards().size()) : 0;
                     const int taken = qMax(0, qMin(amount, size - already));
                     for (int i = 0; i < taken; ++i) {
-                        plannedDrawn[p].append(deck->getCards().at(already + i));
+                        plannedDrawn[who].append(whoDeck->getCards().at(already + i));
                     }
-                    milledSoFar[p] = already + taken;
-                    steps.append({Step::Draw, {p}, amount});
+                    milledSoFar[who] = already + taken;
+                    steps.append({Step::Draw, {who}, amount});
                 };
+                const auto planDraw = [&](int amount) { planDrawBy(p, amount); };
                 // C1-5: a replaced draw is a list of outcomes in order: cards drawn, or a permanent's body run once.
                 // The body is planned after the draws before it, so it sees the library they leave.
                 if (drawPlan.outcomes.isEmpty()) {
@@ -5407,7 +5409,24 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 for (const effectsupport::DrawOutcome &outcome : drawPlan.outcomes) {
                     if (!outcome.body) {
-                        planDraw(outcome.draws);
+                        // C1-9: a replacing body can make another player draw.
+                        Server_Player *drawerOfOutcome = p;
+                        if (outcome.drawer) {
+                            drawerOfOutcome = nullptr;
+                            for (Server_Player *candidate : players) {
+                                if (candidate == outcome.drawer) {
+                                    drawerOfOutcome = candidate;
+                                }
+                            }
+                        }
+                        if (!drawerOfOutcome) {
+                            const QString reason = QStringLiteral("this draw is replaced by a player the server can't "
+                                                                  "find; draw by hand");
+                            gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api,
+                                              reason, QStringLiteral("resolve"));
+                            return reason;
+                        }
+                        planDrawBy(drawerOfOutcome, outcome.draws);
                         continue;
                     }
                     Server_Card *bodyCard = const_cast<Server_Card *>(outcome.body);

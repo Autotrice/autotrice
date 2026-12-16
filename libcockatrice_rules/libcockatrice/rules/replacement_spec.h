@@ -5,6 +5,7 @@
 #include "static_condition.h"
 #include "valid_selector.h"
 
+#include <QList>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -357,8 +358,28 @@ struct ReplacementSpec
         bool optional = false; ///< `Optional$ True`
         /// C1-7: `OptionalDecider$` verbatim; empty is the replacing permanent's controller. Only `You` is automated.
         QString optionalDecider;
+        /// C1-9: `NotFirstCardInDrawStep$ True`: the first card its drawer draws in their own draw step is not
+        /// replaced.
+        bool notFirstInDrawStep = false;
+        /// C1-9: `CheckSVar$ X | SVarCompare$ LE<n>` with `X` = `Count$ValidHand Card.YouOwn`: the line applies only
+        /// while its controller has at most this many cards in hand (-1: no such check).
+        int handMax = -1;
+        /// C1-9: `Number$` verbatim (`GE2` is the only value a draw body reads).
+        QString number;
     };
     std::optional<RunChain> runChain;
+
+    /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
+    /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
+    struct DrawBody
+    {
+        /// Who draws, in the order the body names them: true = the player whose draw was replaced, false = You.
+        QList<bool> order;
+        int numCards = 1;          ///< fixed count, or the added count when @c plusReplaced
+        bool plusReplaced = false; ///< `ReplaceCount$Number/Plus.N`: the replaced count plus N
+    };
+    /// Reads @p link as a DrawBody; nullopt for any other shape (extra parameters, a sub-ability, a target).
+    static std::optional<DrawBody> parseDrawBody(const CardFace &face, const ScriptAbility &link);
 
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`

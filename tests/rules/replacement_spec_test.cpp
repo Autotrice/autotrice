@@ -699,8 +699,8 @@ TEST(ReplacementRunChain, OptionalAndDrawCardsAndEmptyLibraryTriple)
 
 TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
 {
-    for (const char *extra :
-         {"NotFirstCardInDrawStep$ True", "ValidCard$ Card.Self", "Secondary$ True", "ReplacementResult$ Updated"}) {
+    for (const char *extra : {"NotFirstCardInDrawStep$ False", "CheckSVar$ X", "ValidCard$ Card.Self",
+                              "Secondary$ True", "ReplacementResult$ Updated"}) {
         const ReplacementSpec s = parse(drawFace(
             QStringLiteral("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body | ") + QString::fromLatin1(extra)));
         EXPECT_FALSE(s.runChain.has_value()) << extra;
@@ -988,4 +988,72 @@ TEST(ReplacementRunChain, ChoicesWithAnUnsupportedBranchOrShapeStayRefused)
     // A choice inside a choice.
     f = choiceFace(choice, kUntilLand, "DB$ GenericChoice | Choices$ A,B | SpellDescription$ Nested");
     EXPECT_FALSE(parse(f).bodySupported(f));
+}
+
+// C1-9: a body that draws, by the replacing permanent's controller and/or the replaced player.
+TEST(ReplacementRunChain, DrawBodiesForAnotherPlayerAreSupported)
+{
+    for (const char *body :
+         {"DB$ Draw | Defined$ You | NumCards$ 1", "DB$ Draw | Defined$ You & ReplacedPlayer",
+          "DB$ Draw | Defined$ ReplacedPlayer | NumCards$ 2", "DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1"}) {
+        CardFace f = drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | "
+                              "NotFirstCardInDrawStep$ True | ReplaceWith$ Body",
+                              body);
+        const ReplacementSpec s = parse(f);
+        ASSERT_TRUE(s.runChain.has_value()) << body;
+        EXPECT_TRUE(s.runChain->notFirstInDrawStep) << body;
+        EXPECT_TRUE(s.bodySupported(f)) << body;
+        EXPECT_FALSE(checkSupport(f).vetoed) << body;
+    }
+    CardFace gated = drawFace("Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | "
+                              "Number$ GE2 | ReplaceWith$ Body",
+                              "DB$ Draw | Defined$ You & ReplacedPlayer");
+    EXPECT_TRUE(parse(gated).bodySupported(gated));
+}
+
+TEST(ReplacementRunChain, HandSizeConditionIsReadForOneOrFewer)
+{
+    CardFace f = drawFace("Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | CheckSVar$ X | "
+                          "SVarCompare$ LE1 | ReplaceWith$ Body",
+                          "DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1");
+    f.svars.insert("X", "Count$ValidHand Card.YouOwn");
+    ReplacementSpec s = parse(f);
+    ASSERT_TRUE(s.runChain.has_value());
+    EXPECT_EQ(s.runChain->handMax, 1);
+    EXPECT_TRUE(s.bodySupported(f));
+    EXPECT_FALSE(checkSupport(f).vetoed);
+    // Any other count or comparison is not read.
+    f.svars.insert("X", "Count$ValidBattlefield Creature.YouCtrl");
+    EXPECT_FALSE(parse(f).runChain.has_value());
+    f.svars.insert("X", "Count$ValidHand Card.YouOwn");
+    CardFace gt = drawFace("Event$ DrawCards | ValidPlayer$ You | CheckSVar$ X | SVarCompare$ GE3 | ReplaceWith$ Body",
+                           "DB$ Draw | NumCards$ ReplaceCount$Number/Plus.1");
+    gt.svars.insert("X", "Count$ValidHand Card.YouOwn");
+    EXPECT_FALSE(parse(gt).runChain.has_value());
+}
+
+TEST(ReplacementRunChain, UnreadableDrawBodiesStayRefused)
+{
+    for (const char *body :
+         {"DB$ Draw | Defined$ Opponent", "DB$ Draw | Defined$ You | NumCards$ X",
+          "DB$ Draw | Defined$ You | SubAbility$ Next", "DB$ Draw | Defined$ You | ValidTgts$ Player",
+          "DB$ Draw | Defined$ You & You", "DB$ Draw | Defined$ You | Mandatory$ True",
+          "DB$ Draw | NumCards$ ReplaceCount$Number/Times.2", "DB$ Draw | NumCards$ 0"}) {
+        CardFace f =
+            drawFace("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ Body", body);
+        EXPECT_FALSE(parse(f).bodySupported(f)) << body;
+    }
+    // "May" draws are asked per draw by a handler; a draw body has none.
+    CardFace opt =
+        drawFace("Event$ Draw | ValidPlayer$ Opponent | Optional$ True | ReplaceWith$ Body", "DB$ Draw | Defined$ You");
+    EXPECT_FALSE(parse(opt).bodySupported(opt));
+    // Only the first link may draw; a draw after another link has no handler.
+    CardFace later =
+        drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "DB$ Dig | DigNum$ 1 | SubAbility$ Next");
+    later.svars.insert("Next", "DB$ Draw | Defined$ You");
+    EXPECT_FALSE(parse(later).bodySupported(later));
+    // A Number$ other than GE2 is not read.
+    CardFace number = drawFace("Event$ DrawCards | ValidPlayer$ Opponent | Number$ GE3 | ReplaceWith$ Body",
+                               "DB$ Draw | Defined$ You");
+    EXPECT_FALSE(parse(number).bodySupported(number));
 }
