@@ -126,6 +126,34 @@ Server_CardZone *tableOf(Server_Player *player)
     return player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
 }
 
+/// The permanent a GainControl step took, found by identity on whichever battlefield it stands on now: its table slot
+/// (player and id) changes every time it changes hands, the object does not. Steps without the object fall back to the
+/// slot they recorded. Only addresses of cards on a table are ever dereferenced.
+Server_Card *stepCard(Server_Game *game, const ResolveUndoStep &step)
+{
+    const QVariant object = step.data.value(QStringLiteral("object"));
+    if (object.isValid()) {
+        const quintptr address = static_cast<quintptr>(object.toULongLong());
+        for (Server_AbstractParticipant *participant : game->getPlayers()) {
+            Server_CardZone *table = tableOf(qobject_cast<Server_Player *>(participant));
+            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                if (reinterpret_cast<quintptr>(c) == address) {
+                    return c;
+                }
+            }
+        }
+        return nullptr;
+    }
+    return tableOf(findLivePlayer(game, step.playerId))
+               ? tableOf(findLivePlayer(game, step.playerId))->getCard(step.cardId)
+               : nullptr;
+}
+
+Server_AbstractPlayer *holderOf(const Server_Card *card)
+{
+    return card && card->getZone() ? card->getZone()->getPlayer() : nullptr;
+}
+
 bool hasTimedOrWhileSourceResolution(const Server_Game *game,
                                      const Server_Card *card,
                                      bool *whileSource = nullptr,
@@ -215,6 +243,7 @@ public:
         step.data.insert(QStringLiteral("effectId"), effectId);
         step.data.insert(QStringLiteral("from"), holderId);
         step.data.insert(QStringLiteral("fromCardId"), oldCardId);
+        step.data.insert(QStringLiteral("object"), static_cast<qulonglong>(reinterpret_cast<quintptr>(card)));
         step.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges()); // undo finds this object, not a slot
         step.data.insert(QStringLiteral("moved"), moves);
         step.data.insert(QStringLiteral("reattached"), reattached);
@@ -405,8 +434,8 @@ public:
                 }
                 const Server_Card *source = ctx.sourcePermanent;
                 const bool attachedTo = source && source->getParentCard() == card;
-                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster,
-                                                                    card == source, attachedTo, source);
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, holder == ctx.caster, card == source, attachedTo, source);
                 const rules::Match match = spec.allSelector.matches(facts);
                 if (match == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; change control by hand")
@@ -599,8 +628,7 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Player *taker = findLivePlayer(game, step.playerId);
-        const Server_Card *card = tableOf(taker) ? tableOf(taker)->getCard(step.cardId) : nullptr;
+        const Server_Card *card = stepCard(game, step);
         if (!card) {
             return QStringLiteral("a permanent that was taken is no longer on the battlefield you took it to");
         }
@@ -619,7 +647,8 @@ public:
             for (const Server_Card *child : card->getAttachedCards()) {
                 const qulonglong childAddr = static_cast<qulonglong>(reinterpret_cast<quintptr>(child));
                 if (!knownChildren.contains(childAddr)) {
-                    return QStringLiteral("another permanent has been attached to %1 since the resolve").arg(nameOf(card));
+                    return QStringLiteral("another permanent has been attached to %1 since the resolve")
+                        .arg(nameOf(card));
                 }
             }
         }
@@ -628,19 +657,20 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        Server_Player *taker = findLivePlayer(game, step.playerId);
-        Server_Card *card = tableOf(taker)->getCard(step.cardId);
+        Server_Card *card = stepCard(game, step);
+        Server_AbstractPlayer *taker = holderOf(card) ? holderOf(card) : findLivePlayer(game, step.playerId);
+        const int cardId = card ? card->getId() : step.cardId;
         const QStringList keywords = step.data.value(QStringLiteral("keywords")).toStringList();
         if (!keywords.isEmpty()) {
             EndOfTurnBuff buff;
-            buff.targetPlayerId = step.playerId;
-            buff.targetCardId = step.cardId;
+            buff.targetPlayerId = taker->getPlayerId();
+            buff.targetCardId = cardId;
             buff.addKeywords = keywords;
             buff.sourceName = step.data.value(QStringLiteral("source")).toString();
             game->removeEotBuffs({buff});
         }
         if (step.data.value(QStringLiteral("wasTapped")).toBool()) {
-            mutators::setCardTapped(taker, ges, step.cardId, true, false);
+            mutators::setCardTapped(taker, ges, cardId, true, false);
         }
         const int effectId = step.data.value(QStringLiteral("effectId")).toInt();
         if (effectId > 0) {
