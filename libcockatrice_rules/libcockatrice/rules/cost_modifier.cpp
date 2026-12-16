@@ -190,7 +190,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.reasons.append(QStringLiteral("type:") + type);
     }
     mod.validSpell = ability.param(key("ValidSpell")).trimmed();
-    if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any && mod.validSpell.startsWith(QLatin1String("Activated"))) {
+    if (!mod.validSpell.isEmpty() && mod.applies == Applies::Any &&
+        mod.validSpell.startsWith(QLatin1String("Activated"))) {
         mod.applies = Applies::Ability;
     }
 
@@ -205,13 +206,15 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.activator = Activator::You;
     } else if (mod.activatorText == QLatin1String("Player")) {
         mod.activator = Activator::Any; // W23-1: every player who casts or activates
-    } else if (mod.activatorText == QLatin1String("Opponent") || mod.activatorText == QLatin1String("Player.Opponent")) {
+    } else if (mod.activatorText == QLatin1String("Opponent") ||
+               mod.activatorText == QLatin1String("Player.Opponent")) {
         mod.activator = Activator::Opponent;
     } else {
         mod.activator = Activator::Other;
     }
 
-    mod.validCardText = ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    mod.validCardText =
+        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
     mod.validCard = ValidSelector::parse(mod.validCardText);
     for (const QString &part : mod.validCard.unsupported) {
         mod.reasons.append(QStringLiteral("valid:") + part);
@@ -287,10 +290,9 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.reasons.append(QStringLiteral("validTarget:") + part);
         }
     }
-    static const QSet<QString> conditionKeys = {"IsPresent2", "Relative", "AffectedDefined",
-                                                "CheckSecondSVar", "ConditionDescription",
-                                                "ManaColor", "CostFor", "ValidActivator", "OnlyFirst", "FirstOnly",
-                                                "IsOnly"};
+    static const QSet<QString> conditionKeys = {
+        "IsPresent2", "Relative",       "AffectedDefined", "CheckSecondSVar", "ConditionDescription", "ManaColor",
+        "CostFor",    "ValidActivator", "OnlyFirst",       "FirstOnly",       "OnlyFirstSpell",       "IsOnly"};
     // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
     // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
     const bool relativeIsSelf = ability.param(key("Relative")).trimmed() == QLatin1String("True") &&
@@ -318,6 +320,20 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     }
     mod.reasons.removeDuplicates();
     return mod;
+}
+
+QStringList CostModifier::staticReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    const CostModifier mod = parse(ability, svars);
+    QStringList why = mod.reasons;
+    if (mod.activator == Activator::Other) {
+        why.append(QStringLiteral("activator:") + mod.activatorText);
+    }
+    if (mod.applies == Applies::Spell && !mod.validSpell.isEmpty()) {
+        why.append(QStringLiteral("validSpell:") + mod.validSpell);
+    }
+    why.removeDuplicates();
+    return why;
 }
 
 CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const QMap<QString, QString> &svars)
@@ -369,7 +385,10 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
         return mod;
     }
     // Affinity counts permanents the caster controls; a `.YouCtrl` the script already wrote isn't doubled.
-    const QString valid = type.contains(QLatin1String("YouCtrl")) ? type : type + (type.contains(QLatin1Char('.')) ? QStringLiteral("+YouCtrl") : QStringLiteral(".YouCtrl"));
+    const QString valid =
+        type.contains(QLatin1String("YouCtrl"))
+            ? type
+            : type + (type.contains(QLatin1Char('.')) ? QStringLiteral("+YouCtrl") : QStringLiteral(".YouCtrl"));
     mod.count = CountExpr::parseAmount(QStringLiteral("Count$Valid ") + valid, {});
     if (!mod.count.isSupported() || mod.count.usesTarget() || mod.count.usesLibraryCards()) {
         mod.reasons.append(QStringLiteral("affinity:") + type);
