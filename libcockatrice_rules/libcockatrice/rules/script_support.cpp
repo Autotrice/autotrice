@@ -2526,8 +2526,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
+    // A leave trigger's TriggeredCard is the card that left; off the battlefield the gate reads what it keeps
+    // (types, colours, names), not state it lost, as for Defined$ in the ChangeZone case below.
+    const bool leftCardGate = linkGate.defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredNewCard &&
+                              triggerScope.hasTriggeredCardFacts && !linkGate.stateDependent &&
+                              !linkGate.controlDependent;
     if (linkGate.present && !linkGate.onBattlefield && linkGate.defined.usesTriggered() &&
-        !triggerScope.hasTriggeredCard) {
+        !triggerScope.hasTriggeredCard && !leftCardGate) {
         reasons.append(QStringLiteral("param:%1.ConditionDefined").arg(ability.api));
     }
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.

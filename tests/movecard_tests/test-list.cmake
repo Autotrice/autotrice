@@ -667,6 +667,7 @@ set(MOVECARD_STANDARD_TESTS
   w23_8_storesvar_test
   wheels_test
   x_paid_test
+  yarus_faceup_return_test
   zero_amount_looks_test
   zone_all_defined_test
   zone_all_exile_test

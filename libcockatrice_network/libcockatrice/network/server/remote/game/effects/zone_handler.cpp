@@ -1220,7 +1220,7 @@ public:
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false);
                     if (zoneName != QLatin1String(ZoneNames::TABLE)) {
                         facts.offBattlefield = true; // `Permanent` must not match an instant or sorcery
-                        facts.ownerKnown = true; // a graveyard is its owner's
+                        facts.ownerKnown = true;     // a graveyard is its owner's
                         facts.youOwn = player == ctx.caster;
                     }
                     facts.xValue = xValue;
@@ -1963,6 +1963,10 @@ public:
                     enterItems.append(makePreMoveEnterItem(each.card, taker ? taker : each.controller, enterFace,
                                                            spec.faceDown, spec.tapped, spec.withCountersType,
                                                            counterAmount));
+                    // A later link reading the remembered card (turn it face up) finds it on the battlefield.
+                    if (spec.rememberChanged && ctx.remembered) {
+                        ctx.remembered->enteringBattlefield.insert(each.card, taker ? taker : each.controller);
+                    }
                 }
             } else {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")

@@ -221,7 +221,10 @@ public:
             if (turnDown && card->getFaceDown()) {
                 continue; // already face down: nothing to do
             }
-            if (turnUp && !card->getFaceDown()) {
+            // A card an earlier link puts onto the battlefield is still where it was: it may enter face down, and the
+            // turn-up step itself leaves it alone if it comes in face up.
+            const bool entering = ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
+            if (turnUp && !card->getFaceDown() && !entering) {
                 continue; // already face up: nothing to do
             }
             if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
