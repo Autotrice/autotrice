@@ -7507,8 +7507,9 @@ QString runResolveSegment(SegmentContext &seg,
                 const int counterId = step.card->counterIdForType(step.counterType);
                 const int before = step.card->getCounter(counterId);
                 if (Server_CardZone *cardZone = step.card->getZone();
-                    cardZone && cardZone->getName() == QLatin1String(ZoneNames::EXILE)) {
-                    // KW-SUSPEND: a card in exile (no coordinates, so no client command): set it directly.
+                    cardZone && cardZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    // KW-SUSPEND / L6c: a card in exile or a graveyard (no coordinates, so no client command): set it
+                    // directly.
                     if (cardZone->getPlayer() != step.controller) {
                         break; // the card moved since the plan; nothing to change
                     }
@@ -7522,7 +7523,7 @@ QString runResolveSegment(SegmentContext &seg,
                         undoStep.cardId = step.card->getId();
                         undoStep.counterId = counterId;
                         undoStep.counterType = Server_Card::normalizeCounterType(step.counterType);
-                        undoStep.counterZone = QString::fromLatin1(ZoneNames::EXILE);
+                        undoStep.counterZone = cardZone->getName();
                         undoStep.delta = exileDelta;
                         record.steps.append(undoStep);
                     }
