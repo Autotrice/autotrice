@@ -297,7 +297,7 @@ bool readsExiledWith(const rules::CardFace *face)
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
                (line.api == QLatin1String("Play") &&
                 line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
-               (line.api == QLatin1String("ChangeZoneAll") &&
+               ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
@@ -1362,6 +1362,11 @@ public:
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
+        // J4d: a pick from a hand shows nothing, so `NoReveal$ True` changes nothing there (the support check reads
+        // it).
+        if (spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand) {
+            unsupported.removeAll(QStringLiteral("zone-param:NoReveal"));
+        }
         // W13-CHOOSER: a link that targets a player picks cards from that player's zone; the cards are not targets.
         bool playerPick = false;
         if (ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
@@ -1572,7 +1577,8 @@ public:
         if (spec.gainControl &&
             (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
              (spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("ExiledWith") &&
-              origin != QLatin1String(ZoneNames::GRAVE)))) {
+              origin != QLatin1String(ZoneNames::GRAVE) &&
+              !(origin == QLatin1String(ZoneNames::EXILE) && !ctx.targeted && spec.defined.isEmpty())))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         Server_Player *taker = spec.gainControl ? ctx.caster : nullptr;
@@ -2496,8 +2502,14 @@ private:
         // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
         // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
         const QStringList alternatives = valid.split(QLatin1Char(','));
+        // J4d: "put a creature card exiled with this onto the battlefield under your control": the cards the source's
+        // exiled-with records name, in any player's exile (a card exiled from an opponent's zone stays there).
+        const bool exiledWithPick =
+            origin == QLatin1String(ZoneNames::EXILE) && spec.origins.size() == 1 && spec.gainControl &&
+            !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ValidTgts")) && !spec.atRandom &&
+            destination == QLatin1String(ZoneNames::TABLE) && valid.contains(QLatin1String("ExiledWithSource"));
         const bool anyGrave =
-            !fromHand && spec.gainControl && !link.has(QStringLiteral("DefinedPlayer")) &&
+            !fromHand && !exiledWithPick && spec.gainControl && !link.has(QStringLiteral("DefinedPlayer")) &&
             !link.has(QStringLiteral("ValidTgts")) &&
             !std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 return each.contains(QLatin1String("YouOwn")) || each.contains(QLatin1String("YouCtrl"));
@@ -2513,8 +2525,8 @@ private:
         const bool commandOnly = origin == QLatin1String(ZoneNames::COMMAND);
         const bool exileOnly = (origin == QLatin1String(ZoneNames::EXILE) || commandOnly) && !graveOrExile;
         if (exileOnly &&
-            (anyGrave || spec.gainControl || spec.atRandom || spec.reorder || spec.shuffle || spec.imprint ||
-             !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
+            (anyGrave || (spec.gainControl && !exiledWithPick) || spec.atRandom || spec.reorder || spec.shuffle ||
+             spec.imprint || !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
              destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
@@ -2523,7 +2535,7 @@ private:
         QHash<Server_Card *, Server_Player *> holders; // only the cards of another player's graveyard
         QHash<const Server_Card *, QString> otherZone; // only the cards that are not in `origin`
         QList<Server_Player *> owners{caster};
-        if (anyGrave) {
+        if (anyGrave || exiledWithPick) {
             for (Server_Player *p : ctx.players) {
                 if (p != caster) {
                     owners.append(p);
@@ -2584,10 +2596,20 @@ private:
         const QList<Server_Card *> drawn =
             fromHand && ctx.plannedDrawn ? ctx.plannedDrawn->value(caster) : QList<Server_Card *>();
         pool.append(drawn); // PROMPT-AFTER: "draw a card, then put a land from your hand" may take the drawn one
+        QSet<const Server_Card *> exiledWithSource;
+        const bool readsExiledWithSource = exileOnly && valid.contains(QLatin1String("ExiledWithSource"));
+        if (readsExiledWithSource) {
+            if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
             facts.xValue = selectorX;
+            facts.exiledWithSourceKnown = readsExiledWithSource;
+            facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
             facts.youOwn = yours;
@@ -3534,6 +3556,50 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         game->recomputeStatics(ges);
         game->offerTriggers(ges); // enter triggers of what just returned
     }
+}
+
+/// EXILED-WITH: only ChangeZone and ChangeZoneAll record what they exile. True when @p face has another way to exile
+/// (a Dig, a mill, an exile cost), so the record may be missing cards.
+static bool exilesUnrecorded(const rules::CardFace *face)
+{
+    if (!face) {
+        return true;
+    }
+    const auto unrecorded = [](const rules::ScriptAbility &line) {
+        if (line.param(QStringLiteral("Cost")).contains(QLatin1String("Exile"))) {
+            return true;
+        }
+        if (line.api == QLatin1String("ChangeZone") || line.api == QLatin1String("ChangeZoneAll")) {
+            return false;
+        }
+        return line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") ||
+               line.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile");
+    };
+    return std::any_of(face->abilities.cbegin(), face->abilities.cend(), unrecorded) ||
+           std::any_of(face->svars.cbegin(), face->svars.cend(),
+                       [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
+}
+
+QString effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out)
+{
+    const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
+    const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
+    if (offered && !host && ctx.spell->isOfferedTrigger()) {
+        host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
+    }
+    if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
+        return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");
+    }
+    QList<EffectTarget> named;
+    if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(QStringLiteral("ExiledWith")),
+                                                             ctx, ZoneNames::EXILE, named);
+        !reason.isEmpty()) {
+        return reason;
+    }
+    for (const EffectTarget &each : named) {
+        out.insert(each.card);
+    }
+    return {};
 }
 
 QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,

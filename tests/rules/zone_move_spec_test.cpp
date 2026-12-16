@@ -359,3 +359,36 @@ TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
             << c.script << " -> " << r.join(", ").toStdString();
     }
 }
+
+TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
+{
+    const J4dCase supported[] = {
+        // Sylvan Library's put-back: a pick from the hand shows nothing, so NoReveal$ True is already what happens
+        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True | "
+         "NoReveal$ True\n",
+         ""},
+        // a pick across every player's exile, taking control of what the source exiled
+        {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ "
+         "Creature.ExiledWithSource | GainControl$ True | Mandatory$ True | ChangeNum$ 1\n",
+         ""},
+    };
+    for (const auto &c : supported) {
+        EXPECT_TRUE(chainReasons(c.script).isEmpty())
+            << c.script << " -> " << chainReasons(c.script).join(", ").toStdString();
+    }
+    const J4dCase refused[] = {
+        {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeType$ Card | NoReveal$ False\n", "NoReveal"},
+        {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", "NoReveal"},
+        {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ Creature | "
+         "GainControl$ True\n",
+         "GainControl"},
+        {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Hand | Hidden$ True | ChangeType$ "
+         "Creature.ExiledWithSource | GainControl$ True\n",
+         "GainControl"},
+    };
+    for (const auto &c : refused) {
+        const QStringList r = chainReasons(c.script);
+        EXPECT_TRUE(r.join(QLatin1Char(' ')).contains(QLatin1String(c.refusedFor)))
+            << c.script << " -> " << r.join(", ").toStdString();
+    }
+}
