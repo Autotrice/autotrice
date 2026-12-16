@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -36,6 +37,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -110,6 +112,16 @@ const char *kScripts[][2] = {
     {"gatedthorn",
      "Name:Test Gated Thorn\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
      "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True | Condition$ Bogus\n"},
+    // I5a: spells whose Effect names the targeted player's creatures through `RememberedPlayerCtrl`.
+    {"hush", "Name:Test Hush\nManaCost:1 U\nTypes:Sorcery\n"
+             "A:SP$ Effect | ValidTgts$ Player | StaticAbilities$ NoAttack | RememberObjects$ Targeted\n"
+             "SVar:NoAttack:Mode$ CantAttack | ValidCard$ Creature.RememberedPlayerCtrl | Description$ x\n"},
+    {"gale", "Name:Test Gale\nManaCost:1 R\nTypes:Sorcery\n"
+             "A:SP$ Effect | ValidTgts$ Player | StaticAbilities$ NoBlock | RememberObjects$ Targeted\n"
+             "SVar:NoBlock:Mode$ CantBlock | ValidCard$ Creature.RememberedPlayerCtrl | Description$ x\n"},
+    {"incite", "Name:Test Incite\nManaCost:1 R\nTypes:Sorcery\n"
+               "A:SP$ Effect | ValidTgts$ Player | StaticAbilities$ Charge | RememberObjects$ Targeted\n"
+               "SVar:Charge:Mode$ MustAttack | ValidCreature$ Creature.RememberedPlayerCtrl | Description$ x\n"},
     {"fury", "Name:Test Fury\nManaCost:3\nTypes:Creature Fury\nPT:3/3\n"
              "S:Mode$ MustAttack | ValidCreature$ Creature.Self | Description$ x\n"},
 };
@@ -117,8 +129,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Brute", "Test Hawk", "Test Edict", "Test Skyward", "Test Dread", "Test Hellbent",
-                             "Test Fury", "Test Thorn", "Test Spider", "Test Gated Thorn"}) {
+    for (const char *name :
+         {"Test Brute", "Test Hawk", "Test Edict", "Test Skyward", "Test Dread", "Test Hellbent", "Test Fury",
+          "Test Hush", "Test Gale", "Test Incite", "Test Thorn", "Test Spider", "Test Gated Thorn"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -317,6 +330,29 @@ protected:
         return players[player]->cmdPromptResponse(cmd, rc, ges);
     }
 
+    /// Casts @p name (a sorcery that targets a player) from the stack as player 0 at @p target.
+    bool castAtPlayer(const QString &name, int target)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        if (!spell) {
+            return false;
+        }
+        Command_CreateArrow arrowCmd;
+        arrowCmd.set_start_player_id(0);
+        arrowCmd.set_start_zone(ZoneNames::STACK);
+        arrowCmd.set_start_card_id(spell->getId());
+        arrowCmd.set_target_player_id(target);
+        ResponseContainer rc(0);
+        GameEventStorage arrowGes;
+        if (players[0]->cmdCreateArrow(arrowCmd, rc, arrowGes) != Response::RespOk) {
+            return false;
+        }
+        Command_ResolveCard resolve;
+        resolve.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return players[0]->cmdResolveCard(resolve, rc, ges) == Response::RespOk;
+    }
+
     QList<CombatIssue> issues(const QList<CombatAttack> &attacks)
     {
         return combatRestrictionIssues(game, server.library, attacks, false);
@@ -496,6 +532,113 @@ TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedWithAnUnsupportedConditionS
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(spider->getDamage(), 2);
+}
+
+// I5a: `RememberedPlayerCtrl` (the targeted player's creatures) in a combat static an Effect makes.
+namespace
+{
+using StaticMap = QMap<QString, QString>;
+
+QStringList effectReasons(const QString &link, const StaticMap &svars)
+{
+    return rules::EffectStaticSpec::parse(rules::ScriptAbility::parse(link), svars).reasons;
+}
+
+const QString kTargetedPlayer = "DB$ Effect | ValidTgts$ Player | StaticAbilities$ S | RememberObjects$ Targeted";
+} // namespace
+
+TEST(CombatStaticEffectForms, RememberedPlayerSelectorIsSupportedForEveryCombatMode)
+{
+    for (const char *line :
+         {"Mode$ CantAttack | ValidCard$ Creature.RememberedPlayerCtrl",
+          "Mode$ CantBlock | ValidCard$ Creature.RememberedPlayerCtrl",
+          "Mode$ MustAttack | ValidCreature$ Creature.RememberedPlayerCtrl",
+          "Mode$ CantAttack | ValidCard$ Creature.!RememberedPlayerCtrl",
+          "Mode$ CantBlockBy | ValidAttacker$ Creature | ValidBlocker$ Creature.withoutFlying+RememberedPlayerCtrl"}) {
+        EXPECT_TRUE(effectReasons(kTargetedPlayer, {{"S", line}}).isEmpty()) << line;
+    }
+}
+
+TEST(CombatStaticEffectForms, RememberedPlayerNeedsAnEffectThatRemembersAPlayer)
+{
+    const QString line = "Mode$ CantAttack | ValidCard$ Creature.RememberedPlayerCtrl";
+    EXPECT_TRUE(effectReasons("DB$ Effect | StaticAbilities$ S", {{"S", line}}).contains("static:remembered"));
+    EXPECT_FALSE(effectReasons("DB$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ S",
+                               {{"S", line}})
+                     .isEmpty());
+}
+
+TEST(CombatStaticEffectForms, RememberedDefenderFiltersAndOtherUnreadFormsStayManual)
+{
+    // Target$ naming the remembered player, a chosen-direction restriction and a variable attack tax are not read.
+    EXPECT_FALSE(effectReasons(kTargetedPlayer,
+                               {{"S", "Mode$ CantAttack | ValidCard$ Creature.YouCtrl | Target$ Player.IsRemembered"}})
+                     .isEmpty());
+    EXPECT_FALSE(effectReasons("DB$ Effect | StaticAbilities$ S",
+                               {{"S", "Mode$ CantAttack | DefenderNotNearestToYouInChosenDirection$ True"}})
+                     .isEmpty());
+    EXPECT_FALSE(effectReasons("DB$ Effect | StaticAbilities$ S",
+                               {{"S", "Mode$ CantAttackUnless | ValidCard$ Creature | Cost$ XChosen"},
+                                {"XChosen", "Count$ChosenNumber"}})
+                     .isEmpty());
+}
+
+// Already supported before I5a (no change needed): a named attacker and the optional unblocked assignment.
+TEST(CombatStaticEffectForms, NamedAttackerAndOptionalUnblockedAlreadyWork)
+{
+    EXPECT_TRUE(effectReasons("DB$ Effect | StaticAbilities$ S",
+                              {{"S", "Mode$ CantBlockBy | ValidAttacker$ Creature.namedTest Name"}})
+                    .isEmpty());
+    EXPECT_TRUE(
+        effectReasons("DB$ Effect | StaticAbilities$ S",
+                      {{"S", "Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.EffectSource | Optional$ True"}})
+            .isEmpty());
+}
+
+TEST_F(CombatStaticFormsTest, TargetedPlayersCreaturesCantAttackThisTurn)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    ASSERT_TRUE(castAtPlayer("Test Hush", 1));
+    EXPECT_TRUE(issues({attack(mine, 0, 1)}).isEmpty());
+    const auto bad = issues({attack(theirs, 1, 0)});
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_TRUE(bad[0].reason.contains("Test Bear can't attack because of Test Hush")) << bad[0].reason.toStdString();
+    // One undo unit: the restriction goes with the resolution.
+    GameEventStorage ges;
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_TRUE(issues({attack(theirs, 1, 0)}).isEmpty());
+}
+
+TEST_F(CombatStaticFormsTest, TargetedPlayersCreaturesCantBlockThisTurn)
+{
+    startGame();
+    Server_Card *brute = put(players[0], "Test Brute");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *third = put(players[2], "Test Bear");
+    ASSERT_TRUE(castAtPlayer("Test Gale", 1));
+    const auto bad = issues({attack(brute, 0, 1, {{1, theirs}})});
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_TRUE(bad[0].reason.contains("Test Bear can't block because of Test Gale")) << bad[0].reason.toStdString();
+    EXPECT_TRUE(issues({attack(brute, 0, 2, {{2, third}})}).isEmpty());
+}
+
+TEST_F(CombatStaticFormsTest, TargetedPlayersCreaturesMustAttackThisTurn)
+{
+    startGame();
+    Server_Card *home = put(players[1], "Test Bear");
+    Server_Card *out = put(players[1], "Test Brute");
+    home->setTapped(false);
+    out->setTapped(false);
+    put(players[0], "Test Bear"); // the caster's own creature is not named
+    game->setActivePlayer(1);     // their turn: the creatures they control must attack
+    ASSERT_TRUE(castAtPlayer("Test Incite", 1));
+    const auto bad = issues({attack(out, 1, 0)});
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_TRUE(bad[0].reason.contains("Test Bear must attack if able because of Test Incite"))
+        << bad[0].reason.toStdString();
+    EXPECT_TRUE(issues({attack(out, 1, 0), attack(home, 1, 0)}).isEmpty());
 }
 
 } // namespace
