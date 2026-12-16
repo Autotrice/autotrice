@@ -22,13 +22,13 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
+// The global `RNG_Abstract *rng` is defined by movecard_rng.cpp, which this grouped test links.
 namespace
 {
 
@@ -96,7 +96,13 @@ const char *kScripts[][2] = {
     {"tutor", "Name:Test Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
               "ChangeType$ Creature | Reveal$ True\n"},
     {"quiet", "Name:Test Quiet Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
-              "Hand | ChangeType$ Creature\n"},
+              "Hand | ChangeType$ Creature | Reveal$ False\n"},
+    {"trinket",
+     "Name:Test Trinket Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+     "Hand | ChangeType$ Creature | ChangeNum$ 1 | SpellDescription$ Search your library for a creature card, "
+     "reveal it, put it into your hand, then shuffle.\n"},
+    {"anytutor", "Name:Test Any Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+                 "Hand | ChangeType$ Card | ChangeNum$ 1\n"},
     {"none", "Name:Test Nothing\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
              "ChangeType$ Planeswalker\n"},
     {"two", "Name:Test Two\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
@@ -147,8 +153,9 @@ const char *kScripts[][2] = {
                  "ChangeNum$ 1 | Hidden$ True | Mandatory$ True\n"},
     {"diffnames", "Name:Test Different Names\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                   "Destination$ Hand | ChangeType$ Artifact | ChangeNum$ 2 | DifferentNames$ True\n"},
-    {"noshuffle", "Name:Test No Shuffle\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
-                  "Hand | ChangeType$ Creature | NoShuffle$ True | SubAbility$ DBShuffle\nSVar:DBShuffle:DB$ Shuffle\n"},
+    {"noshuffle",
+     "Name:Test No Shuffle\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
+     "Hand | ChangeType$ Creature | NoShuffle$ True | SubAbility$ DBShuffle\nSVar:DBShuffle:DB$ Shuffle\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"capped", "Name:Test Capped Tutor\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | Destination$ "
                "Hand | ChangeType$ Artifact.cmcLEX\nSVar:X:Count$Valid Land.YouCtrl\n"},
@@ -174,11 +181,14 @@ std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker 
     for (int i = 0; i < unscripted; ++i) {
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
-    for (const char *name :
-         {"Test Ramp", "Test Tutor", "Test Quiet Tutor", "Test Nothing", "Test Two", "Test Mill Tutor", "Test Path",
-          "Test Path", "Test Each Search", "Test Each Hand", "Test Cultivate", "Test Passage", "Test Worldly",
-          "Test Capped Tutor", "Test Gem", "Test Gem", "Test Idol", "Test Idol", "Test Different Names",
-          "Test No Shuffle"}) {
+    for (const char *name : {"Test Ramp",          "Test Tutor",       "Test Quiet Tutor",
+                             "Test Trinket Tutor", "Test Any Tutor",   "Test Nothing",
+                             "Test Two",           "Test Mill Tutor",  "Test Path",
+                             "Test Path",          "Test Each Search", "Test Each Hand",
+                             "Test Cultivate",     "Test Passage",     "Test Worldly",
+                             "Test Capped Tutor",  "Test Gem",         "Test Gem",
+                             "Test Idol",          "Test Idol",        "Test Different Names",
+                             "Test No Shuffle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -225,8 +235,8 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
-    int unscriptedCards = 0; ///< copies of a card with no script in every deck
-    bool splitCard = false;  ///< a split card and a tutor for instants in every deck
+    int unscriptedCards = 0;    ///< copies of a card with no script in every deck
+    bool splitCard = false;     ///< a split card and a tutor for instants in every deck
     bool includeWalker = false; ///< a planeswalker and a planeswalker-to-battlefield tutor in every deck
 
     void SetUp() override
@@ -362,10 +372,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -404,19 +412,25 @@ TEST_F(LibrarySearchTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | ChangeNum$ 1")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
+                                                    "ChangeType$ Land.Basic | Tapped$ True | ChangeNum$ 1")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ ChangeZone | Cost$ T | Origin$ Library | Destination$ Battlefield | ChangeType$ Plains,Island")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ ChangeZone | Cost$ T | Origin$ Library | Destination$ Battlefield | ChangeType$ Plains,Island")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | Reveal$ True")),
               QStringList{});
     // What stays manual, and why.
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ "
+                                                    "Hand | ChangeType$ Creature | ChangeNum$ 2 | Mandatory$ False")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ ChangeZone | Hidden$ True | Origin$ Library | Destination$ Graveyard | ChangeType$ Creature")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ 0"))
-                    .contains(QStringLiteral("zone:ChangeZone.ChangeNum")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ 0"))
+            .contains(QStringLiteral("zone:ChangeZone.ChangeNum")));
     // CHANGEZONE-V5: each named player searches their own library; forms that need a trigger record stay manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Opponent")),
@@ -444,14 +458,21 @@ TEST_F(LibrarySearchTest, SupportCheck)
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Battlefield | Destination$ Hand "
                                               "| ChangeType$ Creature | DefinedPlayer$ Player")),
         QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
-                    .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeNum$ X"))
+            .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | ChangeType$ Land"))
                     .contains(QStringLiteral("zone:ChangeZone.Destination.Library")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
-                    .contains(QStringLiteral("zone:ChangeZone.Shuffle")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Targeted")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Tapped$ True")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
+            .contains(QStringLiteral("zone:ChangeZone.Shuffle")));
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Defined$ Targeted"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Tapped$ True"))
+            .isEmpty());
 }
 
 TEST_F(LibrarySearchTest, RampPicksPrivatelyShufflesAndRefusesUndo)
@@ -921,34 +942,59 @@ TEST_F(LibrarySearchTest, RampSearchSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False")).isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse(
+            "SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature")),
+        QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | Shuffle$ False"))
+            .isEmpty());
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Artifact | ChangeNum$ 2 | DifferentNames$ True")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | "
+                                                    "ChangeType$ Artifact | ChangeNum$ 2 | DifferentNames$ True")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DifferentNames$ Maybe"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DifferentNames$ Maybe"))
                     .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
-                    .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand "
+                                              "| ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
+            .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
     // A search of another zone doesn't read DifferentNames or NoShuffle.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")).isEmpty());
-    // A NoShuffle search needs a later link to shuffle; alone or chained with another NoShuffle$ True link it stays manual.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse(
+                "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True"))
+            .isEmpty());
+    // A NoShuffle search needs a later link to shuffle; alone or chained with another NoShuffle$ True link it stays
+    // manual.
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True"))
+            .isEmpty());
     {
         const QMap<QString, QString> chainNoShuffle = {
-            {QStringLiteral("Next"), QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
+            {QStringLiteral("Next"),
+             QStringLiteral(
+                 "DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
         };
-        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"), false, &chainNoShuffle)
-                        .contains(QStringLiteral("zone:ChangeZone.NoShuffle")));
+        EXPECT_TRUE(
+            checkAbilityLink(
+                ScriptAbility::parse(
+                    "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),
+                false, &chainNoShuffle)
+                .contains(QStringLiteral("zone:ChangeZone.NoShuffle")));
         const QMap<QString, QString> chainShuffle = {
             {QStringLiteral("Next"), QStringLiteral("DB$ Shuffle")},
         };
-        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"), false, &chainShuffle),
+        EXPECT_EQ(checkAbilityLink(
+                      ScriptAbility::parse(
+                          "SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"),
+                      false, &chainShuffle),
                   QStringList{});
     }
     const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(ScriptAbility::parse(
@@ -956,9 +1002,10 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.differentNames);
     EXPECT_TRUE(spec.noShuffle);
-    EXPECT_FALSE(rules::ZoneMoveSpec::parse(ScriptAbility::parse(
-                     "SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DifferentNames$ True"))
-                     .unsupported.isEmpty());
+    EXPECT_FALSE(
+        rules::ZoneMoveSpec::parse(
+            ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DifferentNames$ True"))
+            .unsupported.isEmpty());
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesRefusesTwoCardsWithTheSameName)
@@ -1085,7 +1132,8 @@ TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNoti
             if (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
                 foundNotice = true;
                 EXPECT_EQ(QString::fromStdString(notice.card_name()), QStringLiteral("Test Walker"));
-                EXPECT_TRUE(QString::fromStdString(notice.reason()).contains(QStringLiteral("resolve its entry by hand")))
+                EXPECT_TRUE(
+                    QString::fromStdString(notice.reason()).contains(QStringLiteral("resolve its entry by hand")))
                     << notice.reason();
             }
         }
@@ -1093,4 +1141,33 @@ TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNoti
     EXPECT_TRUE(foundNotice);
     EXPECT_NE(undoResolve(players[0]), Response::RespOk); // library search shuffles and cannot be undone
     EXPECT_EQ(table->getCards().size(), 1);
+}
+
+// #1249 (Trinket Mage): "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
+TEST_F(LibrarySearchTest, RevealItInTheDescriptionNamesTheFoundCard)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Trinket Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_NE(notices[0].card_id(), -1);
+    EXPECT_NE(notices[0].reason().find("Test Bear"), std::string::npos);
+}
+
+// An unrestricted tutor ("a card") stays private.
+TEST_F(LibrarySearchTest, UnrestrictedTutorStaysPrivate)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Any Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_SEARCHED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].card_id(), -1);
 }
