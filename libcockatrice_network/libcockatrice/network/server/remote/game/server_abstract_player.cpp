@@ -2798,6 +2798,7 @@ void Server_AbstractPlayer::markPtOverride(const QString &zoneName,
                                    card->getManualToughnessDelta() + valueToughness - beforeToughness);
         } else {
             card->setPtOverride(true);
+            card->setManualPtDelta(0, 0); // the player's number replaces any earlier adjustment
         }
     }
 }

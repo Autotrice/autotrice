@@ -109,10 +109,9 @@ public:
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
         }
-        if (card->hasManualPtDelta()) {
-            undoStep.data.insert(kManualPower, card->getManualPowerDelta());
-            undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
-        }
+        // Always kept, zero too, so undo puts back exactly what the card had.
+        undoStep.data.insert(kManualPower, card->getManualPowerDelta());
+        undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
@@ -154,10 +153,9 @@ public:
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
         }
-        if (card->hasManualPtDelta()) {
-            undoStep.data.insert(kManualPower, card->getManualPowerDelta());
-            undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
-        }
+        // Always kept, zero too, so undo puts back exactly what the card had.
+        undoStep.data.insert(kManualPower, card->getManualPowerDelta());
+        undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
         cmd.set_card_id(card->getId());
