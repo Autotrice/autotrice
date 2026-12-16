@@ -105,6 +105,12 @@ struct ReplacementSpec
         /// [and other permanents you control] is dealt to CARDNAME instead"). The server redirects the damage it
         /// automates (combat and effect damage) to the holder; fights and mana-ability damage keep refusing.
         DamageRedirectLine,
+        /// C3b: `Event$ DamageDone | ValidTarget$ <player selector> | ReplaceWith$ <SVar: DB$ Mill | DB$ GainLife>`
+        /// whose amount is `ReplaceCount$DamageAmount` ("prevent that damage and each opponent mills that many cards",
+        /// Mindskinner, Angel of Suffering, Undead Alchemist, Purity style). `damageBody` says what it does. The
+        /// server applies it to combat damage dealt to a player; effect damage and fights keep refusing while one is
+        /// on the battlefield.
+        DamageBodyLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -335,6 +341,28 @@ struct ReplacementSpec
         Prevention filter;
     } damageRedirect;
 
+    /// C3b: a `DamageBodyLine`. The body takes the damage that matches `filter` (a player victim) and replaces it.
+    struct DamageBody
+    {
+        enum Api
+        {
+            Mill,
+            GainLife
+        };
+        enum Who
+        {
+            Victim,    ///< `Defined$ ReplacedTarget`
+            You,       ///< `Defined$ You` (or omitted): the holder's controller
+            Opponents, ///< `Defined$ Opponent`: each opponent of the holder's controller
+        };
+        Api api = Mill;
+        Who who = Victim;
+        int multiplier = 1;         ///< `ReplaceCount$DamageAmount` (1) or `/Twice` (2)
+        bool prevention = false;    ///< `PreventionEffect$ True`: the damage is prevented (else "instead")
+        bool alwaysReplace = false; ///< `AlwaysReplace$ True`: the body runs even when nothing could be prevented
+        Prevention filter;
+    } damageBody;
+
     /// F2-7: a `DamageCounterRemovalLine`: damage that would be dealt to the holder is prevented and it loses +1/+1
     /// counters, `count` of them or (`thatMany`) as many as the damage. Damage that can't be prevented is dealt and the
     /// counters go all the same (`AlwaysReplace$ True`). The line names no source and no other filter.
@@ -499,7 +527,7 @@ struct ReplacementSpec
                kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
                kind == EntersUntappedLine || kind == RememberedEntersWithCounters || kind == LifeGainAmountLine ||
                kind == DamageCounterRemovalLine || kind == DrawAmountLine || kind == SelfCantBeCountered ||
-               kind == GrantedCantBeCountered || kind == DamageRedirectLine;
+               kind == GrantedCantBeCountered || kind == DamageRedirectLine || kind == DamageBodyLine;
     }
     [[nodiscard]] QString reason() const
     {
