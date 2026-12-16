@@ -1825,7 +1825,8 @@ TEST(ValidSelector, NegatedWordsMustBeTypesNotColoursOrTokens)
     EXPECT_TRUE(ValidSelector::parse("Creature.nonLand").isSupported());
     EXPECT_EQ(ValidSelector::parse("Creature.nonPurple").unsupported, QStringList{"nonPurple"});
     EXPECT_TRUE(ValidSelector::parse("Permanent.nonBlack").isSupported());
-    EXPECT_EQ(ValidSelector::parse("Permanent.nonColorless").unsupported, QStringList{"nonColorless"});
+    EXPECT_TRUE(ValidSelector::parse("Permanent.nonColorless").isSupported()); // J5d
+    EXPECT_EQ(ValidSelector::parse("Permanent.nonPurple").unsupported, QStringList{"nonPurple"});
     EXPECT_TRUE(ValidSelector::parse("Card.nonToken").isSupported());
 }
 
