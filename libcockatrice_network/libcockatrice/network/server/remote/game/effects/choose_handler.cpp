@@ -175,9 +175,8 @@ public:
             prompt.min = 1;
             prompt.max = 1;
             prompt.nameFilter = spec.validCards;
-            prompt.text = !spec.promptText.isEmpty()
-                              ? spec.promptText
-                              : QStringLiteral("Choose a card name for %1").arg(nameOf(source));
+            prompt.text = !spec.promptText.isEmpty() ? spec.promptText
+                                                     : QStringLiteral("Choose a card name for %1").arg(nameOf(source));
             if (spec.promptText.isEmpty() && !spec.validDescription.isEmpty()) {
                 prompt.text += QStringLiteral(" (%1)").arg(spec.validDescription);
             }
