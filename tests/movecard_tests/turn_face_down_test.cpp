@@ -506,6 +506,29 @@ TEST_F(TurnFaceDownTest, APTSetByHandGivesWayToTheTwoTwoAndComesBackOnUndo)
     EXPECT_TRUE(brute->getPtOverride());
 }
 
+// #1212: a hand adjustment belongs to the face that showed it: turning down drops it, undo brings it back.
+TEST_F(TurnFaceDownTest, AHandAdjustmentGivesWayToTheTwoTwoAndComesBackOnUndo)
+{
+    Server_Player *p = players[0];
+    Server_Card *brute = put(p, "Test Brute");
+    Command_SetCardAttr cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(brute->getId());
+    cmd.set_attribute(AttrPT);
+    cmd.set_attr_value("5/5"); // its printed P/T: nothing by hand yet
+    ASSERT_EQ(send(p, cmd), Response::RespOk);
+    cmd.set_attr_value("9/9");
+    ASSERT_EQ(send(p, cmd), Response::RespOk);
+    ASSERT_FALSE(brute->getPtOverride());
+    ASSERT_EQ(brute->getManualPowerDelta(), 4);
+    ASSERT_EQ(castAt(p, "Test Slide", brute), Response::RespOk);
+    EXPECT_EQ(brute->getPT(), "2/2");
+    EXPECT_FALSE(brute->hasManualPtDelta());
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(brute->getManualPowerDelta(), 4);
+    EXPECT_EQ(brute->getManualToughnessDelta(), 4);
+}
+
 TEST_F(TurnFaceDownTest, AnAttackerStaysInCombatAndDealsTwo)
 {
     Server_Player *p = players[0];
