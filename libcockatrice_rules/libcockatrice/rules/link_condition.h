@@ -180,9 +180,14 @@ struct LinkGate
     static bool readsItself(const ScriptAbility &link)
     {
         const QString &api = link.api;
-        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
-            api == QLatin1String("DelayedTrigger")) {
+        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("DelayedTrigger")) {
             return true;
+        }
+        // H8: only the untap of the remembered cards counts its own gate (UntapRememberedEffect). Every other Tap and
+        // Untap ("untap it if the land was nonbasic", "tap it if it is untapped") is gated by the generic reader.
+        if (api == QLatin1String("Untap")) {
+            return !link.has(QStringLiteral("ValidTgts")) &&
+                   link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
         }
         // J4d: only the move of the remembered cards reads its own gate; a plain search ("if you control four or fewer
         // lands, search your library...") is gated by the generic reader like any other link.
@@ -233,6 +238,14 @@ struct LinkGate
         }
         const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!link.has(QStringLiteral("ConditionPresent"))) {
+            // H8: Forge only tests the defined cards against ConditionPresent$; `ConditionDefined$ Targeted` alone
+            // ("untap it") names what the link acts on and gates nothing.
+            if (link.has(QStringLiteral("ConditionDefined")) && !link.has(QStringLiteral("ConditionCompare")) &&
+                !link.has(QStringLiteral("ConditionZone"))) {
+                out.hasPresence = false;
+                out.onBattlefield = false;
+                return out;
+            }
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
             return out;
         }

@@ -42,6 +42,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -594,10 +596,12 @@ TEST_F(CounterDefinedTest, SupportCheck)
                     .contains(QStringLiteral("counter:PutCounter.type")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Choices-with-subject")));
-    EXPECT_TRUE(checkAbilityLink(
-                    ScriptAbility::parse(
-                        "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | ConditionDefined$ Targeted"))
-                    .contains(QStringLiteral("param:PutCounter.ConditionPresent")));
+    // H8: a ConditionDefined$ with no ConditionPresent$ / ConditionCompare$ / ConditionZone$ gates nothing in Forge,
+    // so it no longer refuses the link.
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse(
+                         "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | ConditionDefined$ Targeted"))
+                     .contains(QStringLiteral("param:PutCounter.ConditionPresent")));
     // A plain PutCounter stays with the built-in effect.
     EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(
         ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1")));

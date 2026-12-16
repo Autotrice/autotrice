@@ -32,6 +32,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+
 namespace
 {
 
@@ -314,15 +316,15 @@ struct Outcome
 TEST_F(LinkTurnManaGateTest, TheGatedShapesAreSupportedAndUnreadableOnesStayRefused)
 {
     for (const char *name : {"Test Turn Draw", "Test Off Turn Draw", "Test Turn Scry", "Test Blue Spent",
-                             "Test Both Spent", "Test Twice Spent", "Test Both Gates", "Test Etb Weird"}) {
+                             "Test Both Spent", "Test Twice Spent", "Test Both Gates", "Test Etb Weird", "Test Turn Untap"}) {
         EXPECT_TRUE(reasonsOf(server.library, name).isEmpty())
             << name << ": " << reasonsOf(server.library, name).join(' ').toStdString();
     }
     EXPECT_TRUE(reasonsOf(server.library, "Test Odd Turn").contains("param:Draw.ConditionPlayerTurn"));
     EXPECT_TRUE(reasonsOf(server.library, "Test Bad Mana").contains("param:Draw.ConditionManaSpent"));
-    // A second condition the gate doesn't evaluate, and an effect that reads the keys itself, stay manual.
+    // A second condition the gate doesn't evaluate stays manual. H8: an Untap of Self no longer reads the keys itself
+    // (only the untap of the remembered cards does), so the generic gate takes its turn condition.
     EXPECT_FALSE(reasonsOf(server.library, "Test Turn Phases").isEmpty());
-    EXPECT_FALSE(reasonsOf(server.library, "Test Turn Untap").isEmpty());
 }
 
 TEST_F(LinkTurnManaGateTest, YourTurnOnlyDrawsOnYourTurn)

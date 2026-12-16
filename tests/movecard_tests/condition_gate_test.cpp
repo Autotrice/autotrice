@@ -22,6 +22,7 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -37,6 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
+// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
 namespace
 {
@@ -105,9 +107,27 @@ const char *kRealScripts[][2] = {
     {"e/eagle_of_deliverance.txt", "eagle"},
     {"f/fallers_faithful.txt", "fallers"},
     {"p/prophesied_end.txt", "prophesied"},
+    {"a/auntie_ool_cursewretch.txt", "ool"},
+    {"d/dathon_his_heart_open.txt", "dathon"},
+    {"t/toph_hardheaded_teacher.txt", "toph"},
 };
 
 const char *kScripts[][2] = {
+    {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Enchantment\n"
+                "T:Mode$ CounterAddedOnce | ValidCard$ Creature | CounterType$ M1M1 | TriggerZones$ Battlefield | "
+                "Execute$ TrigDraw\n"
+                "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1 | ConditionDefined$ TriggeredCardLKICopy | "
+                "ConditionPresent$ Card.YouCtrl | SubAbility$ DBLoseLife\n"
+                "SVar:DBLoseLife:DB$ LoseLife | LifeAmount$ 1 | Defined$ TriggeredCardController | "
+                "ConditionDefined$ TriggeredCardLKICopy | ConditionPresent$ Card.YouDontCtrl\n"},
+    {"spellwatcher", "Name:Test Spell Watcher\nManaCost:2\nTypes:Enchantment\n"
+                     "T:Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+                     "Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionDefined$ TriggeredCard | "
+                     "ConditionPresent$ Card.Creature\n"},
+    {"steal", "Name:Test Steal\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
+    {"shrinker", "Name:Test Shrinker\nManaCost:2\nTypes:Creature Imp\nPT:3/3\n"
+                 "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ M1M1 | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"faerie", "Name:Test Faerie\nManaCost:1 U\nTypes:Creature Faerie\nPT:1/1\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
@@ -138,6 +158,20 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | "
                "SubAbility$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | ConditionDefined$ Targeted | ConditionPresent$ Creature.powerLE1\n"},
+    // H8, the Wings of the Cosmos form: "untap it" names the target and gates nothing.
+    {"rouse", "Name:Test Rouse\nManaCost:G\nTypes:Instant\n"
+              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | SubAbility$ DBUntap\n"
+              "SVar:DBUntap:DB$ Untap | Defined$ Targeted | ConditionDefined$ Targeted\n"},
+    // H8, the Shackle Slinger form: a tap that runs only when the target is untapped.
+    {"chill",
+     "Name:Test Chill\nManaCost:U\nTypes:Instant\n"
+     "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ DBTap\n"
+     "SVar:DBTap:DB$ Tap | Defined$ Targeted | ConditionDefined$ Targeted | ConditionPresent$ Creature.untapped\n"},
+    // H8, the Helldozer form: untap only if the destroyed land was nonbasic (the condition reads the target's types).
+    {"dozer", "Name:Test Dozer\nManaCost:B\nTypes:Creature Imp\nPT:1/1\n"
+              "A:AB$ Destroy | Cost$ T | ValidTgts$ Land | SubAbility$ DBUntap\n"
+              "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Targeted | ConditionPresent$ Land.nonBasic | "
+              "ConditionCompare$ EQ1\n"},
 };
 
 std::string makeDeck()
@@ -148,8 +182,9 @@ std::string makeDeck()
           "Strider, Ranger of the North", "Eagle of Deliverance", "Faller's Faithful", "Prophesied End"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name :
-         {"Test Tactics", "Test Growth", "Test Surge", "Test Wings", "Test Mark", "Test Bounce", "Test Human"}) {
+    for (const char *name : {"Test Tactics", "Test Growth", "Test Surge", "Test Wings", "Test Mark", "Test Bounce",
+                             "Test Human", "Test Rouse", "Test Chill", "Test Watcher", "Test Shrinker", "Test Steal",
+                             "Test Spell Watcher", "Test Dozer"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -315,6 +350,74 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Activates the shrinker's ability and resolves it: one -1/-1 counter lands on it, and the watcher's trigger is
+    /// offered.
+    void shrink(Server_Player *player, Server_Card *shrinker)
+    {
+        ResponseContainer rc(0);
+        GameCommand activate;
+        auto *cmd = activate.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(shrinker->getId());
+        cmd->set_ability_index(0);
+        GameEventStorage activated;
+        ASSERT_EQ(player->processGameCommand(activate, rc, activated), Response::RespOk);
+        activated.sendToGame(game);
+        Server_Card *ability = player->getZones().value(ZoneNames::STACK)->getCards().last();
+        GameCommand resolveCommand;
+        resolveCommand.MutableExtension(Command_ResolveCard::ext)->set_card_id(ability->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(resolveCommand, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    /// The watcher's offered trigger, on its controller's stack.
+    Server_Card *triggerOffer(Server_Player *watcher)
+    {
+        for (Server_Card *card : watcher->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Casts @p card from hand the way a client does (a move to the stack).
+    void cast(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::STACK);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    /// Sends the permanent to its holder's graveyard the way a client does, as the -1/-1 counters would have.
+    void bury(Server_Card *card)
+    {
+        auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(holder->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(holder->getPlayerId());
+        cmd->set_target_zone(ZoneNames::GRAVE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(holder->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
     }
 
     static int handSize(Server_Player *player)
@@ -589,6 +692,172 @@ TEST_F(ConditionGateTest, ATargetConditionAfterABounceStaysManualAndChangesNothi
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Faerie"), 1);
     EXPECT_EQ(handSize(players[1]), theirs);
     EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(ConditionGateTest, UntapGatedOnTheTargetAloneUntapsAfterThePumpAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    bear->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Rouse", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(bear->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(ConditionGateTest, TapGatedOnTheTargetBeingUntappedTapsIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Chill", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(bear->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+TEST_F(ConditionGateTest, TapGatedOnTheTargetBeingUntappedLeavesATappedTargetAlone)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    bear->setTapped(true);
+    Server_Card *spell = put(players[0], "Test Chill", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(ConditionGateTest, UntapAndTapLinksNoLongerRefuseTheConditionKeys)
+{
+    for (const char *name : {"Test Rouse", "Test Chill", "Test Dozer"}) {
+        const QStringList reasons = reasonsOf(server.library, name);
+        for (const QString &reason : reasons) {
+            EXPECT_FALSE(reason.contains(".Condition")) << name << ": " << reason.toStdString();
+        }
+    }
+}
+
+// H8, Auntie Ool: a counter-put trigger judges the creature it was about with the controller it last had, even when
+// the counters killed it. The watcher is made up; the shrinker puts a -1/-1 counter on itself.
+TEST_F(ConditionGateTest, AuntieOoolFormIsAutomated)
+{
+    NEED_SCRIPTS();
+    EXPECT_TRUE(reasonsOf(server.library, "Auntie Ool, Cursewretch").isEmpty());
+    for (const char *name : {"Dathon, His Heart Open", "Toph, Hardheaded Teacher"}) {
+        for (const QString &reason : reasonsOf(server.library, name)) {
+            EXPECT_FALSE(reason.contains("ConditionDefined")) << name << ": " << reason.toStdString();
+        }
+    }
+    EXPECT_TRUE(reasonsOf(server.library, "Test Watcher").isEmpty());
+    EXPECT_TRUE(reasonsOf(server.library, "Test Spell Watcher").isEmpty());
+    EXPECT_TRUE(reasonsOf(server.library, "Test Dozer").isEmpty()) << "Dozer's gate no longer refuses";
+}
+
+TEST_F(ConditionGateTest, ACastCreatureSpellIsJudgedByTheTriggeredCardAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Spell Watcher", ZoneNames::TABLE);
+    cast(players[0], put(players[0], "Test Bear", ZoneNames::HAND));
+    Server_Card *offer = triggerOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 42);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(ConditionGateTest, ACastNonCreatureSpellGainsNothing)
+{
+    startGame();
+    put(players[0], "Test Spell Watcher", ZoneNames::TABLE);
+    cast(players[0], put(players[0], "Test Rouse", ZoneNames::HAND));
+    Server_Card *offer = triggerOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(ConditionGateTest, ACounterOnYourCreatureDrawsAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *shrinker = put(players[0], "Test Shrinker", ZoneNames::TABLE);
+    const int hand = handSize(players[0]);
+    shrink(players[0], shrinker);
+    Server_Card *offer = triggerOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+    EXPECT_EQ(life(players[0]), 40);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(ConditionGateTest, ACounterOnAnOpponentsCreatureCostsItsControllerALife)
+{
+    startGame();
+    put(players[0], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *shrinker = put(players[1], "Test Shrinker", ZoneNames::TABLE);
+    const int hand = handSize(players[0]);
+    shrink(players[1], shrinker);
+    Server_Card *offer = triggerOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(life(players[0]), 40);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(ConditionGateTest, ACounterThatKilledAStolenCreatureStillDrawsForItsController)
+{
+    startGame();
+    put(players[0], "Test Watcher", ZoneNames::TABLE);
+    // Stolen from B by A, then dead before the trigger resolves: the gate still reads it as A's.
+    Server_Card *shrinker = put(players[1], "Test Shrinker", ZoneNames::TABLE);
+    Server_Card *steal = put(players[0], "Test Steal", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], steal, shrinker), Response::RespOk);
+    GameEventStorage stolen;
+    ASSERT_EQ(resolve(players[0], steal, stolen), Response::RespOk) << refusalOf(stolen).toStdString();
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    Server_Card *mine = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(mine->getName(), QString("Test Shrinker"));
+    const int hand = handSize(players[0]);
+    shrink(players[0], mine);
+    Server_Card *offer = triggerOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    bury(mine);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand + 1) << "A controlled it when the counter went on";
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(ConditionGateTest, ACounterThatKilledAnOpponentsCreatureStillCostsItsControllerALife)
+{
+    startGame();
+    put(players[0], "Test Watcher", ZoneNames::TABLE);
+    Server_Card *shrinker = put(players[1], "Test Shrinker", ZoneNames::TABLE);
+    const int hand = handSize(players[0]);
+    shrink(players[1], shrinker);
+    Server_Card *offer = triggerOffer(players[0]);
+    ASSERT_NE(offer, nullptr);
+    bury(shrinker);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(life(players[1]), 39);
 }
 
 } // namespace

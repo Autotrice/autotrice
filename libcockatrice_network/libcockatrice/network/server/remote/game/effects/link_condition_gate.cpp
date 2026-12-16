@@ -271,6 +271,15 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (reads.facts.types && writes.any && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
         reads.facts = rules::linkfacts::Facts::everything();
     }
+    // H8: a trigger that hands over only the card's last-known facts and controller (a counter put on a creature that
+    // may be dead by now): the gate judges that record, which no earlier link can change.
+    const std::optional<rules::CardFacts> *recorded = nullptr;
+    if (gate.defined.kind == rules::DefinedSpec::Kind::Triggered && !gate.parentTarget && !ctx.triggeredCard &&
+        ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->getOfferedEvent().newCardPtr() &&
+        ctx.spell->getOfferedEvent().cardLki) {
+        recorded = &ctx.spell->getOfferedEvent().cardLki;
+        reads = rules::linkfacts::Reads();
+    }
     if (rules::linkfacts::conflicts(reads, writes) ||
         (gate.selector.usesX() && effectEarlier &&
          !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
@@ -334,6 +343,15 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 }
             }
         }
+    } else if (recorded) {
+        rules::CardFacts facts = **recorded;
+        facts.youControl = ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
+        facts.isSource = false;
+        const rules::Match m = selector.matches(facts);
+        if (m == rules::Match::Unknown) {
+            return manual;
+        }
+        count = m == rules::Match::Yes ? 1 : 0;
     } else {
         QList<Server_Card *> cards;
         bool remembered = false;
