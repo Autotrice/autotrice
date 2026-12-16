@@ -591,7 +591,17 @@ static bool guardedWhenReached(const CardFace &face, const ScriptAbility &abilit
         if (linkfacts::Writes::isNeutral(current.api)) {
             continue;
         }
-        if (condition.isEmpty() || conditionTextOf(current) != condition || !guardable(current)) {
+        // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
+        bool standsAlone = !conditionTextOf(current).isEmpty();
+        for (const char *key : {"NumCards", "LifeAmount", "NumDmg", "CounterNum", "NumAtt", "NumDef", "ScryNum",
+                                "Amount", "TokenAmount"}) {
+            bool ok = false;
+            if (current.has(QString::fromLatin1(key)) &&
+                (current.param(QString::fromLatin1(key)).trimmed().toInt(&ok), !ok)) {
+                standsAlone = false;
+            }
+        }
+        if (condition.isEmpty() || !guardable(current) || (conditionTextOf(current) != condition && !standsAlone)) {
             return false;
         }
     }

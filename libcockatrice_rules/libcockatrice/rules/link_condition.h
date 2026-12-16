@@ -112,6 +112,9 @@ struct LinkGate
     /// ConditionDefined$ Sacrificed: the cards the activated ability's cost sacrificed, read from the facts recorded
     /// when it was paid. The support check keeps the reason unless the ability's cost records them.
     bool sacrificed = false;
+    /// `ConditionZone$` other than Battlefield (Graveyard, Hand, Exile, Library, Stack): count the cards of every
+    /// player in that zone that match the selector. Empty = the battlefield. Not combined with ConditionDefined$.
+    QString zone;
     ValidSelector selector;
     ConditionCompare compare;
     /// The selector reads something an earlier link of the same resolve may change (counters, P/T, tapped, combat,
@@ -291,9 +294,21 @@ struct LinkGate
         out.reads.onTargeted = !out.onBattlefield && !out.parentTarget &&
                                out.defined.kind == DefinedSpec::Kind::Targeted &&
                                !link.has(QStringLiteral("ValidTgts"));
-        if (link.has(QStringLiteral("ConditionZone")) &&
-            link.param(QStringLiteral("ConditionZone")).trimmed() != QLatin1String("Battlefield")) {
-            out.reasons.append(prefix + QStringLiteral("ConditionZone"));
+        if (link.has(QStringLiteral("ConditionZone"))) {
+            const QString zone = link.param(QStringLiteral("ConditionZone")).trimmed();
+            static const QStringList zones = {"Graveyard", "Hand", "Exile", "Library", "Stack"};
+            if (zone != QLatin1String("Battlefield")) {
+                if (!zones.contains(zone) || link.has(QStringLiteral("ConditionDefined"))) {
+                    out.reasons.append(prefix + QStringLiteral("ConditionZone"));
+                } else {
+                    out.zone = zone;
+                    // The count reads which cards are in that zone: only a move can change it.
+                    out.reads.facts.bits &= ~static_cast<quint32>(linkfacts::Members);
+                    out.reads.facts.bits |= zone == QLatin1String("Hand")      ? linkfacts::Hand
+                                            : zone == QLatin1String("Library") ? linkfacts::Library
+                                                                               : linkfacts::Other;
+                }
+            }
         }
         if (link.has(QStringLiteral("ConditionCompare")) &&
             !ConditionCompare::parse(link.param(QStringLiteral("ConditionCompare")).trimmed(), out.compare)) {

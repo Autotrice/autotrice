@@ -172,6 +172,27 @@ const char *kScripts[][2] = {
               "A:AB$ Destroy | Cost$ T | ValidTgts$ Land | SubAbility$ DBUntap\n"
               "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Targeted | ConditionPresent$ Land.nonBasic | "
               "ConditionCompare$ EQ1\n"},
+    // H8, the Animist's Awakening form: a count of your own instants and sorceries in your graveyard.
+    {"recall", "Name:Test Recall\nManaCost:1 U\nTypes:Sorcery\n"
+               "A:SP$ Draw | Defined$ You | NumCards$ 1 | ConditionPresent$ Instant.YouOwn,Sorcery.YouOwn | "
+               "ConditionZone$ Graveyard | ConditionCompare$ GE2\n"},
+    // H8, the Kes form: a counter, a draw, then a sacrifice once the counter count reaches two.
+    {"timer", "Name:Test Timer\nManaCost:2\nTypes:Creature Imp\nPT:1/1\n"
+              "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | SubAbility$ DBDraw\n"
+              "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBSac\n"
+              "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionDefined$ Self | "
+              "ConditionPresent$ Card.counters_GE2_TIME\n"},
+    // H8, the Weatherlight Compleated form: a counter, then two links gated on opposite counter counts.
+    {"phyr", "Name:Test Phyr\nManaCost:2\nTypes:Creature Imp\nPT:1/1\n"
+             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ PHYRESIS | CounterNum$ 1 | "
+             "SubAbility$ DBDraw\n"
+             "SVar:DBDraw:DB$ Draw | ConditionDefined$ Self | ConditionPresent$ Card.Self+counters_GE2_PHYRESIS | "
+             "SubAbility$ DBGain\n"
+             "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | ConditionDefined$ Self | "
+             "ConditionPresent$ Card.Self+counters_LE1_PHYRESIS\n"},
+    // H8: a count of the other spells on the stack; the resolving spell does not count itself.
+    {"rider", "Name:Test Rider\nManaCost:1 U\nTypes:Sorcery\n"
+              "A:SP$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionPresent$ Card | ConditionZone$ Stack\n"},
 };
 
 std::string makeDeck()
@@ -182,9 +203,10 @@ std::string makeDeck()
           "Strider, Ranger of the North", "Eagle of Deliverance", "Faller's Faithful", "Prophesied End"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Tactics", "Test Growth", "Test Surge", "Test Wings", "Test Mark", "Test Bounce",
-                             "Test Human", "Test Rouse", "Test Chill", "Test Watcher", "Test Shrinker", "Test Steal",
-                             "Test Spell Watcher", "Test Dozer"}) {
+    for (const char *name :
+         {"Test Tactics", "Test Growth", "Test Surge", "Test Wings", "Test Mark", "Test Bounce", "Test Human",
+          "Test Rouse", "Test Chill", "Test Watcher", "Test Shrinker", "Test Steal", "Test Spell Watcher", "Test Dozer",
+          "Test Recall", "Test Rider", "Test Timer", "Test Phyr"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -861,3 +883,77 @@ TEST_F(ConditionGateTest, ACounterThatKilledAnOpponentsCreatureStillCostsItsCont
 }
 
 } // namespace
+
+TEST_F(ConditionGateTest, AGraveyardCountOfYourOwnSpellsGatesTheDrawAndUndoes)
+{
+    startGame();
+    for (const char *name : {"Test Recall", "Test Rider"}) {
+        EXPECT_TRUE(reasonsOf(server.library, name).isEmpty())
+            << name << ": " << reasonsOf(server.library, name).join(' ').toStdString();
+    }
+    put(players[0], "Test Growth", ZoneNames::GRAVE);
+    put(players[0], "Test Tactics", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Recall", ZoneNames::STACK);
+    const int hand = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand + 1) << "two instants in the graveyard";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(ConditionGateTest, AGraveyardCountBelowTheCompareDrawsNothing)
+{
+    startGame();
+    put(players[0], "Test Growth", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);   // not an instant or sorcery
+    put(players[1], "Test Growth", ZoneNames::GRAVE); // an opponent's does not count as yours
+    Server_Card *spell = put(players[0], "Test Recall", ZoneNames::STACK);
+    const int hand = handSize(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Recall"), 1) << "the spell itself still resolved";
+}
+
+TEST_F(ConditionGateTest, TheResolvingSpellDoesNotCountItselfOnTheStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Rider", ZoneNames::STACK);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before) << "nothing else is on the stack";
+
+    put(players[1], "Test Bear", ZoneNames::STACK);
+    Server_Card *second = put(players[0], "Test Rider", ZoneNames::STACK);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(ConditionGateTest, ACounterThenLinksGatedOnTheCounterCountAreAutomated)
+{
+    EXPECT_TRUE(reasonsOf(server.library, "Test Phyr").isEmpty())
+        << reasonsOf(server.library, "Test Phyr").join(' ').toStdString();
+    // A sacrifice gated on the counter count is not guarded yet: still the players'.
+    EXPECT_TRUE(reasonsOf(server.library, "Test Timer").contains(QStringLiteral("condition:after-putcounter")));
+}
+
+TEST_F(ConditionGateTest, TheCounterCountPicksWhichGatedLinkRunsAndUndoes)
+{
+    startGame();
+    Server_Card *phyr = put(players[0], "Test Phyr", ZoneNames::TABLE);
+    const int hand = handSize(players[0]);
+    const int before = life(players[0]);
+    shrink(players[0], phyr); // one counter: the life gain runs, the draw does not
+    EXPECT_EQ(life(players[0]), before + 3);
+    EXPECT_EQ(handSize(players[0]), hand);
+    shrink(players[0], phyr); // two counters: the draw runs, the life gain does not
+    EXPECT_EQ(life(players[0]), before + 3);
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+}

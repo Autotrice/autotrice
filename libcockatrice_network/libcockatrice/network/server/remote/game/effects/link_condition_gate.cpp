@@ -334,6 +334,29 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 ++count;
             }
         }
+    } else if (!gate.zone.isEmpty()) {
+        // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
+        // resolving spell is itself on the stack and is not counted; a `Self` test on the stack is left to the players.
+        if (gate.zone == QLatin1String("Stack") &&
+            link.param(QStringLiteral("ConditionPresent")).contains(QLatin1String("Self"))) {
+            return manual;
+        }
+        const char *name = gate.zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                           : gate.zone == QLatin1String("Exile")   ? ZoneNames::EXILE
+                           : gate.zone == QLatin1String("Hand")    ? ZoneNames::HAND
+                           : gate.zone == QLatin1String("Library") ? ZoneNames::DECK
+                                                                   : ZoneNames::STACK;
+        for (Server_Player *player : ctx.players) {
+            Server_CardZone *zone = player->getZones().value(name);
+            for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                if (card == ctx.spell || card->isOfferedTrigger()) {
+                    continue;
+                }
+                if (!tally(card, false)) {
+                    return manual;
+                }
+            }
+        }
     } else if (gate.onBattlefield) {
         for (Server_Player *player : ctx.players) {
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
